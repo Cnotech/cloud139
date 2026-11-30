@@ -52,10 +52,19 @@ pub fn is_transient(err: &anyhow::Error) -> bool {
 
 /// reqwest 错误里只有连接、超时、传输、半包值得重试。
 ///
-/// Builder（请求构造）与 Decode（响应 JSON 与模型不匹配）是确定性的，重试不会变好；
-/// `resp.json()` 的模型解码错误也会走 `ClientError::Http`，不能一概按瞬时分。
+/// 响应体断流可能被 reqwest 包装成 Decode，只在其原因为瞬时 IO 错误时重试。
 fn http_is_transient(err: &reqwest::Error) -> bool {
-    err.is_timeout() || err.is_connect() || err.is_request() || err.is_body()
+    if err.is_timeout() || err.is_connect() || err.is_request() || err.is_body() {
+        return true;
+    }
+    if !err.is_decode() {
+        return false;
+    }
+    std::iter::successors(std::error::Error::source(err), |cause| cause.source()).any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| io_is_transient(error.kind()))
+    })
 }
 
 /// IO 错误里哪些值得重试：断连、超时、半包。NotFound / PermissionDenied 重试也不会好。

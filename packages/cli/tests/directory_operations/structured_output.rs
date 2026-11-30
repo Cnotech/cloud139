@@ -1,0 +1,678 @@
+//! 覆盖 CLI 结构化结果、实时进度和调用方超时。
+use super::{Server, file, folder, verified_file};
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, BufReader},
+    process::{Child, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+
+fn ndjson_events(output: std::process::Output, command: &str, code: i32) -> Vec<Value> {
+    assert_eq!(output.status.code(), Some(code), "{:?}", output);
+    let events: Vec<Value> = std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .split_inclusive('\n')
+        .map(|line| ndjson_record(line, command))
+        .collect();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["event"] == "command_started")
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["event"] == "command_finished")
+            .count(),
+        1
+    );
+    assert_eq!(events[0]["event"], "command_started");
+    assert_eq!(events.last().unwrap()["event"], "command_finished");
+    assert_eq!(events.last().unwrap()["exit_code"], code);
+    events
+}
+
+fn ndjson_record(line: &str, command: &str) -> Value {
+    let record = line.strip_suffix('\n').expect("NDJSON 事件必须以换行结尾");
+    let event: Value =
+        serde_json::from_str(record).unwrap_or_else(|_| panic!("无效 NDJSON：{line}"));
+    assert_eq!(event["schema_version"], 1);
+    assert_eq!(event["command"], command);
+    assert!(event["event"].is_string(), "{event:#}");
+    event
+}
+
+#[test]
+fn ndjson_lists_files_and_empty_directories() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    server.set(
+        "/",
+        vec![folder("empty-id", "empty"), file("data-id", "data.bin")],
+    );
+    let events = ndjson_events(
+        server
+            .cli(temp.path())
+            .args(["ls", "-R", "/", "--format", "ndjson"])
+            .output()
+            .unwrap(),
+        "ls",
+        0,
+    );
+    assert!(events.iter().any(|event| event["event"] == "list_directory"
+        && event["path"] == "/empty"
+        && event["total"] == 0));
+    assert!(
+        events
+            .iter()
+            .any(|event| event["event"] == "list_entry" && event["entry"]["name"] == "data.bin")
+    );
+}
+
+#[test]
+fn ndjson_reports_each_file_in_directory_transfers() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    server.state.lock().unwrap().multipart_content = Some(b"data");
+    let source = temp.path().join("source");
+    std::fs::create_dir(&source).unwrap();
+    for name in ["short.txt", "second.txt"] {
+        std::fs::write(source.join(name), b"data").unwrap();
+    }
+    let upload = ndjson_events(
+        server
+            .cli(temp.path())
+            .args(["--format", "ndjson", "upload"])
+            .arg(&source)
+            .output()
+            .unwrap(),
+        "upload",
+        0,
+    );
+
+    server.set("/", vec![folder("folder-id", "downloads")]);
+    server.set(
+        "folder-id",
+        vec![file("file-1", "short.txt"), file("file-2", "second.txt")],
+    );
+    let destination = temp.path().join("destination");
+    let download = ndjson_events(
+        server
+            .cli(temp.path())
+            .args(["download", "-r", "/downloads"])
+            .arg(&destination)
+            .args(["--format", "ndjson"])
+            .output()
+            .unwrap(),
+        "download",
+        0,
+    );
+    for (events, directory, confirmed) in [(&upload, "", 4), (&download, "/downloads/", 0)] {
+        let started: Vec<_> = events
+            .iter()
+            .filter(|e| e["event"] == "transfer_started")
+            .collect();
+        assert_eq!(started.len(), 2);
+        assert_ne!(started[0]["transfer_id"], started[1]["transfer_id"]);
+        for name in ["short.txt", "second.txt"] {
+            let path = format!("{directory}{name}");
+            let transfer: Vec<_> = events.iter().filter(|e| e["path"] == path).collect();
+            assert_eq!(transfer.first().unwrap()["event"], "transfer_started");
+            assert_eq!(transfer.last().unwrap()["event"], "transfer_finished");
+            assert!(transfer.iter().any(|e| e["event"] == "transfer_progress"));
+            assert!(
+                transfer
+                    .iter()
+                    .all(|e| e["attempt"] == 1 && e["transfer_id"] == transfer[0]["transfer_id"])
+            );
+            let finish = transfer.last().unwrap();
+            assert_eq!(finish["status"], "success");
+            assert_eq!(finish["bytes_processed"], 4);
+            assert_eq!(finish["bytes_confirmed"], confirmed);
+            assert_eq!(finish["total_bytes"], 4);
+            assert_eq!(std::fs::read(destination.join(name)).unwrap(), b"data");
+        }
+        assert_eq!(
+            events[events.len() - 2]["result"],
+            json!({"status": "completed"})
+        );
+    }
+}
+
+#[test]
+fn ndjson_reports_sync_preview_execution_and_command_errors() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    let events = ndjson_events(
+        server
+            .sync_command(temp.path())
+            .args(["-n", "--format", "ndjson"])
+            .output()
+            .unwrap(),
+        "sync",
+        0,
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event["event"] == "sync_plan" && event["action"] == "upload")
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event["event"] == "result" && event["result"]["dryRun"] == true)
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| event["event"] == "transfer_started")
+    );
+    assert!(server.mutations().is_empty());
+
+    {
+        let mut state = server.state.lock().unwrap();
+        state.multipart_content = Some(b"new content");
+        state.sync_mutations = true;
+    }
+    let changes = ndjson_events(
+        server
+            .sync_command(temp.path())
+            .args(["--format", "ndjson"])
+            .output()
+            .unwrap(),
+        "sync",
+        0,
+    );
+    let finished = changes
+        .iter()
+        .find(|event| event["event"] == "transfer_finished")
+        .unwrap();
+    assert_eq!(finished["path"], "movie.bin");
+    assert_eq!(finished["bytes_processed"], 11);
+    assert_eq!(finished["bytes_confirmed"], 11);
+    assert_eq!(finished["status"], "success");
+    assert!(!changes.iter().any(|event| event["event"] == "sync_plan"));
+    assert_eq!(
+        changes[changes.len() - 2]["result"]["changes"],
+        json!([{"path": "movie.bin", "action": "upload"}])
+    );
+
+    let outcome = server
+        .cli(temp.path())
+        .args(["--format", "ndjson", "rm", "/file"])
+        .output()
+        .unwrap();
+    assert!(!outcome.stderr.is_empty());
+    let events = ndjson_events(outcome, "rm", 1);
+    assert_eq!(events.last().unwrap()["error_code"], "command_failed");
+}
+
+#[test]
+fn structured_formats_cover_mutation_results_and_login_failure() {
+    for format in ["json", "ndjson"] {
+        let server = Server::new();
+        let temp = tempfile::tempdir().unwrap();
+        server.set(
+            "/",
+            vec![folder("target-id", "target"), file("source-id", "source")],
+        );
+        for (args, expected) in [
+            (
+                &["cp", "/source", "/target"][..],
+                json!({"status": "accepted", "target": "/target"}),
+            ),
+            (
+                &["mv", "/source", "/target"],
+                json!({"status": "accepted", "target": "/target"}),
+            ),
+            (
+                &["mkdir", "/new"],
+                json!({"status": "directory_ready", "path": "/new"}),
+            ),
+            (
+                &["rename", "/source", "renamed"],
+                json!({"status": "renamed", "name": "renamed"}),
+            ),
+            (
+                &["rm", "/source", "--yes"],
+                json!({"status": "trashed", "path": "/source"}),
+            ),
+        ] {
+            let output = server
+                .cli(temp.path())
+                .args(args)
+                .args(["--format", format])
+                .output()
+                .unwrap();
+            if format == "json" {
+                assert_eq!(json_result(output), expected, "{args:?}");
+            } else {
+                let events = ndjson_events(output, args[0], 0);
+                assert_eq!(events.len(), 3);
+                assert_eq!(events[1]["event"], "result");
+                assert_eq!(events[1]["result"], expected, "{args:?}");
+            }
+        }
+        let token = "!invalid-test-token!";
+        let mut command = server.cli(temp.path());
+        let profile = temp.path().join("profile.toml");
+        let original = std::fs::read(&profile).unwrap();
+        let output = command
+            .args(["login", "--token", token, "--format", format])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(!output.stderr.is_empty());
+        assert!(!String::from_utf8_lossy(&output.stderr).contains(token));
+        assert!(!String::from_utf8_lossy(&output.stdout).contains(token));
+        assert_eq!(std::fs::read(&profile).unwrap(), original);
+        if format == "json" {
+            assert!(output.stdout.is_empty());
+        } else {
+            let events = ndjson_events(output, "login", 1);
+            assert_eq!(events.len(), 2);
+            assert_eq!(events[1]["error_code"], "command_failed");
+        }
+    }
+}
+
+fn json_result(output: std::process::Output) -> Value {
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.ends_with('\n'));
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+    serde_json::from_str(&stdout).unwrap()
+}
+
+#[test]
+fn json_transfer_commands_emit_one_result_and_preserve_contents() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    server.state.lock().unwrap().multipart_content = Some(b"data");
+    std::fs::write(temp.path().join("文件.txt"), b"data").unwrap();
+    let upload = server
+        .cli(temp.path())
+        .args(["--format", "json", "upload", "文件.txt"])
+        .output()
+        .unwrap();
+    assert_eq!(json_result(upload), json!({"status": "completed"}));
+    let download = server
+        .cli(temp.path())
+        .args([
+            "download",
+            "/文件.txt",
+            "downloaded.txt",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(!download.stderr.is_empty());
+    assert_eq!(json_result(download), json!({"status": "completed"}));
+    assert_eq!(
+        std::fs::read(temp.path().join("downloaded.txt")).unwrap(),
+        b"data"
+    );
+}
+
+#[test]
+fn ndjson_does_not_report_transfers_when_verify_skips() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    server.set(
+        "/",
+        vec![verified_file(
+            "existing-id",
+            "movie.bin",
+            b"new content",
+            true,
+        )],
+    );
+    let events = ndjson_events(
+        server
+            .sync_command(temp.path())
+            .args(["--verify", "--format", "ndjson"])
+            .output()
+            .unwrap(),
+        "sync",
+        0,
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e["event"] == "result" && e["result"]["skipped"] == 1),
+        "{events:#?}"
+    );
+    assert!(
+        !server
+            .mutations()
+            .iter()
+            .any(|(endpoint, _)| endpoint == "/file/create")
+    );
+    let transfers: Vec<_> = events
+        .iter()
+        .filter(|event| {
+            event["event"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("transfer_"))
+        })
+        .collect();
+    assert!(transfers.is_empty(), "{transfers:#?}");
+}
+
+#[test]
+fn ndjson_distinguishes_retried_and_failed_downloads_in_sync() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    server.set(
+        "/",
+        vec![file("retry-id", "retry.bin"), file("fail-id", "fail.bin")],
+    );
+    {
+        let mut state = server.state.lock().unwrap();
+        state.disconnect_payload_once = true;
+        state.fail_download = Some("fail-id".into());
+    }
+    let destination = temp.path().join("destination");
+    std::fs::create_dir(&destination).unwrap();
+    std::fs::write(destination.join("extra.bin"), b"keep").unwrap();
+    let output = server
+        .cli(temp.path())
+        .args([
+            "--format",
+            "ndjson",
+            "sync",
+            "cloud:/",
+            "destination",
+            "--delete",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.stderr.is_empty());
+    let events = ndjson_events(output, "sync", 1);
+
+    let retried: Vec<_> = events.iter().filter(|e| e["path"] == "retry.bin").collect();
+    let names: Vec<_> = retried
+        .iter()
+        .map(|e| e["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "transfer_started",
+            "transfer_progress",
+            "transfer_restarted",
+            "transfer_progress",
+            "transfer_finished"
+        ],
+        "{retried:#?}"
+    );
+    assert!(
+        retried
+            .iter()
+            .all(|e| e["transfer_id"] == retried[0]["transfer_id"])
+    );
+    assert_eq!(retried[1]["bytes_processed"], 2);
+    assert_eq!(retried[1]["attempt"], 1);
+    let restarted = retried[2];
+    assert_eq!(restarted["attempt"], 2);
+    assert_eq!(restarted["bytes_processed"], 0);
+    assert_eq!(restarted["bytes_confirmed"], 0);
+    assert_eq!(restarted["elapsed_ms"], 0);
+    assert_eq!(restarted["average_bytes_per_sec"], Value::Null);
+    assert_eq!(retried[3]["attempt"], 2);
+    assert_eq!(retried[4]["attempt"], 2);
+    assert_eq!(retried[4]["status"], "success");
+    assert_eq!(retried[4]["bytes_processed"], 4);
+    assert_eq!(
+        std::fs::read(destination.join("retry.bin")).unwrap(),
+        b"data"
+    );
+
+    let failed: Vec<_> = events.iter().filter(|e| e["path"] == "fail.bin").collect();
+    assert_eq!(failed.len(), 2);
+    assert_eq!(failed[0]["event"], "transfer_started");
+    assert_ne!(failed[0]["transfer_id"], retried[0]["transfer_id"]);
+    assert_eq!(failed[1]["event"], "transfer_finished");
+    assert_eq!(failed[1]["transfer_id"], failed[0]["transfer_id"]);
+    assert_eq!(failed[1]["status"], "failed");
+    assert_eq!(failed[1]["attempt"], 1);
+    assert!(!destination.join("fail.bin").exists());
+    assert_eq!(
+        std::fs::read(destination.join("extra.bin")).unwrap(),
+        b"keep"
+    );
+
+    let report = &events[events.len() - 2]["result"];
+    assert_eq!(
+        report["changes"],
+        json!([{"path": "retry.bin", "action": "download"}])
+    );
+    assert_eq!(report["failures"][0]["path"], "fail.bin");
+    assert_eq!(report["deleted"], 0);
+    assert_eq!(events.last().unwrap()["error_code"], "command_failed");
+    let state = server.state.lock().unwrap();
+    assert_eq!(
+        state
+            .requests
+            .iter()
+            .filter(|(path, _)| path == "/payload")
+            .count(),
+        2
+    );
+    assert_eq!(
+        state
+            .requests
+            .iter()
+            .filter(|(path, body)| path == "/file/getDownloadUrl" && body["fileId"] == "fail-id")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn ndjson_reports_rapid_upload_and_unknown_download_size() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(temp.path().join("source.txt"), b"data").unwrap();
+    let events = ndjson_events(
+        server
+            .cli(temp.path())
+            .args(["upload", "source.txt", "--format", "ndjson"])
+            .output()
+            .unwrap(),
+        "upload",
+        0,
+    );
+    let finish = events
+        .iter()
+        .find(|e| e["event"] == "transfer_finished")
+        .unwrap();
+    assert_eq!(finish["total_bytes"], 4);
+    assert_eq!(finish["bytes_processed"], 0);
+    assert_eq!(finish["bytes_confirmed"], 0);
+    assert_eq!(finish["elapsed_ms"], 0);
+    assert_eq!(finish["average_bytes_per_sec"], Value::Null);
+    assert_eq!(finish["status"], "success");
+    assert!(
+        !server
+            .mutations()
+            .iter()
+            .any(|(path, _)| path.starts_with("/part/") || path == "/file/complete")
+    );
+
+    server.set(
+        "/",
+        vec![json!({"fileId": "unknown", "name": "unknown.txt", "type": "file"})],
+    );
+    server.state.lock().unwrap().close_delimited_payload = Some(b"data");
+    let events = ndjson_events(
+        server
+            .cli(temp.path())
+            .args([
+                "download",
+                "/unknown.txt",
+                "downloaded.txt",
+                "--format",
+                "ndjson",
+            ])
+            .output()
+            .unwrap(),
+        "download",
+        0,
+    );
+    let finish = events
+        .iter()
+        .find(|e| e["event"] == "transfer_finished")
+        .unwrap();
+    assert!(finish.get("total_bytes").is_some_and(Value::is_null));
+    assert_eq!(finish["bytes_processed"], 4);
+    assert_eq!(finish["status"], "success");
+    assert_eq!(
+        std::fs::read(temp.path().join("downloaded.txt")).unwrap(),
+        b"data"
+    );
+}
+
+const STALLED_UPLOAD_DATA: &[u8] = &[b'a'; 64 * 1024];
+
+fn stalled_upload(server: &Server, root: &std::path::Path) -> std::process::Command {
+    {
+        let mut state = server.state.lock().unwrap();
+        state.multipart_content = Some(STALLED_UPLOAD_DATA);
+        state.stall_upload_reply = true;
+    }
+    std::fs::write(root.join("stalled.txt"), STALLED_UPLOAD_DATA).unwrap();
+    let mut command = server.cli(root);
+    command.args([
+        "upload",
+        "stalled.txt",
+        "--format",
+        "ndjson",
+        "--log-file",
+        "upload.log",
+    ]);
+    command
+}
+
+struct RunningCli(Child);
+
+impl Drop for RunningCli {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn ndjson_flushes_upload_progress_before_caller_timeout() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    let started = Instant::now();
+    let mut child = RunningCli(
+        stalled_upload(&server, temp.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let stdout = child.0.stdout.take().unwrap();
+    let (send, events) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap() == 0 || send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+
+    let first = events.recv_timeout(Duration::from_secs(8)).unwrap();
+    assert_eq!(ndjson_record(&first, "upload")["event"], "command_started");
+    let second = events.recv_timeout(Duration::from_secs(8)).unwrap();
+    let transfer = ndjson_record(&second, "upload");
+    assert_eq!(transfer["event"], "transfer_started");
+    assert_eq!(transfer["average_bytes_per_sec"], Value::Null);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let size = STALLED_UPLOAD_DATA.len() as u64;
+    let progress = loop {
+        let line = events
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap();
+        let event = ndjson_record(&line, "upload");
+        assert_eq!(event["event"], "transfer_progress");
+        if event["bytes_processed"] == size {
+            break event;
+        }
+    };
+    assert!(started.elapsed() >= Duration::from_millis(900));
+    assert_eq!(progress["transfer_id"], transfer["transfer_id"]);
+    assert_eq!(progress["path"], "stalled.txt");
+    assert_eq!(progress["attempt"], 1);
+    assert_eq!(progress["bytes_confirmed"], 0);
+    assert_eq!(progress["total_bytes"], size);
+    let elapsed = progress["elapsed_ms"].as_u64().unwrap();
+    assert!(elapsed > 0);
+    let speed = progress["average_bytes_per_sec"].as_u64().unwrap();
+    let scaled_bytes = size * 1_000;
+    // 平均速度使用完整耗时，elapsed_ms 向下取整。
+    let expected = scaled_bytes / (elapsed + 1)..=scaled_bytes / elapsed;
+    assert!(expected.contains(&speed), "{progress:#}");
+    assert_eq!(
+        events.recv_timeout(Duration::from_millis(1_250)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    );
+
+    child.0.kill().unwrap();
+    assert!(!child.0.wait().unwrap().success());
+    reader.join().unwrap();
+    assert!(events.try_iter().next().is_none());
+    assert!(
+        !server
+            .mutations()
+            .iter()
+            .any(|(path, _)| path == "/file/complete")
+    );
+}
+
+#[test]
+fn ndjson_reports_upload_idle_timeout_with_last_progress() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    let output = stalled_upload(&server, temp.path()).output().unwrap();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("上传超时"));
+    let events = ndjson_events(output, "upload", 1);
+    let finish = &events[events.len() - 2];
+    assert_eq!(finish["event"], "transfer_finished");
+    assert_eq!(finish["status"], "failed");
+    let size = STALLED_UPLOAD_DATA.len() as u64;
+    assert_eq!(finish["bytes_processed"], size);
+    assert_eq!(finish["bytes_confirmed"], 0);
+    assert_eq!(finish["total_bytes"], size);
+    assert!(finish["elapsed_ms"].as_u64().unwrap() >= 30_000);
+    assert!(
+        events
+            .iter()
+            .any(|event| event["event"] == "transfer_progress"
+                && event["transfer_id"] == finish["transfer_id"]
+                && event["bytes_processed"] == size)
+    );
+    assert_eq!(events.last().unwrap()["error_code"], "timeout");
+    assert!(
+        !server
+            .mutations()
+            .iter()
+            .any(|(path, _)| path == "/file/complete")
+    );
+    let log = std::fs::read_to_string(temp.path().join("upload.log")).unwrap();
+    assert!(
+        log.lines()
+            .any(|line| line.contains("endpoint=cdn_upload_part")
+                && line.contains("outcome=timeout"))
+    );
+}

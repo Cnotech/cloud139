@@ -21,5 +21,7 @@
 | 11.13 | 在独立目标上传 `same-v1/same.bin`，以 `"$FIX/same-v2"` 作源，先普通同步，再加 `--verify --format json`。内容验证通过后，以 `REQUEST_LIMITS='execute:/file/list=0'` 再执行一次相同的校验同步。 | 均为 0。普通同步保留 AAAA，校验同步的单行 JSON 中有 `same.bin` 的 `upload`，最终下载为 BBBB。重复校验报告跳过 1 个文件，汇总日志核对执行阶段零次 `/file/list`。 |
 | 11.14 | 为 11.13 的目标新增并登记一个多余文件和空目录。先用 `-r -n --verify --delete --format json`，再去掉 `-n`。 | 均为 0。预览 `dryRun: true`，`changes` 为空，`plan` 包含 `verify` 和文件的 `delete`，云端不变。执行后报告删除该文件，保留空目录及 BBBB。 |
 | 11.15 | 预建独立目标，以 `"$FIX/files/a.txt"` 作单文件源执行 `sync --format json`，再加 `--delete`。 | 首次 0，目标含 `a.txt` 且哈希一致。第二次 2，报告单文件不支持 `--delete`，前后清单不变。 |
+| 11.16 | 在独立空目标上，先以 `--format ndjson -r -n` 预览，再去除 `-n` 执行。 | 均为 0。预览的计划与报告对应，无传输事件，云端清单不变。执行的传输完成事件与报告中的文件变更对应，下载后核对清单和 SHA-256。 |
+| 11.17 | 在 11.16 的下载副本中创建并登记多余文件和空目录。由云端向该副本执行 `-r --delete -n --format json`，再去掉 `-n`。 | 均为 0。预览报告计划删除，整个本地清单不变。执行后仅已登记的多余对象消失，副本与云端清单和 SHA-256 一致。 |
 
 使用 `--format json` 时校验 stdout 只有一行 JSON，日志走 stderr。部分失败、清理中断、等大小文件、报告字段及保护恢复副本的断言见[离线用例](offline.md#同步和清理)。

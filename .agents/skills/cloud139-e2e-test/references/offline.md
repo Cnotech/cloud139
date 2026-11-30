@@ -2,11 +2,12 @@
 
 使用虚构凭据、临时配置和只监听回环地址的 mock。运行前审查所选测试的请求目标。需要网络获取依赖时单独处理，缓存就绪后给 Cargo 加 `--locked --offline`。此选项只控制 Cargo 下载，测试的网络访问需另行隔离。若使用代理限制外连，在测试进程中将 HTTP、HTTPS 和 ALL_PROXY 指向不可用的回环端口，只让 localhost、127.0.0.1、::1 直连。
 
-用例表中的测试名可追加到对应 Cargo 命令末尾作为过滤条件。仅报告实际运行并命中相关断言的用例。
+缓存就绪后，用 `cargo test --workspace --locked --offline` 跑全量离线回归，包含等待真实 30 秒空闲超时的本地 mock 用例。定向回归可把用例表中的测试名作为 Cargo 过滤条件。仅报告实际运行并命中相关断言的用例。
 
 手动执行离线 CLI 用例时，也通过[统一日志运行器](real-run.md#日志收集与分析)采集日志。Cargo 测试中的 CLI 子进程由各测试夹具管理。
 
 ```bash
+cargo test --locked --offline -p cloud139-cli --test commands_test
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test
 cargo test --locked --offline -p cloud139-cli --test storage_support_test
 cargo test --locked --offline -p cloud139-cli --test sync_retry_test
@@ -17,7 +18,31 @@ cargo test --locked --offline -p cloud139 --test download_dir_paging_test --test
 
 ## 结构化输出
 
-`directory_operations_test` 中的 NDJSON 用例逐行解析 stdout 并核对版本、命令和终止事件，覆盖目录列表、目录上传与下载、同步预览、文件变更和错误。登录失败的事件也要验证凭据未进入 stdout。旧的 `--json` 作为已移除参数检查。传输快照每秒发出，结束前要补发最后一份。 校验同步跳过的文件无传输事件。SDK 的 `client_progress_test` 核对单文件失败与同步成功均只调用一次对应的结束回调。
+`--format` 是全局参数，默认 `text`。命令执行时，`json` 将最终结果写为一行，`ndjson` 将事件逐行写入 stdout，两种格式的日志均走 stderr。参数解析、帮助和版本输出由 CLI 参数解析器处理。事件字段见[标准输出格式](../../../../docs/logging.md#标准输出格式)。
+
+```bash
+cargo test --locked --offline -p cloud139-cli --test commands_test
+cargo test --locked --offline -p cloud139-cli --test directory_operations_test ndjson_
+cargo test --locked --offline -p cloud139-cli --test directory_operations_test structured_formats
+cargo test --locked --offline -p cloud139-cli --test directory_operations_test json_transfer_commands
+cargo test --locked --offline -p cloud139-cli --test directory_operations_test removed_options_fail_before_config_changes
+cargo test --locked --offline -p cloud139-cli --test log_file_test
+cargo test --locked --offline -p cloud139 --test client_progress_test
+```
+
+命令输出和传输事件的断言见 [commands_test](../../../../packages/cli/tests/commands_test.rs) 和 [structured_output](../../../../packages/cli/tests/directory_operations/structured_output.rs)。
+
+| 用例 | 命令和断言 |
+| --- | --- |
+| 13.16 | `commands_test` 核对全局 `--format` 放在子命令前后。帮助和版本保持文本，非法格式和缺参返回 2，诊断走 stderr。进入 `sync` 前置检查后的参数错误用 NDJSON 返回两个生命周期事件和 `invalid_arguments`。旧的 `sync --json` 见 13.2。 |
+| 13.17 | `ls` 核对默认输出与显式 `text` 一致。分页 JSON 为单行对象，递归 JSON 为单行数组，NDJSON 分别为目录、条目和命令生命周期事件。覆盖 UTF-8 名称、分页字段、空目录及 `-o` 文件导出。 |
+| 13.18 | `cp`、`mv`、`mkdir`、`rename`、`rm` 核对 JSON 和 NDJSON 的业务状态与关键字段。失败的 `login` 核对退出码、配置原字节和 stdout、stderr 无虚构 Token。成功的 `login` 见[真实用例 1.7](real-run.md)。 |
+| 13.19 | `upload`、`download` 核对单文件 JSON 结果、落盘内容和目录 NDJSON 逐文件事件。不同文件使用不同 `transfer_id`，同一文件的事件使用相同 ID。核对服务器确认字节、秒传计数为零、未知下载大小为 `null`。 |
+| 13.20 | `sync` 核对预览有计划且无传输和写请求，执行有传输和实际变更，校验跳过的文件没有传输事件。下载收到半包后重试保留 `transfer_id`、递增 `attempt` 并重置计数和计时。另一文件业务失败时保留已成功的变更和待清理文件，最终退出 1。 |
+| 13.21 | `ndjson_flushes_upload_progress_before_caller_timeout` 让 mock 收完分片但暂缓响应，从尚在运行的子进程读取完整事件。核对一秒刷新、无变化时无重复快照、已处理与已确认字节、平均速度。模拟调用方终止并核对 stdout 中最后一个完整事件。 |
+| 13.22 | `ndjson_reports_upload_idle_timeout_with_last_progress` 等待 CLI 自身的 30 秒分片空闲超时。核对失败的传输快照、`command_finished.error_code=timeout`、stderr 诊断和文件日志。单独运行约需 30 秒。 |
+
+通用 NDJSON 断言核对每行完整 JSON、换行终止、协议版本、命令名、生命周期事件唯一且顺序正确，以及事件退出码与进程一致。请求日志和 SDK 进度回调另有测试，见 13.15 及 `client_progress_test`。
 
 ## 命令参数和存储类型
 
@@ -32,7 +57,7 @@ cargo test --locked --offline -p cloud139 --test download_dir_paging_test --test
 用 `cargo test --locked --offline -p cloud139-cli --bin cloud139 config` 跑配置相关测试。现有 [config_startup_test](../../../../packages/cli/src/tests/config_startup_test.rs) 验证独立配置路径、续期写回原路径、超时和并发续期。[config_atomic_test](../../../../packages/cli/src/tests/config_atomic_test.rs) 验证并发保存和写入失败后的文件完整性。
 
 - **1.4 路径选择**：显式 `--config` 只使用指定路径；缺失或无效时应报错。省略时先用工作目录，缺失才查临时 HOME 的 `.config/cloud139/cloud139rc.toml`。需要核对整套顺序时，在能隔离默认配置目录的平台放置可区分的虚构配置，用本地 mock 验证。若已有测试只覆盖部分分支，据实记录。
-- **1.4 失败登录**：用临时用户目录，执行 `login --token '!invalid!'`。分别指定不存在的配置、已存在的虚构配置，退出码均为 1，前者仍不存在，后者字节不变。该用例在 Token 解析时失败，只验证解析失败的落盘行为。服务端拒绝有效格式 Token 的登录落盘，需要对应的 mock 断言。
+- **1.4 失败登录**：用临时用户目录，执行 `login --token '!invalid!'`。分别指定不存在的配置、已存在的虚构配置，退出码均为 1，前者仍不存在，后者字节不变。Token 解析失败的落盘行为用 CLI 子进程核对。有效格式 Token 被服务端拒绝时，由库的 `login_rejects_failed_root_listing` 和 CLI 的 `rejected_login_does_not_create_or_overwrite_config` 分别验证认证错误和持久化边界。完整登录链路见[真实用例](real-run.md)。
 - CLI 子进程使用独立 HOME、XDG_CONFIG_HOME 和 USERPROFILE。显式指定配置的用例沿用临时路径。平台目录无法可靠隔离时，可在库或配置层注入候选路径验证。
 
 ## 路径分页与故障
@@ -54,7 +79,7 @@ cargo test --locked --offline -p cloud139 --test download_dir_paging_test --test
 
 | 用例 | 覆盖与定位 |
 | --- | --- |
-| 13.7 | `cargo test --locked --offline -p cloud139-cli --bin cloud139 sync_args_test` 核对并发、方向和 JSON 参数。再跑 `storage_support_test` 中的 `invalid_command_arguments_are_rejected_before_token_refresh`，覆盖 `--verify` 方向、并发和非法排除规则。 |
+| 13.7 | `cargo test --locked --offline -p cloud139-cli --bin cloud139 sync_args_test` 核对并发、方向和 `--format json`。再跑 `storage_support_test` 中的 `invalid_command_arguments_are_rejected_before_token_refresh`，覆盖 `--verify` 方向、并发和非法排除规则。 |
 | 13.10 | 目录测试的 `verified_sync` 用例覆盖 302 个未变化文件在执行阶段零列表请求、缺哈希时按 ID 读取一次、拒绝哈希与文件名不符的内容寻址对象、同大小修复、空源清理拒绝、发布前校验、清理前复核保留/删除对象及远端竞态。`pc_sync`、`ordinary_sync` 用例覆盖保留恢复副本与祖先、目录替换范围、按扫描 ID 清理和先子后父。 |
 | 13.11 | 目录测试的 `sync_json` 用例核对计划和实际变更、部分失败跳过清理，以及发布成功但备份回收失败时仍报告已发布文件。`sync_retry_test` 核对暂时性列表错误可以恢复、JSON 不兼容时没有无效重试。 |
 

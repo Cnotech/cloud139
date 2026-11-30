@@ -1,4 +1,7 @@
 //! 使用本机回环接口的有状态回归测试，仅使用模拟凭据和接口。
+#[path = "directory_operations/structured_output.rs"]
+mod structured_output;
+
 use cloud139::utils::remote_path;
 use cloud139::{config::Config, error::ClientError, services};
 use serde_json::{Value, json};
@@ -11,7 +14,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Default)]
@@ -26,6 +29,7 @@ struct State {
     reuse_existing_upload_id: bool,
     mutate_source_on_list: Option<(usize, std::path::PathBuf, &'static [u8])>,
     multipart_content: Option<&'static [u8]>,
+    stall_upload_reply: bool,
     staged_id_mismatch: bool,
     omit_staged_id: bool,
     omit_upload_receipt: bool,
@@ -37,6 +41,7 @@ struct State {
     cycle: bool,
     drop_list_cursor_once: Option<String>,
     close_delimited_payload: Option<&'static [u8]>,
+    disconnect_payload_once: bool,
     file_payloads: HashMap<String, &'static [u8]>,
     uploaded_content: Option<(&'static [u8], bool)>,
     fail_download: Option<String>,
@@ -246,6 +251,16 @@ impl Server {
                                 let id = path.trim_start_matches("/part/");
                                 let content = state.multipart_content.unwrap();
                                 assert_eq!(body.as_str().unwrap().as_bytes(), content);
+                                if state.stall_upload_reply {
+                                    drop(state);
+                                    let deadline = Instant::now() + Duration::from_secs(40);
+                                    while !stopped.load(Ordering::Relaxed)
+                                        && Instant::now() < deadline
+                                    {
+                                        thread::sleep(Duration::from_millis(10));
+                                    }
+                                    continue;
+                                }
                                 for items in state.children.values_mut() {
                                     for item in items.iter_mut().filter(|item| item["fileId"] == id)
                                     {
@@ -282,8 +297,11 @@ impl Server {
                             }
                             "/payload" => {
                                 let payload = state.close_delimited_payload;
+                                let disconnect = std::mem::take(&mut state.disconnect_payload_once);
                                 drop(state);
-                                if let Some(payload) = payload {
+                                if disconnect {
+                                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nda");
+                                } else if let Some(payload) = payload {
                                     let _ = stream
                                         .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
                                     let _ = stream.write_all(payload);
@@ -3362,226 +3380,4 @@ async fn ordinary_multipart_upload_preserves_server_selected_name_and_never_tras
         rename.assert_calls(0);
         trash.assert_calls(0);
     }
-}
-
-fn ndjson_events(output: std::process::Output, command: &str, code: i32) -> Vec<Value> {
-    assert_eq!(output.status.code(), Some(code), "{:?}", output);
-    let events: Vec<Value> = std::str::from_utf8(&output.stdout)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("无效 NDJSON：{line}")))
-        .collect();
-    for event in &events {
-        assert_eq!(event["schema_version"], 1);
-        assert_eq!(event["command"], command);
-    }
-    assert_eq!(events[0]["event"], "command_started");
-    assert_eq!(events.last().unwrap()["event"], "command_finished");
-    assert_eq!(events.last().unwrap()["exit_code"], code);
-    events
-}
-
-#[test]
-fn ndjson_lists_files_and_empty_directories() {
-    let server = Server::new();
-    let temp = tempfile::tempdir().unwrap();
-    server.set(
-        "/",
-        vec![folder("empty-id", "empty"), file("data-id", "data.bin")],
-    );
-    let events = ndjson_events(
-        server
-            .cli(temp.path())
-            .args(["ls", "-R", "/", "--format", "ndjson"])
-            .output()
-            .unwrap(),
-        "ls",
-        0,
-    );
-    assert!(events.iter().any(|event| event["event"] == "list_directory"
-        && event["path"] == "/empty"
-        && event["total"] == 0));
-    assert!(
-        events
-            .iter()
-            .any(|event| event["event"] == "list_entry" && event["entry"]["name"] == "data.bin")
-    );
-}
-
-#[test]
-fn ndjson_reports_each_file_in_directory_transfers() {
-    let server = Server::new();
-    let temp = tempfile::tempdir().unwrap();
-    server.state.lock().unwrap().multipart_content = Some(b"data");
-    let source = temp.path().join("source");
-    std::fs::create_dir(&source).unwrap();
-    std::fs::write(source.join("short.txt"), b"data").unwrap();
-    let events = ndjson_events(
-        server
-            .cli(temp.path())
-            .args(["--format", "ndjson", "upload"])
-            .arg(&source)
-            .output()
-            .unwrap(),
-        "upload",
-        0,
-    );
-    let finish = events
-        .iter()
-        .find(|event| event["event"] == "transfer_finished")
-        .unwrap();
-    assert_eq!(finish["path"], "short.txt");
-    assert_eq!(finish["status"], "success");
-    assert_eq!(finish["bytes_processed"], 4);
-    assert_eq!(finish["bytes_confirmed"], 4);
-    assert_eq!(finish["total_bytes"], 4);
-    assert!(
-        events
-            .iter()
-            .any(|event| event["event"] == "transfer_progress")
-    );
-
-    server.set("/", vec![folder("folder-id", "downloads")]);
-    server.set("folder-id", vec![file("file-id", "short.txt")]);
-    let destination = temp.path().join("destination");
-    let events = ndjson_events(
-        server
-            .cli(temp.path())
-            .args(["download", "-r", "/downloads"])
-            .arg(&destination)
-            .args(["--format", "ndjson"])
-            .output()
-            .unwrap(),
-        "download",
-        0,
-    );
-    let finish = events
-        .iter()
-        .find(|event| event["event"] == "transfer_finished")
-        .unwrap();
-    assert_eq!(finish["path"], "/downloads/short.txt");
-    assert_eq!(finish["bytes_processed"], 4);
-    assert_eq!(
-        std::fs::metadata(destination.join("short.txt"))
-            .unwrap()
-            .len(),
-        4
-    );
-}
-
-#[test]
-fn ndjson_reports_sync_preview_and_command_errors() {
-    let server = Server::new();
-    let temp = tempfile::tempdir().unwrap();
-    let events = ndjson_events(
-        server
-            .sync_command(temp.path())
-            .args(["-n", "--format", "ndjson"])
-            .output()
-            .unwrap(),
-        "sync",
-        0,
-    );
-    assert!(
-        events
-            .iter()
-            .any(|event| event["event"] == "sync_plan" && event["action"] == "upload")
-    );
-    assert!(
-        events
-            .iter()
-            .any(|event| event["event"] == "result" && event["result"]["dryRun"] == true)
-    );
-    let outcome = server
-        .cli(temp.path())
-        .args(["--format", "ndjson", "rm", "/file"])
-        .output()
-        .unwrap();
-    assert!(!outcome.stderr.is_empty());
-    let events = ndjson_events(outcome, "rm", 1);
-    assert_eq!(events.last().unwrap()["error_code"], "command_failed");
-}
-
-#[test]
-fn ndjson_covers_login_and_mutations() {
-    let server = Server::new();
-    let temp = tempfile::tempdir().unwrap();
-    server.set(
-        "/",
-        vec![folder("target-id", "target"), file("source-id", "source")],
-    );
-    for (args, status) in [
-        (&["cp", "/source", "/target"][..], "accepted"),
-        (&["mv", "/source", "/target"], "accepted"),
-        (&["mkdir", "/new"], "directory_ready"),
-        (&["rename", "/source", "renamed"], "renamed"),
-        (&["rm", "/source", "--yes"], "trashed"),
-    ] {
-        let output = server
-            .cli(temp.path())
-            .args(args)
-            .args(["--format", "ndjson"])
-            .output()
-            .unwrap();
-        let events = ndjson_events(output, args[0], 0);
-        assert!(
-            events
-                .iter()
-                .any(|event| event["event"] == "result" && event["result"]["status"] == status)
-        );
-    }
-    let token = "!invalid-test-token!";
-    let output = server
-        .cli(temp.path())
-        .args(["login", "--token", token, "--format", "ndjson"])
-        .output()
-        .unwrap();
-    assert!(!String::from_utf8_lossy(&output.stdout).contains(token));
-    let events = ndjson_events(output, "login", 1);
-    assert_eq!(events.last().unwrap()["error_code"], "command_failed");
-}
-
-#[test]
-fn ndjson_does_not_report_transfers_when_verify_skips() {
-    let server = Server::new();
-    let temp = tempfile::tempdir().unwrap();
-    server.set(
-        "/",
-        vec![verified_file(
-            "existing-id",
-            "movie.bin",
-            b"new content",
-            true,
-        )],
-    );
-    let events = ndjson_events(
-        server
-            .sync_command(temp.path())
-            .args(["--verify", "--format", "ndjson"])
-            .output()
-            .unwrap(),
-        "sync",
-        0,
-    );
-    assert!(
-        events
-            .iter()
-            .any(|e| e["event"] == "result" && e["result"]["skipped"] == 1),
-        "{events:#?}"
-    );
-    assert!(
-        !server
-            .mutations()
-            .iter()
-            .any(|(endpoint, _)| endpoint == "/file/create")
-    );
-    let transfers: Vec<_> = events
-        .iter()
-        .filter(|event| {
-            event["event"]
-                .as_str()
-                .is_some_and(|name| name.starts_with("transfer_"))
-        })
-        .collect();
-    assert!(transfers.is_empty(), "{transfers:#?}");
 }

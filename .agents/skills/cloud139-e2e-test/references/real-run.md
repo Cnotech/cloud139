@@ -52,6 +52,7 @@ c139() {
 | 1.4 | 配置选择、失败登录、续期写回和并发保存在[离线用例](offline.md#配置和认证)中验证。 |
 | 1.5 | `c139 ls / -o "$LOCAL/logs/before-root.json"` 只查本轮 UUID 是否存在。名称未占用时执行 `c139 mkdir "$CLOUD"` 并轮询确认，登记归属。名称已占用时停止本轮创建。 |
 | 1.6 | `c139 ls "$CLOUD" -o "$LOCAL/logs/empty-root.json"` 返回 0，`total=0`、`items=[]`。 |
+| 1.7 | 使用两个新的临时配置路径，分别用 `--format json` 和 `--format ndjson` 登录，将 stdout、stderr 保存到独立文件。两次均为 0。JSON 为单行 `status=saved`，NDJSON 的 `result` 携带相同状态且由开始和结束事件包围。两种格式都核对 `config_path` 和实际落盘路径，并用对应配置只读列出本轮 UUID 子树。核对 stdout、stderr 和文件日志无凭据，报告只保留脱敏证据。 |
 
 ## 判断操作结果
 

@@ -230,3 +230,142 @@ fn sync_preview_displays_text_summary_in_both_modes_without_uploading() {
     root.assert_calls(2);
     create.assert_calls(0);
 }
+
+#[test]
+fn listing_formats_use_the_expected_stdout_and_keep_json_file_export() {
+    let server = MockServer::start();
+    let temp = tempfile::tempdir().unwrap();
+    let profile = write_profile(temp.path(), &server);
+    let root = mock_list(
+        &server,
+        "/",
+        json!([
+            {"fileId": "dir", "name": "empty", "type": "folder"},
+            {"fileId": "file", "name": "文件.txt", "type": "file", "size": 4}
+        ]),
+    );
+    let empty = mock_list(&server, "dir", json!([]));
+
+    let default = command(&profile, &["ls", "/", "-s", "10"]);
+    assert_success(&default);
+    let text = command(&profile, &["--format", "text", "ls", "/", "-s", "10"]);
+    assert_success(&text);
+    assert_eq!(text.stdout, default.stdout);
+    assert!(String::from_utf8_lossy(&text.stdout).contains("文件.txt"));
+
+    for (mode, export_name) in [("json", "page-json.json"), ("ndjson", "page-ndjson.json")] {
+        let output = command(
+            &profile,
+            &["ls", "/", "-s", "10", "-o", export_name, "--format", mode],
+        );
+        assert_success(&output);
+        assert!(output.stdout.ends_with(b"\n"));
+        let records: Vec<Value> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let file: Value =
+            serde_json::from_slice(&std::fs::read(temp.path().join(export_name)).unwrap()).unwrap();
+        assert_eq!(file["items"][1]["name"], "文件.txt");
+        assert_eq!(file["total"], 2);
+        assert_eq!(file["page"], 1);
+        assert_eq!(file["page_size"], 10);
+        if mode == "json" {
+            assert_eq!(records, [file]);
+        } else {
+            let names: Vec<_> = records
+                .iter()
+                .map(|event| event["event"].as_str().unwrap())
+                .collect();
+            assert_eq!(
+                names,
+                [
+                    "command_started",
+                    "list_directory",
+                    "list_entry",
+                    "list_entry",
+                    "command_finished"
+                ]
+            );
+            assert!(
+                records
+                    .iter()
+                    .all(|event| event["schema_version"] == 1 && event["command"] == "ls")
+            );
+            for field in ["path", "page", "page_size", "total"] {
+                assert_eq!(records[1][field], file[field]);
+            }
+            for (entry, item) in records[2..4].iter().zip(file["items"].as_array().unwrap()) {
+                assert_eq!(entry["directory"], "/");
+                assert_eq!(entry["entry"], *item);
+            }
+            assert_eq!(records[4]["exit_code"], 0);
+        }
+    }
+
+    let tree = command(
+        &profile,
+        &["--format", "json", "ls", "-R", "/", "-o", "tree-json.json"],
+    );
+    assert_success(&tree);
+    let stdout = String::from_utf8(tree.stdout).unwrap();
+    assert_eq!(stdout.lines().count(), 1);
+    let tree: Value = serde_json::from_str(&stdout).unwrap();
+    let export: Value =
+        serde_json::from_slice(&std::fs::read(temp.path().join("tree-json.json")).unwrap())
+            .unwrap();
+    assert_eq!(tree, export);
+    assert_eq!(tree.as_array().unwrap().len(), 2);
+    assert_eq!(tree[1]["path"], "/empty");
+    assert_eq!(tree[1]["items"], json!([]));
+    root.assert_calls(5);
+    empty.assert_calls(1);
+}
+
+#[test]
+fn global_format_preserves_parser_output_and_preflight_exit_codes() {
+    let temp = tempfile::tempdir().unwrap();
+    let missing = temp.path().join("missing.toml");
+
+    for args in [
+        &["--format", "ndjson", "--help"][..],
+        &["sync", "--format", "ndjson", "--help"],
+        &["--format", "ndjson", "--version"],
+    ] {
+        let output = command(&missing, args);
+        assert_success(&output);
+        assert!(output.stderr.is_empty());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("cloud139"));
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("command_started"));
+    }
+
+    for args in [
+        &["--format", "xml", "ls"][..],
+        &["ls", "--format", "xml"],
+        &["--format", "ndjson", "sync", "missing-dest"],
+    ] {
+        let output = command(&missing, args);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+
+    let output = command(&missing, &["--format", "ndjson", "sync", "local", "local"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!output.stderr.is_empty());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let events: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        events,
+        [
+            json!({"schema_version": 1, "command": "sync", "event": "command_started"}),
+            json!({"schema_version": 1, "command": "sync", "event": "command_finished",
+            "exit_code": 2, "error_code": "invalid_arguments"}),
+        ]
+    );
+    assert!(!missing.exists());
+}
