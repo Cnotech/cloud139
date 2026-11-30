@@ -8,14 +8,14 @@
 //!
 //! ```no_run
 //! use cloud139::config::Config;
-//! use cloud139::services::list::{ListOptions, list};
+//! use cloud139::Cloud139;
 //! use std::path::Path;
 //!
 //! #[tokio::main(flavor = "current_thread")]
 //! async fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     let config = Config::load_from_path(Path::new("cloud139.toml"))?;
-//!     let options = ListOptions { path: "/", page: 1, page_size: 20 };
-//!     let result = list(&config, options).await?;
+//!     let cloud = Cloud139::new(config)?;
+//!     let result = cloud.list("/").await?;
 //!     for item in result.items {
 //!         println!("{}", item.name);
 //!     }
@@ -25,6 +25,7 @@
 //!
 //! ## 常用接口
 //!
+//! - [`Cloud139`] 可复用配置和传输进度工厂。
 //! - [`services`] 提供按路径列出、上传、下载和管理云端文件的接口。云端路径以 `/` 分隔，根目录为 `/`。
 //! - [`services::sync`] 提供本地与云端之间的单向同步，可先查看计划再执行。
 //! - [`client::auth::refresh`] 提供显式续期接口。续期返回新配置，由调用方决定何时用
@@ -36,8 +37,11 @@
 pub mod client;
 pub mod config;
 pub mod error;
+mod instance;
 pub mod models;
 pub mod progress;
 mod protocol;
 pub mod services;
 pub mod utils;
+
+pub use instance::{Cloud139, DownloadOptions, UploadOptions};

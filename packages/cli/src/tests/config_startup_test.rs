@@ -25,9 +25,12 @@ async fn command_dispatch_uses_its_own_config_path() {
     let command = || {
         crate::cli::Cli::parse_from(["cloud139", "sync", "cloud:/", "local", "--verify"]).command
     };
+    let console =
+        crate::presentation::console::Console::new(crate::cli::OutputFormat::Text, "sync");
+    let transfers = crate::presentation::transfer::Transfers::new(console);
     let (first, second) = tokio::join!(
-        crate::commands::dispatch::execute(command(), Some(&first)),
-        crate::commands::dispatch::execute(command(), Some(&second)),
+        crate::commands::dispatch::execute(command(), Some(&first), console, &transfers),
+        crate::commands::dispatch::execute(command(), Some(&second), console, &transfers),
     );
     assert!(matches!(
         first.unwrap_err().downcast_ref::<ClientError>(),

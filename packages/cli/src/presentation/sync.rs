@@ -1,3 +1,5 @@
+use super::console::Console;
+use crate::cli::OutputFormat;
 use crate::{success, warn};
 use cloud139::models::sync_item::{SyncAction, SyncSummary};
 use cloud139::services::sync::plan::SyncOutcome;
@@ -18,12 +20,12 @@ pub(crate) fn print_outcome(
     source: &str,
     destination: &str,
     dry_run: bool,
-    json: bool,
+    console: Console,
 ) -> anyhow::Result<()> {
     match outcome {
         SyncOutcome::Summary(summary) => print_summary(&summary, dry_run),
-        SyncOutcome::Report(mut report) if json => {
-            print_json_report(source, destination, &mut report)?;
+        SyncOutcome::Report(mut report) if console.format != OutputFormat::Text => {
+            emit_report(source, destination, &mut report, console)?;
         }
         SyncOutcome::Report(report) => {
             let label = if dry_run {
@@ -45,10 +47,11 @@ pub(crate) fn print_outcome(
     Ok(())
 }
 
-fn print_json_report(
+fn emit_report(
     source: &str,
     destination: &str,
     report: &mut SyncReport,
+    console: Console,
 ) -> anyhow::Result<()> {
     #[derive(Serialize)]
     struct Output<'a> {
@@ -59,14 +62,16 @@ fn print_json_report(
     }
 
     report.sort_paths();
-    crate::print!(
-        "{}",
-        serde_json::to_string(&Output {
-            source,
-            destination,
-            report,
-        })?
-    );
+    if console.format == OutputFormat::Ndjson {
+        for action in &report.plan {
+            console.event("sync_plan", action)?;
+        }
+    }
+    console.result(Output {
+        source,
+        destination,
+        report,
+    })?;
     Ok(())
 }
 

@@ -10,7 +10,7 @@ use crate::progress::Progress;
 use crate::protocol::is_non_root_file_id;
 use crate::services::directory as dirs;
 use crate::services::upload::transfer::transfer_to_parent;
-use crate::services::upload::{checked_upload_size, finish_upload};
+use crate::services::upload::{checked_upload_size, log_uploaded};
 use crate::utils::{
     crypto::{generate_rand_str, is_sha256_hex},
     remote_path,
@@ -164,7 +164,7 @@ pub(super) async fn upload_sync_to_parent(
             file_changed,
         )
         .await?;
-        finish_upload(&installed, &pb);
+        log_uploaded(&installed);
         Ok(id.to_owned())
     }
     .await

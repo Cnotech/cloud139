@@ -2,16 +2,24 @@ use super::{cp, delete, download, list, login, mkdir, mv, rename, sync, upload};
 use crate::cli::Commands;
 use crate::config::paths::config_paths;
 use crate::config::store::refresh_saved_token;
+use crate::presentation::transfer::Transfers;
+use crate::presentation::{console::Console, progress};
+use cloud139::Cloud139;
 use cloud139::client::auth::refresh::RefreshOptions;
 use cloud139::config::Config;
 use cloud139::error::{ClientError, ConfigError};
 use std::path::{Path, PathBuf};
 
 /// 校验配置和命令参数，再续期并执行命令。
-pub(crate) async fn execute(command: Commands, config_path: Option<&Path>) -> anyhow::Result<()> {
+pub(crate) async fn execute(
+    command: Commands,
+    config_path: Option<&Path>,
+    console: Console,
+    transfers: &Transfers,
+) -> anyhow::Result<()> {
     let paths = config_paths(config_path);
     if let Commands::Login(args) = command {
-        return login::execute(args, &paths[0]).await;
+        return console.result(login::execute(args, &paths[0]).await?);
     }
 
     let loaded = Config::load_from_candidates(&paths);
@@ -19,26 +27,36 @@ pub(crate) async fn execute(command: Commands, config_path: Option<&Path>) -> an
         config.require_personal()?;
     }
 
+    let show_terminal =
+        progress::terminal_enabled(console.format) && super::supports_terminal_progress(&command);
+    let make_progress = progress::factory(console.format, transfers, show_terminal);
     // Future 在命令参数通过前置检查后才会开始续期。
-    let config = prepare_config(loaded);
-    match command {
-        Commands::Ls(args) => list::execute(args, &config.await?).await,
-        Commands::Upload(args) => upload::execute(args, &config.await?).await,
-        Commands::Download(args) => download::execute(args, &config.await?).await,
+    let cloud = async {
+        let cloud = Cloud139::new(prepare_config(loaded).await?)?;
+        Ok::<_, ClientError>(match make_progress {
+            Some(make) => cloud.with_progress(make),
+            None => cloud,
+        })
+    };
+    let result = match command {
+        Commands::Ls(args) => return list::execute(args, &cloud.await?, console).await,
+        Commands::Upload(args) => upload::execute(args, &cloud.await?).await?,
+        Commands::Download(args) => download::execute(args, &cloud.await?).await?,
         Commands::Rm(args) => {
             delete::preflight(&args)?;
-            delete::execute(args, &config.await?).await
+            delete::execute(args, &cloud.await?).await?
         }
-        Commands::Mkdir(args) => mkdir::execute(args, &config.await?).await,
-        Commands::Mv(args) => mv::execute(args, &config.await?).await,
-        Commands::Cp(args) => cp::execute(args, &config.await?).await,
-        Commands::Rename(args) => rename::execute(args, &config.await?).await,
+        Commands::Mkdir(args) => mkdir::execute(args, &cloud.await?).await?,
+        Commands::Mv(args) => mv::execute(args, &cloud.await?).await?,
+        Commands::Cp(args) => cp::execute(args, &cloud.await?).await?,
+        Commands::Rename(args) => rename::execute(args, &cloud.await?).await?,
         Commands::Sync(args) => {
-            let request = sync::preflight(&args)?;
-            sync::execute(args, request, config.await?).await
+            let request = sync::preflight(&args, console.format, show_terminal)?;
+            return sync::execute(args, request, &cloud.await?, console).await;
         }
         Commands::Login(_) => unreachable!("登录已单独处理"),
-    }
+    };
+    console.result(result)
 }
 
 async fn prepare_config(

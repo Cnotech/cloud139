@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use cloud139::services::sync::executor::MAX_JOBS;
 use std::path::PathBuf;
 
@@ -13,6 +13,10 @@ pub(crate) struct Cli {
     #[arg(short, long, default_value = "info")]
     pub(crate) verbose: String,
 
+    /// 标准输出格式
+    #[arg(long, global = true, value_enum, default_value = "text")]
+    pub(crate) format: OutputFormat,
+
     /// 指定配置文件路径 (覆盖默认查找顺序)
     #[arg(short, long, global = true, value_name = "PATH")]
     pub(crate) config: Option<PathBuf>,
@@ -20,6 +24,14 @@ pub(crate) struct Cli {
     /// 新建文件并写入调试日志
     #[arg(long, global = true, value_name = "PATH")]
     pub(crate) log_file: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum)]
+pub(crate) enum OutputFormat {
+    #[default]
+    Text,
+    Json,
+    Ndjson,
 }
 
 #[derive(Subcommand)]
@@ -44,6 +56,23 @@ pub(crate) enum Commands {
     Rename(RenameArgs),
     /// 同步本地目录和云端目录
     Sync(SyncArgs),
+}
+
+impl Commands {
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Self::Login(_) => "login",
+            Self::Ls(_) => "ls",
+            Self::Upload(_) => "upload",
+            Self::Download(_) => "download",
+            Self::Rm(_) => "rm",
+            Self::Mkdir(_) => "mkdir",
+            Self::Mv(_) => "mv",
+            Self::Cp(_) => "cp",
+            Self::Rename(_) => "rename",
+            Self::Sync(_) => "sync",
+        }
+    }
 }
 
 #[derive(Parser, Debug, Clone)]
@@ -192,9 +221,6 @@ pub(crate) struct SyncArgs {
 
     #[arg(long, help = "校验内容并修复不一致的文件")]
     pub(crate) verify: bool,
-
-    #[arg(long, help = "以 JSON 报告本次同步的文件变更")]
-    pub(crate) json: bool,
 }
 
 #[derive(Parser, Debug, Clone)]

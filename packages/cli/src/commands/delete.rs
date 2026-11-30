@@ -1,6 +1,7 @@
 use crate::cli::DeleteArgs;
+use crate::presentation::operation::OperationResult;
 use crate::{debug, info, success, warn};
-use cloud139::config::Config;
+use cloud139::Cloud139;
 use cloud139::error::ClientError;
 
 pub(super) fn preflight(args: &DeleteArgs) -> anyhow::Result<()> {
@@ -13,11 +14,11 @@ pub(super) fn preflight(args: &DeleteArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(super) async fn execute(args: DeleteArgs, config: &Config) -> anyhow::Result<()> {
+pub(super) async fn execute(args: DeleteArgs, cloud: &Cloud139) -> anyhow::Result<OperationResult> {
     debug!("准备删除云端条目 path={}", args.path);
-    cloud139::services::delete::delete(config, &args.path, args.recursive).await?;
+    cloud.remove(&args.path, args.recursive).await?;
 
     success!("文件或目录已移动到回收站");
 
-    Ok(())
+    Ok(OperationResult::Trashed { path: args.path })
 }

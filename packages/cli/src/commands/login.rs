@@ -1,9 +1,13 @@
 use crate::cli::LoginArgs;
+use crate::presentation::operation::OperationResult;
 use cloud139::config::Config;
 use std::{future::Future, path::Path};
 
-pub(super) async fn execute(args: LoginArgs, path: &Path) -> anyhow::Result<()> {
-    save_after_verification(path, cloud139::services::login::login(&args.token)).await
+pub(super) async fn execute(args: LoginArgs, path: &Path) -> anyhow::Result<OperationResult> {
+    save_after_verification(path, cloud139::services::login::login(&args.token)).await?;
+    Ok(OperationResult::Saved {
+        config_path: path.to_string_lossy().into_owned(),
+    })
 }
 
 async fn save_after_verification(

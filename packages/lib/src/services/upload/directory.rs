@@ -1,9 +1,10 @@
-use super::{check_upload_conflicts, checked_upload_size, finish_upload, upload_to_parent};
+use super::{check_upload_conflicts, checked_upload_size, log_uploaded, upload_to_parent};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
 use crate::models::sync_item::{FileEntry, SyncEntryKind};
+use crate::progress::{ProgressFactory, complete_progress};
 use crate::services::directory as dirs;
 use crate::services::local_scan::scan_items;
 use crate::services::path_filter::path_and_ancestors;
@@ -17,6 +18,7 @@ pub(super) async fn upload_personal_tree(
     remote: &str,
     contents: bool,
     force: bool,
+    progress: Option<&ProgressFactory<'_>>,
 ) -> anyhow::Result<()> {
     let remote = remote_path::normalize(remote)?;
     safe_local(local)?;
@@ -41,7 +43,7 @@ pub(super) async fn upload_personal_tree(
         }
         safe_local(&local.join(&entry.rel_path))?;
     }
-    upload_directory_entries(config, local, &root, entries, force).await
+    upload_directory_entries(config, local, &root, entries, force, progress).await
 }
 
 async fn upload_directory_entries(
@@ -50,6 +52,7 @@ async fn upload_directory_entries(
     root: &str,
     entries: Vec<FileEntry>,
     force: bool,
+    progress: Option<&ProgressFactory<'_>>,
 ) -> anyhow::Result<()> {
     if root == "/" && entries.is_empty() {
         return Ok(());
@@ -97,8 +100,13 @@ async fn upload_directory_entries(
             continue;
         }
         let path = local.join(&entry.rel_path);
+        let size = checked_upload_size(&path);
+        let pb = size
+            .as_ref()
+            .ok()
+            .and_then(|&size| progress?(&entry.rel_path, size as u64));
         let result = async {
-            let size = checked_upload_size(&path)?;
+            let size = size?;
             let names = match names_by_parent.entry(parent_id.clone()) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => {
@@ -116,9 +124,9 @@ async fn upload_directory_entries(
                 }
             };
             check_upload_conflicts(names.get(name).copied(), force)?;
-            match upload_to_parent(&listing, &path, parent_id, name, size, None).await {
+            match upload_to_parent(&listing, &path, parent_id, name, size, pb.clone()).await {
                 Ok(saved_name) => {
-                    finish_upload(&saved_name, &None);
+                    log_uploaded(&saved_name);
                     names.entry(saved_name).or_insert(false);
                     Ok(())
                 }
@@ -130,6 +138,7 @@ async fn upload_directory_entries(
             }
         }
         .await;
+        complete_progress(pb.as_ref(), result.is_ok());
         match result {
             Ok(()) => uploaded += 1,
             Err(error) => {

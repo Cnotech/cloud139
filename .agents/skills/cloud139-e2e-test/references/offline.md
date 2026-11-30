@@ -15,6 +15,10 @@ cargo test --locked --offline -p cloud139 --test api_path_paging_test --test pag
 cargo test --locked --offline -p cloud139 --test download_dir_paging_test --test personal_pc_test
 ```
 
+## 结构化输出
+
+`directory_operations_test` 中的 NDJSON 用例逐行解析 stdout 并核对版本、命令和终止事件，覆盖目录列表、目录上传与下载、同步预览、文件变更和错误。登录失败的事件也要验证凭据未进入 stdout。旧的 `--json` 作为已移除参数检查。传输快照每秒发出，结束前要补发最后一份。 校验同步跳过的文件无传输事件。SDK 的 `client_progress_test` 核对单文件失败与同步成功均只调用一次对应的结束回调。
+
 ## 命令参数和存储类型
 
 | 用例 | 覆盖与定位 |

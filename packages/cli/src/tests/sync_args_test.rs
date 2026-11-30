@@ -141,7 +141,6 @@ fn test_sync_args_can_be_constructed_for_command_layer() {
         exclude: vec!["target/**".to_string()],
         jobs: 4,
         verify: false,
-        json: false,
     };
 
     assert!(args.recursive);
@@ -151,13 +150,36 @@ fn test_sync_args_can_be_constructed_for_command_layer() {
 
 #[test]
 fn test_json_is_available_with_or_without_verify() {
-    let verified =
-        SyncArgs::try_parse_from(["sync", ".", "cloud:/backup", "--verify", "--json"]).unwrap();
-    assert_eq!(verified.jobs, 1);
-    assert!(verified.verify && verified.json);
-    let ordinary = SyncArgs::try_parse_from(["sync", "cloud:/backup", ".", "--json"]).unwrap();
-    assert_eq!(ordinary.jobs, 4);
-    assert!(!ordinary.verify && ordinary.json);
+    use crate::cli::{Cli, Commands, OutputFormat};
+    for (args, verify, jobs) in [
+        (
+            vec![
+                "cloud139",
+                "--format",
+                "json",
+                "sync",
+                ".",
+                "cloud:/backup",
+                "--verify",
+            ],
+            true,
+            1,
+        ),
+        (
+            vec!["cloud139", "sync", "cloud:/backup", ".", "--format", "json"],
+            false,
+            4,
+        ),
+    ] {
+        let cli = Cli::try_parse_from(args).unwrap();
+        assert_eq!(cli.format, OutputFormat::Json);
+        let Commands::Sync(args) = cli.command else {
+            panic!("预期 sync 命令")
+        };
+        assert_eq!(args.jobs, jobs);
+        assert_eq!(args.verify, verify);
+    }
+    assert!(Cli::try_parse_from(["cloud139", "sync", ".", "cloud:/", "--json"]).is_err());
 }
 
 #[test]

@@ -13,8 +13,26 @@
 
 - 自有消息用简体中文说明动作或结果。调试字段用稳定的英文 `key=value`，例如 `status=403`。日志宏自带级别前缀。
 - 各级日志都应排除凭据和带签名的 URL。记录请求或响应时按需提取安全字段，例如 HTTP 方法和状态码。
-- CLI 默认将错误写入 stderr，其余日志写入 stdout。`sync --json` 将日志写入 stderr，stdout 专用于 JSON，进度条关闭。命令结果由 `presentation/` 渲染，写入 stdout 时使用 CLI 的 `print!`。颜色由 `anstream` 根据输出流处理，可用 `NO_COLOR` 关闭。
+- CLI 默认将错误写入 stderr，其余日志写入 stdout。`--format json` 和 `--format ndjson` 将日志写入 stderr，stdout 用于结构化输出，终端进度条关闭。命令结果由 `presentation/` 渲染，写入 stdout 时使用 CLI 的 `print!`。颜色由 `anstream` 根据输出流处理，可用 `NO_COLOR` 关闭。
 - 库通过 [`TransferProgress`](../packages/lib/src/progress.rs)报告传输进度。进度按字节更新，重试从头开始时重置，传输结束时收尾。CLI 的进度条实现见 [`presentation/progress.rs`](../packages/cli/src/presentation/progress.rs)。
+
+## 标准输出格式
+
+- `text` 为默认值，提供终端文本和交互式进度。
+- `json` 在命令执行结束时输出一行 JSON 结果。`sync` 使用同步报告，`ls` 使用列表导出结构，其他业务命令提供操作状态。
+- `ndjson` 每行输出一个 UTF-8 JSON 事件。公共字段为 `schema_version`（当前为 `1`）、`command` 和 `event`。事件写出时立即刷新 stdout。解析参数、帮助和版本提示由 CLI 参数解析器输出。
+
+| 事件 | 内容 |
+| --- | --- |
+| `command_started`、`command_finished` | 命令开始与结束，结束时包括 `exit_code`，失败时额外提供 `error_code` |
+| `result` | `result` 字段中的业务结果。云端接受复制或移动任务时返回 `status: accepted` |
+| `list_directory`、`list_entry` | 目录元数据和目录中的条目 |
+| `sync_plan` | 预览中的文件变更，包括路径和操作 |
+| `transfer_started`、`transfer_restarted`、`transfer_progress`、`transfer_finished` | 每个文件的传输进度与结束状态 |
+
+传输事件使用 `transfer_id` 区分文件，使用从 `1` 开始的 `attempt` 区分重试。 校验同步跳过哈希相同的文件时，只计入同步结果的 `skipped`。数据变化时，每秒输出一次快照。开始、重试和结束事件即时写出，重试和结束前会先写出尚未输出的进度。调用方遇到外部终止时可保留最后一个完整事件。
+
+`bytes_processed` 是本次尝试交给上传 HTTP 请求体或已写入本地临时下载文件的字节数。`bytes_confirmed` 统计云端已确认的上传分片字节数。上传成功事件还要求云端完成文件提交。秒传的处理字节数为零。`total_bytes` 未知时为 `null`。`elapsed_ms` 从本次尝试的数据传输阶段开始计时（上传哈希在此前计算），`average_bytes_per_sec` 为已处理字节数除以这段时间，数据传输阶段开始前为 `null`。
 
 ## 日志文件
 

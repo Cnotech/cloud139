@@ -1,9 +1,9 @@
 use crate::cli::ListArgs;
 use crate::debug;
-use crate::presentation::list::{list_json, render_list};
-use cloud139::config::Config;
+use crate::presentation::console::Console;
+use crate::presentation::list::{present_directory, present_tree};
+use cloud139::Cloud139;
 use cloud139::services::list::ListOptions;
-use std::fs;
 
 impl<'a> From<&'a ListArgs> for ListOptions<'a> {
     fn from(args: &'a ListArgs) -> Self {
@@ -15,31 +15,20 @@ impl<'a> From<&'a ListArgs> for ListOptions<'a> {
     }
 }
 
-pub(super) async fn execute(args: ListArgs, config: &Config) -> anyhow::Result<()> {
+pub(super) async fn execute(
+    args: ListArgs,
+    cloud: &Cloud139,
+    console: Console,
+) -> anyhow::Result<()> {
     debug!(
         "准备列出云端目录 path={} page={} page_size={}",
         args.path, args.page, args.page_size
     );
+    let output = args.output.as_deref();
     if args.recursive {
-        let results = cloud139::services::list::list_recursive(config, &args.path).await?;
-        for result in &results {
-            render_list(result);
-        }
-        if let Some(output) = &args.output {
-            let values: Vec<_> = results
-                .iter()
-                .map(|result| list_json(result, None))
-                .collect();
-            fs::write(output, serde_json::to_string_pretty(&values)?)?;
-        }
-        return Ok(());
+        let results = cloud.list_recursive(&args.path).await?;
+        return present_tree(&results, output, console);
     }
-    let result = cloud139::services::list::list(config, &args).await?;
-    render_list(&result);
-
-    if let Some(output) = &args.output {
-        let value = list_json(&result, Some((args.page, args.page_size)));
-        fs::write(output, serde_json::to_string_pretty(&value)?)?;
-    }
-    Ok(())
+    let result = cloud.list_with_options(&args).await?;
+    present_directory(&result, (args.page, args.page_size), output, console)
 }

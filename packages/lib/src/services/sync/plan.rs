@@ -8,7 +8,7 @@ use crate::config::{Config, personal::PersonalConfig};
 use crate::models::sync_item::{
     FileEntry, SyncAction, SyncDirection, SyncEndpoint, SyncEntryKind, SyncSummary,
 };
-use crate::progress::ProgressFactory;
+use crate::progress::{ProgressFactory, SharedProgressFactory};
 use crate::services::local_scan::{LocalSyncScan, scan_local_snapshot, scan_local_target};
 use crate::services::path_filter::compile_exclude_patterns;
 use crate::utils::remote_path;
@@ -37,6 +37,7 @@ pub struct SyncPlan {
     local: Option<LocalSyncScan>,
     execution: SyncExecuteOptions,
     mode: SyncMode,
+    progress: Option<SharedProgressFactory>,
 }
 
 enum SyncMode {
@@ -168,6 +169,7 @@ impl SyncRequest {
             local,
             execution: self.execution,
             mode,
+            progress: None,
         })
     }
 }
@@ -178,12 +180,19 @@ impl SyncPlan {
         &self.actions
     }
 
-    /// 按请求的执行选项运行计划并返回结果。
-    pub async fn execute(self) -> Result<SyncOutcome> {
-        self.execute_with_progress(None).await
+    /// 按请求的执行选项运行计划，并使用计划绑定的进度工厂。
+    pub async fn execute(mut self) -> Result<SyncOutcome> {
+        let progress = self.progress.take();
+        let progress = progress.as_deref().map(|make| make as &ProgressFactory<'_>);
+        self.execute_with_progress(progress).await
     }
 
-    /// 运行计划，可按条目相对路径和大小创建进度实例。
+    pub(crate) fn with_progress(mut self, progress: Option<SharedProgressFactory>) -> Self {
+        self.progress = progress;
+        self
+    }
+
+    /// 运行计划，使用本次显式传入的进度工厂。
     pub async fn execute_with_progress(
         self,
         progress: Option<&ProgressFactory<'_>>,

@@ -30,6 +30,9 @@ pub(in crate::services) async fn transfer_to_parent(
         return Err(ClientError::InvalidFilePath);
     }
     let file_size = checked_upload_size(local_path)?;
+    if let Some(pb) = &pb {
+        pb.set_length(file_size as u64);
+    }
     let layout = UploadLayout::new(file_size, personal.upload_part_size(file_size))?;
     crate::debug!("开始计算文件 SHA-256");
     let path = local_path.to_owned();
@@ -54,6 +57,9 @@ pub(in crate::services) async fn transfer_to_parent(
     };
     if let Some(pending) = response.pending {
         crate::debug!("开始上传分片");
+        if let Some(pb) = &pb {
+            pb.start();
+        }
         upload_parts(UploadPartsParams {
             personal,
             local_path,
@@ -129,6 +135,9 @@ async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), ClientError> 
                 params.pb.clone(),
             )
             .await?;
+            if let Some(pb) = &params.pb {
+                pb.confirm(read_size as u64);
+            }
         }
     }
 

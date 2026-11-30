@@ -1,11 +1,11 @@
-use super::executor::{SyncExecuteOptions, make_action_progress};
+use super::executor::SyncExecuteOptions;
 use super::publish::{SyncUploadPlan, upload_sync_to_parent};
 use super::remote::{SyncCloud, remote_sha256};
 use super::report::SyncReport;
 use super::scan::{CloudSyncFile, CloudSyncScan};
 use crate::config::{Config, personal::PersonalConfig};
 use crate::models::sync_item::{ChangeKind, SyncAction, SyncTarget};
-use crate::progress::{Progress, ProgressFactory};
+use crate::progress::{ProgressFactory, complete_progress};
 use crate::services::upload::checked_upload_size;
 use crate::utils::crypto::{calc_file_sha256, is_sha256_hex};
 use crate::utils::remote_path::cloud_child_path;
@@ -43,15 +43,11 @@ pub(super) async fn execute_verified_sync(
                 report.record_file_action(action, Some(cloud));
             }
             SyncAction::Upload { rel_path, .. } => {
-                let bar = make_action_progress(progress, action);
                 let mut hash_missing = false;
                 let mut file_changed = false;
                 let result = sync
-                    .upload_or_verify(action, bar.clone(), &mut hash_missing, &mut file_changed)
+                    .upload_or_verify(action, progress, &mut hash_missing, &mut file_changed)
                     .await;
-                if let Some(bar) = bar {
-                    bar.finish();
-                }
                 report.hash_missing += usize::from(hash_missing);
                 if file_changed {
                     report.record_file_action(action, Some(cloud));
@@ -115,7 +111,7 @@ impl VerifiedSync<'_> {
     async fn upload_or_verify(
         &self,
         action: &SyncAction,
-        pb: Option<Progress>,
+        progress: Option<&ProgressFactory<'_>>,
         hash_missing: &mut bool,
         file_changed: &mut bool,
     ) -> Result<String> {
@@ -164,7 +160,8 @@ impl VerifiedSync<'_> {
             Some(id) => id.to_owned(),
             None => self.remote.ensure_directory(&remote_parent).await?,
         };
-        upload_sync_to_parent(
+        let pb = progress.and_then(|make| make(rel_path, size));
+        let result = upload_sync_to_parent(
             self.config,
             local_abs,
             SyncUploadPlan {
@@ -178,9 +175,11 @@ impl VerifiedSync<'_> {
                 hash_missing: Some(hash_missing),
                 file_changed,
             },
-            pb,
+            pb.clone(),
         )
-        .await
+        .await;
+        complete_progress(pb.as_ref(), result.is_ok());
+        result
     }
 
     async fn delete_verified_extras<'a>(

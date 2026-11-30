@@ -5,7 +5,7 @@ use crate::client::api::personal::transfer::DownloadLink;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
-use crate::progress::Progress;
+use crate::progress::{Progress, ProgressFactory, complete_progress};
 use crate::utils::path::{check_destination_collisions, local_parent_directory, safe_local};
 use crate::utils::remote_path;
 use anyhow::Result;
@@ -115,6 +115,7 @@ async fn write_download(
     // 重试会复用同一个进度条（clone 共享状态）；每次下载都从头写文件，进度也要归零。
     if let Some(pb) = &pb {
         pb.reset();
+        pb.start();
     }
 
     let mut response = link.open().await?;
@@ -163,10 +164,6 @@ async fn write_download(
         file.as_file().set_permissions(metadata.permissions())?;
     }
     file.persist(local_path).map_err(|error| error.error)?;
-
-    if let Some(pb) = pb {
-        pb.finish();
-    }
 
     Ok(())
 }
@@ -223,12 +220,30 @@ pub async fn download_path(
     local: &Option<String>,
     recursive: bool,
 ) -> Result<()> {
+    download_path_with_progress(config, remote, local, recursive, None).await
+}
+
+/// 自动解析本地保存路径，可为每个下载文件报告进度。
+pub async fn download_path_with_progress(
+    config: &Config,
+    remote: &str,
+    local: &Option<String>,
+    recursive: bool,
+    progress: Option<&ProgressFactory<'_>>,
+) -> Result<()> {
     let config = PersonalConfig::new(config)?;
     let remote = remote_path::normalize(remote)?;
     let local = resolve_local_path(&remote, local);
     crate::debug!("准备下载文件 remote={} local={}", remote, local);
     crate::step!("开始下载到: {:?}", local);
-    download_normalized(config, remote, &local, None, recursive).await
+    download_normalized(
+        config,
+        remote,
+        &local,
+        recursive,
+        DownloadProgress::PerFile(progress),
+    )
+    .await
 }
 
 /// 下载云端文件或目录到本地。
@@ -244,7 +259,16 @@ pub async fn download(
     pb: Option<Progress>,
     recursive: bool,
 ) -> Result<()> {
-    download_remote_path(PersonalConfig::new(config)?, remote, local, pb, recursive).await
+    let config = PersonalConfig::new(config)?;
+    let remote = remote_path::normalize(remote)?;
+    download_normalized(
+        config,
+        remote,
+        local,
+        recursive,
+        DownloadProgress::Single(pb),
+    )
+    .await
 }
 
 pub(super) async fn download_remote_path(
@@ -255,15 +279,28 @@ pub(super) async fn download_remote_path(
     recursive: bool,
 ) -> Result<()> {
     let remote = remote_path::normalize(remote)?;
-    download_normalized(config, remote, local, pb, recursive).await
+    download_normalized(
+        config,
+        remote,
+        local,
+        recursive,
+        DownloadProgress::CallerManaged(pb),
+    )
+    .await
+}
+
+enum DownloadProgress<'a> {
+    Single(Option<Progress>),
+    CallerManaged(Option<Progress>),
+    PerFile(Option<&'a ProgressFactory<'a>>),
 }
 
 async fn download_normalized(
     config: PersonalConfig<&Config>,
     remote: String,
     local: &str,
-    pb: Option<Progress>,
     recursive: bool,
+    progress: DownloadProgress<'_>,
 ) -> Result<()> {
     use super::directory as dirs;
     safe_local(Path::new(local))?;
@@ -274,7 +311,20 @@ async fn download_normalized(
     let personal = PersonalClient::connect(config, &client, ListingRetry::None).await?;
     let (entry, size) = dirs::resolve_entry(&personal, &remote).await?;
     if !entry.folder {
-        return Ok(download_personal(&personal, &remote, &entry.id, local, pb, size).await?);
+        let (pb, owns_progress) = match progress {
+            DownloadProgress::Single(pb) => (pb, true),
+            DownloadProgress::CallerManaged(pb) => (pb, false),
+            DownloadProgress::PerFile(make) => (
+                make.and_then(|make| make(&remote, progress_size(size))),
+                true,
+            ),
+        };
+        let result =
+            download_personal(&personal, &remote, &entry.id, local, pb.clone(), size).await;
+        if owns_progress {
+            complete_progress(pb.as_ref(), result.is_ok());
+        }
+        return Ok(result?);
     }
     if !recursive {
         return Err(ClientError::UnsupportedDownloadDirectory.into());
@@ -319,14 +369,24 @@ async fn download_normalized(
         if entry.folder {
             std::fs::create_dir_all(&dest)?;
         } else {
-            download_to_path(&personal, &id, &dest, None, entry.size)
-                .await
-                .map_err(|e| {
-                    anyhow::anyhow!("下载 {} 失败；此前条目可能已完成: {}", entry.path, e)
-                })?;
+            let pb = match progress {
+                DownloadProgress::PerFile(Some(make)) => {
+                    make(&entry.path, progress_size(entry.size))
+                }
+                _ => None,
+            };
+            let result = download_to_path(&personal, &id, &dest, pb.clone(), entry.size).await;
+            complete_progress(pb.as_ref(), result.is_ok());
+            result.map_err(|e| {
+                anyhow::anyhow!("下载 {} 失败；此前条目可能已完成: {}", entry.path, e)
+            })?;
         }
     }
     Ok(())
+}
+
+fn progress_size(size: Option<i64>) -> u64 {
+    size.and_then(|size| u64::try_from(size).ok()).unwrap_or(0)
 }
 
 #[cfg(test)]

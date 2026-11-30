@@ -4,7 +4,7 @@ use super::report::{SyncReport, format_action_line};
 use super::scan::CloudSyncScan;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::models::sync_item::{SyncAction, SyncSummary, SyncTarget};
-use crate::progress::{Progress, ProgressFactory};
+use crate::progress::{Progress, ProgressFactory, complete_progress};
 use crate::services::local_scan::LocalSyncScan;
 use crate::utils::path::safe_local;
 use anyhow::{Context, Result, ensure};
@@ -82,9 +82,7 @@ pub(super) async fn execute_scanned_sync(
                 &mut file_changed,
             )
             .await;
-            if let Some(bar) = bar {
-                bar.finish();
-            }
+            complete_progress(bar.as_ref(), outcome.is_ok());
             (action, file_changed, outcome)
         }
     };
@@ -243,13 +241,13 @@ fn merge_summary(total: &mut SyncSummary, next: SyncSummary) {
     total.bytes += next.bytes;
 }
 
-pub(super) fn make_action_progress(
+fn make_action_progress(
     progress: Option<&ProgressFactory<'_>>,
     action: &SyncAction,
 ) -> Option<Progress> {
     let length = match action {
         SyncAction::Upload { size, .. } | SyncAction::Download { size, .. } => *size,
-        _ => 0,
+        _ => return None,
     };
     progress?(action_rel_path(action), length)
 }

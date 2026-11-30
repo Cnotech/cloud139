@@ -8,13 +8,37 @@ pub trait TransferProgress: Send + Sync {
     fn reset(&self);
     /// 设置预期传输的总字节数。
     fn set_length(&self, bytes: u64);
+    /// 开始传输本次尝试的数据。
+    fn start(&self) {}
+
     /// 累加本次传输的字节数。
     fn inc(&self, bytes: u64);
-    /// 结束当前进度显示。
+    /// 累加已由上传服务端确认的字节数。
+    fn confirm(&self, _bytes: u64) {}
+
+    /// 文件操作成功，结束当前进度显示。
     fn finish(&self);
+
+    /// 传输失败。默认沿用结束显示的行为，需要区分结果时可覆盖。
+    fn fail(&self) {
+        self.finish();
+    }
 }
 
 /// 可在传输任务之间共享的进度实例。
 pub type Progress = Arc<dyn TransferProgress>;
 /// 根据条目的相对路径和传输大小（字节）创建可选进度实例的回调。
 pub type ProgressFactory<'a> = dyn Fn(&str, u64) -> Option<Progress> + Sync + 'a;
+
+pub(crate) type SharedProgressFactory = Arc<dyn Fn(&str, u64) -> Option<Progress> + Send + Sync>;
+
+// 创建进度对象的操作层负责通知最终结果。
+pub(crate) fn complete_progress(progress: Option<&Progress>, succeeded: bool) {
+    if let Some(progress) = progress {
+        if succeeded {
+            progress.finish();
+        } else {
+            progress.fail();
+        }
+    }
+}

@@ -143,18 +143,27 @@ cloud139 sync cloud:/remote/path ./local/path -r
 
 | 参数 | 简写 | 默认值 | 说明 |
 |------|------|--------|------|
+| --format | - | text | 标准输出格式，可选 text、json、ndjson，可放在子命令前后 |
 | --verbose | -v | info | 在子命令前使用 `-v debug` 开启调试日志 |
 | --config | -c | - | 仅使用指定的配置文件。`login` 将配置写入该路径 |
 | --log-file | - | - | 新建文件并写入调试日志，可放在子命令前后 |
 
-`--log-file` 需要指定一个尚不存在的文件，父目录须已存在。日志路径应与配置、命令输出及本地传输目录分开。文件记录调试日志，终端仍由 `-v` 控制。`sync --json` 继续在 stdout 只输出一行 JSON。
+`--log-file` 需要指定一个尚不存在的文件，父目录须已存在。日志路径应与配置、命令输出及本地传输目录分开。文件记录调试日志，终端仍由 `-v` 控制。`sync --format json` 继续在 stdout 只输出一行 JSON。
 
 ```bash
 # 记录同步扫描与执行阶段的 API 请求
-cloud139 sync ./source cloud:/backup --verify --json --log-file /tmp/cloud139-verify.log
+cloud139 sync ./source cloud:/backup --verify --format json --log-file /tmp/cloud139-verify.log
 ```
 
-日志字段与计数方式见 [日志与输出](docs/logging.md)。
+`--format json` 输出一份命令结果。`--format ndjson` 按行输出命令事件，适合读取传输中的字节数和平均速度。两种格式的诊断日志均写到标准错误。
+
+```bash
+cloud139 ls /backup --format json
+cloud139 upload ./app.7z /backup --format ndjson
+cloud139 sync ./source cloud:/backup -n --format ndjson
+```
+
+事件结构和日志字段见 [日志与输出](docs/logging.md)。
 
 ## 命令参考
 
@@ -431,7 +440,6 @@ cloud139 sync <源路径> <目标路径> [选项]
 | --exclude | - | 否 | 排除匹配的路径（glob 模式），可多次指定 |
 | --jobs | -j | 否 | 同时传输的文件数，范围 1 到 32。默认 4，校验模式固定为 1 |
 | --verify | - | 否 | 仅支持本地到云端，使用 SHA-256 校验内容并修复不一致的文件 |
-| --json | - | 否 | 向标准输出写一行 JSON 报告，日志写到标准错误 |
 
 **示例：**
 
@@ -443,7 +451,7 @@ cloud139 sync ./backup cloud:/backup -r
 cloud139 sync cloud:/photos ./photos -r -n
 
 # 校验备份内容，更新成功后清理多余文件并保存报告
-cloud139 sync ./backup cloud:/backup -r --verify --delete --json > sync-report.json
+cloud139 sync ./backup cloud:/backup -r --verify --delete --format json > sync-report.json
 ```
 
 替换与清理规则、退出码和 JSON 报告字段见 [同步与清理](docs/directory-operations.md#同步与清理)。
@@ -494,22 +502,20 @@ tokio = { version = "1", features = ["macros", "rt"] }
 
 ```rust,no_run
 use cloud139::config::Config;
-use cloud139::services::list::{ListOptions, list};
+use cloud139::Cloud139;
 use std::path::Path;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::load_from_path(Path::new("cloud139rc.toml"))?;
-    let options = ListOptions {
-        path: "/",
-        page: 1,
-        page_size: 100,
-    };
-    for item in list(&config, options).await?.items {
+    let cloud = Cloud139::new(config)?;
+    for item in cloud.list("/").await?.items {
         println!("{}", item.name);
     }
     Ok(())
 }
 ```
+
+使用 `Cloud139::new(config)?.with_progress(make_progress)` 可以在客户端上配置一次进度工厂，之后直接调用 `upload`、`download` 或 `sync`。工厂接收文件路径和大小，返回可选的 `Arc<dyn TransferProgress>`。每个文件会创建自己的进度对象。`plan_sync` 返回可预览的计划，计划执行时也会使用同一工厂。
 
 `services::login::login` 也可直接用 Token 获取配置。登录和续期接口返回 `Config`，由调用方通过 `Config::save_to` 保存到指定路径。库通过 `log` 发出日志，多个进程读改写同一份配置文件时由调用方协调。

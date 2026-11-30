@@ -465,7 +465,7 @@ fn verified_sync_streams_missing_hashes_and_repairs_equal_size_content_before_de
     let report = sync_report(
         server
             .sync_command(root.path())
-            .args(["-r", "--verify", "--json", "--delete"])
+            .args(["-r", "--verify", "--format", "json", "--delete"])
             .output()
             .unwrap(),
         0,
@@ -539,7 +539,7 @@ fn verified_sync_reports_known_and_streamed_content_matches_without_writes() {
             .insert("old".into(), b"new content");
         let output = server
             .sync_command(root.path())
-            .args(["--verify", "--json"])
+            .args(["--verify", "--format", "json"])
             .output()
             .unwrap();
         let report = sync_report(output, 0);
@@ -587,7 +587,7 @@ fn verified_sync_does_not_trust_hash_shaped_filenames_or_delete_on_inconclusive_
     std::fs::rename(source.join("movie.bin"), source.join(&actual_name)).unwrap();
     let report = sync_report(
         command
-            .args(["--verify", "--json", "--delete"])
+            .args(["--verify", "--format", "json", "--delete"])
             .output()
             .unwrap(),
         1,
@@ -625,7 +625,7 @@ fn verified_sync_preserves_existing_target_and_extras_when_staged_hash_differs()
     let report = sync_report(
         server
             .sync_command(root.path())
-            .args(["--verify", "--json", "--delete"])
+            .args(["--verify", "--format", "json", "--delete"])
             .output()
             .unwrap(),
         1,
@@ -676,7 +676,7 @@ fn verified_sync_rechecks_frozen_delete_ids_before_any_extra_file_is_removed() {
     let report = sync_report(
         server
             .sync_command(root.path())
-            .args(["--verify", "--json", "--delete"])
+            .args(["--verify", "--format", "json", "--delete"])
             .output()
             .unwrap(),
         1,
@@ -747,7 +747,7 @@ fn verified_sync_stops_pruning_if_a_later_extra_changes_after_preflight() {
     let report = sync_report(
         server
             .sync_command(root.path())
-            .args(["--verify", "--json", "--delete"])
+            .args(["--verify", "--format", "json", "--delete"])
             .output()
             .unwrap(),
         1,
@@ -784,7 +784,7 @@ fn verified_sync_dry_run_has_no_content_reads_and_refuses_to_prune_an_empty_scop
     let report = sync_report(
         server
             .sync_command(root.path())
-            .args(["--verify", "--json", "--delete", "-n"])
+            .args(["--verify", "--format", "json", "--delete", "-n"])
             .output()
             .unwrap(),
         0,
@@ -814,7 +814,14 @@ fn verified_sync_dry_run_has_no_content_reads_and_refuses_to_prune_an_empty_scop
     server.state.lock().unwrap().requests.clear();
     let output = server
         .sync_command(root.path())
-        .args(["--verify", "--json", "--delete", "--exclude", "movie.bin"])
+        .args([
+            "--verify",
+            "--format",
+            "json",
+            "--delete",
+            "--exclude",
+            "movie.bin",
+        ])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
@@ -844,7 +851,7 @@ fn verified_sync_rejects_corrupt_content_addressed_local_file_and_keeps_remote()
     let source = root.path().join("source");
     std::fs::remove_file(source.join("movie.bin")).unwrap();
     std::fs::write(source.join(&name), b"broken").unwrap();
-    command.args(["--verify", "--json", "--delete"]);
+    command.args(["--verify", "--format", "json", "--delete"]);
     let report = sync_report(command.output().unwrap(), 1);
     assert_eq!(report["uploaded"], 0);
     assert_eq!(report["deleted"], 0);
@@ -884,7 +891,7 @@ fn verified_sync_rejects_matching_content_that_disagrees_with_its_name() {
             .cli(root.path())
             .arg("sync")
             .arg(&source)
-            .args(["cloud:/", "--verify", "--json"])
+            .args(["cloud:/", "--verify", "--format", "json"])
             .output()
             .unwrap(),
         1,
@@ -953,7 +960,7 @@ fn verified_sync_never_trashes_a_reused_receipt_id() {
         std::fs::write(source.join(&name), content).unwrap();
         let report = sync_report(
             command
-                .args(["--verify", "--json", "--delete"])
+                .args(["--verify", "--format", "json", "--delete"])
                 .output()
                 .unwrap(),
             1,
@@ -1015,7 +1022,7 @@ fn rejects_content_addressed_source_changed_during_upload(existing: bool) {
     }
     let report = sync_report(
         command
-            .args(["--verify", "--json", "--delete"])
+            .args(["--verify", "--format", "json", "--delete"])
             .output()
             .unwrap(),
         1,
@@ -1114,7 +1121,13 @@ fn verified_sync_publishes_lowercase_uppercase_and_ordinary_names() {
             let source = root.path().join("source");
             std::fs::remove_file(source.join("movie.bin")).unwrap();
             std::fs::write(source.join(&name), b"good").unwrap();
-            let report = sync_report(command.args(["--verify", "--json"]).output().unwrap(), 0);
+            let report = sync_report(
+                command
+                    .args(["--verify", "--format", "json"])
+                    .output()
+                    .unwrap(),
+                0,
+            );
             assert_eq!(report["uploaded"], 1);
             assert_eq!(report["failures"], json!([]));
             let state = server.state.lock().unwrap();
@@ -1221,7 +1234,15 @@ fn sync_json_reports_planned_and_completed_downloads_and_deletions() {
     ]);
     for dry_run in [true, false] {
         let mut command = server.cli(root.path());
-        command.args(["sync", "cloud:/", "destination", "-r", "--delete", "--json"]);
+        command.args([
+            "sync",
+            "cloud:/",
+            "destination",
+            "-r",
+            "--delete",
+            "--format",
+            "json",
+        ]);
         if dry_run {
             command.arg("-n");
         }
@@ -1264,7 +1285,14 @@ fn sync_json_reports_successful_downloads_when_a_peer_fails_and_pruning_is_block
     let report = sync_report(
         server
             .cli(root.path())
-            .args(["sync", "cloud:/", "destination", "--delete", "--json"])
+            .args([
+                "sync",
+                "cloud:/",
+                "destination",
+                "--delete",
+                "--format",
+                "json",
+            ])
             .output()
             .unwrap(),
         1,
@@ -1369,6 +1397,7 @@ storage_type = "personal_new"
             &["login", "--token", "invalid", "--root-folder-id", "test"],
             "--root-folder-id",
         ),
+        (&["sync", ".", "cloud:/", "--json"], "--json"),
         (&["mkdir", "--force", "/folder"], "--force"),
         (&["mkdir", "-f", "/folder"], "-f"),
         (&["rm", "--yes", "--permanent", "/file"], "--permanent"),
@@ -1704,7 +1733,7 @@ async fn pc_sync_preserves_old_directory_on_rejection_and_replaces_after_upload(
             state.staged_visibility_delay = if !dry_run && !fail_upload { 2 } else { 0 };
         }
         let mut command = server.sync_command(tmp.path());
-        command.args(["-r", "--delete", "--json"]);
+        command.args(["-r", "--delete", "--format", "json"]);
         if dry_run {
             command.arg("-n");
         }
@@ -1773,7 +1802,7 @@ fn sync_json_reports_a_published_file_even_if_backup_cleanup_fails() {
             state.uploaded_content = Some((b"new content", true));
         }
         let mut command = server.sync_command(root.path());
-        command.arg("--json");
+        command.args(["--format", "json"]);
         if verify {
             command.arg("--verify");
         }
@@ -2731,7 +2760,14 @@ fn verified_sync_unchanged_files_only_list_during_the_scan() {
             .cli(root.path())
             .arg("sync")
             .arg(&source)
-            .args(["cloud:/backup", "-r", "--verify", "--json", "--delete"])
+            .args([
+                "cloud:/backup",
+                "-r",
+                "--verify",
+                "--format",
+                "json",
+                "--delete",
+            ])
             .output()
             .unwrap(),
         0,
@@ -2785,7 +2821,13 @@ fn verified_sync_fails_when_an_ancestor_is_renamed_after_scan() {
         .cli(root.path())
         .arg("sync")
         .arg(&source)
-        .args(["cloud:/backup/archive/repo", "-r", "--verify", "--json"])
+        .args([
+            "cloud:/backup/archive/repo",
+            "-r",
+            "--verify",
+            "--format",
+            "json",
+        ])
         .output()
         .unwrap();
     let report = sync_report(output, 1);
@@ -2823,7 +2865,13 @@ fn verified_sync_upload_confirms_parent_without_resolving_from_root() {
             .cli(root.path())
             .arg("sync")
             .arg(&source)
-            .args(["cloud:/backup/archive/repo", "-r", "--verify", "--json"])
+            .args([
+                "cloud:/backup/archive/repo",
+                "-r",
+                "--verify",
+                "--format",
+                "json",
+            ])
             .output()
             .unwrap(),
         0,
@@ -2900,7 +2948,8 @@ fn verified_sync_delete_preflight_only_lists_directories_being_pruned() {
                 "cloud:/backup/archive/repo",
                 "-r",
                 "--verify",
-                "--json",
+                "--format",
+                "json",
                 "--delete",
             ])
             .output()
@@ -2964,7 +3013,8 @@ fn verified_sync_stops_deleting_when_parent_is_renamed_after_preflight() {
             "cloud:/backup/archive/repo",
             "-r",
             "--verify",
-            "--json",
+            "--format",
+            "json",
             "--delete",
         ])
         .output()
@@ -3008,7 +3058,13 @@ fn verified_sync_stops_uploading_when_parent_is_renamed_between_uploads() {
         .cli(root.path())
         .arg("sync")
         .arg(&source)
-        .args(["cloud:/backup/archive/repo", "-r", "--verify", "--json"])
+        .args([
+            "cloud:/backup/archive/repo",
+            "-r",
+            "--verify",
+            "--format",
+            "json",
+        ])
         .output()
         .unwrap();
     let report = sync_report(output, 1);
@@ -3060,7 +3116,7 @@ fn verified_sync_cleanup_ignores_retained_changes_in_unrelated_directories() {
         .cli(root.path())
         .arg("sync")
         .arg(&source)
-        .args(["cloud:/", "-r", "--verify", "--json", "--delete"])
+        .args(["cloud:/", "-r", "--verify", "--format", "json", "--delete"])
         .output()
         .unwrap();
     let report = sync_report(output, 0);
@@ -3098,7 +3154,7 @@ fn verified_sync_stops_cleanup_when_retained_file_in_delete_directory_changes() 
         .cli(root.path())
         .arg("sync")
         .arg(&source)
-        .args(["cloud:/", "-r", "--verify", "--json", "--delete"])
+        .args(["cloud:/", "-r", "--verify", "--format", "json", "--delete"])
         .output()
         .unwrap();
     let report = sync_report(output, 1);
@@ -3135,7 +3191,13 @@ fn verified_sync_does_not_upload_temp_file_when_new_directory_moves_before_trans
         .cli(root.path())
         .arg("sync")
         .arg(&source)
-        .args(["cloud:/backup/archive/repo", "-r", "--verify", "--json"])
+        .args([
+            "cloud:/backup/archive/repo",
+            "-r",
+            "--verify",
+            "--format",
+            "json",
+        ])
         .output()
         .unwrap();
     let report = sync_report(output, 1);
@@ -3170,7 +3232,7 @@ fn verified_sync_uses_scan_matches_and_rechecks_them_before_deleting() {
         server.state.lock().unwrap().replace_after_scan = Some(("original", "different"));
         let root = tempfile::tempdir().unwrap();
         let mut command = server.sync_command(root.path());
-        command.args(["--verify", "--json"]);
+        command.args(["--verify", "--format", "json"]);
         if delete {
             command.arg("--delete");
         }
@@ -3196,7 +3258,7 @@ fn verified_sync_refuses_to_replace_a_target_changed_after_scan() {
     let root = tempfile::tempdir().unwrap();
     let output = server
         .sync_command(root.path())
-        .args(["--verify", "--json"])
+        .args(["--verify", "--format", "json"])
         .output()
         .unwrap();
     let report = sync_report(output, 1);
@@ -3300,4 +3362,226 @@ async fn ordinary_multipart_upload_preserves_server_selected_name_and_never_tras
         rename.assert_calls(0);
         trash.assert_calls(0);
     }
+}
+
+fn ndjson_events(output: std::process::Output, command: &str, code: i32) -> Vec<Value> {
+    assert_eq!(output.status.code(), Some(code), "{:?}", output);
+    let events: Vec<Value> = std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("无效 NDJSON：{line}")))
+        .collect();
+    for event in &events {
+        assert_eq!(event["schema_version"], 1);
+        assert_eq!(event["command"], command);
+    }
+    assert_eq!(events[0]["event"], "command_started");
+    assert_eq!(events.last().unwrap()["event"], "command_finished");
+    assert_eq!(events.last().unwrap()["exit_code"], code);
+    events
+}
+
+#[test]
+fn ndjson_lists_files_and_empty_directories() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    server.set(
+        "/",
+        vec![folder("empty-id", "empty"), file("data-id", "data.bin")],
+    );
+    let events = ndjson_events(
+        server
+            .cli(temp.path())
+            .args(["ls", "-R", "/", "--format", "ndjson"])
+            .output()
+            .unwrap(),
+        "ls",
+        0,
+    );
+    assert!(events.iter().any(|event| event["event"] == "list_directory"
+        && event["path"] == "/empty"
+        && event["total"] == 0));
+    assert!(
+        events
+            .iter()
+            .any(|event| event["event"] == "list_entry" && event["entry"]["name"] == "data.bin")
+    );
+}
+
+#[test]
+fn ndjson_reports_each_file_in_directory_transfers() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    server.state.lock().unwrap().multipart_content = Some(b"data");
+    let source = temp.path().join("source");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("short.txt"), b"data").unwrap();
+    let events = ndjson_events(
+        server
+            .cli(temp.path())
+            .args(["--format", "ndjson", "upload"])
+            .arg(&source)
+            .output()
+            .unwrap(),
+        "upload",
+        0,
+    );
+    let finish = events
+        .iter()
+        .find(|event| event["event"] == "transfer_finished")
+        .unwrap();
+    assert_eq!(finish["path"], "short.txt");
+    assert_eq!(finish["status"], "success");
+    assert_eq!(finish["bytes_processed"], 4);
+    assert_eq!(finish["bytes_confirmed"], 4);
+    assert_eq!(finish["total_bytes"], 4);
+    assert!(
+        events
+            .iter()
+            .any(|event| event["event"] == "transfer_progress")
+    );
+
+    server.set("/", vec![folder("folder-id", "downloads")]);
+    server.set("folder-id", vec![file("file-id", "short.txt")]);
+    let destination = temp.path().join("destination");
+    let events = ndjson_events(
+        server
+            .cli(temp.path())
+            .args(["download", "-r", "/downloads"])
+            .arg(&destination)
+            .args(["--format", "ndjson"])
+            .output()
+            .unwrap(),
+        "download",
+        0,
+    );
+    let finish = events
+        .iter()
+        .find(|event| event["event"] == "transfer_finished")
+        .unwrap();
+    assert_eq!(finish["path"], "/downloads/short.txt");
+    assert_eq!(finish["bytes_processed"], 4);
+    assert_eq!(
+        std::fs::metadata(destination.join("short.txt"))
+            .unwrap()
+            .len(),
+        4
+    );
+}
+
+#[test]
+fn ndjson_reports_sync_preview_and_command_errors() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    let events = ndjson_events(
+        server
+            .sync_command(temp.path())
+            .args(["-n", "--format", "ndjson"])
+            .output()
+            .unwrap(),
+        "sync",
+        0,
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event["event"] == "sync_plan" && event["action"] == "upload")
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event["event"] == "result" && event["result"]["dryRun"] == true)
+    );
+    let outcome = server
+        .cli(temp.path())
+        .args(["--format", "ndjson", "rm", "/file"])
+        .output()
+        .unwrap();
+    assert!(!outcome.stderr.is_empty());
+    let events = ndjson_events(outcome, "rm", 1);
+    assert_eq!(events.last().unwrap()["error_code"], "command_failed");
+}
+
+#[test]
+fn ndjson_covers_login_and_mutations() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    server.set(
+        "/",
+        vec![folder("target-id", "target"), file("source-id", "source")],
+    );
+    for (args, status) in [
+        (&["cp", "/source", "/target"][..], "accepted"),
+        (&["mv", "/source", "/target"], "accepted"),
+        (&["mkdir", "/new"], "directory_ready"),
+        (&["rename", "/source", "renamed"], "renamed"),
+        (&["rm", "/source", "--yes"], "trashed"),
+    ] {
+        let output = server
+            .cli(temp.path())
+            .args(args)
+            .args(["--format", "ndjson"])
+            .output()
+            .unwrap();
+        let events = ndjson_events(output, args[0], 0);
+        assert!(
+            events
+                .iter()
+                .any(|event| event["event"] == "result" && event["result"]["status"] == status)
+        );
+    }
+    let token = "!invalid-test-token!";
+    let output = server
+        .cli(temp.path())
+        .args(["login", "--token", token, "--format", "ndjson"])
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&output.stdout).contains(token));
+    let events = ndjson_events(output, "login", 1);
+    assert_eq!(events.last().unwrap()["error_code"], "command_failed");
+}
+
+#[test]
+fn ndjson_does_not_report_transfers_when_verify_skips() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    server.set(
+        "/",
+        vec![verified_file(
+            "existing-id",
+            "movie.bin",
+            b"new content",
+            true,
+        )],
+    );
+    let events = ndjson_events(
+        server
+            .sync_command(temp.path())
+            .args(["--verify", "--format", "ndjson"])
+            .output()
+            .unwrap(),
+        "sync",
+        0,
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e["event"] == "result" && e["result"]["skipped"] == 1),
+        "{events:#?}"
+    );
+    assert!(
+        !server
+            .mutations()
+            .iter()
+            .any(|(endpoint, _)| endpoint == "/file/create")
+    );
+    let transfers: Vec<_> = events
+        .iter()
+        .filter(|event| {
+            event["event"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("transfer_"))
+        })
+        .collect();
+    assert!(transfers.is_empty(), "{transfers:#?}");
 }

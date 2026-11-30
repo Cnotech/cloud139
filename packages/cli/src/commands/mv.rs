@@ -1,8 +1,12 @@
 use crate::cli::MvArgs;
-use cloud139::config::Config;
-use cloud139::services::directory::mv;
+use crate::presentation::operation::OperationResult;
+use cloud139::Cloud139;
 
-pub(super) async fn execute(args: MvArgs, config: &Config) -> anyhow::Result<()> {
-    mv(config, &args.source, &args.target, args.force).await?;
-    Ok(())
+pub(super) async fn execute(args: MvArgs, cloud: &Cloud139) -> anyhow::Result<OperationResult> {
+    cloud
+        .move_entries(&args.source, &args.target, args.force)
+        .await?;
+    Ok(OperationResult::Accepted {
+        target: args.target,
+    })
 }

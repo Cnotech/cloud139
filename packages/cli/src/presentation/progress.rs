@@ -1,9 +1,29 @@
+use super::transfer::Transfers;
+use crate::cli::OutputFormat;
 use cloud139::progress::{Progress, TransferProgress};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use std::io::IsTerminal;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 static PROGRESS: OnceLock<MultiProgress> = OnceLock::new();
+
+pub(crate) fn terminal_enabled(format: OutputFormat) -> bool {
+    format == OutputFormat::Text && std::io::stderr().is_terminal()
+}
+
+pub(crate) fn factory(
+    format: OutputFormat,
+    transfers: &Transfers,
+    show_terminal: bool,
+) -> Option<impl Fn(&str, u64) -> Option<Progress> + Send + Sync + 'static + use<>> {
+    let ndjson = (format == OutputFormat::Ndjson).then(|| transfers.clone());
+    let enabled = ndjson.is_some() || (format == OutputFormat::Text && show_terminal);
+    enabled.then_some(move |path: &str, size| match &ndjson {
+        Some(transfers) => Some(transfers.make(path, size)),
+        None => make_progress(path, size),
+    })
+}
 
 pub(crate) fn suspend(output: impl FnOnce()) {
     match PROGRESS.get() {
@@ -12,7 +32,7 @@ pub(crate) fn suspend(output: impl FnOnce()) {
     }
 }
 
-pub(crate) fn make_progress(name: &str, bytes: u64) -> Option<Progress> {
+fn make_progress(name: &str, bytes: u64) -> Option<Progress> {
     let progress = PROGRESS.get_or_init(MultiProgress::new);
     let bar = progress.add(ProgressBar::new(bytes));
     let style = ProgressStyle::with_template(

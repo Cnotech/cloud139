@@ -50,7 +50,8 @@ fn sync_log_file_counts_pages_and_keeps_stdout_json() {
             "source",
             "cloud:/",
             "--verify",
-            "--json",
+            "--format",
+            "json",
             "--log-file",
             "requests.log",
         ])
@@ -116,7 +117,8 @@ fn http_429_is_logged_and_flushed_on_error_exit() {
             "sync",
             "source",
             "cloud:/",
-            "--json",
+            "--format",
+            "json",
         ])
         .output()
         .unwrap();
