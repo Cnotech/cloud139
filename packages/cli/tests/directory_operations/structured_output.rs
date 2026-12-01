@@ -645,7 +645,12 @@ fn ndjson_reports_upload_idle_timeout_with_last_progress() {
     let server = Server::new();
     let temp = tempfile::tempdir().unwrap();
     let output = stalled_upload(&server, temp.path()).output().unwrap();
-    assert!(String::from_utf8_lossy(&output.stderr).contains("上传超时"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("分片 1 上传超时"));
+    assert!(
+        stderr
+            .contains("phase=awaiting_response idle_seconds=90 body_bytes=65536 part_bytes=65536")
+    );
     let events = ndjson_events(output, "upload", 1);
     let finish = &events[events.len() - 2];
     assert_eq!(finish["event"], "transfer_finished");
@@ -654,7 +659,7 @@ fn ndjson_reports_upload_idle_timeout_with_last_progress() {
     assert_eq!(finish["bytes_processed"], size);
     assert_eq!(finish["bytes_confirmed"], 0);
     assert_eq!(finish["total_bytes"], size);
-    assert!(finish["elapsed_ms"].as_u64().unwrap() >= 30_000);
+    assert!(finish["elapsed_ms"].as_u64().unwrap() >= 90_000);
     assert!(
         events
             .iter()
@@ -670,6 +675,14 @@ fn ndjson_reports_upload_idle_timeout_with_last_progress() {
             .any(|(path, _)| path == "/file/complete")
     );
     let log = std::fs::read_to_string(temp.path().join("upload.log")).unwrap();
+    assert!(log.lines().any(|line| {
+        line.contains(
+            "event=upload_part_body_ready part_number=1 body_bytes=65536 part_bytes=65536",
+        )
+    }));
+    assert!(log.lines().any(|line| line.contains(
+        "event=upload_part_idle_timeout part_number=1 phase=awaiting_response idle_seconds=90 body_bytes=65536 part_bytes=65536"
+    )));
     assert!(
         log.lines()
             .any(|line| line.contains("endpoint=cdn_upload_part")
