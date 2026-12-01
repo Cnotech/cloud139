@@ -2,6 +2,7 @@
 /alist-main
 /target
 /logs/
+*.log
 /nul
 /.DS_Store
 /cloud139rc.toml
