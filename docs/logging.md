@@ -44,4 +44,6 @@
 
 签名 POST 的耗时包括 HTTP 响应和 JSON 解码，`outcome=ok` 表示这两步成功。续期请求记录读取响应文本的耗时。CDN 下载以收到响应头为止，分片上传记录到收到响应。端点来自协议常量或固定标签，请求头、请求体及带签名的地址均不进入请求日志。
 
+上传分片的请求体全部交给 HTTP 客户端时，调试日志记录 `event=upload_part_body_ready`。连续 90 秒无新请求体字节或分片响应时，超时错误和调试事件 `event=upload_part_idle_timeout` 会记录分片编号、`phase=sending_body`（请求体未全部交付）或 `phase=awaiting_response`（请求体已交付但未收到响应），以及 `idle_seconds`、`body_bytes` 和 `part_bytes`。这只反映本地请求体进度，不能确认数据何时到达服务端。
+
 `sync` 的 `event=sync_phase_start` 和 `event=sync_phase_end` 分别标记 `phase=scan` 与 `phase=execute`。检查执行阶段有多少次 `/file/list` 时，只统计该区间的开始事件。
