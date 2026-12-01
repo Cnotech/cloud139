@@ -1,7 +1,9 @@
 use super::client::{ListingRetry, PersonalClient};
 use crate::client::api::response::require_success;
 use crate::client::http::HttpClientWrapper;
+#[cfg(test)]
 use crate::config::{Config, personal::PersonalConfig};
+#[cfg(test)]
 use crate::debug;
 use crate::error::{ClientError, invalid};
 use crate::models::list::{PersonalFileItem, PersonalListData, PersonalListResp};
@@ -287,7 +289,8 @@ impl PersonalClient<'_> {
 }
 
 impl HttpClientWrapper {
-    pub async fn check_file_exists(
+    #[cfg(test)]
+    pub(crate) async fn check_file_exists_for_test(
         &self,
         config: &Config,
         parent_file_id: &str,
@@ -307,7 +310,8 @@ impl HttpClientWrapper {
         Ok(exists)
     }
 
-    pub async fn list_personal_files(
+    #[cfg(test)]
+    pub(crate) async fn list_personal_files_for_test(
         &self,
         config: &Config,
         parent_file_id: &str,

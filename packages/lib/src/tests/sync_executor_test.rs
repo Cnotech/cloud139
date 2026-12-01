@@ -1,10 +1,12 @@
-use cloud139::config::Config;
-use cloud139::models::sync_item::{ChangeKind, SyncAction, SyncSummary, SyncTarget};
-use cloud139::services::sync::{
-    executor::{SyncExecuteOptions, execute_sync_actions},
+use crate::models::sync_item::{ChangeKind, SyncAction, SyncSummary, SyncTarget};
+use crate::services::sync::{
+    executor::{SyncExecuteOptions, execute_sync_actions_for_test},
     plan::{SyncOutcome, SyncRequest},
     report::FileOperation,
-    scan::SyncScanOptions,
+};
+use crate::{
+    Cloud139, Config,
+    sync::{SyncEndpoint, SyncOptions, SyncPlanOptions},
 };
 use tempfile::tempdir;
 
@@ -33,23 +35,24 @@ async fn sync_preview_reports_download_and_pruning_without_touching_files() {
     let local = tempdir().unwrap();
     let extra = local.path().join("extra.txt");
     std::fs::write(&extra, "keep").unwrap();
+    let options = SyncOptions {
+        recursive: true,
+        dry_run: true,
+        jobs: 1,
+        delete: true,
+        ..SyncOptions::default()
+    };
     let request = SyncRequest::new(
-        "cloud:/",
-        local.path().to_str().unwrap(),
-        SyncScanOptions {
-            recursive: true,
-            exclude: vec![],
-        },
-        SyncExecuteOptions {
-            dry_run: true,
-            jobs: 1,
-            print_actions: false,
-        },
-        true,
-        false,
+        SyncEndpoint::Cloud("/".into()),
+        SyncEndpoint::Local(local.path().to_owned()),
+        options,
     )
     .unwrap();
-    let plan = request.plan(config, true).await.unwrap();
+    let plan = Cloud139::new(config)
+        .unwrap()
+        .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
+        .await
+        .unwrap();
     let SyncOutcome::Report(report) = plan.execute().await.unwrap() else {
         panic!("跟踪路径的预览应返回报告");
     };
@@ -118,7 +121,7 @@ async fn explicit_download_action_resolves_path_and_preserves_cloud_mtime() {
         cloud_mtime: Some(mtime),
         change: ChangeKind::New,
     };
-    let summary = execute_sync_actions(
+    let summary = execute_sync_actions_for_test(
         &config,
         vec![action],
         SyncExecuteOptions {
@@ -171,7 +174,7 @@ async fn test_execute_sync_actions_dry_run_counts_transfer_delete_and_skip() {
         },
     ];
 
-    let summary = execute_sync_actions(
+    let summary = execute_sync_actions_for_test(
         &Config::default(),
         actions,
         SyncExecuteOptions {
@@ -225,7 +228,7 @@ async fn missing_local_upload_preserves_cloud_objects_and_other_actions_continue
             target_abs: tmp.path().join("empty").to_str().unwrap().into(),
         },
     ];
-    let summary = execute_sync_actions(
+    let summary = execute_sync_actions_for_test(
         &config,
         actions,
         SyncExecuteOptions {
@@ -261,7 +264,7 @@ async fn test_execute_create_dir_preserves_existing_local_file() {
         target_abs: conflict_path.to_string_lossy().to_string(),
     }];
 
-    let summary = execute_sync_actions(
+    let summary = execute_sync_actions_for_test(
         &Config::default(),
         actions,
         SyncExecuteOptions {
@@ -288,26 +291,23 @@ async fn sync_executor_rejects_invalid_concurrency_before_execution() {
 
         print_actions: false,
     };
-    execute_sync_actions(&config, vec![], options)
+    execute_sync_actions_for_test(&config, vec![], options)
         .await
         .unwrap();
 
     for jobs in [0, 33] {
         let invalid = SyncExecuteOptions { jobs, ..options };
-        let error = execute_sync_actions(&config, vec![], invalid)
+        let error = execute_sync_actions_for_test(&config, vec![], invalid)
             .await
             .unwrap_err();
         assert!(error.to_string().contains("1 和 32"));
-        let error = SyncRequest::new(
+        let error = SyncRequest::from_paths(
             "local",
             "cloud:/",
-            SyncScanOptions {
-                recursive: true,
-                exclude: Vec::new(),
+            SyncOptions {
+                jobs,
+                ..SyncOptions::default()
             },
-            invalid,
-            false,
-            false,
         )
         .err()
         .expect("无效并发数不应创建同步请求");

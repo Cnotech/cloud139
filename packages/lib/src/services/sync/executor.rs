@@ -2,6 +2,8 @@ use super::publish::{SyncUploadPlan, upload_sync_to_parent};
 use super::remote::{SYNC_BACKOFF_SECS, SYNC_RETRIES, SyncCloud};
 use super::report::{SyncReport, format_action_line};
 use super::scan::CloudSyncScan;
+#[cfg(test)]
+use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::models::sync_item::{SyncAction, SyncSummary, SyncTarget};
 use crate::progress::{Progress, ProgressFactory, complete_progress};
@@ -16,7 +18,7 @@ pub const MAX_JOBS: usize = 32;
 
 /// 控制同步计划如何执行。
 #[derive(Debug, Clone, Copy)]
-pub struct SyncExecuteOptions {
+pub(crate) struct SyncExecuteOptions {
     /// 仅预览计划，跳过写入、传输和删除操作。
     pub dry_run: bool,
     /// 传输并发数，范围为 `1..=MAX_JOBS`。
@@ -26,7 +28,8 @@ pub struct SyncExecuteOptions {
 }
 
 impl SyncExecuteOptions {
-    pub(super) fn validate(&self) -> Result<()> {
+    #[cfg(test)]
+    pub(super) fn validate_jobs_for_test(&self) -> Result<()> {
         ensure!(
             (1..=MAX_JOBS).contains(&self.jobs),
             "同步并发数量必须介于 1 和 {MAX_JOBS} 之间"
@@ -35,26 +38,29 @@ impl SyncExecuteOptions {
     }
 }
 
-/// 执行调用方提供的同步操作并返回汇总计数。
-pub async fn execute_sync_actions(
+/// 直接执行测试提供的同步操作，跳过扫描。
+#[cfg(test)]
+pub(crate) async fn execute_sync_actions_for_test(
     config: &Config,
     actions: Vec<SyncAction>,
     options: SyncExecuteOptions,
 ) -> Result<SyncSummary> {
     let config = PersonalConfig::new(config)?;
-    options.validate()?;
-    execute_scanned_sync(config, actions, options, None, None, None, None).await
+    options.validate_jobs_for_test()?;
+    let client = HttpClientWrapper::new()?;
+    let remote = SyncCloud::new(config, &client, None);
+    execute_scanned_sync(remote, actions, options, None, None, None).await
 }
 
 pub(super) async fn execute_scanned_sync(
-    config: PersonalConfig<&Config>,
+    remote: SyncCloud<'_>,
     actions: Vec<SyncAction>,
     options: SyncExecuteOptions,
-    cloud: Option<&CloudSyncScan>,
     local: Option<&LocalSyncScan>,
     mut report: Option<&mut SyncReport>,
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<SyncSummary> {
+    let cloud = remote.scan;
     if options.dry_run {
         if let Some(report) = report {
             record_plan(report, &actions, cloud, local);
@@ -62,7 +68,6 @@ pub(super) async fn execute_scanned_sync(
         return Ok(summarize_actions(&actions));
     }
 
-    let remote = SyncCloud::new(config, cloud);
     let mut summary = SyncSummary {
         skipped: count_skips(&actions),
         ..SyncSummary::default()
@@ -73,7 +78,7 @@ pub(super) async fn execute_scanned_sync(
             let bar = make_action_progress(progress, action);
             let mut file_changed = false;
             let outcome = execute_one_action(
-                config,
+                remote.config,
                 action,
                 bar.clone(),
                 remote,
@@ -291,6 +296,7 @@ async fn execute_one_action(
             let listing = remote.listing().await?;
             upload_sync_to_parent(
                 config,
+                remote.client,
                 local_abs,
                 SyncUploadPlan {
                     host: listing.host(),
@@ -321,7 +327,6 @@ async fn execute_one_action(
                 local_abs.display()
             );
             // 下载是读操作，断连就地重试；每次重试从头写本地文件（download 内部重建）。
-            let local_path = local_abs.to_string_lossy().to_string();
             let scanned = cloud
                 .map(|scan| {
                     let file = scan.file(rel_path).context("扫描缺少云端文件")?;
@@ -330,24 +335,31 @@ async fn execute_one_action(
                 })
                 .transpose()?;
             crate::utils::retry::with_retries(SYNC_RETRIES, SYNC_BACKOFF_SECS, || {
-                let local_path = local_path.clone();
                 let attempt_pb = pb.clone();
                 async move {
                     if let Some((host, id, size)) = scanned {
                         crate::services::download::download_scanned_personal(
-                            config, host, id, local_abs, attempt_pb, size,
+                            config,
+                            remote.client,
+                            host,
+                            id,
+                            local_abs,
+                            attempt_pb,
+                            size,
                         )
                         .await?;
                         Ok(())
                     } else {
                         crate::services::download::download_remote_path(
                             config,
+                            remote.client,
                             remote_abs,
-                            &local_path,
+                            local_abs,
                             attempt_pb,
                             false,
                         )
                         .await
+                        .map_err(Into::into)
                     }
                 }
             })

@@ -159,6 +159,7 @@ impl SyncReport {
     }
 }
 
+/// 将同步操作格式化为一行文本。预览时附加标记。
 pub fn format_action_line(action: &SyncAction, dry_run: bool) -> String {
     let prefix = if dry_run { "(DRY RUN) " } else { "" };
     match action {

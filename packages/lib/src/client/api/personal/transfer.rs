@@ -41,7 +41,10 @@ impl DownloadLink<'_> {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_test<'a>(client: &'a HttpClientWrapper, url: &str) -> DownloadLink<'a> {
+    pub(crate) fn from_url_for_test<'a>(
+        client: &'a HttpClientWrapper,
+        url: &str,
+    ) -> DownloadLink<'a> {
         DownloadLink {
             client,
             url: url.to_owned(),
@@ -133,14 +136,14 @@ pub(crate) async fn put_upload_part(
         }
     });
     let request = client
-        .client
+        .upload_parts
         .put(url)
         .headers(build_upload_part_headers(size))
         .body(Body::wrap_stream(stream))
         .build()
         .map_err(reqwest::Error::without_url)?;
     let trace = RequestTrace::start("PUT", "cdn_upload_part");
-    let response = with_upload_idle_timeout(client.client.execute(request), &activity)
+    let response = with_upload_idle_timeout(client.upload_parts.execute(request), &activity)
         .await
         .map_err(|_| {
             // 分片的空闲计时器独立于 reqwest 的请求超时。

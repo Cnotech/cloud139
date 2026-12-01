@@ -33,6 +33,7 @@ pub(super) struct SyncUploadPlan<'a> {
 /// 先在同级目录上传一个名称唯一的临时文件，再替换目标。
 pub(super) async fn upload_sync_to_parent(
     config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     local_path: &Path,
     plan: SyncUploadPlan<'_>,
     pb: Option<Progress>,
@@ -52,8 +53,7 @@ pub(super) async fn upload_sync_to_parent(
     remote_path::validate_name(file_name)?;
     let verify_content_addressed = hash_missing.is_some() && is_sha256_hex(file_name);
     let temporary_name = format!("{SYNC_UPLOAD_PREFIX}{}", generate_rand_str(24));
-    let client = HttpClientWrapper::new();
-    let personal = PersonalClient::with_host(config, host, &client, ListingRetry::None);
+    let personal = PersonalClient::with_host(config, host, client, ListingRetry::None);
     let before = personal.list_files(parent_id).await?;
     if before
         .iter()
@@ -135,8 +135,15 @@ pub(super) async fn upload_sync_to_parent(
             if remote.size.is_some_and(|size| size != uploaded.size) {
                 anyhow::bail!("上传后校验失败：临时文件大小不一致");
             }
-            let digest =
-                remote_sha256(config, host, &remote, Some(uploaded.size), hash_missing).await?;
+            let digest = remote_sha256(
+                config,
+                client,
+                host,
+                &remote,
+                Some(uploaded.size),
+                hash_missing,
+            )
+            .await?;
             if digest != uploaded.sha256 {
                 anyhow::bail!("上传后校验失败：临时文件 SHA-256 不一致");
             }
@@ -236,20 +243,18 @@ async fn install_uploaded_file(
             .rename(old_id, &backup_name)
             .await
             .map_err(|error| {
-                ClientError::Api(format!(
-                    "无法为旧文件保留备份，新文件保存在 {saved_name}: {error}"
-                ))
+                error.context(format!("无法为旧文件保留备份，新文件保存在 {saved_name}"))
             })?;
         personal.rename(file_id, file_name).await.map_err(|error| {
-            ClientError::Api(format!(
-                "无法重命名新文件；旧文件保留为 {backup_name}，请检查新文件 {saved_name}: {error}"
+            error.context(format!(
+                "无法重命名新文件；旧文件保留为 {backup_name}，请检查新文件 {saved_name}"
             ))
         })?;
         let published = confirm_uploaded_name(personal, parent_file_id, file_id, file_name)
             .await
             .map_err(|error| {
-                ClientError::Api(format!(
-                    "无法确认新文件名称；旧文件备份 {backup_name} 未删除: {error}"
+                error.context(format!(
+                    "无法确认新文件名称；旧文件备份 {backup_name} 未删除"
                 ))
             })?;
         *file_changed = true;
@@ -261,8 +266,8 @@ async fn install_uploaded_file(
             )));
         }
         personal.trash(old_id).await.map_err(|error| {
-            ClientError::Api(format!(
-                "新文件已重命名为 {file_name}，但旧文件备份 {backup_name} 未确认移到回收站: {error}"
+            error.context(format!(
+                "新文件已重命名为 {file_name}，但旧文件备份 {backup_name} 未确认移到回收站"
             ))
         })?;
     } else {
@@ -336,7 +341,7 @@ mod tests {
             when.path("/recyclebin/batchTrash");
             then.json_body(json!({"success":true}));
         });
-        let client = HttpClientWrapper::new();
+        let client = HttpClientWrapper::new().unwrap();
         let personal = PersonalClient::with_host(
             PersonalConfig::new(&config).unwrap(),
             server.base_url(),
@@ -397,7 +402,7 @@ mod tests {
                 when.method(POST).path("/recyclebin/batchTrash");
                 then.json_body(json!({"success":true}));
             });
-            let client = HttpClientWrapper::new();
+            let client = HttpClientWrapper::new().unwrap();
             let personal = PersonalClient::with_host(
                 PersonalConfig::new(&config).unwrap(),
                 server.base_url(),

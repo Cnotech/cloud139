@@ -85,7 +85,9 @@ impl Transfers {
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 ticker.tick().await;
-                let mut registry = transfers.registry.lock().unwrap();
+                let Ok(mut registry) = transfers.registry.lock() else {
+                    break;
+                };
                 for (&id, state) in &mut registry.active {
                     if state.dirty {
                         state.emit(transfers.console, id, "transfer_progress", None);
@@ -96,8 +98,8 @@ impl Transfers {
         })
     }
 
-    pub(crate) fn make(&self, path: &str, size: u64) -> Progress {
-        let mut registry = self.registry.lock().unwrap();
+    pub(crate) fn make(&self, path: &str, size: u64) -> Option<Progress> {
+        let mut registry = self.registry.lock().ok()?;
         registry.next_id += 1;
         let id = registry.next_id;
         let state = State {
@@ -112,10 +114,10 @@ impl Transfers {
         };
         state.emit(self.console, id, "transfer_started", None);
         registry.active.insert(id, state);
-        Arc::new(Transfer {
+        Some(Arc::new(Transfer {
             id,
             transfers: self.clone(),
-        })
+        }))
     }
 }
 
@@ -126,20 +128,18 @@ struct Transfer {
 
 impl Transfer {
     fn update(&self, update: impl FnOnce(&mut State)) {
-        if let Some(state) = self
-            .transfers
-            .registry
-            .lock()
-            .unwrap()
-            .active
-            .get_mut(&self.id)
+        if let Ok(mut registry) = self.transfers.registry.lock()
+            && let Some(state) = registry.active.get_mut(&self.id)
         {
             update(state);
         }
     }
 
     fn complete(&self, status: &'static str) {
-        let mut registry = self.transfers.registry.lock().unwrap();
+        // Drop 也会调用这里，进度状态失效时直接结束。
+        let Ok(mut registry) = self.transfers.registry.lock() else {
+            return;
+        };
         if let Some(state) = registry.active.remove(&self.id) {
             if state.dirty {
                 state.emit(self.transfers.console, self.id, "transfer_progress", None);
@@ -213,5 +213,27 @@ impl TransferProgress for Transfer {
 
     fn fail(&self) {
         self.complete("failed");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Console, Transfers};
+    use crate::cli::OutputFormat;
+
+    #[test]
+    fn poisoned_registry_does_not_panic_during_progress_cleanup() {
+        let transfers = Transfers::new(Console::new(OutputFormat::Text, "upload"));
+        let progress = transfers.make("fixture", 10).expect("应创建传输进度");
+        let poisoned = std::panic::catch_unwind(|| {
+            let _registry = transfers.registry.lock().expect("进度锁初始可用");
+            panic!("模拟更新进度时发生 panic");
+        });
+        assert!(poisoned.is_err());
+
+        progress.inc(1);
+        progress.finish();
+        drop(progress);
+        assert!(transfers.make("another", 10).is_none());
     }
 }

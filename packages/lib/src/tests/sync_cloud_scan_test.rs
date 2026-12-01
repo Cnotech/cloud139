@@ -1,9 +1,11 @@
-use cloud139::config::Config;
-use cloud139::models::list::PersonalFileItem;
-use cloud139::models::sync_item::SyncDirection;
-use cloud139::services::sync::paths::normalize_cloud_path;
-use cloud139::services::sync::scan::{SyncScanOptions, personal_item_to_file_entry, scan_cloud};
-use cloud139::utils::remote_path::cloud_child_path;
+use crate::config::Config;
+use crate::models::list::PersonalFileItem;
+use crate::models::sync_item::SyncDirection;
+use crate::services::sync::paths::normalize_cloud_path;
+use crate::services::sync::scan::{
+    SyncScanOptions, personal_item_to_file_entry, scan_cloud_for_test,
+};
+use crate::utils::remote_path::cloud_child_path;
 use httpmock::{Method::POST, MockServer};
 use serde_json::json;
 
@@ -18,7 +20,7 @@ async fn invalid_exclude_is_rejected_before_resolving_cloud_root() {
         personal_cloud_host: Some(server.base_url()),
         ..Config::default()
     };
-    let error = scan_cloud(
+    let error = scan_cloud_for_test(
         &config,
         "/folder",
         &SyncScanOptions {
@@ -68,7 +70,7 @@ async fn recursive_scan_rejects_missing_names_ids_and_conflicting_entries() {
             personal_cloud_host: Some(server.base_url()),
             ..Config::default()
         };
-        let error = scan_cloud(
+        let error = scan_cloud_for_test(
             &config,
             "/",
             &SyncScanOptions {
@@ -108,7 +110,7 @@ async fn recursive_scan_visits_duplicate_directory_entries_once() {
         personal_cloud_host: Some(server.base_url()),
         ..Config::default()
     };
-    let scan = scan_cloud(
+    let scan = scan_cloud_for_test(
         &config,
         "/",
         &SyncScanOptions {

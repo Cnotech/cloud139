@@ -1,33 +1,25 @@
 use crate::cli::{OutputFormat, SyncArgs};
-use crate::error::CommandExit;
+use crate::error::{CommandExit, client_error_message};
 use crate::presentation::console::Console;
 use crate::presentation::sync::{print_outcome, print_plan};
 use cloud139::Cloud139;
-use cloud139::services::sync::executor::SyncExecuteOptions;
-use cloud139::services::sync::plan::SyncRequest;
-use cloud139::services::sync::scan::SyncScanOptions;
+use cloud139::sync::{SyncOptions, SyncPlanOptions, SyncRequest};
 
 pub(super) fn preflight(
     args: &SyncArgs,
     format: OutputFormat,
     show_terminal: bool,
 ) -> Result<SyncRequest, CommandExit> {
-    SyncRequest::new(
-        &args.src,
-        &args.dest,
-        SyncScanOptions {
-            recursive: args.recursive,
-            exclude: args.exclude.clone(),
-        },
-        SyncExecuteOptions {
-            dry_run: args.dry_run,
-            jobs: args.jobs,
-            print_actions: format != OutputFormat::Ndjson && !show_terminal && !args.dry_run,
-        },
-        args.delete,
-        args.verify,
-    )
-    .map_err(|error| CommandExit::new(2, error.to_string()))
+    let mut options = SyncOptions::default();
+    options.recursive = args.recursive;
+    options.exclude = args.exclude.clone();
+    options.dry_run = args.dry_run;
+    options.jobs = args.jobs;
+    options.print_actions = format != OutputFormat::Ndjson && !show_terminal && !args.dry_run;
+    options.delete = args.delete;
+    options.verify = args.verify;
+    SyncRequest::from_paths(&args.src, &args.dest, options)
+        .map_err(|error| CommandExit::new(2, client_error_message(&error)))
 }
 
 pub(super) async fn execute(
@@ -37,14 +29,14 @@ pub(super) async fn execute(
     console: Console,
 ) -> anyhow::Result<()> {
     crate::debug!("开始同步扫描 event=sync_phase_start phase=scan");
-    let plan = cloud
-        .plan_sync(request, console.format != OutputFormat::Text)
-        .await;
+    let mut options = SyncPlanOptions::default();
+    options.track_paths = console.format != OutputFormat::Text;
+    let plan = cloud.plan_sync_with_options(request, options).await;
     crate::debug!(
         "结束同步扫描 event=sync_phase_end phase=scan ok={}",
         plan.is_ok()
     );
-    let plan = plan.map_err(|error| CommandExit::new(2, error.to_string()))?;
+    let plan = plan.map_err(|error| CommandExit::new(2, client_error_message(&error)))?;
     if args.dry_run && console.format != OutputFormat::Ndjson {
         print_plan(plan.actions());
     }

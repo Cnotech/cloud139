@@ -1,8 +1,10 @@
 //! 库的错误类型与通用错误构造。
 
+use std::{error, fmt};
 use thiserror::Error;
 
 /// 认证、云端请求和文件操作可能返回的错误。
+#[non_exhaustive]
 #[derive(Error, Debug)]
 pub enum ClientError {
     #[error("HTTP 错误: {0}")]
@@ -19,12 +21,12 @@ pub enum ClientError {
     Json(#[from] serde_json::Error),
     #[error("IO 错误: {0}")]
     Io(#[from] std::io::Error),
+    #[error("本地后台任务失败: {0}")]
+    BackgroundTask(#[from] tokio::task::JoinError),
     #[error("其他错误: {0}")]
     Other(String),
-    #[error("请使用 --force 参数确认继续")]
+    #[error("云端同名条目冲突")]
     ForceRequired,
-    #[error("请使用 --yes 参数确认删除")]
-    ConfirmationRequired,
     #[error("无效的源文件路径")]
     InvalidSourcePath,
     #[error("文件不存在")]
@@ -35,14 +37,101 @@ pub enum ClientError {
     NoSourceFiles,
     #[error("未实现：当前仅支持个人云")]
     UnsupportedStorage,
-    #[error("下载目录需要显式指定 -r / --recursive")]
+    #[error("下载目录需要启用递归")]
     UnsupportedDownloadDirectory,
+    #[error("删除目录需要启用递归")]
+    RecursiveRemoveRequired,
+    #[error("页码和每页数量必须大于 0")]
+    InvalidPagination,
     #[error("无效的文件路径")]
     InvalidFilePath,
     #[error("操作被取消")]
     OperationCancelled,
     #[error("无效的请求头: {0}")]
     InvalidHeader(String),
+    #[error("{message}: {source}")]
+    Context {
+        message: String,
+        #[source]
+        source: Box<ClientError>,
+    },
+    #[error("{0}")]
+    Operation(#[source] Box<dyn error::Error + Send + Sync>),
+    #[error(transparent)]
+    UploadIncomplete(#[from] UploadIncomplete),
+    #[error("同步的源和目标必须分别位于本地和云端")]
+    InvalidSyncEndpoints { both_remote: bool },
+    #[error("内容校验仅支持从本地同步到云端")]
+    VerifyRequiresUpload,
+    #[error("内容校验要求并发数为 1")]
+    VerifyRequiresSerial,
+    #[error("校验并删除多余条目时至少需要一个源文件")]
+    VerifyDeleteRequiresSourceFile,
+    #[error("仅同步单个文件时无法删除目标端的多余条目")]
+    DeleteRequiresDirectory,
+    #[error("同步并发数量必须介于 1 和 {max} 之间")]
+    InvalidSyncJobs { max: usize },
+}
+
+/// 目录上传中单个文件的失败。
+#[derive(Debug, Error)]
+#[error("上传 {path} 失败；此前条目可能已完成: {error}")]
+pub struct UploadFailure {
+    /// 相对于源目录的文件路径。
+    pub path: String,
+    /// 文件操作失败的原因。
+    #[source]
+    pub error: ClientError,
+}
+
+/// 目录上传中部分文件失败。已上传的文件会保留。
+#[derive(Debug)]
+pub struct UploadIncomplete {
+    /// 成功上传的文件数。
+    pub uploaded: usize,
+    /// 每个失败文件及其原因。
+    pub failures: Vec<UploadFailure>,
+}
+
+impl fmt::Display for UploadIncomplete {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "目录上传未完成: 成功 {} 个，失败 {} 个",
+            self.uploaded,
+            self.failures.len()
+        )?;
+        for failure in &self.failures {
+            write!(f, "；{failure}")?;
+        }
+        Ok(())
+    }
+}
+
+impl error::Error for UploadIncomplete {
+    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+        self.failures.first().map(|failure| failure as _)
+    }
+}
+
+impl ClientError {
+    pub(crate) fn context(self, message: impl Into<String>) -> Self {
+        Self::Context {
+            message: message.into(),
+            source: Box::new(self),
+        }
+    }
+
+    pub(crate) fn from_anyhow(error: anyhow::Error) -> Self {
+        if error.chain().next().is_some_and(|cause| cause.is::<Self>()) {
+            match error.downcast() {
+                Ok(error) => error,
+                Err(error) => Self::Operation(error.into_boxed_dyn_error()),
+            }
+        } else {
+            Self::Operation(error.into_boxed_dyn_error())
+        }
+    }
 }
 
 /// 读取、解析或保存 TOML 配置时的错误。
@@ -58,6 +147,6 @@ pub enum ConfigError {
     NotFound,
 }
 
-pub fn invalid(message: impl Into<String>) -> ClientError {
+pub(crate) fn invalid(message: impl Into<String>) -> ClientError {
     ClientError::Other(message.into())
 }

@@ -11,14 +11,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
-pub struct SyncDiffOptions {
+pub(crate) struct SyncDiffOptions {
     pub direction: SyncDirection,
     pub delete: bool,
     pub local_root: PathBuf,
     pub cloud_root: String,
 }
 
-pub fn compute_diff(
+#[cfg(test)]
+pub(crate) fn compute_diff_for_test(
     source: &[FileEntry],
     target: &[FileEntry],
     options: SyncDiffOptions,

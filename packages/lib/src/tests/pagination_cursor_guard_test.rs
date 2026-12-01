@@ -1,7 +1,7 @@
 //! 分页游标循环时应明确报错，避免无限循环或将部分扫描标为完成。
-use cloud139::client::{api::files::get_file_id_by_path, http::HttpClientWrapper};
-use cloud139::services::sync::scan::{SyncScanOptions, scan_cloud};
-use cloud139::{config::Config, models::sync_item::SyncDirection};
+use crate::client::{api::files::get_file_id_by_path, http::HttpClientWrapper};
+use crate::services::sync::scan::{SyncScanOptions, scan_cloud_for_test};
+use crate::{config::Config, models::sync_item::SyncDirection};
 use httpmock::prelude::*;
 use serde_json::json;
 use std::time::Duration;
@@ -48,11 +48,12 @@ async fn assert_cycle_fails(operation: &str, cycle: bool) {
                 .map(|_| ())
                 .map_err(anyhow::Error::from),
             "list" => HttpClientWrapper::new()
-                .list_personal_files(&config, "/")
+                .unwrap()
+                .list_personal_files_for_test(&config, "/")
                 .await
                 .map(|_| ())
                 .map_err(anyhow::Error::from),
-            "sync" => scan_cloud(
+            "sync" => scan_cloud_for_test(
                 &config,
                 "/",
                 &SyncScanOptions {
@@ -70,7 +71,7 @@ async fn assert_cycle_fails(operation: &str, cycle: bool) {
     .expect("cursor cycle must terminate promptly");
     let err = result.expect_err("a cyclic listing must not succeed with partial results");
     assert!(err.to_string().contains("分页游标重复"), "{err:#}");
-    assert!(!cloud139::utils::retry::is_transient(&err));
+    assert!(!crate::utils::retry::is_transient(&err));
     for mock in mocks {
         mock.assert_calls(1);
     }

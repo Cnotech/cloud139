@@ -2,18 +2,7 @@ use crate::cli::ListArgs;
 use crate::debug;
 use crate::presentation::console::Console;
 use crate::presentation::list::{present_directory, present_tree};
-use cloud139::Cloud139;
-use cloud139::services::list::ListOptions;
-
-impl<'a> From<&'a ListArgs> for ListOptions<'a> {
-    fn from(args: &'a ListArgs) -> Self {
-        Self {
-            path: &args.path,
-            page: args.page,
-            page_size: args.page_size,
-        }
-    }
-}
+use cloud139::{Cloud139, ListOptions};
 
 pub(super) async fn execute(
     args: ListArgs,
@@ -29,6 +18,9 @@ pub(super) async fn execute(
         let results = cloud.list_recursive(&args.path).await?;
         return present_tree(&results, output, console);
     }
-    let result = cloud.list_with_options(&args).await?;
+    let mut options = ListOptions::default();
+    options.page = args.page;
+    options.page_size = args.page_size;
+    let result = cloud.list_with_options(&args.path, options).await?;
     present_directory(&result, (args.page, args.page_size), output, console)
 }

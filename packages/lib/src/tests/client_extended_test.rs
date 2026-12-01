@@ -1,9 +1,9 @@
 #![allow(dead_code)]
 
 mod client_test_extended {
-    use cloud139::error::ClientError;
+    use crate::error::ClientError;
 
-    use cloud139::utils::crypto::generate_rand_str;
+    use crate::utils::crypto::generate_rand_str;
 
     #[test]
     fn test_generate_rand_str_length() {

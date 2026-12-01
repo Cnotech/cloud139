@@ -3,6 +3,38 @@ use cloud139::error::ConfigError;
 use std::{fs, io};
 
 #[test]
+fn config_debug_omits_sensitive_values_without_affecting_persistence() {
+    let authorization = "example-access-token";
+    let refresh_token = "example-refresh-token";
+    let account = "example-account";
+    let host = "https://cloud.example.invalid";
+    let config = Config {
+        authorization: authorization.into(),
+        refresh_token: Some(refresh_token.into()),
+        account: account.into(),
+        personal_cloud_host: Some(host.into()),
+        ..Config::default()
+    };
+
+    for output in [format!("{config:?}"), format!("{config:#?}")] {
+        for value in [authorization, refresh_token, account, host] {
+            assert!(!output.contains(value));
+        }
+        assert!(output.contains("has_authorization: true"));
+        assert!(output.contains("has_refresh_token: true"));
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    config.save_to(&path).unwrap();
+    let loaded = Config::load_from_path(&path).unwrap();
+    assert_eq!(loaded.authorization, authorization);
+    assert_eq!(loaded.refresh_token.as_deref(), Some(refresh_token));
+    assert_eq!(loaded.account, account);
+    assert_eq!(loaded.personal_cloud_host.as_deref(), Some(host));
+}
+
+#[test]
 fn atomic_save_without_overwrite_keeps_existing_config() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");

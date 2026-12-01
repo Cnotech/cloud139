@@ -1,8 +1,6 @@
 use crate::cli::{Cli, Commands};
 use crate::config::paths::config_paths;
 use anyhow::{Context, Result, ensure};
-use cloud139::services::download::resolve_local_path;
-use cloud139::utils::remote_path;
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 
@@ -79,10 +77,9 @@ fn protected_paths(cli: &Cli) -> Vec<(PathBuf, bool, &'static str)> {
             paths.push((source.to_owned(), source.is_dir(), "上传源"));
         }
         Commands::Download(args) => {
-            if let Ok(remote) = remote_path::normalize(&args.remote_path) {
-                let destination = resolve_local_path(&remote, &args.local_path);
-                let path = Path::new(&destination);
-                paths.push((path.to_owned(), args.recursive || path.is_dir(), "下载目标"));
+            if let Ok(path) = args.download_options().destination(&args.remote_path) {
+                let include_children = args.recursive || path.is_dir();
+                paths.push((path, include_children, "下载目标"));
             }
         }
         Commands::Sync(args) => {

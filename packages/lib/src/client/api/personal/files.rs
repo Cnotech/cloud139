@@ -4,7 +4,8 @@ use crate::error::ClientError;
 use crate::protocol;
 
 impl PersonalClient<'_> {
-    pub(crate) async fn file_detail(
+    #[cfg(test)]
+    pub(crate) async fn file_detail_for_test(
         &self,
         file_id: &str,
     ) -> Result<crate::models::files::QueryFileData, ClientError> {

@@ -1,7 +1,7 @@
 //! 下载前的「目标是不是目录」检查：按页找、命中即停。
 
-use cloud139::config::Config;
-use cloud139::error::ClientError;
+use crate::error::ClientError;
+use crate::{Cloud139, Config, DownloadOptions};
 use httpmock::Method::POST;
 use httpmock::prelude::*;
 use serde_json::json;
@@ -50,28 +50,20 @@ async fn download_dir_check_stops_at_first_page() {
 
     let tmp = tempfile::tempdir().expect("tmp");
     let local = tmp.path().join("out.bin");
-    let result = cloud139::services::download::download(
-        &config_for(&server),
-        "/hit",
-        &local.to_string_lossy(),
-        None,
-        false,
-    )
-    .await;
+    let result = Cloud139::new(config_for(&server))
+        .unwrap()
+        .download_with_options("/hit", DownloadOptions::to_path(&local))
+        .await;
 
     let err = result.expect_err("目录不应被下载");
-    let client_err = err.downcast::<ClientError>().expect("client error");
-    assert!(matches!(
-        client_err,
-        ClientError::UnsupportedDownloadDirectory
-    ));
+    assert!(matches!(err, ClientError::UnsupportedDownloadDirectory));
     first.assert_calls(1);
     second.assert_calls(0);
 }
 
 #[tokio::test]
 async fn public_link_and_download_fall_back_when_cdn_link_is_empty() {
-    use cloud139::client::api::files::get_personal_download_link;
+    use crate::client::api::files::get_personal_download_link;
     use httpmock::Method::GET;
 
     let server = MockServer::start();
@@ -99,15 +91,11 @@ async fn public_link_and_download_fall_back_when_cdn_link_is_empty() {
     );
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("file.txt");
-    cloud139::services::download::download(
-        &config,
-        "/file.txt",
-        dir.path().to_str().unwrap(),
-        None,
-        false,
-    )
-    .await
-    .unwrap();
+    Cloud139::new(config.clone())
+        .unwrap()
+        .download_with_options("/file.txt", DownloadOptions::to_path(&target))
+        .await
+        .unwrap();
     assert_eq!(std::fs::read(target).unwrap(), b"data");
     listing.assert_calls(1);
     link.assert_calls(2);
@@ -116,7 +104,7 @@ async fn public_link_and_download_fall_back_when_cdn_link_is_empty() {
 
 #[tokio::test]
 async fn public_download_link_rejects_missing_url_and_missing_data() {
-    use cloud139::client::api::files::get_personal_download_link;
+    use crate::client::api::files::get_personal_download_link;
 
     let server = MockServer::start();
     let config = config_for(&server);
@@ -147,10 +135,9 @@ async fn public_download_link_preserves_business_error_without_data() {
         when.method(POST).path("/file/getDownloadUrl");
         then.json_body(json!({"success":false,"message":"link denied"}));
     });
-    let error =
-        cloud139::client::api::files::get_personal_download_link(&config_for(&server), "file")
-            .await
-            .unwrap_err();
+    let error = crate::client::api::files::get_personal_download_link(&config_for(&server), "file")
+        .await
+        .unwrap_err();
     assert!(matches!(error, ClientError::Api(message) if message.contains("link denied")));
     request.assert_calls(1);
 }

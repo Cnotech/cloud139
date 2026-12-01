@@ -1,6 +1,6 @@
-use cloud139::client::http::HttpClientWrapper;
-use cloud139::services::upload::upload;
-use cloud139::{
+use crate::client::http::HttpClientWrapper;
+use crate::services::upload::upload_file_for_test;
+use crate::{
     client::{
         api::{self, headers},
         auth::{refresh, token::parse_login_token},
@@ -23,7 +23,7 @@ fn personal_requests_use_pc_identity_and_route_keeps_its_headers() {
     assert_eq!(headers["mcloud-sign"], "timestamp,random,signature");
     assert_eq!(headers["x-deviceinfo"], DEVICE_INFO);
 
-    let route = cloud139::client::api::headers::build_route_headers(
+    let route = crate::client::api::headers::build_route_headers(
         "existing-token",
         "timestamp",
         "random",
@@ -51,7 +51,8 @@ async fn imported_token_and_refreshed_token_both_work_with_pc_file_requests() {
         then.json_body(json!({"success":true,"data":{"items":[],"nextPageCursor":""}}));
     });
     HttpClientWrapper::new()
-        .list_personal_files(&config, "/")
+        .unwrap()
+        .list_personal_files_for_test(&config, "/")
         .await
         .unwrap();
     old_list.assert_calls(1);
@@ -90,7 +91,8 @@ async fn imported_token_and_refreshed_token_both_work_with_pc_file_requests() {
             then.json_body(json!({"success":true}));
         });
         let response: serde_json::Value = HttpClientWrapper::new()
-            .personal_api_request(&refreshed, &server.url(endpoint), &json!({}))
+            .unwrap()
+            .personal_api_request_for_test(&refreshed, &server.url(endpoint), &json!({}))
             .await
             .unwrap();
         assert_eq!(response["success"], true);
@@ -123,7 +125,7 @@ async fn rapid_upload_accepts_explicit_confirmation_without_parts() {
     let local = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(local.path(), b"bytes").unwrap();
 
-    upload(&config, local.path(), "/", "sample.bin", 5, false, None)
+    upload_file_for_test(&config, local.path(), "/", "sample.bin", 5, false, None)
         .await
         .unwrap();
 
@@ -154,7 +156,8 @@ async fn rapid_upload_checks_listed_file_id_when_response_omits_name() {
                 "success": true, "data": {"fileId": "new-id", "rapidUpload": true}
             }));
         });
-        let result = upload(&config, local.path(), "/", "sample.bin", 5, false, None).await;
+        let result =
+            upload_file_for_test(&config, local.path(), "/", "sample.bin", 5, false, None).await;
         if expected_success {
             result.unwrap();
         } else {
@@ -186,7 +189,7 @@ async fn upload_rejects_no_parts_without_rapid_upload_confirmation() {
     let local = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(local.path(), b"bytes").unwrap();
 
-    let error = upload(&config, local.path(), "/", "sample.bin", 5, false, None)
+    let error = upload_file_for_test(&config, local.path(), "/", "sample.bin", 5, false, None)
         .await
         .unwrap_err();
 
@@ -209,7 +212,7 @@ fn local_metadata_no_longer_rejects_files_at_web_account_boundaries() {
         let bytes = size * 1024 * 1024 * 1024 + 1;
         file.set_len(bytes).unwrap();
         assert_eq!(
-            cloud139::services::upload::checked_upload_size(&path).unwrap(),
+            crate::services::upload::checked_upload_size(&path).unwrap(),
             bytes as i64
         );
     }
@@ -252,7 +255,7 @@ async fn large_file_upload_urls_include_part_101_and_tail_size() {
             then.json_body(json!({"success":true,"data":{"partInfos":response}}));
         }));
     }
-    let urls = api::upload::get_upload_urls(
+    let urls = api::upload::get_upload_urls_for_test(
         &config,
         &server.base_url(),
         "file",
@@ -285,7 +288,7 @@ async fn invalid_upload_part_layout_is_rejected_before_request() {
         (1, 0, 2, "上传分片大小必须大于 0"),
         (1, 1, i64::MAX, "上传分片数量超出协议范围"),
     ] {
-        let error = api::upload::get_upload_urls(
+        let error = api::upload::get_upload_urls_for_test(
             &config,
             &server.base_url(),
             "file",
@@ -303,8 +306,8 @@ async fn invalid_upload_part_layout_is_rejected_before_request() {
 
 #[tokio::test]
 async fn sync_transfer_and_completion_failures_never_delete_existing_file() {
-    use cloud139::models::sync_item::{ChangeKind, SyncAction};
-    use cloud139::services::sync::executor::{SyncExecuteOptions, execute_sync_actions};
+    use crate::models::sync_item::{ChangeKind, SyncAction};
+    use crate::services::sync::executor::{SyncExecuteOptions, execute_sync_actions_for_test};
     for transfer_fails in [true, false] {
         let server = MockServer::start();
         let config = Config {
@@ -342,7 +345,7 @@ async fn sync_transfer_and_completion_failures_never_delete_existing_file() {
             when.path("/recyclebin/batchTrash");
             then.status(500);
         });
-        let summary = execute_sync_actions(
+        let summary = execute_sync_actions_for_test(
             &config,
             vec![SyncAction::Upload {
                 rel_path: "old.bin".into(),

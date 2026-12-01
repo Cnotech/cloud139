@@ -6,7 +6,7 @@ use crate::protocol;
 use crate::utils::crypto::is_sha256_hex;
 
 #[derive(Debug, Deserialize)]
-pub struct PersonalListResp {
+pub(crate) struct PersonalListResp {
     #[serde(flatten)]
     pub base: BaseResp,
     #[serde(default)]
@@ -14,14 +14,14 @@ pub struct PersonalListResp {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct PersonalListData {
+pub(crate) struct PersonalListData {
     pub items: Vec<PersonalFileItem>,
     #[serde(rename = "nextPageCursor", default)]
     pub next_page_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct PersonalFileItem {
+pub(crate) struct PersonalFileItem {
     #[serde(rename = "fileId", default)]
     pub file_id: Option<String>,
     #[serde(default)]
@@ -31,16 +31,19 @@ pub struct PersonalFileItem {
     #[serde(rename = "type", default)]
     pub file_type: Option<String>,
     #[serde(rename = "createdAt", default)]
+    #[allow(dead_code)]
     pub created_at: Option<String>,
     #[serde(rename = "updatedAt", default)]
     pub updated_at: Option<String>,
     #[serde(rename = "createDate", default)]
+    #[allow(dead_code)]
     pub create_date: Option<String>,
     #[serde(rename = "updateDate", default)]
     pub update_date: Option<String>,
     #[serde(rename = "lastModified", default)]
     pub last_modified: Option<String>,
     #[serde(rename = "thumbnailUrls", default)]
+    #[allow(dead_code)]
     pub thumbnail_urls: Option<Vec<PersonalThumbnail>>,
     #[serde(rename = "contentHash", default)]
     pub content_hash: Option<String>,
@@ -64,7 +67,7 @@ impl PersonalFileItem {
         (is_sha256 && is_sha256_hex(hash)).then(|| hash.to_ascii_lowercase())
     }
 
-    pub fn is_folder(&self) -> bool {
+    pub(crate) fn is_folder(&self) -> bool {
         matches!(
             self.file_type.as_deref(),
             Some(protocol::FILE_TYPE_FOLDER)
@@ -75,7 +78,7 @@ impl PersonalFileItem {
 }
 
 /// 将个人云列表中的时间统一为日期和时分秒。
-pub fn parse_personal_time(time_str: &str) -> String {
+pub(crate) fn parse_personal_time(time_str: &str) -> String {
     if time_str.is_empty() {
         return String::new();
     }
@@ -89,7 +92,9 @@ pub fn parse_personal_time(time_str: &str) -> String {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct PersonalThumbnail {
+pub(crate) struct PersonalThumbnail {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub style: Option<String>,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub url: Option<String>,
 }

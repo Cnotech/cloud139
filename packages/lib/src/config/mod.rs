@@ -5,6 +5,7 @@ pub(crate) mod personal;
 
 use self::personal::PERSONAL_STORAGE_TYPE;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 // 保留 CLI 和库调用方使用的配置文件操作入口。
 #[doc(hidden)]
@@ -16,8 +17,8 @@ pub const TOKEN_REFRESH_THRESHOLD_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// 个人云账号凭据和文件操作选项。
 ///
 /// 默认配置使用 `personal_new` 存储类型。调用云端接口前，需提供有效的账号和凭据。
-/// 此类型及其 TOML 表示包含凭据，应避免将其写入日志。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// `Debug` 仅显示诊断字段及凭据是否已配置。TOML 表示包含原始凭据，应避免将其写入日志。
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Config {
     /// 用于认证的 Base64 Token，省略 `Basic ` 前缀。
     pub authorization: String,
@@ -40,6 +41,19 @@ pub struct Config {
     /// Token 的过期时间，以 Unix 时间戳毫秒表示。
     #[serde(default)]
     pub token_expire_time: Option<i64>,
+}
+
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Config")
+            .field("has_authorization", &!self.authorization.is_empty())
+            .field("has_refresh_token", &self.refresh_token.is_some())
+            .field("storage_type", &self.storage_type)
+            .field("custom_upload_part_size", &self.custom_upload_part_size)
+            .field("use_large_thumbnail", &self.use_large_thumbnail)
+            .field("token_expire_time", &self.token_expire_time)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for Config {

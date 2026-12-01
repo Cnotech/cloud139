@@ -1,8 +1,8 @@
-use cloud139::models::sync_item::{
+use crate::models::sync_item::{
     ChangeKind, FileEntry, SyncAction, SyncDirection, SyncEntryKind, SyncTarget,
 };
-use cloud139::services::sync::diff::{SyncDiffOptions, compute_diff};
-use cloud139::services::sync::report::format_action_line;
+use crate::services::sync::diff::{SyncDiffOptions, compute_diff_for_test};
+use crate::services::sync::report::format_action_line;
 
 fn entry(path: &str, size: u64, mtime: i64) -> FileEntry {
     FileEntry {
@@ -34,7 +34,7 @@ fn dir_entry(path: &str) -> FileEntry {
 #[test]
 fn large_uploads_keep_cloud_directory_children_until_replacement_succeeds() {
     let max = 5 * 1024 * 1024 * 1024;
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[
             entry("movie", max + 1, 100),
             entry("limit.bin", max, 100),
@@ -81,7 +81,7 @@ fn large_uploads_keep_cloud_directory_children_until_replacement_succeeds() {
             .iter()
             .any(|a| matches!(a, SyncAction::Delete { rel_path, .. } if rel_path == "movie-extra"))
     );
-    let download = compute_diff(
+    let download = compute_diff_for_test(
         &[entry("huge.bin", max + 1, 100)],
         &[],
         SyncDiffOptions {
@@ -96,7 +96,7 @@ fn large_uploads_keep_cloud_directory_children_until_replacement_succeeds() {
 
 #[test]
 fn test_compute_diff_uploads_missing_target() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry("docs/readme.md", 10, 100)],
         &[],
         SyncDiffOptions {
@@ -119,7 +119,7 @@ fn test_compute_diff_uploads_missing_target() {
 
 #[test]
 fn test_compute_diff_skips_equal_size_and_mtime_with_two_second_tolerance() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry("same.txt", 42, 100)],
         &[entry("same.txt", 42, 101)],
         SyncDiffOptions {
@@ -142,7 +142,7 @@ fn test_compute_diff_skips_equal_size_and_mtime_with_two_second_tolerance() {
 fn test_local_dir_vs_cloud_file_reports_conflict() {
     // 本地有空目录 `conflict`，云端有同名的零字节文件。
     // 两者类型冲突，应生成替换操作。
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[dir_entry("conflict")],
         &[entry("conflict", 0, 100)],
         SyncDiffOptions {
@@ -166,7 +166,7 @@ fn test_local_dir_vs_cloud_file_reports_conflict() {
 fn test_local_file_vs_cloud_dir_uploads_file_not_skip() {
     // 本地有零字节文件 `conflict`，云端有同名的空目录。
     // 两者类型冲突，应生成替换操作。
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry("conflict", 0, 100)],
         &[dir_entry("conflict")],
         SyncDiffOptions {
@@ -189,7 +189,7 @@ fn test_local_file_vs_cloud_dir_uploads_file_not_skip() {
 
 #[test]
 fn test_existing_directory_on_both_sides_produces_skip() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[dir_entry("docs")],
         &[dir_entry("docs")],
         SyncDiffOptions {
@@ -210,7 +210,7 @@ fn test_existing_directory_on_both_sides_produces_skip() {
 
 #[test]
 fn test_compute_diff_creates_missing_directory_before_files() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[dir_entry("empty"), entry("empty/file.txt", 4, 100)],
         &[],
         SyncDiffOptions {
@@ -231,7 +231,7 @@ fn test_compute_diff_creates_missing_directory_before_files() {
 
 #[test]
 fn test_compute_diff_deletes_empty_directory_after_children() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[],
         &[dir_entry("old"), entry("old/file.txt", 4, 100)],
         SyncDiffOptions {
@@ -250,7 +250,7 @@ fn test_compute_diff_deletes_empty_directory_after_children() {
 
 #[test]
 fn test_both_mtime_none_equal_size_is_skip() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry_no_mtime("file.txt", 42)],
         &[entry_no_mtime("file.txt", 42)],
         SyncDiffOptions {
@@ -271,7 +271,7 @@ fn test_both_mtime_none_equal_size_is_skip() {
 
 #[test]
 fn test_one_mtime_none_still_detects_size_change() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry_no_mtime("file.txt", 100)],
         &[entry("file.txt", 42, 101)],
         SyncDiffOptions {
@@ -292,7 +292,7 @@ fn test_one_mtime_none_still_detects_size_change() {
 
 #[test]
 fn test_compute_diff_transfers_when_mtime_diff_is_larger_than_two_seconds() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry("changed.txt", 42, 100)],
         &[entry("changed.txt", 42, 103)],
         SyncDiffOptions {
@@ -314,7 +314,7 @@ fn test_compute_diff_transfers_when_mtime_diff_is_larger_than_two_seconds() {
 
 #[test]
 fn test_compute_diff_adds_delete_actions_for_extra_target_files() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry("keep.txt", 1, 1)],
         &[entry("keep.txt", 1, 1), entry("old.txt", 1, 1)],
         SyncDiffOptions {
@@ -334,7 +334,7 @@ fn test_compute_diff_adds_delete_actions_for_extra_target_files() {
 
 #[test]
 fn test_local_to_cloud_skips_on_equal_size_ignores_mtime() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry("file.txt", 42, 100)],
         &[entry("file.txt", 42, 999)],
         SyncDiffOptions {
@@ -355,7 +355,7 @@ fn test_local_to_cloud_skips_on_equal_size_ignores_mtime() {
 
 #[test]
 fn test_local_to_cloud_detects_size_change() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry("file.txt", 100, 100)],
         &[entry("file.txt", 42, 100)],
         SyncDiffOptions {
@@ -376,7 +376,7 @@ fn test_local_to_cloud_detects_size_change() {
 
 #[test]
 fn test_cloud_to_local_detects_mtime_change() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry("file.txt", 42, 100)],
         &[entry("file.txt", 42, 105)],
         SyncDiffOptions {
@@ -397,7 +397,7 @@ fn test_cloud_to_local_detects_mtime_change() {
 
 #[test]
 fn test_cloud_to_local_skips_on_equal_size_and_mtime() {
-    let actions = compute_diff(
+    let actions = compute_diff_for_test(
         &[entry("file.txt", 42, 100)],
         &[entry("file.txt", 42, 101)],
         SyncDiffOptions {

@@ -1,8 +1,7 @@
 use super::console::Console;
 use crate::cli::OutputFormat;
 use crate::print;
-use cloud139::models::file_item::EntryKind;
-use cloud139::services::list::ListResult;
+use cloud139::{EntryKind, FileItem, ListResult};
 use serde::Serialize;
 use serde_json::json;
 use std::fs;
@@ -80,7 +79,7 @@ fn list_json(result: &ListResult, pagination: Option<(i32, i32)>) -> impl Serial
     }
 }
 
-fn item_json(item: &cloud139::models::file_item::FileItem) -> JsonFileItem {
+fn item_json(item: &FileItem) -> JsonFileItem {
     JsonFileItem {
         name: item.name.clone(),
         file_type: match item.kind {

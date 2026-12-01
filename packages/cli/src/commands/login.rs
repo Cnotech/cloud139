@@ -4,7 +4,7 @@ use cloud139::config::Config;
 use std::{future::Future, path::Path};
 
 pub(super) async fn execute(args: LoginArgs, path: &Path) -> anyhow::Result<OperationResult> {
-    save_after_verification(path, cloud139::services::login::login(&args.token)).await?;
+    save_after_verification(path, cloud139::auth::login(&args.token)).await?;
     Ok(OperationResult::Saved {
         config_path: path.to_string_lossy().into_owned(),
     })
@@ -12,7 +12,7 @@ pub(super) async fn execute(args: LoginArgs, path: &Path) -> anyhow::Result<Oper
 
 async fn save_after_verification(
     path: &Path,
-    verification: impl Future<Output = anyhow::Result<Config>>,
+    verification: impl Future<Output = Result<Config, cloud139::ClientError>>,
 ) -> anyhow::Result<()> {
     let config = verification.await?;
     crate::config::store::save_config(&config, path)?;
@@ -37,7 +37,7 @@ mod tests {
 
         let rejection = "模拟服务端拒绝凭据";
         for path in [&missing, &existing] {
-            let verification = future::ready(Err(ClientError::Api(rejection.into()).into()));
+            let verification = future::ready(Err(ClientError::Api(rejection.into())));
             let error = save_after_verification(path, verification)
                 .await
                 .unwrap_err();

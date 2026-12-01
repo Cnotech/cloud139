@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-mod download_mock_test {
+mod protocol {
     use httpmock::prelude::*;
     use serde_json::json;
 
@@ -73,41 +73,63 @@ mod download_mock_test {
 }
 
 mod download_path_tests {
-    use cloud139::services::download::resolve_local_path;
+    use crate::DownloadOptions;
+    use std::path::Path;
 
     #[test]
     fn test_resolve_local_path_with_directory() {
-        let result = resolve_local_path("/remote/path/file.txt", &Some("/local/dir/".to_string()));
+        let result = DownloadOptions {
+            local_path: Some(Path::new("/local/dir/")),
+            ..DownloadOptions::default()
+        }
+        .destination("/remote/path/file.txt")
+        .unwrap();
         assert!(result.ends_with("file.txt"));
         assert!(result.starts_with("/local/dir/"));
     }
 
     #[test]
     fn test_resolve_local_path_no_local_path() {
-        let result = resolve_local_path("/remote/path/myfile.zip", &None);
-        assert_eq!(result, "myfile.zip");
+        let result = DownloadOptions::default()
+            .destination("/remote/path/myfile.zip")
+            .unwrap();
+        assert_eq!(result, Path::new("myfile.zip"));
     }
 
     #[test]
     fn test_resolve_local_path_explicit_file() {
-        let result = resolve_local_path(
-            "/remote/path/original.txt",
-            &Some("/local/renamed.txt".to_string()),
-        );
-        assert_eq!(result, "/local/renamed.txt");
+        let result = DownloadOptions {
+            local_path: Some(Path::new("/local/renamed.txt")),
+            ..DownloadOptions::default()
+        }
+        .destination("/remote/path/original.txt")
+        .unwrap();
+        assert_eq!(result, Path::new("/local/renamed.txt"));
     }
 
     #[test]
     fn test_resolve_local_path_empty_remote() {
-        let result = resolve_local_path("", &None);
-        assert_eq!(result, "download");
+        let result = DownloadOptions::default().destination("").unwrap();
+        assert_eq!(result, Path::new("download"));
     }
 
     #[test]
     fn test_resolve_local_path_basic() {
-        let _result = resolve_local_path("test.txt", &None);
-        let _result2 = resolve_local_path("folder/test.txt", &None);
-        let _result3 = resolve_local_path("test.txt", &Some("output.txt".to_string()));
-        let _result4 = resolve_local_path("test.txt", &Some("downloads".to_string()));
+        let _result = DownloadOptions::default().destination("test.txt").unwrap();
+        let _result2 = DownloadOptions::default()
+            .destination("folder/test.txt")
+            .unwrap();
+        let _result3 = DownloadOptions {
+            local_path: Some(Path::new("output.txt")),
+            ..DownloadOptions::default()
+        }
+        .destination("test.txt")
+        .unwrap();
+        let _result4 = DownloadOptions {
+            local_path: Some(Path::new("downloads")),
+            ..DownloadOptions::default()
+        }
+        .destination("test.txt")
+        .unwrap();
     }
 }

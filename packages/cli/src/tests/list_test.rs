@@ -2,7 +2,6 @@
 
 use crate::cli::ListArgs;
 use crate::presentation::list::format_size;
-use cloud139::models::list::parse_personal_time;
 
 #[test]
 fn test_list_args_defaults() {
@@ -53,14 +52,6 @@ fn test_format_size_zero() {
 fn test_format_size_very_large() {
     assert_eq!(format_size(10737418240), "10.00 GB");
     assert_eq!(format_size(107374182400), "100.00 GB");
-}
-
-#[test]
-fn test_parse_personal_time_edge_cases() {
-    assert_eq!(parse_personal_time(""), "");
-    assert!(parse_personal_time("2024-01-01T10:00:00Z").contains("2024"));
-    assert!(parse_personal_time("2024-01-01T10:00:00.000").contains("2024"));
-    assert!(parse_personal_time("2024-01-01 10:00:00").contains("2024"));
 }
 
 #[test]

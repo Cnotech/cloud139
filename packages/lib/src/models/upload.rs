@@ -1,6 +1,10 @@
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+#[cfg(test)]
+use serde::Serialize;
 
-use super::common::{BaseResp, CommonAccountInfo};
+use super::common::BaseResp;
+#[cfg(test)]
+use super::common::CommonAccountInfo;
 use crate::error::ClientError;
 
 /// 上传请求和分片读取共用的布局。
@@ -43,8 +47,9 @@ impl UploadLayout {
     }
 }
 
+#[cfg(test)]
 #[derive(Debug, Deserialize)]
-pub struct PartInfo {
+pub(crate) struct PartInfo {
     #[serde(rename = "partNumber")]
     pub part_number: i64,
     #[serde(rename = "partSize")]
@@ -53,14 +58,15 @@ pub struct PartInfo {
     pub parallel_hash_ctx: ParallelHashCtx,
 }
 
+#[cfg(test)]
 #[derive(Debug, Deserialize)]
-pub struct ParallelHashCtx {
+pub(crate) struct ParallelHashCtx {
     #[serde(rename = "partOffset")]
     pub part_offset: i64,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct PersonalUploadResp {
+pub(crate) struct PersonalUploadResp {
     #[serde(flatten)]
     pub base: BaseResp,
     #[serde(default)]
@@ -68,7 +74,7 @@ pub struct PersonalUploadResp {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct PersonalUploadData {
+pub(crate) struct PersonalUploadData {
     #[serde(rename = "fileId", default)]
     pub file_id: Option<String>,
     #[serde(rename = "fileName", default)]
@@ -85,14 +91,15 @@ pub struct PersonalUploadData {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PersonalPartInfo {
+pub(crate) struct PersonalPartInfo {
     pub part_number: i32,
     #[serde(rename = "uploadUrl")]
     pub upload_url: String,
 }
 
+#[cfg(test)]
 #[derive(Debug, Serialize)]
-pub struct UploadRequest {
+pub(crate) struct UploadRequest {
     #[serde(rename = "contentHash")]
     pub content_hash: String,
     #[serde(rename = "contentHashAlgorithm")]

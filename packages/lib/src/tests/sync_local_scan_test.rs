@@ -1,5 +1,5 @@
-use cloud139::models::sync_item::SyncEntryKind;
-use cloud139::services::sync::scan::{SyncScanOptions, scan_local};
+use crate::models::sync_item::SyncEntryKind;
+use crate::services::sync::scan::{SyncScanOptions, scan_local_for_test};
 use std::fs;
 use std::io::Write;
 use tempfile::tempdir;
@@ -18,7 +18,7 @@ fn test_scan_local_non_recursive_only_reads_top_level_files() {
     write_file(&dir.path().join("top.txt"), b"top");
     write_file(&dir.path().join("nested/child.txt"), b"child");
 
-    let items = scan_local(
+    let items = scan_local_for_test(
         dir.path(),
         SyncScanOptions {
             recursive: false,
@@ -39,7 +39,7 @@ fn test_scan_local_recursive_uses_forward_slash_relative_paths() {
     let dir = tempdir().unwrap();
     write_file(&dir.path().join("nested/child.txt"), b"child");
 
-    let items = scan_local(
+    let items = scan_local_for_test(
         dir.path(),
         SyncScanOptions {
             recursive: true,
@@ -68,7 +68,7 @@ fn test_scan_local_excludes_glob_patterns() {
     write_file(&dir.path().join("target/debug/app"), b"bin");
     write_file(&dir.path().join("src/main.rs"), b"fn main() {}");
 
-    let items = scan_local(
+    let items = scan_local_for_test(
         dir.path(),
         SyncScanOptions {
             recursive: true,
@@ -95,7 +95,7 @@ fn test_scan_local_recursive_keeps_empty_directories() {
     let dir = tempdir().unwrap();
     fs::create_dir_all(dir.path().join("empty/sub")).unwrap();
 
-    let items = scan_local(
+    let items = scan_local_for_test(
         dir.path(),
         SyncScanOptions {
             recursive: true,
@@ -125,7 +125,7 @@ fn test_scan_local_excludes_empty_directories_with_glob() {
     fs::create_dir_all(dir.path().join("src")).unwrap();
     write_file(&dir.path().join("src/main.rs"), b"fn main() {}");
 
-    let items = scan_local(
+    let items = scan_local_for_test(
         dir.path(),
         SyncScanOptions {
             recursive: true,

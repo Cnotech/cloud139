@@ -1,13 +1,13 @@
-use cloud139::models::batch_ops::{
+use crate::models::batch_ops::{
     ApiResult, BatchCopyResp, BatchDeleteResp, BatchMoveResp, BatchRenameResp, BatchTrashResp,
     CreateBatchOprTaskResp,
 };
-use cloud139::models::common::{BaseResp, CommonAccountInfo};
-use cloud139::models::download::DownloadUrlResp;
-use cloud139::models::files::{CreateFolderResp, QueryFileResp};
-use cloud139::models::list::{PersonalFileItem, PersonalListResp, PersonalThumbnail};
-use cloud139::models::route::{QueryRoutePolicyResp, RoutePolicy};
-use cloud139::models::upload::{PartInfo, PersonalUploadResp, UploadRequest};
+use crate::models::common::{BaseResp, CommonAccountInfo};
+use crate::models::download::DownloadUrlResp;
+use crate::models::files::{CreateFolderResp, QueryFileResp};
+use crate::models::list::{PersonalFileItem, PersonalListResp, PersonalThumbnail};
+use crate::models::route::{QueryRoutePolicyResp, RoutePolicy};
+use crate::models::upload::{PartInfo, PersonalUploadResp, UploadRequest};
 
 #[test]
 fn test_base_resp_deserialize() {

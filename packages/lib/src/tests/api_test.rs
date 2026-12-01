@@ -1,10 +1,10 @@
-use cloud139::models::batch_ops::{ApiResult, BatchMoveResp};
-use cloud139::models::common::CommonAccountInfo;
-use cloud139::models::download::DownloadUrlData;
-use cloud139::models::files::QueryFileResp;
-use cloud139::models::list::{PersonalFileItem, PersonalListResp};
-use cloud139::models::route::RoutePolicy;
-use cloud139::models::upload::{PartInfo, PersonalPartInfo, PersonalUploadData};
+use crate::models::batch_ops::{ApiResult, BatchMoveResp};
+use crate::models::common::CommonAccountInfo;
+use crate::models::download::DownloadUrlData;
+use crate::models::files::QueryFileResp;
+use crate::models::list::{PersonalFileItem, PersonalListResp};
+use crate::models::route::RoutePolicy;
+use crate::models::upload::{PartInfo, PersonalPartInfo, PersonalUploadData};
 
 #[test]
 fn test_query_file_resp_with_defaults() {

@@ -1,10 +1,13 @@
 use super::diff::SyncDiffOptions;
-use super::executor::{SyncExecuteOptions, execute_scanned_sync};
+use super::executor::{MAX_JOBS, SyncExecuteOptions, execute_scanned_sync};
 use super::paths::{normalize_sync_endpoint, parse_sync_endpoint, sync_direction};
+use super::remote::SyncCloud;
 use super::report::SyncReport;
-use super::scan::{CloudSyncScan, SyncScanOptions, scan_personal_cloud};
+use super::scan::{CloudSyncScan, scan_personal_cloud};
 use super::verify::execute_verified_sync;
+use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
+use crate::error::ClientError;
 use crate::models::sync_item::{
     FileEntry, SyncAction, SyncDirection, SyncEndpoint, SyncEntryKind, SyncSummary,
 };
@@ -12,10 +15,58 @@ use crate::progress::{ProgressFactory, SharedProgressFactory};
 use crate::services::local_scan::{LocalSyncScan, scan_local_snapshot, scan_local_target};
 use crate::services::path_filter::compile_exclude_patterns;
 use crate::utils::remote_path;
-use anyhow::{Result, ensure};
 use glob::Pattern;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+/// 同步扫描及执行选项。默认使用四个并发任务。
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct SyncOptions {
+    /// 递归扫描子目录。
+    pub recursive: bool,
+    /// 从同步中排除的相对路径模式。
+    pub exclude: Vec<String>,
+    /// 仅预览操作。
+    pub dry_run: bool,
+    /// 同时传输的文件数。启用内容校验时须设为 1。
+    pub jobs: usize,
+    /// 通过日志逐条报告执行操作。
+    pub print_actions: bool,
+    /// 删除目标端多余的条目。
+    pub delete: bool,
+    /// 比对并修复目标端的文件内容，仅支持从本地同步到云端。
+    pub verify: bool,
+}
+
+impl Default for SyncOptions {
+    fn default() -> Self {
+        Self {
+            recursive: false,
+            exclude: Vec::new(),
+            dry_run: false,
+            jobs: 4,
+            print_actions: false,
+            delete: false,
+            verify: false,
+        }
+    }
+}
+
+/// 同步计划的结果明细选项。
+#[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
+pub struct SyncPlanOptions {
+    /// 在结果中记录文件路径明细。
+    pub track_paths: bool,
+}
+
+impl SyncPlanOptions {
+    /// 在结果中记录文件路径明细。
+    pub fn with_path_details() -> Self {
+        Self { track_paths: true }
+    }
+}
 
 /// 已校验的本地到云端或云端到本地同步参数。
 pub struct SyncRequest {
@@ -31,6 +82,7 @@ pub struct SyncRequest {
 
 /// 同步扫描结果和据此生成的操作计划。
 pub struct SyncPlan {
+    client: HttpClientWrapper,
     config: PersonalConfig<Config>,
     actions: Vec<SyncAction>,
     cloud: CloudSyncScan,
@@ -54,45 +106,61 @@ pub enum SyncOutcome {
 }
 
 impl SyncRequest {
-    /// 校验同步端点和选项。恰好一个端点须以 `cloud:` 开头，表示云端目录。
-    ///
-    /// `delete` 允许删除同步范围内仅存在于目标端的条目。`verify` 启用本地到云端的
-    /// 内容校验并要求 `execution.jobs` 为 `1`。单文件同步与删除模式互斥。
+    /// 校验同步端点和选项。源和目标必须分别位于本地和云端。
     pub fn new(
-        source: &str,
-        destination: &str,
-        scan: SyncScanOptions,
-        execution: SyncExecuteOptions,
-        delete: bool,
-        verify: bool,
-    ) -> Result<Self> {
-        let source = parse_sync_endpoint(source);
-        let destination = parse_sync_endpoint(destination);
+        source: SyncEndpoint,
+        destination: SyncEndpoint,
+        options: SyncOptions,
+    ) -> Result<Self, ClientError> {
         let direction = sync_direction(&source, &destination)?;
-        if verify {
-            ensure!(
-                direction == SyncDirection::LocalToCloud,
-                "--verify 要求目标路径以 cloud: 开头"
-            );
-            ensure!(execution.jobs == 1, "--verify 只允许 -j 1");
-        } else {
-            execution.validate()?;
+        if options.verify {
+            if direction != SyncDirection::LocalToCloud {
+                return Err(ClientError::VerifyRequiresUpload);
+            }
+            if options.jobs != 1 {
+                return Err(ClientError::VerifyRequiresSerial);
+            }
+        } else if !(1..=MAX_JOBS).contains(&options.jobs) {
+            return Err(ClientError::InvalidSyncJobs { max: MAX_JOBS });
         }
         Ok(Self {
             source: normalize_sync_endpoint(source)?,
             destination: normalize_sync_endpoint(destination)?,
             direction,
-            recursive: scan.recursive,
-            exclude: compile_exclude_patterns(&scan.exclude)?,
-            execution,
-            delete,
-            verify,
+            recursive: options.recursive,
+            exclude: compile_exclude_patterns(&options.exclude)
+                .map_err(ClientError::from_anyhow)?,
+            execution: SyncExecuteOptions {
+                dry_run: options.dry_run,
+                jobs: options.jobs,
+                print_actions: options.print_actions,
+            },
+            delete: options.delete,
+            verify: options.verify,
         })
     }
 
-    /// 扫描两端并计算操作计划。`track_paths` 启用报告中的文件路径明细。
-    pub async fn plan(self, config: Config, track_paths: bool) -> Result<SyncPlan> {
-        let mut config = PersonalConfig::new(config)?;
+    /// 从字符串解析端点。以 `cloud:` 开头的路径指向云端，其余指向本地。
+    pub fn from_paths(
+        source: &str,
+        destination: &str,
+        options: SyncOptions,
+    ) -> Result<Self, ClientError> {
+        Self::new(
+            parse_sync_endpoint(source),
+            parse_sync_endpoint(destination),
+            options,
+        )
+    }
+
+    pub(crate) async fn plan(
+        self,
+        mut config: PersonalConfig<Config>,
+        client: HttpClientWrapper,
+        options: SyncPlanOptions,
+        progress: Option<SharedProgressFactory>,
+    ) -> Result<SyncPlan, ClientError> {
+        let track_paths = options.track_paths;
         let diff_options = |local_root, cloud_root| SyncDiffOptions {
             direction: self.direction,
             delete: self.delete,
@@ -103,24 +171,29 @@ impl SyncRequest {
             (track_paths && !self.verify).then(|| SyncReport::new(self.execution.dry_run, true));
         let (actions, cloud, local, mode) = match (self.source, self.destination) {
             (SyncEndpoint::Local(local_root), SyncEndpoint::Cloud(cloud_root)) => {
-                let (local_root, source) =
-                    scan_local_source(local_root, self.recursive, &self.exclude, self.delete)?;
+                let (patterns, local_root, source) = tokio::task::spawn_blocking(move || {
+                    let result =
+                        scan_local_source(local_root, self.recursive, &self.exclude, self.delete);
+                    result.map(|(root, source)| (self.exclude, root, source))
+                })
+                .await??;
                 let objects = source
                     .iter()
                     .filter(|entry| entry.kind == SyncEntryKind::File)
                     .count();
-                ensure!(
-                    !self.verify || !self.delete || objects > 0,
-                    "--verify --delete 要求同步范围内至少有一个源文件"
-                );
+                if self.verify && self.delete && objects == 0 {
+                    return Err(ClientError::VerifyDeleteRequiresSourceFile);
+                }
                 let cloud = scan_personal_cloud(
                     config.as_ref(),
+                    &client,
                     &cloud_root,
                     self.recursive,
-                    &self.exclude,
+                    &patterns,
                     self.direction,
                 )
-                .await?;
+                .await
+                .map_err(ClientError::from_anyhow)?;
                 crate::step!("正在计算同步差异...");
                 let actions = cloud.compute_upload_diff(
                     &source,
@@ -143,14 +216,21 @@ impl SyncRequest {
             (SyncEndpoint::Cloud(cloud_root), SyncEndpoint::Local(local_root)) => {
                 let cloud = scan_personal_cloud(
                     config.as_ref(),
+                    &client,
                     &cloud_root,
                     self.recursive,
                     &self.exclude,
                     self.direction,
                 )
-                .await?;
-                let local = scan_local_target(&local_root, self.recursive, &self.exclude)?;
-                local.validate_destinations(&cloud.items, &local_root)?;
+                .await
+                .map_err(ClientError::from_anyhow)?;
+                let (local_root, local, cloud) = tokio::task::spawn_blocking(move || {
+                    let local = scan_local_target(&local_root, self.recursive, &self.exclude)?;
+                    local.validate_destinations(&cloud.items, &local_root)?;
+                    Ok::<_, anyhow::Error>((local_root, local, cloud))
+                })
+                .await?
+                .map_err(ClientError::from_anyhow)?;
                 crate::step!("正在计算同步差异...");
                 let actions =
                     cloud.compute_download_diff(&local, diff_options(local_root, cloud_root));
@@ -159,17 +239,18 @@ impl SyncRequest {
                 }
                 (actions, cloud, Some(local), SyncMode::Ordinary(report))
             }
-            _ => anyhow::bail!("无效的同步方向"),
+            _ => unreachable!("同步端点已经校验"),
         };
         config.set_cloud_host(cloud.host.clone());
         Ok(SyncPlan {
+            client,
             config,
             actions,
             cloud,
             local,
             execution: self.execution,
             mode,
-            progress: None,
+            progress,
         })
     }
 }
@@ -181,30 +262,25 @@ impl SyncPlan {
     }
 
     /// 按请求的执行选项运行计划，并使用计划绑定的进度工厂。
-    pub async fn execute(mut self) -> Result<SyncOutcome> {
+    pub async fn execute(mut self) -> Result<SyncOutcome, ClientError> {
         let progress = self.progress.take();
         let progress = progress.as_deref().map(|make| make as &ProgressFactory<'_>);
         self.execute_with_progress(progress).await
-    }
-
-    pub(crate) fn with_progress(mut self, progress: Option<SharedProgressFactory>) -> Self {
-        self.progress = progress;
-        self
     }
 
     /// 运行计划，使用本次显式传入的进度工厂。
     pub async fn execute_with_progress(
         self,
         progress: Option<&ProgressFactory<'_>>,
-    ) -> Result<SyncOutcome> {
-        let config = self.config.as_ref();
+    ) -> Result<SyncOutcome, ClientError> {
+        let remote = SyncCloud::new(self.config.as_ref(), &self.client, Some(&self.cloud));
         match self.mode {
             SyncMode::Verify {
                 objects,
                 track_paths,
             } => {
                 let report = execute_verified_sync(
-                    config,
+                    remote,
                     &self.cloud,
                     &self.actions,
                     objects,
@@ -218,15 +294,15 @@ impl SyncPlan {
             SyncMode::Ordinary(mut report) => {
                 let started = Instant::now();
                 let summary = execute_scanned_sync(
-                    config,
+                    remote,
                     self.actions,
                     self.execution,
-                    Some(&self.cloud),
                     self.local.as_ref(),
                     report.as_mut(),
                     progress,
                 )
-                .await?;
+                .await
+                .map_err(ClientError::from_anyhow)?;
                 if let Some(mut report) = report {
                     report.seconds = started.elapsed().as_secs_f64();
                     Ok(SyncOutcome::Report(report))
@@ -253,9 +329,11 @@ fn scan_local_source(
     recursive: bool,
     patterns: &[Pattern],
     delete: bool,
-) -> Result<(PathBuf, Vec<FileEntry>)> {
-    let scan = scan_local_snapshot(&path, recursive, patterns)?;
-    anyhow::ensure!(!scan.single_file || !delete, "单文件同步不支持 --delete");
+) -> Result<(PathBuf, Vec<FileEntry>), ClientError> {
+    let scan = scan_local_snapshot(&path, recursive, patterns).map_err(ClientError::from_anyhow)?;
+    if scan.single_file && delete {
+        return Err(ClientError::DeleteRequiresDirectory);
+    }
     let root = if scan.single_file {
         path.parent()
             .filter(|dir| !dir.as_os_str().is_empty())

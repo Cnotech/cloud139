@@ -1,4 +1,4 @@
-use super::personal_content_sha256;
+use super::{HttpClientWrapper, personal_content_sha256};
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
 use httpmock::prelude::*;
@@ -19,16 +19,17 @@ async fn content_hash_requires_the_listed_size() {
     });
     let config = Config::default();
     let config = PersonalConfig::new(&config).unwrap();
+    let client = HttpClientWrapper::new().unwrap();
     let host = server.base_url();
     assert_eq!(
-        personal_content_sha256(config, &host, "file", Some(3))
+        personal_content_sha256(config, &client, &host, "file", Some(3))
             .await
             .unwrap(),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
     for (expected_size, message) in [(2, "远端文件大于预期大小"), (4, "远端文件大小与列表不一致")]
     {
-        let error = personal_content_sha256(config, &host, "file", Some(expected_size))
+        let error = personal_content_sha256(config, &client, &host, "file", Some(expected_size))
             .await
             .unwrap_err();
         assert!(matches!(error, ClientError::Api(detail) if detail.contains(message)));

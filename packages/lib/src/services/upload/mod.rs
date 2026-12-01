@@ -10,105 +10,63 @@ use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
+use crate::instance::UploadOptions;
 use crate::progress::{Progress, ProgressFactory, complete_progress};
 use crate::utils::{path::safe_local, remote_path};
 use std::path::Path;
 
-/// 将本地文件或目录上传到 `remote` 指定的云端目录。
-///
-/// 目录路径以 `/` 或反斜杠结尾时只上传其内容，否则在目标下包含源目录名。
-/// `make_progress` 仅用于单文件上传。`force` 允许云端为同名新文件分配名称。
-pub async fn upload_path(
-    config: &Config,
-    local: &str,
+pub(crate) async fn upload_path(
+    config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
+    local: &Path,
     remote: &str,
-    force: bool,
-    make_progress: impl FnOnce(&str, u64) -> Option<Progress>,
-) -> anyhow::Result<()> {
-    upload_path_impl(config, local, remote, force, make_progress, None).await
-}
-
-/// 上传文件或目录，可以为每个文件创建传输进度。
-pub async fn upload_path_with_progress(
-    config: &Config,
-    local: &str,
-    remote: &str,
-    force: bool,
-    progress: &ProgressFactory<'_>,
-) -> anyhow::Result<()> {
-    upload_path_impl(config, local, remote, force, progress, Some(progress)).await
-}
-
-async fn upload_path_impl(
-    config: &Config,
-    local: &str,
-    remote: &str,
-    force: bool,
-    make_progress: impl FnOnce(&str, u64) -> Option<Progress>,
-    directory_progress: Option<&ProgressFactory<'_>>,
-) -> anyhow::Result<()> {
-    let config = PersonalConfig::new(config)?;
-    let local_path = Path::new(local);
-    if !local_path.exists() {
-        crate::error!("文件不存在: {}", local);
-        return Err(ClientError::FileNotFound.into());
-    }
-
-    safe_local(local_path)?;
-    if local_path.is_dir() {
-        return upload_personal_tree(
-            config,
-            local_path,
-            remote,
-            local.ends_with('/') || local.ends_with('\\'),
-            force,
-            directory_progress,
-        )
-        .await;
-    }
-    if !local_path.is_file() {
-        anyhow::bail!("只支持普通文件或目录");
-    }
-    let file_name = local_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("unknown");
-
-    let file_size = checked_upload_size(local_path)
-        .map_err(|error| anyhow::anyhow!("无法上传 {}: {}", local, error))?;
-
-    let remote_dir = if remote == "/" {
-        "".to_string()
-    } else {
-        remote.trim_end_matches('/').to_string()
+    options: UploadOptions,
+    progress: Option<&ProgressFactory<'_>>,
+) -> Result<(), ClientError> {
+    let metadata = match tokio::fs::metadata(local).await {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            crate::error!("文件不存在: {}", local.display());
+            return Err(ClientError::FileNotFound);
+        }
+        result => result?,
     };
-
+    safe_local(local)?;
+    if metadata.is_dir() {
+        return upload_personal_tree(config, client, local, remote, options, progress).await;
+    }
+    if !metadata.is_file() {
+        return Err(invalid("只支持普通文件或目录"));
+    }
+    let file_name = local
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(ClientError::InvalidFilePath)?;
+    let file_size = checked_upload_size(local)
+        .map_err(|error| error.context(format!("无法上传 {}", local.display())))?;
+    let remote_dir = remote.trim_end_matches('/');
     crate::debug!(
         "准备上传文件 local={} remote={}/{}",
-        local,
+        local.display(),
         remote_dir,
         file_name
     );
     crate::debug!("已读取本地文件大小 size_bytes={}", file_size);
 
-    let pb = make_progress(file_name, file_size as u64);
-
+    let pb = progress.and_then(|make| make(file_name, file_size as u64));
     upload_personal_file(
         config,
-        local_path,
-        &remote_dir,
+        client,
+        local,
+        remote_dir,
         file_name,
-        file_size,
-        force,
+        options.force,
         pb,
     )
-    .await?;
-
-    Ok(())
+    .await
 }
 
 /// 检查路径是否指向安全可用的普通文件，并返回其当前大小（字节）。
-pub fn checked_upload_size(path: &Path) -> Result<i64, ClientError> {
+pub(crate) fn checked_upload_size(path: &Path) -> Result<i64, ClientError> {
     safe_local(path)?;
     let metadata = std::fs::metadata(path)?;
     if !metadata.is_file() {
@@ -121,7 +79,8 @@ pub fn checked_upload_size(path: &Path) -> Result<i64, ClientError> {
 ///
 /// `file_size` 必须为非负数，传输使用重新读取的文件大小。
 /// `force` 允许云端为同名新文件分配名称，遇到同名目录仍会报错。
-pub async fn upload(
+#[cfg(test)]
+pub(crate) async fn upload_file_for_test(
     config: &Config,
     local_path: &Path,
     remote_path: &str,
@@ -130,12 +89,16 @@ pub async fn upload(
     force: bool,
     pb: Option<Progress>,
 ) -> Result<(), ClientError> {
+    let config = PersonalConfig::new(config)?;
+    if file_size < 0 {
+        return Err(invalid("无效文件大小"));
+    }
     upload_personal_file(
-        PersonalConfig::new(config)?,
+        config,
+        &HttpClientWrapper::new()?,
         local_path,
         remote_path,
         file_name,
-        file_size,
         force,
         pb,
     )
@@ -144,51 +107,24 @@ pub async fn upload(
 
 async fn upload_personal_file(
     config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     local_path: &Path,
     remote_path: &str,
     file_name: &str,
-    file_size: i64,
     force: bool,
     pb: Option<Progress>,
 ) -> Result<(), ClientError> {
     let result = async {
         remote_path::validate_name(file_name)?;
-        if file_size < 0 {
-            return Err(invalid("无效文件大小"));
-        }
         checked_upload_size(local_path)?;
         let remote_path = remote_path::normalize(remote_path)?;
-        let http_client = HttpClientWrapper::new();
-        let listing =
-            PersonalClient::connect(config, &http_client, ListingRetry::DIRECTORY).await?;
+        let listing = PersonalClient::connect(config, client, ListingRetry::DIRECTORY).await?;
         let parent = dirs::directory_with_listing(&listing, &remote_path).await?;
         upload_file(&listing, local_path, &parent, file_name, force, pb.clone()).await
     }
     .await;
     complete_progress(pb.as_ref(), result.is_ok());
     result
-}
-
-/// 递归上传本地目录，保留空目录并创建缺失的云端目录。
-///
-/// `contents` 为 `true` 时将内容上传到 `remote`，否则在 `remote` 下包含源目录名。
-/// `force` 的行为与 [`upload`] 相同。部分条目可能在错误返回前已上传。
-pub async fn upload_directory(
-    config: &Config,
-    local: &Path,
-    remote: &str,
-    contents: bool,
-    force: bool,
-) -> anyhow::Result<()> {
-    upload_personal_tree(
-        PersonalConfig::new(config)?,
-        local,
-        remote,
-        contents,
-        force,
-        None,
-    )
-    .await
 }
 
 async fn upload_file(

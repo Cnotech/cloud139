@@ -1,9 +1,7 @@
 use super::console::Console;
 use crate::cli::OutputFormat;
 use crate::{success, warn};
-use cloud139::models::sync_item::{SyncAction, SyncSummary};
-use cloud139::services::sync::plan::SyncOutcome;
-use cloud139::services::sync::report::{SyncReport, format_action_line};
+use cloud139::sync::{SyncAction, SyncOutcome, SyncReport, SyncSummary, format_action_line};
 use serde::Serialize;
 
 pub(crate) fn print_plan(actions: &[SyncAction]) {

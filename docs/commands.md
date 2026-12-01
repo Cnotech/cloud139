@@ -21,8 +21,8 @@ cargo run --locked -- sync --help
 # 运行 CLI 参数测试
 cargo test --locked -p cloud139-cli --bin cloud139 commands_args_test
 
-# 运行库的分页集成测试
-cargo test --locked -p cloud139 --test api_path_paging_test
+# 运行库的分页协议测试
+cargo test --locked -p cloud139 --lib api_path_paging_test
 ```
 
 HTTP mock 测试需要监听本地回环端口。依赖已缓存时，可以给 Cargo 加 `--offline`，它限制 Cargo 获取依赖，测试代码的网络访问仍由运行环境控制。真实云盘回归按 [cloud139-e2e-test 技能](../.agents/skills/cloud139-e2e-test/SKILL.md)执行。

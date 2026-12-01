@@ -1,25 +1,28 @@
 use std::path::PathBuf;
 
+/// 同步的本地或云端端点。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncEndpoint {
+    /// 本地文件或目录。
     Local(PathBuf),
+    /// 以斜杠分隔的云端目录路径。
     Cloud(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncDirection {
+pub(crate) enum SyncDirection {
     LocalToCloud,
     CloudToLocal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncEntryKind {
+pub(crate) enum SyncEntryKind {
     File,
     Directory,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileEntry {
+pub(crate) struct FileEntry {
     pub rel_path: String,
     pub size: u64,
     pub mtime: Option<i64>,

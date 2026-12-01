@@ -4,22 +4,28 @@ use crate::client::api::personal::client::PersonalClient;
 use crate::client::api::personal::listing::ListPageOptions;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
+use crate::error::ClientError;
 use crate::models::sync_item::{FileEntry, SyncDirection, SyncEntryKind};
 use crate::protocol::is_non_root_file_id;
 use crate::services::directory::directory_with_listing;
+#[cfg(test)]
 use crate::services::local_scan::scan_items;
-use crate::services::path_filter::{compile_exclude_patterns, is_excluded, path_and_ancestors};
+#[cfg(test)]
+use crate::services::path_filter::compile_exclude_patterns;
+use crate::services::path_filter::{is_excluded, path_and_ancestors};
 use crate::utils::remote_path;
 use anyhow::{Result, anyhow};
 use futures_util::TryStreamExt;
 use glob::Pattern;
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
 use std::path::Path;
 use std::pin::pin;
 
 /// 本地和云端同步扫描的范围。
+#[cfg(test)]
 #[derive(Debug, Clone)]
-pub struct SyncScanOptions {
+pub(crate) struct SyncScanOptions {
     /// 是否递归扫描子目录。
     pub recursive: bool,
     /// 用于匹配相对路径的 glob 排除规则，区分大小写。
@@ -27,12 +33,13 @@ pub struct SyncScanOptions {
 }
 
 /// 按指定范围扫描本地文件或目录，返回同步使用的条目。
-pub fn scan_local(root: &Path, options: SyncScanOptions) -> Result<Vec<FileEntry>> {
+#[cfg(test)]
+pub(crate) fn scan_local_for_test(root: &Path, options: SyncScanOptions) -> Result<Vec<FileEntry>> {
     let patterns = compile_exclude_patterns(&options.exclude)?;
     scan_items(root, options.recursive, &patterns)
 }
 
-pub fn personal_item_to_file_entry(
+pub(crate) fn personal_item_to_file_entry(
     rel_parent: &str,
     item: &crate::models::list::PersonalFileItem,
 ) -> Result<FileEntry> {
@@ -64,7 +71,7 @@ fn parse_cloud_mtime(item: &crate::models::list::PersonalFileItem) -> Option<i64
 
 /// 云端同步扫描得到的条目及其内部索引。
 #[derive(Default)]
-pub struct CloudSyncScan {
+pub(crate) struct CloudSyncScan {
     pub items: Vec<FileEntry>,
     directories: BTreeMap<String, String>,
     protected: BTreeSet<String>,
@@ -142,7 +149,7 @@ impl CloudSyncScan {
             .take_while(|path| path.starts_with(&prefix));
         let mut children = BTreeMap::<&str, BTreeSet<&str>>::new();
         for path in files.chain(directories) {
-            let (parent, _) = path.rsplit_once('/').expect("subtree path has parent");
+            let (parent, _) = path.rsplit_once('/').ok_or(ClientError::InvalidFilePath)?;
             children.entry(parent).or_default().insert(path);
         }
         let mut pending = vec![(root_path.to_owned(), root_id.to_owned())];
@@ -192,7 +199,8 @@ impl CloudSyncScan {
 }
 
 /// 扫描云端目录，按同步方向应用对应的扫描规则。
-pub async fn scan_cloud(
+#[cfg(test)]
+pub(crate) async fn scan_cloud_for_test(
     config: &Config,
     cloud_root: &str,
     options: &SyncScanOptions,
@@ -201,18 +209,26 @@ pub async fn scan_cloud(
     let config = PersonalConfig::new(config)?;
     let cloud_root = remote_path::normalize(cloud_root)?;
     let patterns = compile_exclude_patterns(&options.exclude)?;
-    scan_personal_cloud(config, &cloud_root, options.recursive, &patterns, direction).await
+    scan_personal_cloud(
+        config,
+        &HttpClientWrapper::new()?,
+        &cloud_root,
+        options.recursive,
+        &patterns,
+        direction,
+    )
+    .await
 }
 
 pub(super) async fn scan_personal_cloud(
     config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     cloud_root: &str,
     recursive: bool,
     patterns: &[Pattern],
     direction: SyncDirection,
 ) -> Result<CloudSyncScan> {
-    let client = HttpClientWrapper::new();
-    let listing = PersonalClient::connect(config, &client, SYNC_LIST_RETRY).await?;
+    let listing = PersonalClient::connect(config, client, SYNC_LIST_RETRY).await?;
     let root_id = directory_with_listing(&listing, cloud_root).await?;
     let mut scanner = CloudScanner {
         scan: CloudSyncScan {

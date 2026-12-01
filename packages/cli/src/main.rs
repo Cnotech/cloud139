@@ -44,7 +44,11 @@ async fn main() -> anyhow::Result<()> {
                 .downcast_ref::<CommandExit>()
                 .map_or(1, CommandExit::code);
             debug!("命令执行失败 exit_code={code}");
-            error!("{err}");
+            if let Some(client_error) = err.downcast_ref::<ClientError>() {
+                error!("{}", error::client_error_message(client_error));
+            } else {
+                error!("{err}");
+            }
             let error_code = if err.chain().any(is_timeout) {
                 "timeout"
             } else if code == 2 {

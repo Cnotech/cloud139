@@ -5,6 +5,7 @@ pub(crate) const ROUTE_POLICY_URL: &str = "https://user-njs.yun.139.com/user/rou
 pub(crate) const AUTH_TOKEN_REFRESH_URL: &str =
     "https://aas.caiyun.feixin.10086.cn/tellin/authTokenRefresh.do";
 pub(crate) const LIST_FILES: &str = "/file/list";
+#[cfg(test)]
 pub(crate) const QUERY_FILE: &str = "/file/query";
 pub(crate) const CREATE_FILE: &str = "/file/create";
 pub(crate) const UPDATE_FILE: &str = "/file/update";

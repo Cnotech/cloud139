@@ -501,8 +501,7 @@ tokio = { version = "1", features = ["macros", "rt"] }
 以下示例读取 `cloud139 login` 生成的配置，并列出云盘目录的第一页。
 
 ```rust,no_run
-use cloud139::config::Config;
-use cloud139::Cloud139;
+use cloud139::{Cloud139, Config};
 use std::path::Path;
 
 #[tokio::main(flavor = "current_thread")]
@@ -516,6 +515,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-使用 `Cloud139::new(config)?.with_progress(make_progress)` 可以在客户端上配置一次进度工厂，之后直接调用 `upload`、`download` 或 `sync`。工厂接收文件路径和大小，返回可选的 `Arc<dyn TransferProgress>`。每个文件会创建自己的进度对象。`plan_sync` 返回可预览的计划，计划执行时也会使用同一工厂。
+同一个 `Cloud139` 可以连续执行多次操作并复用 HTTP 连接。各操作的选项通过 `Default` 取得默认值，再按需设置具名字段。`list` 默认返回第一页的至多 100 个条目，并遍历服务端分页计算总数。指定页码时设置 `ListOptions` 的 `page` 和 `page_size`，再传给 `list_with_options`。递归列表使用 `list_recursive`。
 
-`services::login::login` 也可直接用 Token 获取配置。登录和续期接口返回 `Config`，由调用方通过 `Config::save_to` 保存到指定路径。库通过 `log` 发出日志，多个进程读改写同一份配置文件时由调用方协调。
+上传和下载的本地参数可以直接传 `Path` 或 `PathBuf`。上传目录时，设置 `UploadOptions::default()` 的 `contents_only` 字段可只上传目录内容。`DownloadOptions::to_path(path).with_recursive()` 可将远端目录内容下载到指定的本地目录。复制、移动和重命名默认拒绝同名冲突，需要允许同名文件时向对应的 `*_with_options` 方法传入 `ConflictOptions::allow_file_conflict()`。递归移入回收站使用 `remove_with_options(path, RemoveOptions::recursive())`，递归创建父目录使用 `mkdir_all`。操作错误可按 `ClientError` 匹配。
+
+使用 `Cloud139::new(config)?.with_progress(make_progress)` 可为上传、下载和同步配置同一个进度工厂。工厂接收文件路径和大小，并为每个文件返回可选的 `Arc<dyn TransferProgress>`。通过 `sync::SyncRequest::new` 传入本地和云端的 `SyncEndpoint`。可用 `plan_sync` 检查计划的 `actions()`，再用 `execute()` 执行。同步返回结果后，用 `SyncOutcome::failed()` 检查是否有条目失败。
+
+`auth::login` 用 Token 获取配置，`auth::refresh_token_if_due` 在达到续期条件时返回更新后的配置。调用方通过 `Config::save_to` 写回。库通过 `log` 发出日志，多个进程读改写同一份配置文件时由调用方协调。
+
+### 从 4.0.0 迁移
+
+文件操作统一从 `Cloud139` 调用。认证使用 `cloud139::auth`，同步使用 `cloud139::sync`。列表、传输选项、结果和错误类型可直接从 `cloud139` 导入。原 `client`、`services`、`models` 和 `utils` 模块属于库内部实现，原先通过这些路径直接调用文件操作的代码需要迁移。此前的位置布尔参数改为显式选项，`mkdir(path, MkdirMode::Parents)` 改为 `mkdir_all(path)`。原同步字符串参数可通过 `SyncRequest::from_paths(source, destination, options)` 构建请求。

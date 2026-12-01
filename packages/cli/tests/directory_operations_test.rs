@@ -2,8 +2,10 @@
 #[path = "directory_operations/structured_output.rs"]
 mod structured_output;
 
-use cloud139::utils::remote_path;
-use cloud139::{config::Config, error::ClientError, services};
+use cloud139::{
+    ClientError, Cloud139, Config, ConflictOptions, DownloadOptions, ListOptions, RemoveOptions,
+    UploadOptions,
+};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -1449,14 +1451,13 @@ async fn recursive_download_rejects_local_case_or_unicode_collisions() {
         let aliases = volume_probe.path().join(second).exists();
         server.set("dir", vec![file("one", first), file("two", second)]);
         let destination = tmp.path().join(format!("download-{index}"));
-        let result = services::download::download(
-            &server.config(),
-            "/folder",
-            destination.to_str().unwrap(),
-            None,
-            true,
-        )
-        .await;
+        let result = Cloud139::new(server.config())
+            .unwrap()
+            .download_with_options(
+                "/folder",
+                DownloadOptions::to_path(&destination).with_recursive(),
+            )
+            .await;
         if aliases {
             assert!(
                 result
@@ -1477,39 +1478,13 @@ async fn personal_trash_reports_item_failure_even_if_batch_succeeded() {
     let server = Server::new();
     server.set("/", vec![file("one", "report.txt")]);
     server.state.lock().unwrap().fail_trash_item = true;
-    let error = services::delete::delete(&server.config(), "/report.txt", false)
+    let error = Cloud139::new(server.config())
+        .unwrap()
+        .remove_with_options("/report.txt", remove_options(false))
         .await
         .unwrap_err();
     assert!(error.to_string().contains("删除失败"));
     assert_eq!(server.mutations().len(), 1);
-}
-
-#[test]
-fn normalizes_root_aliases_and_checks_names() {
-    for path in ["", "/", "//", "/./", "/a/..", "a/../.", "/../../"] {
-        assert_eq!(remote_path::normalize(path).unwrap(), "/");
-        assert!(matches!(
-            remote_path::non_root(path),
-            Err(ClientError::CannotOperateOnRoot)
-        ));
-    }
-    assert_eq!(remote_path::normalize("//a/./b/../c/").unwrap(), "/a/c");
-    for name in [
-        "",
-        ".",
-        "..",
-        "../escape",
-        "/absolute",
-        "a\\b",
-        "C:escape",
-        "x\n",
-        "NUL",
-        "COM1.txt",
-        "x.",
-        "x ",
-    ] {
-        assert!(remote_path::validate_name(name).is_err(), "{name:?}");
-    }
 }
 
 #[tokio::test]
@@ -1518,22 +1493,33 @@ async fn root_mutations_are_rejected_for_personal_storage_without_network() {
         let config = Config::default();
         for root in ["/", "//./", "/a/..", ""] {
             assert!(
-                services::delete::delete(&config, root, true)
+                Cloud139::new(config.clone())
+                    .unwrap()
+                    .remove_with_options(root, remove_options(true))
                     .await
                     .unwrap_err()
                     .to_string()
                     .contains("根目录")
             );
             assert!(matches!(
-                services::rename::rename(&config, root, "safe", false).await,
+                Cloud139::new(config.clone())
+                    .unwrap()
+                    .rename_with_options(root, "safe", conflict_options(false))
+                    .await,
                 Err(ClientError::CannotOperateOnRoot)
             ));
             assert!(matches!(
-                services::directory::cp(&config, &[root.into()], "/dst", true).await,
+                Cloud139::new(config.clone())
+                    .unwrap()
+                    .copy_with_options(&[root.into()], "/dst", conflict_options(true))
+                    .await,
                 Err(ClientError::CannotOperateOnRoot)
             ));
             assert!(matches!(
-                services::directory::mv(&config, &[root.into()], "/dst", true).await,
+                Cloud139::new(config.clone())
+                    .unwrap()
+                    .move_entries_with_options(&[root.into()], "/dst", conflict_options(true))
+                    .await,
                 Err(ClientError::CannotOperateOnRoot)
             ));
         }
@@ -1545,14 +1531,18 @@ async fn rejects_self_and_descendant_with_force_before_requests() {
     let config = Config::default();
     for target in ["/a", "/a/sub", "/a/./sub/child", "/x/../a/sub"] {
         assert!(
-            services::directory::cp(&config, &["/a".into()], target, true)
+            Cloud139::new(config.clone())
+                .unwrap()
+                .copy_with_options(&["/a".into()], target, conflict_options(true))
                 .await
                 .unwrap_err()
                 .to_string()
                 .contains("自身或子目录")
         );
         assert!(
-            services::directory::mv(&config, &["/a".into()], target, true)
+            Cloud139::new(config.clone())
+                .unwrap()
+                .move_entries_with_options(&["/a".into()], target, conflict_options(true))
                 .await
                 .unwrap_err()
                 .to_string()
@@ -1565,23 +1555,25 @@ async fn rejects_self_and_descendant_with_force_before_requests() {
 async fn mkdir_parents_is_idempotent_and_rejects_files_without_rename() {
     let server = Server::new();
     let config = server.config();
-    services::mkdir::mkdir(&config, "/a/b/empty", services::mkdir::MkdirMode::Parents)
+    Cloud139::new(config.clone())
+        .unwrap()
+        .mkdir_all("/a/b/empty")
         .await
         .unwrap();
     assert_eq!(server.mutations().len(), 3);
-    services::mkdir::mkdir(&config, "/a/b/empty/", services::mkdir::MkdirMode::Parents)
+    Cloud139::new(config.clone())
+        .unwrap()
+        .mkdir_all("/a/b/empty/")
         .await
         .unwrap();
     assert_eq!(server.mutations().len(), 3);
     server.set("/", vec![file("f", "occupied")]);
     assert!(
-        services::mkdir::mkdir(
-            &config,
-            "/occupied/child",
-            services::mkdir::MkdirMode::Parents
-        )
-        .await
-        .is_err()
+        Cloud139::new(config.clone())
+            .unwrap()
+            .mkdir_all("/occupied/child")
+            .await
+            .is_err()
     );
     assert_eq!(server.mutations().len(), 3);
     assert!(
@@ -1598,7 +1590,9 @@ async fn recursive_listing_collects_all_pages_empty_dirs_and_detects_cycles() {
     server.state.lock().unwrap().page_size = 1;
     server.set("/", vec![folder("d", "dir"), file("f", "last.bin")]);
     server.set("d", vec![folder("e", "empty"), file("n", "nested.bin")]);
-    let result = services::list::list_recursive(&server.config(), "/")
+    let result = Cloud139::new(server.config())
+        .unwrap()
+        .list_recursive("/")
         .await
         .unwrap();
     assert_eq!(result.len(), 3);
@@ -1610,7 +1604,9 @@ async fn recursive_listing_collects_all_pages_empty_dirs_and_detects_cycles() {
     );
     server.state.lock().unwrap().cycle = true;
     assert!(
-        services::list::list_recursive(&server.config(), "/")
+        Cloud139::new(server.config())
+            .unwrap()
+            .list_recursive("/")
             .await
             .unwrap_err()
             .to_string()
@@ -1619,7 +1615,9 @@ async fn recursive_listing_collects_all_pages_empty_dirs_and_detects_cycles() {
     server.state.lock().unwrap().cycle = false;
     server.set("d", vec![folder("d", "loop")]);
     assert!(
-        services::list::list_recursive(&server.config(), "/")
+        Cloud139::new(server.config())
+            .unwrap()
+            .list_recursive("/")
             .await
             .unwrap_err()
             .to_string()
@@ -1631,13 +1629,11 @@ async fn recursive_listing_collects_all_pages_empty_dirs_and_detects_cycles() {
 async fn ordinary_ls_rejects_cursor_cycles() {
     let server = Server::new();
     server.state.lock().unwrap().cycle = true;
-    let args = cloud139::services::list::ListOptions {
-        path: "/",
-        page: 1,
-        page_size: 100,
-    };
+    let args = ListOptions::default();
     assert!(
-        services::list::list(&server.config(), args)
+        Cloud139::new(server.config())
+            .unwrap()
+            .list_with_options("/", args)
             .await
             .unwrap_err()
             .to_string()
@@ -1654,12 +1650,22 @@ async fn recursive_download_requires_flag_preserves_empty_and_file_contents() {
     let out = tmp.path().join("out");
     let local = out.to_str().unwrap();
     assert!(
-        services::download::download(&server.config(), "/dir", local, None, false)
+        Cloud139::new(server.config())
+            .unwrap()
+            .download_with_options(
+                "/dir",
+                DownloadOptions::to_path(std::path::Path::new(local))
+            )
             .await
             .is_err()
     );
     assert!(!out.exists());
-    services::download::download(&server.config(), "/dir", local, None, true)
+    Cloud139::new(server.config())
+        .unwrap()
+        .download_with_options(
+            "/dir",
+            DownloadOptions::to_path(std::path::Path::new(local)).with_recursive(),
+        )
         .await
         .unwrap();
     assert!(out.join("empty").is_dir());
@@ -1686,8 +1692,13 @@ async fn recursive_download_validates_listed_size_without_content_length() {
         server.set("d", vec![item]);
         server.state.lock().unwrap().close_delimited_payload = Some(payload);
         std::fs::write(&destination, b"keep original").unwrap();
-        let result =
-            services::download::download(&server.config(), "/dir", local, None, true).await;
+        let result = Cloud139::new(server.config())
+            .unwrap()
+            .download_with_options(
+                "/dir",
+                DownloadOptions::to_path(std::path::Path::new(local)).with_recursive(),
+            )
+            .await;
         if valid {
             result.unwrap();
             assert_eq!(std::fs::read(&destination).unwrap(), payload);
@@ -1709,15 +1720,11 @@ async fn malicious_names_and_local_kind_conflicts_fail_before_writes() {
     for name in ["../escape", "/escape", "C:escape", "a\\b", "."] {
         server.set("d", vec![file("f", name)]);
         assert!(
-            services::download::download(
-                &server.config(),
-                "/dir",
-                out.to_str().unwrap(),
-                None,
-                true
-            )
-            .await
-            .is_err()
+            Cloud139::new(server.config())
+                .unwrap()
+                .download_with_options("/dir", DownloadOptions::to_path(&out).with_recursive())
+                .await
+                .is_err()
         );
         assert!(!out.exists());
     }
@@ -1725,7 +1732,9 @@ async fn malicious_names_and_local_kind_conflicts_fail_before_writes() {
     std::fs::create_dir(&out).unwrap();
     std::fs::write(out.join("empty"), b"keep").unwrap();
     assert!(
-        services::download::download(&server.config(), "/dir", out.to_str().unwrap(), None, true)
+        Cloud139::new(server.config())
+            .unwrap()
+            .download_with_options("/dir", DownloadOptions::to_path(&out).with_recursive())
             .await
             .is_err()
     );
@@ -1988,7 +1997,9 @@ async fn upload_maps_directory_or_contents_keeps_empty_and_never_skips_same_size
     let source = tmp.path().join("source");
     std::fs::create_dir_all(source.join("empty")).unwrap();
     std::fs::write(source.join("file.bin"), b"new!").unwrap();
-    services::upload::upload_directory(&server.config(), &source, "/missing/target", false, false)
+    Cloud139::new(server.config())
+        .unwrap()
+        .upload_with_options(&source, "/missing/target", upload_options(false, false))
         .await
         .unwrap();
     let names: Vec<_> = server
@@ -2006,16 +2017,12 @@ async fn upload_maps_directory_or_contents_keeps_empty_and_never_skips_same_size
         .iter()
         .filter(|(_, b)| b["type"] == "file")
         .count();
-    let error = services::upload::upload_directory(
-        &server.config(),
-        &source,
-        "/missing/target",
-        false,
-        false,
-    )
-    .await
-    .unwrap_err();
-    assert!(error.to_string().contains("请使用 --force"));
+    let error = Cloud139::new(server.config())
+        .unwrap()
+        .upload_with_options(&source, "/missing/target", upload_options(false, false))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("云端同名条目冲突"));
     assert_eq!(
         server
             .mutations()
@@ -2024,7 +2031,9 @@ async fn upload_maps_directory_or_contents_keeps_empty_and_never_skips_same_size
             .count(),
         uploads
     );
-    services::upload::upload_directory(&server.config(), &source, "/missing/target", false, true)
+    Cloud139::new(server.config())
+        .unwrap()
+        .upload_with_options(&source, "/missing/target", upload_options(true, false))
         .await
         .unwrap();
     assert_eq!(
@@ -2036,7 +2045,9 @@ async fn upload_maps_directory_or_contents_keeps_empty_and_never_skips_same_size
         uploads + 1
     );
     let second = Server::new();
-    services::upload::upload_directory(&second.config(), &source, "/target", true, false)
+    Cloud139::new(second.config())
+        .unwrap()
+        .upload_with_options(&source, "/target", upload_options(false, true))
         .await
         .unwrap();
     assert!(
@@ -2055,10 +2066,11 @@ async fn upload_and_batch_errors_propagate_partial_failure() {
     std::fs::write(tmp.path().join("z.bin"), b"fail").unwrap();
     std::fs::write(tmp.path().join("zz.bin"), b"after failure").unwrap();
     server.state.lock().unwrap().fail_name = Some("z.bin".into());
-    let error =
-        services::upload::upload_directory(&server.config(), tmp.path(), "/target", true, false)
-            .await
-            .unwrap_err();
+    let error = Cloud139::new(server.config())
+        .unwrap()
+        .upload_with_options(tmp.path(), "/target", upload_options(false, true))
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains("此前条目可能已完成"));
     let uploads = server.mutations();
     assert_eq!(
@@ -2092,7 +2104,9 @@ async fn upload_and_batch_errors_propagate_partial_failure() {
     server.set("/", vec![folder("s", "src"), folder("d", "dest")]);
     server.state.lock().unwrap().fail_batch = true;
     assert!(
-        services::directory::cp(&server.config(), &["/src".into()], "/dest", false)
+        Cloud139::new(server.config())
+            .unwrap()
+            .copy_with_options(&["/src".into()], "/dest", conflict_options(false))
             .await
             .is_err()
     );
@@ -2119,15 +2133,11 @@ async fn recursive_upload_retries_the_failed_page_without_replaying_writes() {
     std::fs::write(source.path().join("a.txt"), b"first").unwrap();
     std::fs::write(source.path().join("b.txt"), b"second").unwrap();
     std::fs::write(source.path().join("z.txt"), b"blocked").unwrap();
-    let error = services::upload::upload_directory(
-        &server.config(),
-        source.path(),
-        "/outer/target",
-        true,
-        true,
-    )
-    .await
-    .unwrap_err();
+    let error = Cloud139::new(server.config())
+        .unwrap()
+        .upload_with_options(source.path(), "/outer/target", upload_options(true, true))
+        .await
+        .unwrap_err();
     let message = error.to_string();
     assert!(message.contains("上传 z.txt 失败"), "{message}");
     assert!(message.contains("云端同名目录阻止上传文件"), "{message}");
@@ -2163,13 +2173,23 @@ async fn recursive_upload_checks_names_assigned_by_the_server() {
     std::fs::write(source.path().join("a.txt"), b"first").unwrap();
     std::fs::write(source.path().join("b.txt"), b"second").unwrap();
 
-    let error =
-        services::upload::upload_directory(&server.config(), source.path(), "/", true, false)
-            .await
-            .unwrap_err();
+    let error = Cloud139::new(server.config())
+        .unwrap()
+        .upload_with_options(source.path(), "/", upload_options(false, true))
+        .await
+        .unwrap_err();
     let message = error.to_string();
     assert!(message.contains("上传 b.txt 失败"), "{message}");
-    assert!(message.contains("请使用 --force"), "{message}");
+    assert!(message.contains("云端同名条目冲突"), "{message}");
+    let ClientError::UploadIncomplete(result) = error else {
+        panic!("目录上传应返回逐文件失败");
+    };
+    assert_eq!(result.uploaded, 1);
+    let [failure] = result.failures.as_slice() else {
+        panic!("仅一个文件应上传失败");
+    };
+    assert_eq!(failure.path, "b.txt");
+    assert!(matches!(failure.error, ClientError::ForceRequired));
     let state = server.state.lock().unwrap();
     assert_eq!(state.children["/"].len(), 1);
     assert_eq!(state.children["/"][0]["name"], "b.txt");
@@ -2191,7 +2211,9 @@ async fn recursive_upload_reuses_each_parents_listing_for_multiple_files() {
         std::fs::write(source.path().join(&name), format!("root {index}\n")).unwrap();
         std::fs::write(child.join(&name), format!("child {index}\n")).unwrap();
     }
-    services::upload::upload_directory(&server.config(), source.path(), "/paged", true, false)
+    Cloud139::new(server.config())
+        .unwrap()
+        .upload_with_options(source.path(), "/paged", upload_options(false, true))
         .await
         .unwrap();
 
@@ -2219,7 +2241,7 @@ async fn recursive_upload_reuses_each_parents_listing_for_multiple_files() {
                 assert_eq!(parent, root_id);
                 source.path().join(name)
             };
-            let hash = cloud139::utils::crypto::calc_file_sha256(local.to_str().unwrap()).unwrap();
+            let hash = hash_bytes(&std::fs::read(&local).unwrap());
             assert_eq!(body["contentHash"], hash);
             (parent, name)
         })
@@ -2261,15 +2283,15 @@ async fn recursive_upload_resolves_deep_destination_ancestors_once() {
         std::fs::write(source.join(name), b"data").unwrap();
     }
 
-    services::upload::upload_directory(
-        &server.config(),
-        &source,
-        "/run/stage/missing/parents/dest",
-        false,
-        false,
-    )
-    .await
-    .unwrap();
+    Cloud139::new(server.config())
+        .unwrap()
+        .upload_with_options(
+            &source,
+            "/run/stage/missing/parents/dest",
+            upload_options(false, false),
+        )
+        .await
+        .unwrap();
 
     let state = server.state.lock().unwrap();
     let list_parents: Vec<_> = state
@@ -2302,15 +2324,11 @@ async fn recursive_upload_rejects_a_child_that_aliases_an_ancestor_of_the_target
     std::fs::create_dir(source.path().join("nested")).unwrap();
     std::fs::write(source.path().join("nested/file.txt"), b"data").unwrap();
 
-    let error = services::upload::upload_directory(
-        &server.config(),
-        source.path(),
-        "/outer/target",
-        true,
-        false,
-    )
-    .await
-    .unwrap_err();
+    let error = Cloud139::new(server.config())
+        .unwrap()
+        .upload_with_options(source.path(), "/outer/target", upload_options(false, true))
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains("目录循环"));
     assert!(server.mutations().is_empty());
 }
@@ -2328,12 +2346,16 @@ async fn batch_copy_and_move_reuse_source_directory_pages() {
     for moving in [false, true] {
         server.state.lock().unwrap().requests.clear();
         let endpoint = if moving {
-            services::directory::mv(&server.config(), &sources, "/dest", false)
+            Cloud139::new(server.config())
+                .unwrap()
+                .move_entries_with_options(&sources, "/dest", conflict_options(false))
                 .await
                 .unwrap();
             "/file/batchMove"
         } else {
-            services::directory::cp(&server.config(), &sources, "/dest", false)
+            Cloud139::new(server.config())
+                .unwrap()
+                .copy_with_options(&sources, "/dest", conflict_options(false))
                 .await
                 .unwrap();
             "/file/batchCopy"
@@ -2381,7 +2403,9 @@ async fn rename_reads_each_parent_page_once_and_checks_later_conflicts() {
     );
     server.state.lock().unwrap().page_size = 1;
 
-    let error = services::rename::rename(&server.config(), "/a/b/c/source.txt", "taken", true)
+    let error = Cloud139::new(server.config())
+        .unwrap()
+        .rename_with_options("/a/b/c/source.txt", "taken", conflict_options(true))
         .await
         .unwrap_err();
     assert!(matches!(error, ClientError::ForceRequired));
@@ -2407,7 +2431,9 @@ async fn rename_reads_each_parent_page_once_and_checks_later_conflicts() {
         state.page_size = 100;
     }
 
-    services::rename::rename(&server.config(), "/a/b/c/source.txt", "renamed.txt", false)
+    Cloud139::new(server.config())
+        .unwrap()
+        .rename_with_options("/a/b/c/source.txt", "renamed.txt", conflict_options(false))
         .await
         .unwrap();
     let state = server.state.lock().unwrap();
@@ -2429,44 +2455,59 @@ async fn transfer_and_rename_preflight_types_conflicts_and_missing_sources() {
     );
     server.set("d", vec![file("c", "src")]);
     assert!(
-        services::directory::cp(&server.config(), &["/src".into()], "/dest", true)
+        Cloud139::new(server.config())
+            .unwrap()
+            .copy_with_options(&["/src".into()], "/dest", conflict_options(true))
             .await
             .is_err()
     );
     assert!(
-        services::directory::mv(&server.config(), &["/src".into()], "/file", true)
+        Cloud139::new(server.config())
+            .unwrap()
+            .move_entries_with_options(&["/src".into()], "/file", conflict_options(true))
             .await
             .is_err()
     );
     assert!(
-        services::rename::rename(&server.config(), "/src", "file", true)
+        Cloud139::new(server.config())
+            .unwrap()
+            .rename_with_options("/src", "file", conflict_options(true))
             .await
             .is_err()
     );
     assert!(
-        services::rename::rename(&server.config(), "/src", "../unsafe", true)
+        Cloud139::new(server.config())
+            .unwrap()
+            .rename_with_options("/src", "../unsafe", conflict_options(true))
             .await
             .is_err()
     );
     assert!(
-        services::directory::cp(
-            &server.config(),
-            &["/src".into(), "/missing".into()],
-            "/dest",
-            true
-        )
-        .await
-        .is_err()
+        Cloud139::new(server.config())
+            .unwrap()
+            .copy_with_options(
+                &["/src".into(), "/missing".into()],
+                "/dest",
+                conflict_options(true)
+            )
+            .await
+            .is_err()
     );
     assert!(server.mutations().is_empty());
     server.set("d", vec![]);
-    services::directory::cp(&server.config(), &["/src".into()], "/dest", false)
+    Cloud139::new(server.config())
+        .unwrap()
+        .copy_with_options(&["/src".into()], "/dest", conflict_options(false))
         .await
         .unwrap();
-    services::directory::mv(&server.config(), &["/src".into()], "/dest", false)
+    Cloud139::new(server.config())
+        .unwrap()
+        .move_entries_with_options(&["/src".into()], "/dest", conflict_options(false))
         .await
         .unwrap();
-    services::rename::rename(&server.config(), "/src", "renamed", false)
+    Cloud139::new(server.config())
+        .unwrap()
+        .rename_with_options("/src", "renamed", conflict_options(false))
         .await
         .unwrap();
     assert_eq!(server.mutations().len(), 3);
@@ -2476,15 +2517,15 @@ async fn transfer_and_rename_preflight_types_conflicts_and_missing_sources() {
 async fn directory_delete_needs_recursive_and_permanent_never_trashes() {
     let server = Server::new();
     server.set("/", vec![folder("d", "dir")]);
-    assert!(
-        services::delete::delete(&server.config(), "/dir", false)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("-r")
-    );
+    let cloud = Cloud139::new(server.config()).unwrap();
+    assert!(matches!(
+        cloud.remove("/dir").await,
+        Err(ClientError::RecursiveRemoveRequired)
+    ));
     assert!(server.mutations().is_empty());
-    services::delete::delete(&server.config(), "/dir", true)
+    Cloud139::new(server.config())
+        .unwrap()
+        .remove_with_options("/dir", remove_options(true))
         .await
         .unwrap();
     assert_eq!(server.mutations()[0].0, "/recyclebin/batchTrash");
@@ -2502,27 +2543,30 @@ async fn symlinks_in_upload_and_download_are_rejected() {
     std::fs::write(outside.path().join("data.bin"), b"keep").unwrap();
     symlink(outside.path(), tmp.path().join("link")).unwrap();
     assert!(
-        services::upload::upload_directory(&server.config(), tmp.path(), "/target", true, false)
+        Cloud139::new(server.config())
+            .unwrap()
+            .upload_with_options(tmp.path(), "/target", upload_options(false, true))
             .await
             .is_err()
     );
     assert!(server.mutations().is_empty());
     assert!(
-        services::download::download(
-            &server.config(),
-            "/dir",
-            tmp.path().join("link/out").to_str().unwrap(),
-            None,
-            true
-        )
-        .await
-        .is_err()
+        Cloud139::new(server.config())
+            .unwrap()
+            .download_with_options(
+                "/dir",
+                DownloadOptions::to_path(&tmp.path().join("link/out")).with_recursive()
+            )
+            .await
+            .is_err()
     );
     let out = tmp.path().join("out");
     std::fs::create_dir(&out).unwrap();
     symlink(outside.path().join("data.bin"), out.join("data.bin")).unwrap();
     assert!(
-        services::download::download(&server.config(), "/dir", out.to_str().unwrap(), None, true)
+        Cloud139::new(server.config())
+            .unwrap()
+            .download_with_options("/dir", DownloadOptions::to_path(&out).with_recursive())
             .await
             .is_err()
     );
@@ -2551,13 +2595,16 @@ async fn failed_or_missing_listing_data_is_never_treated_as_empty() {
             ..Default::default()
         };
         assert!(
-            cloud139::client::http::HttpClientWrapper::new()
-                .list_personal_files(&config, "/")
+            Cloud139::new(config.clone())
+                .unwrap()
+                .list("/")
                 .await
                 .is_err()
         );
         assert!(
-            cloud139::client::api::files::get_file_id_by_path(&config, "/missing")
+            Cloud139::new(config.clone())
+                .unwrap()
+                .rename("/missing", "name")
                 .await
                 .is_err()
         );
@@ -2570,12 +2617,16 @@ async fn server_root_id_alias_is_rejected_before_delete_or_rename() {
     let server = Server::new();
     server.set("/", vec![folder("/", "alias")]);
     assert!(
-        services::delete::delete(&server.config(), "/alias", true)
+        Cloud139::new(server.config())
+            .unwrap()
+            .remove_with_options("/alias", remove_options(true))
             .await
             .is_err()
     );
     assert!(
-        services::rename::rename(&server.config(), "/alias", "renamed", false)
+        Cloud139::new(server.config())
+            .unwrap()
+            .rename_with_options("/alias", "renamed", conflict_options(false))
             .await
             .is_err()
     );
@@ -3368,9 +3419,12 @@ async fn ordinary_multipart_upload_preserves_server_selected_name_and_never_tras
             when.path("/recyclebin/batchTrash");
             then.status(500);
         });
-        let local = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(local.path(), b"test content").unwrap();
-        services::upload::upload(&config, local.path(), "/", "report.txt", 12, force, None)
+        let temp = tempfile::tempdir().unwrap();
+        let local = temp.path().join("report.txt");
+        std::fs::write(&local, b"test content").unwrap();
+        Cloud139::new(config)
+            .unwrap()
+            .upload_with_options(&local, "/", upload_options(force, false))
             .await
             .unwrap();
         list.assert_calls(1);
@@ -3380,4 +3434,23 @@ async fn ordinary_multipart_upload_preserves_server_selected_name_and_never_tras
         rename.assert_calls(0);
         trash.assert_calls(0);
     }
+}
+
+fn conflict_options(force: bool) -> ConflictOptions {
+    let mut options = ConflictOptions::default();
+    options.allow_file_conflict = force;
+    options
+}
+
+fn remove_options(recursive: bool) -> RemoveOptions {
+    let mut options = RemoveOptions::default();
+    options.recursive = recursive;
+    options
+}
+
+fn upload_options(force: bool, contents_only: bool) -> UploadOptions {
+    let mut options = UploadOptions::default();
+    options.force = force;
+    options.contents_only = contents_only;
+    options
 }

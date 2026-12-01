@@ -1,8 +1,6 @@
 use crate::cli::{Cli, Commands, SyncArgs};
 use crate::error::CommandExit;
 use clap::{CommandFactory, Parser};
-use cloud139::models::sync_item::{SyncDirection, SyncEndpoint};
-use cloud139::services::sync::paths::{parse_sync_endpoint, sync_direction};
 
 #[test]
 fn test_sync_args_parse_defaults() {
@@ -63,64 +61,6 @@ fn test_sync_rejects_zero_jobs() {
         .expect_err("jobs must reject zero");
 
     assert!(err.to_string().contains("jobs"));
-}
-
-#[test]
-fn test_parse_cloud_endpoint_normalizes_path() {
-    assert_eq!(
-        parse_sync_endpoint("cloud:/remote/docs"),
-        SyncEndpoint::Cloud("/remote/docs".to_string())
-    );
-    assert_eq!(
-        parse_sync_endpoint("cloud:remote/docs"),
-        SyncEndpoint::Cloud("/remote/docs".to_string())
-    );
-    assert_eq!(
-        parse_sync_endpoint("cloud:"),
-        SyncEndpoint::Cloud("/".to_string())
-    );
-}
-
-#[test]
-fn test_parse_local_endpoint_keeps_path() {
-    assert_eq!(
-        parse_sync_endpoint("./local/docs"),
-        SyncEndpoint::Local(std::path::PathBuf::from("./local/docs"))
-    );
-}
-
-#[test]
-fn test_sync_direction_local_to_cloud() {
-    let direction = sync_direction(
-        &parse_sync_endpoint("./local"),
-        &parse_sync_endpoint("cloud:/remote"),
-    )
-    .unwrap();
-    assert_eq!(direction, SyncDirection::LocalToCloud);
-}
-
-#[test]
-fn test_sync_direction_cloud_to_local() {
-    let direction = sync_direction(
-        &parse_sync_endpoint("cloud:/remote"),
-        &parse_sync_endpoint("./local"),
-    )
-    .unwrap();
-    assert_eq!(direction, SyncDirection::CloudToLocal);
-}
-
-#[test]
-fn test_sync_direction_rejects_same_kind() {
-    let local_err =
-        sync_direction(&parse_sync_endpoint("./a"), &parse_sync_endpoint("./b")).unwrap_err();
-    assert!(local_err.to_string().contains("本地路径"));
-
-    let cloud_err = sync_direction(
-        &parse_sync_endpoint("cloud:/a"),
-        &parse_sync_endpoint("cloud:/b"),
-    )
-    .unwrap_err();
-    assert!(cloud_err.to_string().contains("云端路径"));
 }
 
 #[test]

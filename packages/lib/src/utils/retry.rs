@@ -22,7 +22,7 @@ pub(crate) struct RetryError {
 
 /// 指数退避：base × 2^attempt，attempt 上限 10 次方（避免溢出）。
 #[must_use]
-pub fn backoff_delay(attempt: u32, base_secs: u64) -> Duration {
+pub(crate) fn backoff_delay(attempt: u32, base_secs: u64) -> Duration {
     if base_secs == 0 {
         return Duration::from_millis(0);
     }
@@ -34,12 +34,13 @@ pub fn backoff_delay(attempt: u32, base_secs: u64) -> Duration {
 ///
 /// 业务错误（FileNotFound、Api 返回的业务码、未登录、配置错）重试不会变好，直接返回。
 #[must_use]
-pub fn is_transient(err: &anyhow::Error) -> bool {
+pub(crate) fn is_transient(err: &anyhow::Error) -> bool {
     for cause in err.chain() {
         if let Some(client_err) = cause.downcast_ref::<ClientError>() {
             return match client_err {
                 ClientError::Http(err) => http_is_transient(err),
                 ClientError::Io(io) => io_is_transient(io.kind()),
+                ClientError::Context { .. } | ClientError::Operation(_) => continue,
                 _ => false,
             };
         }
@@ -84,7 +85,7 @@ fn io_is_transient(kind: std::io::ErrorKind) -> bool {
 /// 就地重试：最多 `retries` 次（首次 + retries 次重试），每次退避 `base_secs × 2^n`。
 ///
 /// 只重试瞬时错误；耗尽后把错误返回，由调用方决定退出码。
-pub async fn with_retries<T, F, Fut>(
+pub(crate) async fn with_retries<T, F, Fut>(
     retries: u32,
     base_secs: u64,
     mut action: F,
@@ -145,7 +146,7 @@ mod tests {
     #[test]
     fn io_errors_are_transient() {
         let io = std::io::Error::new(std::io::ErrorKind::ConnectionReset, "reset");
-        let err: anyhow::Error = ClientError::Io(io).into();
+        let err: anyhow::Error = ClientError::Io(io).context("连接失败").into();
         assert!(is_transient(&err));
     }
 

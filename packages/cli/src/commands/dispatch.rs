@@ -5,7 +5,7 @@ use crate::config::store::refresh_saved_token;
 use crate::presentation::transfer::Transfers;
 use crate::presentation::{console::Console, progress};
 use cloud139::Cloud139;
-use cloud139::client::auth::refresh::RefreshOptions;
+use cloud139::auth::RefreshOptions;
 use cloud139::config::Config;
 use cloud139::error::{ClientError, ConfigError};
 use std::path::{Path, PathBuf};

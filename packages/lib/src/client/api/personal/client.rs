@@ -29,7 +29,7 @@ impl ListingRetry {
 pub(crate) struct PersonalClient<'a> {
     pub(in crate::client::api) config: PersonalConfig<&'a Config>,
     host: Cow<'a, str>,
-    pub(super) http_client: &'a HttpClientWrapper,
+    pub(crate) http_client: &'a HttpClientWrapper,
     pub(super) retry: ListingRetry,
 }
 
@@ -82,7 +82,8 @@ impl<'a> PersonalClient<'a> {
 }
 
 impl HttpClientWrapper {
-    pub async fn get_personal_cloud_host(
+    #[cfg(test)]
+    pub(crate) async fn get_personal_cloud_host_for_test(
         &self,
         config: &mut Config,
     ) -> Result<String, ClientError> {
@@ -130,7 +131,8 @@ impl HttpClientWrapper {
         Ok(host)
     }
 
-    pub async fn personal_api_request<T: for<'de> serde::Deserialize<'de>>(
+    #[cfg(test)]
+    pub(crate) async fn personal_api_request_for_test<T: for<'de> serde::Deserialize<'de>>(
         &self,
         config: &Config,
         url: &str,

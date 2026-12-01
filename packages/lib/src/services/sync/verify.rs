@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 
 pub(super) async fn execute_verified_sync(
-    config: PersonalConfig<&Config>,
+    remote: SyncCloud<'_>,
     cloud: &CloudSyncScan,
     actions: &[SyncAction],
     objects: usize,
@@ -29,10 +29,10 @@ pub(super) async fn execute_verified_sync(
     let mut deletes = Vec::new();
     let mut retained_files = BTreeMap::new();
     let sync = VerifiedSync {
-        config,
+        config: remote.config,
         cloud,
         cloud_root,
-        remote: SyncCloud::new(config, Some(cloud)),
+        remote,
     };
     for action in actions {
         match action {
@@ -144,9 +144,15 @@ impl VerifiedSync<'_> {
             );
             if let Some(file) = comparable {
                 let expected_id = file.id.as_deref().context("扫描未返回有效文件 ID")?;
-                let remote_hash =
-                    remote_sha256(self.config, &self.cloud.host, file, file.size, hash_missing)
-                        .await?;
+                let remote_hash = remote_sha256(
+                    self.config,
+                    self.remote.client,
+                    &self.cloud.host,
+                    file,
+                    file.size,
+                    hash_missing,
+                )
+                .await?;
                 if local_hash == remote_hash {
                     return Ok(expected_id.to_owned());
                 }
@@ -163,6 +169,7 @@ impl VerifiedSync<'_> {
         let pb = progress.and_then(|make| make(rel_path, size));
         let result = upload_sync_to_parent(
             self.config,
+            self.remote.client,
             local_abs,
             SyncUploadPlan {
                 host: &self.cloud.host,

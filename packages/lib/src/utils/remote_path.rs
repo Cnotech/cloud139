@@ -1,7 +1,7 @@
 //! 云端路径规范化与跨平台名称校验。
 use crate::error::ClientError;
 
-pub fn validate_name(name: &str) -> Result<(), ClientError> {
+pub(crate) fn validate_name(name: &str) -> Result<(), ClientError> {
     let stem = name
         .split('.')
         .next()
@@ -26,7 +26,7 @@ pub fn validate_name(name: &str) -> Result<(), ClientError> {
     Ok(())
 }
 
-pub fn normalize(path: &str) -> Result<String, ClientError> {
+pub(crate) fn normalize(path: &str) -> Result<String, ClientError> {
     let mut parts = Vec::new();
     for part in path.split('/') {
         match part {
@@ -43,7 +43,7 @@ pub fn normalize(path: &str) -> Result<String, ClientError> {
     Ok(format!("/{}", parts.join("/")))
 }
 
-pub fn non_root(path: &str) -> Result<String, ClientError> {
+pub(crate) fn non_root(path: &str) -> Result<String, ClientError> {
     let path = normalize(path)?;
     if path == "/" {
         return Err(ClientError::CannotOperateOnRoot);
@@ -51,7 +51,7 @@ pub fn non_root(path: &str) -> Result<String, ClientError> {
     Ok(path)
 }
 
-pub fn cloud_child_path(parent: &str, name: &str) -> String {
+pub(crate) fn cloud_child_path(parent: &str, name: &str) -> String {
     format!(
         "{}/{}",
         parent.trim_end_matches('/'),

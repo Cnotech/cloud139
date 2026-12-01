@@ -26,6 +26,7 @@ pub(super) const SYNC_LIST_RETRY: ListingRetry = ListingRetry::Transient {
 
 pub(super) async fn remote_sha256(
     config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     host: &str,
     remote: &CloudSyncFile,
     expected_size: Option<u64>,
@@ -40,7 +41,7 @@ pub(super) async fn remote_sha256(
         .as_deref()
         .context("服务端未返回文件 ID，无法读取远端内容")?;
     with_retries(SYNC_RETRIES, SYNC_BACKOFF_SECS, || async {
-        download::personal_content_sha256(config, host, id, expected_size)
+        download::personal_content_sha256(config, client, host, id, expected_size)
             .await
             .map_err(Into::into)
     })
@@ -49,9 +50,9 @@ pub(super) async fn remote_sha256(
 }
 
 pub(super) struct SyncCloud<'a> {
-    config: PersonalConfig<&'a Config>,
-    scan: Option<&'a CloudSyncScan>,
-    client: HttpClientWrapper,
+    pub(super) config: PersonalConfig<&'a Config>,
+    pub(super) scan: Option<&'a CloudSyncScan>,
+    pub(super) client: &'a HttpClientWrapper,
     host: OnceCell<String>,
     directories: Mutex<HashMap<String, Arc<OnceCell<String>>>>,
     confirmations: Mutex<HashMap<String, Arc<OnceCell<()>>>>,
@@ -60,11 +61,15 @@ pub(super) struct SyncCloud<'a> {
 }
 
 impl<'a> SyncCloud<'a> {
-    pub(super) fn new(config: PersonalConfig<&'a Config>, scan: Option<&'a CloudSyncScan>) -> Self {
+    pub(super) fn new(
+        config: PersonalConfig<&'a Config>,
+        client: &'a HttpClientWrapper,
+        scan: Option<&'a CloudSyncScan>,
+    ) -> Self {
         Self {
             config,
             scan,
-            client: HttpClientWrapper::new(),
+            client,
             host: OnceCell::new(),
             directories: Mutex::default(),
             confirmations: Mutex::default(),
@@ -86,7 +91,7 @@ impl<'a> SyncCloud<'a> {
         Ok(PersonalClient::with_host(
             self.config,
             host.as_str(),
-            &self.client,
+            self.client,
             ListingRetry::DIRECTORY,
         ))
     }

@@ -1,9 +1,7 @@
 use cloud139::Cloud139;
 use cloud139::config::Config;
 use cloud139::progress::{Progress, TransferProgress};
-use cloud139::services::sync::{
-    executor::SyncExecuteOptions, plan::SyncRequest, scan::SyncScanOptions,
-};
+use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
 use httpmock::prelude::*;
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -94,29 +92,20 @@ async fn one_progress_factory_serves_upload_download_and_sync() -> anyhow::Resul
         Some(progress as Progress)
     });
 
-    cloud.upload(source.to_str().unwrap(), "/").await?;
-    cloud
-        .download("/remote.bin", saved.to_str().unwrap())
-        .await?;
+    cloud.upload(&source, "/").await?;
+    cloud.download("/remote.bin", &saved).await?;
     assert_eq!(cloud.list("/").await?.items[0].name, "remote.bin");
     assert_eq!(files.lock().unwrap().len(), 2, "列表不会创建进度对象");
 
+    let options = SyncOptions::default();
     let request = SyncRequest::new(
-        "cloud:/",
-        sync_dest.to_str().unwrap(),
-        SyncScanOptions {
-            recursive: false,
-            exclude: vec![],
-        },
-        SyncExecuteOptions {
-            dry_run: false,
-            jobs: 1,
-            print_actions: false,
-        },
-        false,
-        false,
+        SyncEndpoint::Cloud("/".into()),
+        SyncEndpoint::Local(sync_dest.clone()),
+        options,
     )?;
-    let plan = cloud.plan_sync(request, true).await?;
+    let plan = cloud
+        .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
+        .await?;
     drop(cloud);
     assert_eq!(plan.execute().await?.failed(), 0);
     assert_eq!(std::fs::read(saved)?, b"data");

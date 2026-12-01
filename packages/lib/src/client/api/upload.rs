@@ -1,10 +1,14 @@
-use super::personal::client::{ListingRetry, PersonalClient};
+#[cfg(test)]
+use super::personal::client::ListingRetry;
+use super::personal::client::PersonalClient;
 use crate::client::api::response::{
     format_api_error, is_mutation_successful, is_response_successful, json_api_error,
 };
+#[cfg(test)]
 use crate::client::http::HttpClientWrapper;
+#[cfg(test)]
+use crate::config::{Config, personal::PersonalConfig};
 use crate::{
-    config::{Config, personal::PersonalConfig},
     debug,
     error::ClientError,
     protocol::{self, is_non_root_file_id},
@@ -30,7 +34,7 @@ fn upload_creation_error(response: &BaseResp, file_size: i64) -> ClientError {
     ClientError::Api(message)
 }
 
-pub fn get_part_size(size: i64, custom_size: i64) -> i64 {
+pub(crate) fn get_part_size(size: i64, custom_size: i64) -> i64 {
     if custom_size != 0 {
         return custom_size;
     }
@@ -239,7 +243,8 @@ fn get_content_type(path: &Path) -> &'static str {
     }
 }
 
-pub async fn get_upload_urls(
+#[cfg(test)]
+pub(crate) async fn get_upload_urls_for_test(
     config: &Config,
     host: &str,
     file_id: &str,
@@ -253,7 +258,7 @@ pub async fn get_upload_urls(
     if !(0..=layout.part_count()).contains(&part_count) {
         return Err(ClientError::Api("请求的分片数量超出文件分片范围".into()));
     }
-    let client = HttpClientWrapper::new();
+    let client = HttpClientWrapper::new()?;
     let personal = PersonalClient::with_host(config, host, &client, ListingRetry::None);
     let mut upload_urls = HashMap::new();
 
@@ -320,7 +325,7 @@ mod tests {
             );
         });
         let config = crate::config::Config::default();
-        let client = HttpClientWrapper::new();
+        let client = HttpClientWrapper::new().unwrap();
         let personal = PersonalClient::with_host(
             PersonalConfig::new(&config).unwrap(),
             server.base_url(),
@@ -345,7 +350,7 @@ mod tests {
             personal_cloud_host: Some(server.base_url()),
             ..Default::default()
         };
-        let client = HttpClientWrapper::new();
+        let client = HttpClientWrapper::new().unwrap();
         let personal = PersonalClient::with_host(
             PersonalConfig::new(&config).unwrap(),
             server.base_url(),
@@ -402,7 +407,7 @@ mod tests {
     async fn ordinary_and_silver_limits_are_enforced_by_server_not_local_policy() {
         let server = MockServer::start();
         let gib = 1024_i64 * 1024 * 1024;
-        let client = HttpClientWrapper::new();
+        let client = HttpClientWrapper::new().unwrap();
         for (plan, limit) in [("ordinary", 5 * gib), ("silver", 8 * gib)] {
             let config = crate::config::Config {
                 authorization: format!("fictional-{plan}-token"),

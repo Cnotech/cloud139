@@ -3,37 +3,42 @@ use serde::Deserialize;
 use super::common::BaseResp;
 
 #[derive(Debug, Deserialize)]
-pub struct BatchMoveResp {
+pub(crate) struct BatchMoveResp {
     #[serde(flatten)]
+    #[allow(dead_code)]
     pub base: BaseResp,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct BatchCopyResp {
+pub(crate) struct BatchCopyResp {
     #[serde(flatten)]
+    #[allow(dead_code)]
     pub base: BaseResp,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct BatchTrashResp {
+pub(crate) struct BatchTrashResp {
     #[serde(flatten)]
+    #[allow(dead_code)]
     pub base: BaseResp,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct BatchRenameResp {
+pub(crate) struct BatchRenameResp {
     #[serde(flatten)]
+    #[allow(dead_code)]
     pub base: BaseResp,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct BatchDeleteResp {
+pub(crate) struct BatchDeleteResp {
     #[serde(flatten)]
+    #[allow(dead_code)]
     pub base: BaseResp,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct ApiResult {
+pub(crate) struct ApiResult {
     #[serde(rename = "resultCode")]
     pub result_code: String,
     #[serde(rename = "resultDesc")]
@@ -41,7 +46,7 @@ pub struct ApiResult {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CreateBatchOprTaskResp {
+pub(crate) struct CreateBatchOprTaskResp {
     pub result: ApiResult,
     #[serde(rename = "taskID")]
     pub task_id: String,

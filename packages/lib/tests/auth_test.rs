@@ -1,4 +1,4 @@
-use cloud139::client::auth::token::parse_login_token;
+use cloud139::auth::parse_login_token;
 
 #[test]
 fn test_login_invalid_base64() {

@@ -4,7 +4,7 @@ use base64::Engine;
 use httpmock::Method::POST;
 use httpmock::prelude::*;
 
-use cloud139::client::auth::{refresh, token::parse_login_token};
+use cloud139::auth::{self as refresh, parse_login_token};
 use cloud139::config::{Config, TOKEN_REFRESH_THRESHOLD_MS};
 
 const REFRESH_PATH: &str = "/tellin/authTokenRefresh.do";

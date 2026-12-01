@@ -39,7 +39,7 @@ pub(in crate::services) async fn transfer_to_parent(
     let content_hash =
         tokio::task::spawn_blocking(move || crate::utils::crypto::calc_file_sha256(path))
             .await
-            .map_err(|error| ClientError::Other(format!("计算文件哈希失败: {error}")))??;
+            .map_err(|error| ClientError::from(error).context("计算文件哈希失败"))??;
     let response = personal
         .create_upload(UploadFile {
             local_path,
@@ -97,7 +97,6 @@ async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), ClientError> 
     let file_size = layout.file_size();
     let content_hash = params.content_hash;
     let file = tokio::fs::File::open(local_path).await?;
-    let data_client = HttpClientWrapper::for_upload_parts();
     if file.metadata().await?.len() < file_size as u64 {
         return Err(std::io::Error::new(
             std::io::ErrorKind::UnexpectedEof,
@@ -127,7 +126,7 @@ async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), ClientError> 
             let part_number = (i + 1) as i32;
             crate::debug!("正在上传分片 part={}/{}", part_number, part_count);
             upload_part(
-                &data_client,
+                personal.http_client,
                 &upload_urls,
                 part_number,
                 part,
@@ -229,7 +228,7 @@ mod tests {
                 upload_url: server.url("/initial"),
             })
             .collect();
-        let client = HttpClientWrapper::new();
+        let client = HttpClientWrapper::new().unwrap();
         let personal = PersonalClient::with_host(
             PersonalConfig::new(&config).unwrap(),
             server.base_url(),
@@ -273,7 +272,7 @@ mod tests {
             when.path("/file/complete");
             then.json_body(json!({"success":true}));
         });
-        let client = HttpClientWrapper::new();
+        let client = HttpClientWrapper::new().unwrap();
         let personal = PersonalClient::with_host(
             PersonalConfig::new(&config).unwrap(),
             server.base_url(),

@@ -1,11 +1,11 @@
 #![allow(dead_code)]
 
-use cloud139::models::batch_ops::ApiResult;
-use cloud139::models::common::{BaseResp, CommonAccountInfo};
-use cloud139::models::files::{CreateFolderData, QueryFileData};
-use cloud139::models::list::{PersonalFileItem, PersonalThumbnail};
-use cloud139::models::route::RoutePolicy;
-use cloud139::models::upload::{PersonalUploadData, UploadRequest};
+use crate::models::batch_ops::ApiResult;
+use crate::models::common::{BaseResp, CommonAccountInfo};
+use crate::models::files::{CreateFolderData, QueryFileData};
+use crate::models::list::{PersonalFileItem, PersonalThumbnail};
+use crate::models::route::RoutePolicy;
+use crate::models::upload::{PersonalUploadData, UploadRequest};
 
 #[test]
 fn test_base_resp_deserialize_success() {

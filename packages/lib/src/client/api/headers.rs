@@ -5,12 +5,12 @@ use crate::error::ClientError;
 use crate::protocol::{BASIC_AUTH_PREFIX, SIGNATURE_HEADER, WEB_ORIGIN};
 use reqwest::header::{AUTHORIZATION, HeaderMap};
 
-pub const MCLOUD_VERSION: &str = "7.14.0";
-pub const MCLOUD_CLIENT: &str = "10701";
-pub const MCLOUD_CHANNEL: &str = "1000101";
-pub const MCLOUD_CHANNEL_SRC: &str = "10000034";
-pub const DEVICE_INFO: &str = "||9|7.14.0|chrome|120.0.0.0|||windows 10||zh-CN|||";
-pub const PC_CLIENT_INFO: &str =
+pub(crate) const MCLOUD_VERSION: &str = "7.14.0";
+pub(crate) const MCLOUD_CLIENT: &str = "10701";
+pub(crate) const MCLOUD_CHANNEL: &str = "1000101";
+pub(crate) const MCLOUD_CHANNEL_SRC: &str = "10000034";
+pub(crate) const DEVICE_INFO: &str = "||9|7.14.0|chrome|120.0.0.0|||windows 10||zh-CN|||";
+pub(crate) const PC_CLIENT_INFO: &str =
     "||13|7.14.0|chrome|120.0.0.0|||windows 10||zh-CN|||dW5kZWZpbmVk||";
 
 const WEB_HEADERS: &[(&str, &str)] = &[
@@ -44,7 +44,7 @@ const PERSONAL_HEADERS: &[(&str, &str)] = &[
     ("x-svctype", "1"),
 ];
 
-pub fn build_route_headers(
+pub(crate) fn build_route_headers(
     authorization: &str,
     ts: &str,
     rand_str: &str,
@@ -53,7 +53,7 @@ pub fn build_route_headers(
     build_signed_headers(ROUTE_HEADERS, authorization, ts, rand_str, sign)
 }
 
-pub fn build_personal_headers(
+pub(crate) fn build_personal_headers(
     authorization: &str,
     ts: &str,
     rand_str: &str,

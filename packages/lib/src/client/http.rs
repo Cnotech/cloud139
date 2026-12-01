@@ -11,37 +11,32 @@ use std::time::{Duration, Instant};
 
 type SignedHeaderBuilder = fn(&str, &str, &str, &str) -> Result<HeaderMap, ClientError>;
 
-pub struct HttpClientWrapper {
-    pub client: reqwest::Client,
-}
-
-impl Default for HttpClientWrapper {
-    fn default() -> Self {
-        Self::new()
-    }
+#[derive(Clone)]
+pub(crate) struct HttpClientWrapper {
+    pub(crate) client: Client,
+    pub(crate) upload_parts: Client,
 }
 
 impl HttpClientWrapper {
-    pub fn new() -> Self {
-        Self::with_client(
-            http_client_builder()
+    pub(crate) fn new() -> Result<Self, ClientError> {
+        Ok(Self {
+            client: http_client_builder()
                 .read_timeout(Duration::from_secs(30))
                 .build()
-                .expect("HTTP 客户端初始化失败"),
-        )
-    }
-
-    pub(crate) fn for_upload_parts() -> Self {
-        // reqwest 的读取计时会覆盖请求体发送，分片上传单独按传输活动计时。
-        Self::with_client(
-            http_client_builder()
+                .map_err(reqwest::Error::without_url)?,
+            // 分片上传按传输活动计时，连接仍使用通用超时。
+            upload_parts: http_client_builder()
                 .build()
-                .expect("分片上传 HTTP 客户端初始化失败"),
-        )
+                .map_err(reqwest::Error::without_url)?,
+        })
     }
 
-    pub fn with_client(client: reqwest::Client) -> Self {
-        Self { client }
+    #[cfg(test)]
+    pub(crate) fn with_client_for_test(client: Client) -> Self {
+        Self {
+            upload_parts: client.clone(),
+            client,
+        }
     }
 
     pub(in crate::client) async fn signed_post<T: for<'de> serde::Deserialize<'de>>(
@@ -144,7 +139,7 @@ fn build_signed_post(
     Ok(client.post(url).headers(headers).body(payload))
 }
 
-pub fn encode_uri_component(s: &str) -> String {
+pub(crate) fn encode_uri_component(s: &str) -> String {
     let mut result = String::new();
     for c in s.chars() {
         match c {
@@ -165,7 +160,7 @@ pub fn encode_uri_component(s: &str) -> String {
     result
 }
 
-pub fn calc_sign(body: &str, ts: &str, rand_str: &str) -> String {
+pub(crate) fn calc_sign(body: &str, ts: &str, rand_str: &str) -> String {
     let encoded = encode_uri_component(body);
     let mut chars: Vec<char> = encoded.chars().collect();
     chars.sort();
@@ -197,7 +192,7 @@ mod tests {
     #[test]
     fn signature_matches_the_serialized_request_body() {
         let body = serde_json::json!({ "name": "带引号的\"文件\"", "size": 42 });
-        let client = HttpClientWrapper::new();
+        let client = HttpClientWrapper::new().unwrap();
         let builders: [(SignedHeaderBuilder, &str); 2] = [
             (build_route_headers, "application/json;charset=UTF-8"),
             (build_personal_headers, "application/json"),

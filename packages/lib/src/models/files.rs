@@ -3,7 +3,7 @@ use serde::Deserialize;
 use super::common::BaseResp;
 
 #[derive(Debug, Deserialize)]
-pub struct CreateFolderResp {
+pub(crate) struct CreateFolderResp {
     #[serde(flatten)]
     pub base: BaseResp,
     pub data: CreateFolderData,
@@ -11,7 +11,7 @@ pub struct CreateFolderResp {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CreateFolderData {
+pub(crate) struct CreateFolderData {
     #[serde(rename = "fileId")]
     pub file_id: String,
     #[serde(rename = "fileName")]
@@ -19,7 +19,7 @@ pub struct CreateFolderData {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct QueryFileResp {
+pub(crate) struct QueryFileResp {
     #[serde(flatten)]
     pub base: BaseResp,
     pub data: QueryFileData,
@@ -27,14 +27,16 @@ pub struct QueryFileResp {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QueryFileData {
+pub(crate) struct QueryFileData {
     #[serde(rename = "fileId")]
     pub file_id: String,
     pub name: String,
     #[serde(rename = "type")]
     pub file_type: String,
     #[serde(rename = "contentHash", default)]
+    #[allow(dead_code)]
     pub content_hash: Option<String>,
     #[serde(rename = "contentHashAlgorithm", default)]
+    #[allow(dead_code)]
     pub content_hash_algorithm: Option<String>,
 }

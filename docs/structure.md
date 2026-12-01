@@ -24,6 +24,7 @@ CLI 使用显式的 `--config` 路径，省略时先查找当前目录，配置�
 | [`src/models/`](../packages/lib/src/models/) | 请求响应模型、文件条目、同步计划和结果所用类型 |
 | [`src/progress.rs`](../packages/lib/src/progress.rs) | 库与宿主之间的传输进度接口 |
 
-- 文件查询和下载链接从 `client::api::files` 进入，上传请求位于 `client::api::upload`，Token 解析和续期分别位于 `client::auth::token` 和 `client::auth::refresh`。
+- 调用方通过 crate 根的 `Cloud139` 访问云端文件，通过 `auth` 和 `sync` 使用认证和同步类型。传输进度类型位于 `progress`。协议、请求模型和路径工具的实现位于内部模块。
+- 文件查找、列表和下载链接位于 `client::api::personal`，上传请求位于 `client::api::upload`。客户端及其同步计划共享普通请求和上传分片的两个连接池，分片使用独立的传输活动超时。
 - 文件和目录上传在 `services::upload` 协调。目录上传和同步共用本地扫描，普通上传和同步共用分片传输。
 - 同步由 `services::sync::plan` 校验方向、并发和排除规则，生成计划后交给执行器或校验流程。文件替换与清理的行为见[目录操作实现与验证](directory-operations.md)。

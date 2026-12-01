@@ -8,23 +8,25 @@ use crate::error::{ClientError, invalid};
 use crate::progress::{Progress, ProgressFactory, complete_progress};
 use crate::utils::path::{check_destination_collisions, local_parent_directory, safe_local};
 use crate::utils::remote_path;
-use anyhow::Result;
 use sha2::{Digest, Sha256};
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use tokio::io::AsyncWriteExt;
 
 async fn download_personal(
     personal: &PersonalClient<'_>,
     remote_path: &str,
     file_id: &str,
-    local_path: &str,
+    local_path: &Path,
     pb: Option<Progress>,
     listed_size: Option<i64>,
 ) -> Result<(), ClientError> {
     let mut link = personal.download_link(file_id).await?;
 
-    let local_path_obj = Path::new(local_path);
-    if local_path_obj.is_dir() {
+    if tokio::fs::metadata(local_path)
+        .await
+        .is_ok_and(|meta| meta.is_dir())
+    {
         let file_name = link.name.take().unwrap_or_else(|| {
             remote_path
                 .trim_start_matches('/')
@@ -34,10 +36,10 @@ async fn download_personal(
                 .to_string()
         });
         remote_path::validate_name(&file_name)?;
-        let file_path = local_path_obj.join(&file_name);
+        let file_path = local_path.join(&file_name);
         write_download(link, &file_path, pb, listed_size).await?;
     } else {
-        write_download(link, local_path_obj, pb, listed_size).await?;
+        write_download(link, local_path, pb, listed_size).await?;
     }
 
     Ok(())
@@ -45,14 +47,14 @@ async fn download_personal(
 
 pub(super) async fn download_scanned_personal(
     config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     host: &str,
     file_id: &str,
     local_path: &Path,
     pb: Option<Progress>,
     size: Option<u64>,
 ) -> Result<(), ClientError> {
-    let client = HttpClientWrapper::new();
-    let personal = PersonalClient::with_host(config, host, &client, ListingRetry::None);
+    let personal = PersonalClient::with_host(config, host, client, ListingRetry::None);
     download_to_path(
         &personal,
         file_id,
@@ -76,12 +78,12 @@ async fn download_to_path(
 
 pub(super) async fn personal_content_sha256(
     config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     host: &str,
     file_id: &str,
     expected_size: Option<u64>,
 ) -> Result<String, ClientError> {
-    let client = HttpClientWrapper::new();
-    let personal = PersonalClient::with_host(config, host, &client, ListingRetry::None);
+    let personal = PersonalClient::with_host(config, host, client, ListingRetry::None);
     let mut body = personal.download_link(file_id).await?.open().await?;
     let mut hasher = Sha256::new();
     let mut bytes = 0;
@@ -110,8 +112,12 @@ async fn write_download(
     pb: Option<Progress>,
     listed_size: Option<i64>,
 ) -> Result<(), ClientError> {
-    safe_local(local_path)?;
-    let existing = local_file_metadata(local_path)?;
+    let destination = local_path.to_owned();
+    let existing = tokio::task::spawn_blocking(move || {
+        safe_local(&destination)?;
+        local_file_metadata(&destination)
+    })
+    .await??;
     // 重试会复用同一个进度条（clone 共享状态）；每次下载都从头写文件，进度也要归零。
     if let Some(pb) = &pb {
         pb.reset();
@@ -121,7 +127,7 @@ async fn write_download(
     let mut response = link.open().await?;
 
     let parent = local_parent_directory(local_path);
-    std::fs::create_dir_all(parent)?;
+    tokio::fs::create_dir_all(parent).await?;
 
     let expected_size = listed_size
         .and_then(|size| u64::try_from(size).ok())
@@ -130,7 +136,8 @@ async fn write_download(
         pb.set_length(total);
     }
 
-    let mut file = {
+    let parent = parent.to_owned();
+    let (file, temp_path) = tokio::task::spawn_blocking(move || {
         let staged = tempfile::Builder::new();
         #[cfg(unix)]
         let mut staged = staged;
@@ -141,31 +148,39 @@ async fn write_download(
                 staged.permissions(std::fs::Permissions::from_mode(0o666));
             }
         }
-        staged.tempfile_in(parent)?
-    };
+        staged
+            .tempfile_in(parent)
+            .map(tempfile::NamedTempFile::into_parts)
+    })
+    .await??;
+    let mut file = tokio::fs::File::from_std(file);
     while let Some(chunk) = response.next_chunk().await? {
         let chunk = chunk.as_ref();
-        file.write_all(chunk)?;
+        file.write_all(chunk).await?;
         if let Some(pb) = &pb {
             pb.inc(chunk.len() as u64);
         }
     }
-    file.flush()?;
+    file.flush().await?;
     if let Some(expected) = expected_size {
-        let actual = file.as_file().metadata()?.len();
+        let actual = file.metadata().await?.len();
         if actual != expected {
             return Err(ClientError::Api(format!(
                 "下载大小不匹配：预期 {expected} 字节，实际 {actual} 字节"
             )));
         }
     }
-    safe_local(local_path)?;
-    if let Some(metadata) = local_file_metadata(local_path)? {
-        file.as_file().set_permissions(metadata.permissions())?;
-    }
-    file.persist(local_path).map_err(|error| error.error)?;
-
-    Ok(())
+    let destination = local_path.to_owned();
+    let file = tempfile::NamedTempFile::from_parts(file.into_std().await, temp_path);
+    tokio::task::spawn_blocking(move || {
+        safe_local(&destination)?;
+        if let Some(metadata) = local_file_metadata(&destination)? {
+            file.as_file().set_permissions(metadata.permissions())?;
+        }
+        file.persist(destination).map_err(|error| error.error)?;
+        Ok(())
+    })
+    .await?
 }
 
 fn local_file_metadata(path: &Path) -> Result<Option<std::fs::Metadata>, ClientError> {
@@ -182,192 +197,156 @@ fn local_file_metadata(path: &Path) -> Result<Option<std::fs::Metadata>, ClientE
     }
 }
 
-/// 根据远程路径和可选的本地路径，解析出最终的本地保存路径。
-pub fn resolve_local_path(remote_path: &str, local_path: &Option<String>) -> String {
-    match local_path {
-        Some(path) if !path.is_empty() => {
-            let ends_with_slash = path.ends_with('/');
-            let path = path.trim_end_matches('/');
-            let path_obj = Path::new(path);
-            if path_obj.is_dir() || ends_with_slash {
-                let parts: Vec<&str> = remote_path.trim_start_matches('/').rsplit('/').collect();
-                let file_name = parts.first().copied().unwrap_or(remote_path);
-                if file_name.is_empty() || file_name == remote_path {
-                    format!("{}/download", path)
-                } else {
-                    format!("{}/{}", path, file_name)
-                }
-            } else {
-                path.to_string()
-            }
+/// 下载的保存位置和目录处理方式。
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct DownloadOptions<'a> {
+    /// 本地保存位置，省略时根据云端路径推导文件名。已有目录和以 `/` 结尾的路径默认会拼接云端名称。
+    pub local_path: Option<&'a Path>,
+    /// 允许递归下载目录。
+    pub recursive: bool,
+    /// 将本地路径直接用作目标，适用于将目录内容下载到已有目录。
+    pub exact_destination: bool,
+}
+
+impl<'a> DownloadOptions<'a> {
+    /// 下载到指定路径。递归下载时直接将内容写入该目录。
+    pub fn to_path(local_path: &'a Path) -> Self {
+        Self {
+            local_path: Some(local_path),
+            exact_destination: true,
+            ..Self::default()
         }
-        _ => {
-            let parts: Vec<&str> = remote_path.trim_start_matches('/').rsplit('/').collect();
-            let file_name = parts.first().copied().unwrap_or(remote_path);
-            if file_name.is_empty() || file_name == remote_path {
-                "download".to_string()
-            } else {
-                file_name.to_string()
+    }
+
+    /// 允许递归下载目录。
+    pub fn with_recursive(mut self) -> Self {
+        self.recursive = true;
+        self
+    }
+
+    /// 推导下载目标，便于在下载前检查本地路径。
+    pub fn destination(&self, remote: &str) -> Result<PathBuf, ClientError> {
+        let remote = remote_path::normalize(remote)?;
+        Ok(self.destination_for_normalized_path(&remote))
+    }
+
+    fn destination_for_normalized_path(&self, remote: &str) -> PathBuf {
+        let name = remote
+            .rsplit('/')
+            .next()
+            .filter(|name| !name.is_empty())
+            .unwrap_or("download");
+        match self.local_path.filter(|path| !path.as_os_str().is_empty()) {
+            Some(path)
+                if !self.exact_destination
+                    && (path.is_dir() || path.as_os_str().as_encoded_bytes().ends_with(b"/")) =>
+            {
+                path.join(name)
             }
+            Some(path) => path.to_owned(),
+            None => PathBuf::from(name),
         }
     }
 }
 
-/// 自动解析本地保存路径后下载，路径规则见 [`resolve_local_path`]。
-pub async fn download_path(
-    config: &Config,
+pub(crate) async fn download_path(
+    config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     remote: &str,
-    local: &Option<String>,
-    recursive: bool,
-) -> Result<()> {
-    download_path_with_progress(config, remote, local, recursive, None).await
-}
-
-/// 自动解析本地保存路径，可为每个下载文件报告进度。
-pub async fn download_path_with_progress(
-    config: &Config,
-    remote: &str,
-    local: &Option<String>,
-    recursive: bool,
+    options: DownloadOptions<'_>,
     progress: Option<&ProgressFactory<'_>>,
-) -> Result<()> {
-    let config = PersonalConfig::new(config)?;
+) -> Result<(), ClientError> {
     let remote = remote_path::normalize(remote)?;
-    let local = resolve_local_path(&remote, local);
-    crate::debug!("准备下载文件 remote={} local={}", remote, local);
+    let local = options.destination_for_normalized_path(&remote);
+    crate::debug!("准备下载文件 remote={} local={}", remote, local.display());
     crate::step!("开始下载到: {:?}", local);
     download_normalized(
         config,
+        client,
         remote,
         &local,
-        recursive,
+        options.recursive,
+        options.exact_destination,
         DownloadProgress::PerFile(progress),
-    )
-    .await
-}
-
-/// 下载云端文件或目录到本地。
-///
-/// 下载单个文件时，若 `local` 是已有目录，则在其下保存文件。已有的可写同名文件会在下载成功后被替换。
-/// 下载目录要求 `recursive` 为 `true`，并将内容保存于 `local` 下，保留空目录。
-/// 下载会拒绝不安全的名称和本地符号链接。
-/// `pb` 仅用于单文件下载。递归下载中途失败时，此前完成的条目会保留。
-pub async fn download(
-    config: &Config,
-    remote: &str,
-    local: &str,
-    pb: Option<Progress>,
-    recursive: bool,
-) -> Result<()> {
-    let config = PersonalConfig::new(config)?;
-    let remote = remote_path::normalize(remote)?;
-    download_normalized(
-        config,
-        remote,
-        local,
-        recursive,
-        DownloadProgress::Single(pb),
     )
     .await
 }
 
 pub(super) async fn download_remote_path(
     config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     remote: &str,
-    local: &str,
+    local: &Path,
     pb: Option<Progress>,
     recursive: bool,
-) -> Result<()> {
+) -> Result<(), ClientError> {
     let remote = remote_path::normalize(remote)?;
     download_normalized(
         config,
+        client,
         remote,
         local,
         recursive,
+        false,
         DownloadProgress::CallerManaged(pb),
     )
     .await
 }
 
 enum DownloadProgress<'a> {
-    Single(Option<Progress>),
     CallerManaged(Option<Progress>),
     PerFile(Option<&'a ProgressFactory<'a>>),
 }
 
 async fn download_normalized(
     config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     remote: String,
-    local: &str,
+    local: &Path,
     recursive: bool,
+    exact_destination: bool,
     progress: DownloadProgress<'_>,
-) -> Result<()> {
+) -> Result<(), ClientError> {
     use super::directory as dirs;
-    safe_local(Path::new(local))?;
+    safe_local(local)?;
     if remote == "/" && !recursive {
-        return Err(ClientError::UnsupportedDownloadDirectory.into());
+        return Err(ClientError::UnsupportedDownloadDirectory);
     }
-    let client = HttpClientWrapper::new();
-    let personal = PersonalClient::connect(config, &client, ListingRetry::None).await?;
+    let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
     let (entry, size) = dirs::resolve_entry(&personal, &remote).await?;
     if !entry.folder {
         let (pb, owns_progress) = match progress {
-            DownloadProgress::Single(pb) => (pb, true),
             DownloadProgress::CallerManaged(pb) => (pb, false),
             DownloadProgress::PerFile(make) => (
                 make.and_then(|make| make(&remote, progress_size(size))),
                 true,
             ),
         };
-        let result =
-            download_personal(&personal, &remote, &entry.id, local, pb.clone(), size).await;
+        let result = if exact_destination {
+            download_to_path(&personal, &entry.id, local, pb.clone(), size).await
+        } else {
+            download_personal(&personal, &remote, &entry.id, local, pb.clone(), size).await
+        };
         if owns_progress {
             complete_progress(pb.as_ref(), result.is_ok());
         }
-        return Ok(result?);
+        return result;
     }
     if !recursive {
-        return Err(ClientError::UnsupportedDownloadDirectory.into());
+        return Err(ClientError::UnsupportedDownloadDirectory);
     }
     let entries = dirs::tree_with_listing(&personal, remote.clone(), entry.id).await?;
-    let destination_root = Path::new(local);
-    let mut plan = Vec::with_capacity(entries.len());
-    // 写入文件前检查所有目标路径。
-    for (entry, id) in entries {
-        let rel = entry
-            .path
-            .strip_prefix(remote.trim_end_matches('/'))
-            .unwrap()
-            .trim_start_matches('/');
-        let rel = PathBuf::from(rel);
-        let dest = destination_root.join(&rel);
-        safe_local(&dest)?;
-        if dest.exists() {
-            if dest.is_dir() != entry.folder {
-                return Err(invalid("本地文件与目录冲突").into());
-            }
-            if !entry.folder {
-                local_file_metadata(&dest)?;
-            }
-        }
-        plan.push((entry, id, dest));
-    }
-    if !plan.is_empty() {
-        let paths = plan.iter().map(|(entry, _, destination)| {
-            (
-                destination
-                    .strip_prefix(destination_root)
-                    .expect("planned descendant"),
-                entry.folder,
-            )
-        });
-        check_destination_collisions(destination_root, paths)?;
-    }
-    std::fs::create_dir_all(destination_root)?;
-    for (entry, id, dest) in plan {
+    let root = local.to_owned();
+    let plan =
+        tokio::task::spawn_blocking(move || plan_directory_download(entries, &remote, &root))
+            .await??;
+    tokio::fs::create_dir_all(local).await?;
+    for (entry, id, relative) in plan {
+        let dest = local.join(relative);
         safe_local(&dest)?;
         if entry.folder {
-            std::fs::create_dir_all(&dest)?;
+            tokio::fs::create_dir_all(&dest).await?;
         } else {
             let pb = match progress {
                 DownloadProgress::PerFile(Some(make)) => {
@@ -377,12 +356,45 @@ async fn download_normalized(
             };
             let result = download_to_path(&personal, &id, &dest, pb.clone(), entry.size).await;
             complete_progress(pb.as_ref(), result.is_ok());
-            result.map_err(|e| {
-                anyhow::anyhow!("下载 {} 失败；此前条目可能已完成: {}", entry.path, e)
+            result.map_err(|error| {
+                error.context(format!("下载 {} 失败；此前条目可能已完成", entry.path))
             })?;
         }
     }
     Ok(())
+}
+
+fn plan_directory_download(
+    entries: Vec<(super::directory::TreeEntry, String)>,
+    remote: &str,
+    root: &Path,
+) -> Result<Vec<(super::directory::TreeEntry, String, PathBuf)>, ClientError> {
+    let mut plan = Vec::with_capacity(entries.len());
+    // 写入文件前检查所有目标路径。
+    for (entry, id) in entries {
+        let rel = entry
+            .path
+            .strip_prefix(remote.trim_end_matches('/'))
+            .ok_or(ClientError::InvalidFilePath)?
+            .trim_start_matches('/');
+        let relative = PathBuf::from(rel);
+        let dest = root.join(&relative);
+        safe_local(&dest)?;
+        if dest.exists() {
+            if dest.is_dir() != entry.folder {
+                return Err(invalid("本地文件与目录冲突"));
+            }
+            if !entry.folder {
+                local_file_metadata(&dest)?;
+            }
+        }
+        plan.push((entry, id, relative));
+    }
+    let paths = plan
+        .iter()
+        .map(|(entry, _, relative)| (relative.as_path(), entry.folder));
+    check_destination_collisions(root, paths).map_err(ClientError::from_anyhow)?;
+    Ok(plan)
 }
 
 fn progress_size(size: Option<i64>) -> u64 {
@@ -427,8 +439,14 @@ mod tests {
         pb: Option<Progress>,
         size: Option<i64>,
     ) -> Result<(), ClientError> {
-        let client = HttpClientWrapper::new();
-        write_download(DownloadLink::for_test(&client, url), path, pb, size).await
+        let client = HttpClientWrapper::new().unwrap();
+        write_download(
+            DownloadLink::from_url_for_test(&client, url),
+            path,
+            pb,
+            size,
+        )
+        .await
     }
 
     /// 第一个连接只发一半的 body（触发不完整响应），其余连接完整发送。

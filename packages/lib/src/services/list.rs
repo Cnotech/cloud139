@@ -5,6 +5,7 @@ use crate::client::api::personal::listing::ListPageOptions;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::debug;
+use crate::error::ClientError;
 use crate::models::file_item::{EntryKind, FileItem};
 use crate::models::list::parse_personal_time;
 use crate::protocol;
@@ -23,34 +24,36 @@ pub struct ListResult {
     pub items: Vec<FileItem>,
 }
 
-/// 列表路径和分页参数。
-pub struct ListOptions<'a> {
-    /// 云端目录路径。
-    pub path: &'a str,
+/// 列表分页参数，默认返回第一页的至多 100 条。
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct ListOptions {
     /// 从 `1` 开始的页码。
     pub page: i32,
     /// 每页条目数，必须大于 `0`。
     pub page_size: i32,
 }
 
-/// 返回指定目录的一页直属条目，并遍历服务端分页以计算条目总数。
-pub async fn list<'a>(
-    config: &Config,
-    options: impl Into<ListOptions<'a>>,
-) -> anyhow::Result<ListResult> {
-    list_personal(PersonalConfig::new(config)?, options.into()).await
+impl Default for ListOptions {
+    fn default() -> Self {
+        Self {
+            page: 1,
+            page_size: 100,
+        }
+    }
 }
 
-pub(super) async fn list_personal(
+pub(crate) async fn list_personal(
     config: PersonalConfig<&Config>,
-    args: ListOptions<'_>,
-) -> anyhow::Result<ListResult> {
+    client: &HttpClientWrapper,
+    path: &str,
+    args: ListOptions,
+) -> Result<ListResult, ClientError> {
     if args.page < 1 || args.page_size < 1 {
-        anyhow::bail!("页码和每页数量必须大于 0");
+        return Err(ClientError::InvalidPagination);
     }
-    let path = remote_path::normalize(args.path)?;
-    let client = HttpClientWrapper::new();
-    let listing = PersonalClient::connect(config, &client, ListingRetry::None).await?;
+    let path = remote_path::normalize(path)?;
+    let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
     let parent = super::directory::directory_with_listing(&listing, &path).await?;
     let thumbnails = if config.use_large_thumbnail {
         protocol::THUMBNAILS_WITH_ORIGINAL
@@ -96,24 +99,29 @@ pub(super) async fn list_personal(
     debug!("云端目录列表读取完成 count={} total={}", items.len(), total);
     Ok(ListResult {
         path,
-        total: i32::try_from(total)?,
+        total: i32::try_from(total).map_err(|_| ClientError::Api("目录条目数超过范围".into()))?,
         items,
     })
 }
 
-/// 按目录分组返回完整列表，包含空目录。
-pub async fn list_recursive(config: &Config, root: &str) -> anyhow::Result<Vec<ListResult>> {
+pub(crate) async fn list_recursive(
+    config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
+    root: &str,
+) -> Result<Vec<ListResult>, ClientError> {
     use super::directory as dirs;
-    let config = PersonalConfig::new(config)?;
     let root = remote_path::normalize(root)?;
-    let entries = dirs::tree_normalized(config, root.clone()).await?;
+    let entries = dirs::tree_normalized(config, client, root.clone()).await?;
     let mut grouped = std::collections::BTreeMap::<String, Vec<FileItem>>::new();
     grouped.insert(root, vec![]);
     for entry in entries {
+        let (parent, name) = entry
+            .path
+            .rsplit_once('/')
+            .ok_or(ClientError::InvalidFilePath)?;
         if entry.folder {
             grouped.entry(entry.path.clone()).or_default();
         }
-        let (parent, name) = entry.path.rsplit_once('/').unwrap();
         grouped
             .entry(if parent.is_empty() {
                 "/".into()

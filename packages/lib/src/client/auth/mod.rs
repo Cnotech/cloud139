@@ -1,4 +1,8 @@
-//! 登录 Token 的本地解析与云端续期。
+//! 登录、解析和续期凭据。
 
-pub mod refresh;
-pub mod token;
+pub(crate) mod refresh;
+pub(crate) mod token;
+
+pub use crate::services::login::login;
+pub use refresh::{RefreshOptions, refresh_token, refresh_token_if_due};
+pub use token::parse_login_token;

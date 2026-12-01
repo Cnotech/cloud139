@@ -1,25 +1,25 @@
 #![allow(dead_code)]
 
-mod api_extended_test {
-    use cloud139::client::http::HttpClientWrapper;
-    use cloud139::config::Config;
+mod protocol {
+    use crate::client::http::HttpClientWrapper;
+    use crate::config::Config;
 
-    use cloud139::models::batch_ops::ApiResult;
-    use cloud139::models::common::BaseResp;
-    use cloud139::models::download::DownloadUrlResp;
-    use cloud139::models::list::{PersonalFileItem, PersonalListResp};
-    use cloud139::models::route::{QueryRoutePolicyResp, RoutePolicy};
-    use cloud139::models::upload::PersonalUploadResp;
+    use crate::models::batch_ops::ApiResult;
+    use crate::models::common::BaseResp;
+    use crate::models::download::DownloadUrlResp;
+    use crate::models::list::{PersonalFileItem, PersonalListResp};
+    use crate::models::route::{QueryRoutePolicyResp, RoutePolicy};
+    use crate::models::upload::PersonalUploadResp;
 
     #[test]
     fn test_http_client_wrapper_default() {
-        let wrapper = HttpClientWrapper::default();
+        let wrapper = HttpClientWrapper::new().unwrap();
         assert!(std::mem::size_of_val(&wrapper.client) > 0);
     }
 
     #[test]
     fn test_http_client_wrapper_new() {
-        let wrapper = HttpClientWrapper::new();
+        let wrapper = HttpClientWrapper::new().unwrap();
         assert!(std::mem::size_of_val(&wrapper.client) > 0);
     }
 
@@ -30,8 +30,8 @@ mod api_extended_test {
             ..Default::default()
         };
 
-        let wrapper = HttpClientWrapper::new();
-        let result = wrapper.get_personal_cloud_host(&mut config).await;
+        let wrapper = HttpClientWrapper::new().unwrap();
+        let result = wrapper.get_personal_cloud_host_for_test(&mut config).await;
 
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), "https://cached.example.com".to_string());
@@ -45,8 +45,8 @@ mod api_extended_test {
             ..Default::default()
         };
 
-        let wrapper = HttpClientWrapper::new();
-        let result = wrapper.get_personal_cloud_host(&mut config).await;
+        let wrapper = HttpClientWrapper::new().unwrap();
+        let result = wrapper.get_personal_cloud_host_for_test(&mut config).await;
 
         assert!(result.is_err());
     }
@@ -54,7 +54,7 @@ mod api_extended_test {
     #[tokio::test]
     async fn test_get_file_id_by_path_root() {
         let config = Config::default();
-        let result = cloud139::client::api::files::get_file_id_by_path(&config, "/").await;
+        let result = crate::client::api::files::get_file_id_by_path(&config, "/").await;
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), "");
     }
@@ -62,7 +62,7 @@ mod api_extended_test {
     #[tokio::test]
     async fn test_get_file_id_by_path_empty() {
         let config = Config::default();
-        let result = cloud139::client::api::files::get_file_id_by_path(&config, "").await;
+        let result = crate::client::api::files::get_file_id_by_path(&config, "").await;
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), "");
     }
@@ -76,8 +76,8 @@ mod api_extended_test {
             ..Default::default()
         };
 
-        let wrapper = HttpClientWrapper::new();
-        let result = wrapper.list_personal_files(&config, "/").await;
+        let wrapper = HttpClientWrapper::new().unwrap();
+        let result = wrapper.list_personal_files_for_test(&config, "/").await;
         assert!(result.is_err());
     }
 
@@ -90,8 +90,10 @@ mod api_extended_test {
             ..Default::default()
         };
 
-        let wrapper = HttpClientWrapper::new();
-        let result = wrapper.check_file_exists(&config, "/", "test.txt").await;
+        let wrapper = HttpClientWrapper::new().unwrap();
+        let result = wrapper
+            .check_file_exists_for_test(&config, "/", "test.txt")
+            .await;
         assert!(result.is_err());
     }
 

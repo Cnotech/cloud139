@@ -2,7 +2,7 @@ use crate::error::{ClientError, invalid};
 use std::path::{Path, PathBuf};
 
 /// 检查路径中每个已存在的部分（含调用方指定的父目录），发现符号链接即拒绝。
-pub fn safe_local(path: &Path) -> Result<(), ClientError> {
+pub(crate) fn safe_local(path: &Path) -> Result<(), ClientError> {
     let absolute = if path.is_absolute() {
         path.to_owned()
     } else {

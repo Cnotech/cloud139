@@ -10,17 +10,16 @@ use crate::utils::remote_path;
 /// 在原目录中将 `source` 重命名为 `target`。`target` 是单个名称。
 ///
 /// `force` 允许在两个文件同名时提交重命名。涉及目录的同名冲突会报错。
-pub async fn rename(
-    config: &Config,
+pub(crate) async fn rename(
+    config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     source: &str,
     target: &str,
     force: bool,
 ) -> Result<(), ClientError> {
-    let config = PersonalConfig::new(config)?;
     let source = remote_path::non_root(source)?;
     remote_path::validate_name(target)?;
-    let client = HttpClientWrapper::new();
-    let personal = PersonalClient::connect(config, &client, ListingRetry::None).await?;
+    let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
     if source.rsplit('/').next() == Some(target) {
         dirs::resolve_entry(&personal, &source).await?;
         return Ok(());

@@ -1,15 +1,19 @@
 //! 本地与个人云之间的文件同步。
 //!
-//! 用 [`SyncRequest::new`](plan::SyncRequest::new) 校验端点和选项，再用
-//! [`SyncRequest::plan`](plan::SyncRequest::plan) 扫描两端并生成计划。
-//! 可通过 [`SyncPlan::actions`](plan::SyncPlan::actions) 查看计划中的操作，再决定是否执行。
+//! 用 [`SyncRequest::new`] 校验端点和选项，再通过 [`crate::Cloud139::plan_sync`]
+//! 查看计划或用 [`crate::Cloud139::sync`] 直接执行。
 
-pub mod diff;
-pub mod executor;
-pub mod paths;
-pub mod plan;
+pub(crate) mod diff;
+pub(crate) mod executor;
+pub(crate) mod paths;
+pub(crate) mod plan;
 mod publish;
 mod remote;
-pub mod report;
-pub mod scan;
+pub(crate) mod report;
+pub(crate) mod scan;
 mod verify;
+
+pub use crate::models::sync_item::{ChangeKind, SyncAction, SyncEndpoint, SyncSummary, SyncTarget};
+pub use executor::MAX_JOBS;
+pub use plan::{SyncOptions, SyncOutcome, SyncPlan, SyncPlanOptions, SyncRequest};
+pub use report::{FileOperation, SyncFailure, SyncFileChange, SyncReport, format_action_line};

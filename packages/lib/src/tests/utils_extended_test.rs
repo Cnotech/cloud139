@@ -1,8 +1,8 @@
 #![allow(dead_code)]
 
 mod utils_test_extended {
-    use cloud139::client::http::{calc_sign, encode_uri_component};
-    use cloud139::utils::crypto::{calc_file_sha256, generate_rand_str, md5_hash};
+    use crate::client::http::{calc_sign, encode_uri_component};
+    use crate::utils::crypto::{calc_file_sha256, generate_rand_str, md5_hash};
     use std::fs;
     use tempfile::TempDir;
 

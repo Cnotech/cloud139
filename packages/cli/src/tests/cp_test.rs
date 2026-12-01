@@ -1,9 +1,9 @@
 #![allow(dead_code)]
 
 use crate::cli::CpArgs;
+use cloud139::Cloud139;
 use cloud139::config::Config;
 use cloud139::error::ClientError;
-use cloud139::services::directory::cp;
 
 #[test]
 fn test_cp_args_validation_single_source() {
@@ -45,9 +45,7 @@ async fn test_cp_family_rejects_multiple_sources() {
         storage_type: "family".to_string(),
         ..Config::default()
     };
-    let sources = vec!["/source1.txt".to_string(), "/source2.txt".to_string()];
-
-    let result = cp(&config, &sources, "/target/", false).await;
+    let result = Cloud139::new(config);
 
     assert!(matches!(result, Err(ClientError::UnsupportedStorage)));
 }
@@ -58,9 +56,7 @@ async fn test_cp_group_rejects_multiple_sources() {
         storage_type: "group".to_string(),
         ..Config::default()
     };
-    let sources = vec!["/source1.txt".to_string(), "/source2.txt".to_string()];
-
-    let result = cp(&config, &sources, "/target/", false).await;
+    let result = Cloud139::new(config);
 
     assert!(matches!(result, Err(ClientError::UnsupportedStorage)));
 }

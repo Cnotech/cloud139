@@ -20,7 +20,7 @@ pub(crate) fn factory(
     let ndjson = (format == OutputFormat::Ndjson).then(|| transfers.clone());
     let enabled = ndjson.is_some() || (format == OutputFormat::Text && show_terminal);
     enabled.then_some(move |path: &str, size| match &ndjson {
-        Some(transfers) => Some(transfers.make(path, size)),
+        Some(transfers) => transfers.make(path, size),
         None => make_progress(path, size),
     })
 }

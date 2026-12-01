@@ -1,8 +1,10 @@
-use cloud139::client::api::files::get_personal_file_detail;
-use cloud139::config::Config;
-use cloud139::error::ClientError;
-use cloud139::services::directory::{children, cp, directory, mv, tree};
-use cloud139::services::mkdir::{MkdirMode, mkdir};
+use crate::Cloud139;
+use crate::client::api::files::get_personal_file_detail;
+use crate::config::Config;
+use crate::error::ClientError;
+use crate::services::directory::{
+    list_children_for_test, list_tree_for_test, resolve_directory_for_test,
+};
 use httpmock::{Mock, prelude::*};
 use serde_json::{Value, json};
 
@@ -40,11 +42,16 @@ async fn directory_apis_resolve_and_list_the_same_tree() {
     );
     let config = config(&server);
 
-    assert_eq!(directory(&config, "docs/").await.unwrap(), "docs");
-    let error = directory(&config, "/top.bin").await.unwrap_err();
+    assert_eq!(
+        resolve_directory_for_test(&config, "docs/").await.unwrap(),
+        "docs"
+    );
+    let error = resolve_directory_for_test(&config, "/top.bin")
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains("目标路径不是目录"));
 
-    let items = children(&config, "/docs").await.unwrap();
+    let items = list_children_for_test(&config, "/docs").await.unwrap();
     assert_eq!(items.len(), 1);
     let (name, entry, size, _) = &items[0];
     assert_eq!(name, "note.txt");
@@ -52,7 +59,7 @@ async fn directory_apis_resolve_and_list_the_same_tree() {
     assert!(!entry.folder);
     assert_eq!(*size, Some(4));
 
-    let entries = tree(&config, "/").await.unwrap();
+    let entries = list_tree_for_test(&config, "/").await.unwrap();
     let entries: Vec<_> = entries
         .iter()
         .map(|entry| (entry.path.as_str(), entry.folder))
@@ -104,12 +111,17 @@ async fn single_mkdir_rejects_existing_or_missing_parents_without_creating() {
     });
     let config = config(&server);
 
-    let error = mkdir(&config, "/keep", MkdirMode::Single)
+    let error = Cloud139::new(config.clone())
+        .unwrap()
+        .mkdir("/keep")
         .await
         .unwrap_err();
     assert!(error.to_string().contains("目录已存在"));
     assert!(matches!(
-        mkdir(&config, "/missing/child", MkdirMode::Single).await,
+        Cloud139::new(config.clone())
+            .unwrap()
+            .mkdir("/missing/child")
+            .await,
         Err(ClientError::FileNotFound)
     ));
     root.assert_calls(2);
@@ -127,7 +139,9 @@ async fn mkdir_fails_when_created_name_cannot_be_confirmed() {
         then.json_body(json!({"success": true}));
     });
 
-    let error = mkdir(&config(&server), "/new", MkdirMode::Single)
+    let error = Cloud139::new(config(&server))
+        .unwrap()
+        .mkdir("/new")
         .await
         .unwrap_err();
     assert!(error.to_string().contains("创建后无法确认目录名称"));
@@ -162,22 +176,27 @@ async fn transfer_rejects_duplicate_names_and_moves_into_the_source_parent() {
         when.method(POST).path_matches(r"^/file/batch(Copy|Move)$");
         then.status(500);
     });
-    let config = config(&server);
+    let cloud = Cloud139::new(config(&server)).unwrap();
 
     assert!(matches!(
-        cp(&config, &[], "/dest", false).await,
+        cloud.copy(&[], "/dest").await,
         Err(ClientError::NoSourceFiles)
     ));
-    let error = cp(
-        &config,
-        &["/left/note.txt".into(), "/right/note.txt".into()],
-        "/dest",
-        true,
-    )
-    .await
-    .unwrap_err();
+    let error = cloud
+        .copy_with_options(
+            &["/left/note.txt".into(), "/right/note.txt".into()],
+            "/dest",
+            crate::ConflictOptions::allow_file_conflict(),
+        )
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains("多个源条目同名"), "{error}");
-    let error = mv(&config, &["/left/note.txt".into()], "/left", true)
+    let error = cloud
+        .move_entries_with_options(
+            &["/left/note.txt".into()],
+            "/left",
+            crate::ConflictOptions::allow_file_conflict(),
+        )
         .await
         .unwrap_err();
     assert!(

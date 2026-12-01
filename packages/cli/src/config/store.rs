@@ -1,6 +1,6 @@
 use super::error::ConfigWriteError;
 use super::lock::ConfigLock;
-use cloud139::client::auth::refresh::{RefreshOptions, refresh_token_if_due};
+use cloud139::auth::{RefreshOptions, refresh_token_if_due};
 use cloud139::config::{Config, prepare_save_path, save_atomically};
 use cloud139::error::{ClientError, ConfigError};
 #[cfg(unix)]

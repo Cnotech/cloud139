@@ -1,7 +1,6 @@
 #![allow(dead_code)]
 
 use crate::presentation::list::format_size;
-use cloud139::models::list::parse_personal_time;
 
 #[test]
 fn test_format_size_bytes() {
@@ -30,34 +29,4 @@ fn test_format_size_megabytes() {
 fn test_format_size_gigabytes() {
     assert_eq!(format_size(1073741824), "1.00 GB");
     assert_eq!(format_size(1610612736), "1.50 GB");
-}
-
-#[test]
-fn test_parse_personal_time_empty() {
-    assert_eq!(parse_personal_time(""), "");
-}
-
-#[test]
-fn test_parse_personal_time_rfc3339() {
-    let result = parse_personal_time("2024-01-01T00:00:00Z");
-    assert!(result.contains("2024-01-01"));
-}
-
-#[test]
-fn test_parse_personal_time_with_millis() {
-    let result = parse_personal_time("2024-01-01T12:30:45.123456Z");
-    assert!(result.contains("2024-01-01"));
-    assert!(result.contains("12:30:45"));
-}
-
-#[test]
-fn test_parse_personal_time_other_format() {
-    let result = parse_personal_time("2024-01-01 12:30:45");
-    assert!(result.contains("2024-01-01"));
-}
-
-#[test]
-fn test_parse_personal_time_unknown_format() {
-    let result = parse_personal_time("unknown");
-    assert_eq!(result, "unknown");
 }

@@ -3,30 +3,31 @@
 use super::list::{ListOptions, list_personal};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
+use crate::error::ClientError;
 use crate::{info, protocol};
 
 /// 解析登录 Token，通过读取云端根目录验证凭据，再返回配置。
 ///
 /// 调用方可用 [`Config::save_to`] 将配置保存到指定路径。
-pub async fn login(token: &str) -> anyhow::Result<Config> {
+pub async fn login(token: &str) -> Result<Config, ClientError> {
     login_with_route_url(token, protocol::ROUTE_POLICY_URL).await
 }
 
-async fn login_with_route_url(token: &str, route_url: &str) -> anyhow::Result<Config> {
+async fn login_with_route_url(token: &str, route_url: &str) -> Result<Config, ClientError> {
     let mut config = PersonalConfig::new(crate::client::auth::token::parse_login_token(token)?)?;
     info!("正在校验 Token 可用性 (ls /) ...");
-    let host = HttpClientWrapper::new()
+    let client = HttpClientWrapper::new()?;
+    let host = client
         .resolve_personal_cloud_host_at(config.as_ref(), route_url)
         .await?;
     config.set_cloud_host(host);
     let options = ListOptions {
-        path: "/",
-        page: 1,
         page_size: 10,
+        ..ListOptions::default()
     };
-    list_personal(config.as_ref(), options)
+    list_personal(config.as_ref(), &client, "/", options)
         .await
-        .map_err(|error| anyhow::anyhow!("登录校验失败: {error}"))?;
+        .map_err(|error| error.context("登录校验失败"))?;
     Ok(config.into_inner())
 }
 
@@ -68,8 +69,8 @@ mod tests {
     async fn login_rejects_invalid_token() {
         let error = login("!").await.unwrap_err();
         assert!(matches!(
-            error.downcast_ref::<ClientError>(),
-            Some(ClientError::Other(message)) if message == "Token 格式错误，无法解析"
+            error,
+            ClientError::Other(message) if message == "Token 格式错误，无法解析"
         ));
     }
 
@@ -85,8 +86,8 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(
-            error.downcast_ref::<ClientError>(),
-            Some(ClientError::Http(error)) if error.status() == Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+            error,
+            ClientError::Http(error) if error.status() == Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
         ));
         route.assert_calls(1);
     }

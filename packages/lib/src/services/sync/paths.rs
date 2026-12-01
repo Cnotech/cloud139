@@ -1,9 +1,9 @@
+use crate::error::ClientError;
 use crate::models::sync_item::{SyncDirection, SyncEndpoint};
 use crate::utils::remote_path;
-use anyhow::{Result, anyhow};
 use std::path::{Path, PathBuf};
 
-pub fn parse_sync_endpoint(value: &str) -> SyncEndpoint {
+pub(crate) fn parse_sync_endpoint(value: &str) -> SyncEndpoint {
     if let Some(rest) = value.strip_prefix("cloud:") {
         return SyncEndpoint::Cloud(normalize_cloud_path(rest));
     }
@@ -11,7 +11,7 @@ pub fn parse_sync_endpoint(value: &str) -> SyncEndpoint {
 }
 
 /// 统一同步端点中的云端路径首尾斜杠，路径校验由同步入口负责。
-pub fn normalize_cloud_path(path: &str) -> String {
+pub(crate) fn normalize_cloud_path(path: &str) -> String {
     let trimmed = path.trim();
     if trimmed.is_empty() || trimmed == "/" {
         return "/".to_string();
@@ -19,7 +19,7 @@ pub fn normalize_cloud_path(path: &str) -> String {
     format!("/{}", trimmed.trim_start_matches('/').trim_end_matches('/'))
 }
 
-pub(super) fn normalize_sync_endpoint(endpoint: SyncEndpoint) -> Result<SyncEndpoint> {
+pub(super) fn normalize_sync_endpoint(endpoint: SyncEndpoint) -> Result<SyncEndpoint, ClientError> {
     match endpoint {
         SyncEndpoint::Cloud(path) => Ok(SyncEndpoint::Cloud(remote_path::normalize(&path)?)),
         local => Ok(local),
@@ -33,15 +33,18 @@ pub(super) fn rel_to_local(root: &Path, rel_path: &str) -> PathBuf {
         .fold(root.to_path_buf(), |path, part| path.join(part))
 }
 
-pub fn sync_direction(src: &SyncEndpoint, dest: &SyncEndpoint) -> Result<SyncDirection> {
+pub(crate) fn sync_direction(
+    src: &SyncEndpoint,
+    dest: &SyncEndpoint,
+) -> Result<SyncDirection, ClientError> {
     match (src, dest) {
         (SyncEndpoint::Local(_), SyncEndpoint::Cloud(_)) => Ok(SyncDirection::LocalToCloud),
         (SyncEndpoint::Cloud(_), SyncEndpoint::Local(_)) => Ok(SyncDirection::CloudToLocal),
         (SyncEndpoint::Local(_), SyncEndpoint::Local(_)) => {
-            Err(anyhow!("SRC 和 DEST 都是本地路径，请使用 cp/mv 或系统工具"))
+            Err(ClientError::InvalidSyncEndpoints { both_remote: false })
         }
         (SyncEndpoint::Cloud(_), SyncEndpoint::Cloud(_)) => {
-            Err(anyhow!("SRC 和 DEST 都是云端路径，请使用 cp/mv 命令"))
+            Err(ClientError::InvalidSyncEndpoints { both_remote: true })
         }
     }
 }

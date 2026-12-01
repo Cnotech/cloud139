@@ -2,7 +2,8 @@ use super::{check_upload_conflicts, checked_upload_size, log_uploaded, upload_to
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
-use crate::error::{ClientError, invalid};
+use crate::error::{ClientError, UploadFailure, UploadIncomplete, invalid};
+use crate::instance::UploadOptions;
 use crate::models::sync_item::{FileEntry, SyncEntryKind};
 use crate::progress::{ProgressFactory, complete_progress};
 use crate::services::directory as dirs;
@@ -14,19 +15,18 @@ use std::path::Path;
 
 pub(super) async fn upload_personal_tree(
     config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     local: &Path,
     remote: &str,
-    contents: bool,
-    force: bool,
+    options: UploadOptions,
     progress: Option<&ProgressFactory<'_>>,
-) -> anyhow::Result<()> {
+) -> Result<(), ClientError> {
     let remote = remote_path::normalize(remote)?;
-    safe_local(local)?;
-    if !local.is_dir() {
-        return Err(invalid("递归上传源必须是目录").into());
-    }
-    let entries = scan_items(local, true, &[])?;
-    let root = if contents {
+    let source = local.to_owned();
+    let entries = tokio::task::spawn_blocking(move || scan_upload_directory(&source))
+        .await?
+        .map_err(ClientError::from_anyhow)?;
+    let root = if options.contents_only {
         remote
     } else {
         let name = local
@@ -36,6 +36,24 @@ pub(super) async fn upload_personal_tree(
         remote_path::validate_name(name)?;
         format!("{}/{}", remote.trim_end_matches('/'), name)
     };
+    upload_directory_entries(
+        config,
+        client,
+        local,
+        &root,
+        entries,
+        options.force,
+        progress,
+    )
+    .await
+}
+
+fn scan_upload_directory(local: &Path) -> anyhow::Result<Vec<FileEntry>> {
+    safe_local(local)?;
+    if !local.is_dir() {
+        return Err(invalid("递归上传源必须是目录").into());
+    }
+    let entries = scan_items(local, true, &[])?;
     // 修改云端前，先校验完整的本地上传计划。
     for entry in &entries {
         for name in entry.rel_path.split('/') {
@@ -43,22 +61,22 @@ pub(super) async fn upload_personal_tree(
         }
         safe_local(&local.join(&entry.rel_path))?;
     }
-    upload_directory_entries(config, local, &root, entries, force, progress).await
+    Ok(entries)
 }
 
 async fn upload_directory_entries(
     config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
     local: &Path,
     root: &str,
     entries: Vec<FileEntry>,
     force: bool,
     progress: Option<&ProgressFactory<'_>>,
-) -> anyhow::Result<()> {
+) -> Result<(), ClientError> {
     if root == "/" && entries.is_empty() {
         return Ok(());
     }
-    let http_client = HttpClientWrapper::new();
-    let listing = PersonalClient::connect(config, &http_client, ListingRetry::DIRECTORY).await?;
+    let listing = PersonalClient::connect(config, client, ListingRetry::DIRECTORY).await?;
     let (root_id, root_ancestors) = dirs::ensure_personal_dir(&listing, root, true).await?;
     let mut directories = HashMap::from([("", root_id)]);
     let mut names_by_parent = HashMap::<String, HashMap<String, bool>>::new();
@@ -87,11 +105,10 @@ async fn upload_directory_entries(
                     Ok(id)
                 })
                 .map_err(|error| {
-                    anyhow::anyhow!(
-                        "创建目录 {} 失败；此前条目可能已完成: {:#}",
-                        entry.rel_path,
-                        anyhow::Error::new(error)
-                    )
+                    error.context(format!(
+                        "创建目录 {} 失败；此前条目可能已完成",
+                        entry.rel_path
+                    ))
                 })?;
             if let Some(names) = names_by_parent.get_mut(parent_id) {
                 names.insert(name.to_owned(), true);
@@ -142,22 +159,17 @@ async fn upload_directory_entries(
         match result {
             Ok(()) => uploaded += 1,
             Err(error) => {
-                let message = format!(
-                    "上传 {} 失败；此前条目可能已完成: {}",
-                    entry.rel_path, error
-                );
-                crate::error!("{}", message);
-                failures.push(message);
+                let failure = UploadFailure {
+                    path: entry.rel_path.clone(),
+                    error,
+                };
+                crate::error!("{failure}");
+                failures.push(failure);
             }
         }
     }
     if !failures.is_empty() {
-        anyhow::bail!(
-            "目录上传未完成: 成功 {} 个，失败 {} 个；{}",
-            uploaded,
-            failures.len(),
-            failures.join("；")
-        );
+        return Err(UploadIncomplete { uploaded, failures }.into());
     }
     crate::success!("目录上传完成: 成功 {} 个文件", uploaded);
     Ok(())
