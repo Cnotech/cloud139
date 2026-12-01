@@ -49,6 +49,110 @@ fn assert_success(output: &Output) {
 }
 
 #[test]
+fn cli_explains_transfer_preconditions_without_mutating_remote_entries() {
+    let server = MockServer::start();
+    let temp = tempfile::tempdir().unwrap();
+    let profile = write_profile(temp.path(), &server);
+    let root = mock_list(
+        &server,
+        "/",
+        json!([
+            {"fileId":"note","name":"note.txt","type":"file"},
+            {"fileId":"docs","name":"docs","type":"folder"}
+        ]),
+    );
+    let docs = mock_list(
+        &server,
+        "docs",
+        json!([{"fileId":"existing","name":"note.txt","type":"file"}]),
+    );
+    let mutations = server.mock(|when, then| {
+        when.method(POST)
+            .path_matches("^/(file/(batchCopy|create)|recyclebin/batchTrash)");
+        then.status(500);
+    });
+    let source = temp.path().join("source");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("note.txt"), b"local").unwrap();
+
+    for (args, exit, expected) in [
+        (
+            &["cp", "/note.txt", "/docs"][..],
+            1,
+            &["请使用 --force 参数确认继续"][..],
+        ),
+        (
+            &["rm", "--yes", "/docs"][..],
+            1,
+            &["删除目录需要显式指定 -r / --recursive"][..],
+        ),
+        (
+            &["download", "/docs", "output"][..],
+            1,
+            &["下载目录需要显式指定 -r / --recursive"][..],
+        ),
+        (
+            &["upload", "source/", "/"][..],
+            1,
+            &[
+                "目录上传未完成",
+                "上传 note.txt 失败",
+                "请使用 --force 参数确认继续",
+            ][..],
+        ),
+        (
+            &["sync", "cloud:/", "cloud:/docs"][..],
+            2,
+            &["SRC 和 DEST 都是云端路径，请使用 cp/mv 命令"][..],
+        ),
+    ] {
+        let output = command(&profile, args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(exit), "{args:?}: {stderr}");
+        for message in expected {
+            assert!(stderr.contains(message), "{args:?}: {stderr}");
+        }
+    }
+    assert!(!temp.path().join("output").exists());
+    root.assert_calls(4);
+    docs.assert_calls(1);
+    mutations.assert_calls(0);
+}
+
+#[test]
+fn cli_preserves_config_and_warns_when_refresh_credentials_are_unavailable() {
+    let server = MockServer::start();
+    let temp = tempfile::tempdir().unwrap();
+    let profile = temp.path().join("profile.toml");
+    Config {
+        personal_cloud_host: Some(server.base_url()),
+        token_expire_time: Some(0),
+        ..Config::default()
+    }
+    .save_to(&profile)
+    .unwrap();
+    let original = std::fs::read(&profile).unwrap();
+    let root = mock_list(
+        &server,
+        "/",
+        json!([{"fileId":"note","name":"note.txt","type":"file"}]),
+    );
+
+    let output = command(&profile, &["ls", "/", "--format", "json"]);
+
+    assert_success(&output);
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["items"][0]["name"], "note.txt");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("自动续期失败（继续使用现有 Token）"),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read(&profile).unwrap(), original);
+    root.assert_calls(1);
+}
+
+#[test]
 fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     let server = MockServer::start();
     let temp = tempfile::tempdir().unwrap();

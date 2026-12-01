@@ -52,3 +52,26 @@ fn atomic_save_without_overwrite_keeps_existing_config() {
     assert_eq!(Config::load_from_path(&path).unwrap().account, "original");
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn config_candidates_skip_missing_paths_and_report_read_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let missing = temp.path().join("missing.toml");
+    let unreadable_as_config = temp.path().join("directory");
+    let valid = temp.path().join("valid.toml");
+    fs::create_dir(&unreadable_as_config).unwrap();
+    Config {
+        account: "fixture".into(),
+        ..Config::default()
+    }
+    .save_to(&valid)
+    .unwrap();
+
+    let (config, path) = Config::load_from_candidates(&[missing.clone(), valid.clone()]).unwrap();
+    assert_eq!(config.account, "fixture");
+    assert_eq!(path, fs::canonicalize(&valid).unwrap());
+    assert!(matches!(
+        Config::load_from_candidates(&[missing, unreadable_as_config, valid]),
+        Err(ConfigError::Io(_))
+    ));
+}

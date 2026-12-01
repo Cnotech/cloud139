@@ -58,6 +58,13 @@ async fn recursive_scan_rejects_missing_names_ids_and_conflicting_entries() {
             ]),
             "云端扫描返回了重复的条目 ID: b.txt",
         ),
+        (
+            json!([
+                {"fileId": "file-id", "name": "same", "type": "file"},
+                {"fileId": "dir-id", "name": "same", "type": "folder"},
+            ]),
+            "云端扫描返回了冲突的路径: same",
+        ),
     ] {
         let server = MockServer::start();
         let listing = server.mock(|when, then| {
@@ -130,6 +137,55 @@ async fn recursive_scan_visits_duplicate_directory_entries_once() {
     assert_eq!(paths, ["docs", "docs/note.txt"]);
     root.assert_calls(1);
     nested.assert_calls(1);
+}
+
+#[tokio::test]
+async fn recursive_scan_rejects_directory_aliases_and_conflicting_file_types() {
+    let folder = json!({"fileId": "docs-id", "name": "docs", "type": "folder"});
+    for (conflicting, message) in [
+        (
+            json!({"fileId": "docs-id", "name": "alias", "type": "folder"}),
+            "云端扫描返回了重复的目录 ID: alias",
+        ),
+        (
+            json!({"fileId": "file-id", "name": "docs", "type": "file"}),
+            "云端扫描返回了冲突的路径: docs",
+        ),
+    ] {
+        let server = MockServer::start();
+        let root = server.mock(|when, then| {
+            when.method(POST)
+                .path("/file/list")
+                .json_body_includes(r#"{"parentFileId":"/"}"#);
+            then.json_body(json!({"success":true,"data":{"items":[folder, conflicting]}}));
+        });
+        let nested = server.mock(|when, then| {
+            when.method(POST)
+                .path("/file/list")
+                .json_body_includes(r#"{"parentFileId":"docs-id"}"#);
+            then.json_body(json!({"success":true,"data":{"items":[]}}));
+        });
+        let config = Config {
+            personal_cloud_host: Some(server.base_url()),
+            ..Config::default()
+        };
+        let error = scan_cloud_for_test(
+            &config,
+            "/",
+            &SyncScanOptions {
+                recursive: true,
+                exclude: vec![],
+            },
+            SyncDirection::CloudToLocal,
+        )
+        .await
+        .err()
+        .expect("云端目录异名或类型冲突应使扫描失败");
+
+        assert_eq!(error.to_string(), message);
+        root.assert_calls(1);
+        nested.assert_calls(1);
+    }
 }
 
 fn item(

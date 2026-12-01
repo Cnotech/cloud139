@@ -1849,6 +1849,66 @@ fn sync_json_reports_a_published_file_even_if_backup_cleanup_fails() {
 }
 
 #[test]
+fn sync_rechecks_nested_directory_ids_before_replacing_cloud_tree() {
+    for changed in [false, true] {
+        let server = Server::new();
+        let temp = tempfile::tempdir().unwrap();
+        server.set("/", vec![folder("old", "movie.bin")]);
+        server.set("old", vec![folder("nested", "nested")]);
+        server.set("nested", vec![file("keep", "keep.txt")]);
+        {
+            let mut state = server.state.lock().unwrap();
+            state.sync_mutations = true;
+            if changed {
+                state.replace_after_list = Some((1, "old", "nested", "different-nested"));
+            }
+        }
+        let output = server
+            .sync_command(temp.path())
+            .args(["-r", "--delete", "--format", "json"])
+            .output()
+            .unwrap();
+        let report = sync_report(output, i32::from(changed));
+        let state = server.state.lock().unwrap();
+        let nested_requests = state
+            .requests
+            .iter()
+            .filter(|(path, body)| path == "/file/list" && body["parentFileId"] == "nested")
+            .count();
+
+        if changed {
+            assert_eq!(state.children["/"][0], folder("old", "movie.bin"));
+            assert_eq!(
+                state.children["old"],
+                vec![folder("different-nested", "nested")]
+            );
+            assert_eq!(report["failures"][0]["path"], "movie.bin");
+            assert!(
+                report["failures"][0]["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("云端目录 movie.bin/nested 已变更")
+            );
+            assert_eq!(report["changes"], json!([]));
+            assert_eq!(nested_requests, 1);
+            assert!(!state.requests.iter().any(|(path, _)| {
+                matches!(path.as_str(), "/file/update" | "/recyclebin/batchTrash")
+            }));
+        } else {
+            assert_eq!(
+                report["changes"],
+                json!([
+                    {"path":"movie.bin","action":"upload"},
+                    {"path":"movie.bin/nested/keep.txt","action":"delete"}
+                ])
+            );
+            assert_eq!(report["failures"], json!([]));
+            assert_eq!(nested_requests, 2);
+        }
+    }
+}
+
+#[test]
 fn pc_sync_delete_retry_preserves_recovery_copies_and_their_ancestors() {
     let server = Server::new();
     let tmp = tempfile::tempdir().unwrap();
