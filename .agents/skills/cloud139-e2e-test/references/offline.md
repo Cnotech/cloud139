@@ -2,7 +2,7 @@
 
 使用虚构凭据、临时配置和只监听回环地址的 mock。运行前审查所选测试的请求目标。需要网络获取依赖时单独处理，缓存就绪后给 Cargo 加 `--locked --offline`。此选项只控制 Cargo 下载，测试的网络访问需另行隔离。若使用代理限制外连，在测试进程中将 HTTP、HTTPS 和 ALL_PROXY 指向不可用的回环端口，只让 localhost、127.0.0.1、::1 直连。
 
-缓存就绪后，用 `cargo test --workspace --locked --offline` 跑全量离线回归，包含等待真实 30 秒空闲超时的本地 mock 用例。定向回归可把用例表中的测试名作为 Cargo 过滤条件。仅报告实际运行并命中相关断言的用例。
+缓存就绪后，用 `cargo test --workspace --locked --offline` 跑全量离线回归，包含等待真实 90 秒空闲超时的本地 mock 用例。定向回归可把用例表中的测试名作为 Cargo 过滤条件。仅报告实际运行并命中相关断言的用例。
 
 手动执行离线 CLI 用例时，也通过[统一日志运行器](real-run.md#日志收集与分析)采集日志。Cargo 测试中的 CLI 子进程由各测试夹具管理。
 
@@ -41,7 +41,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 13.19 | `upload`、`download` 核对单文件 JSON 结果、落盘内容和目录 NDJSON 逐文件事件。不同文件使用不同 `transfer_id`，同一文件的事件使用相同 ID。核对服务器确认字节、秒传计数为零、未知下载大小为 `null`。 |
 | 13.20 | `sync` 核对预览有计划且无传输和写请求，执行有传输和实际变更，校验跳过的文件没有传输事件。下载收到半包后重试保留 `transfer_id`、递增 `attempt` 并重置计数和计时。另一文件业务失败时保留已成功的变更和待清理文件，最终退出 1。 |
 | 13.21 | `ndjson_flushes_upload_progress_before_caller_timeout` 让 mock 收完分片但暂缓响应，从尚在运行的子进程读取完整事件。核对一秒刷新、无变化时无重复快照、已处理与已确认字节、平均速度。模拟调用方终止并核对 stdout 中最后一个完整事件。 |
-| 13.22 | `ndjson_reports_upload_idle_timeout_with_last_progress` 等待 CLI 自身的 30 秒分片空闲超时。核对失败的传输快照、`command_finished.error_code=timeout`、stderr 诊断和文件日志。单独运行约需 30 秒。 |
+| 13.22 | `ndjson_reports_upload_idle_timeout_with_last_progress` 等待 CLI 自身的 90 秒分片空闲超时。核对失败的传输快照、`command_finished.error_code=timeout`、stderr 的 `phase=awaiting_response` 与字节字段，以及文件日志的请求体交付和超时事件。单独运行约需 90 秒。 |
 
 通用 NDJSON 断言核对每行完整 JSON、换行终止、协议版本、命令名、生命周期事件唯一且顺序正确，以及事件退出码与进程一致。请求日志和 SDK 进度回调另有测试，见 13.15 及 `client_progress_test`。
 
@@ -72,7 +72,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 13.8 | `cargo test --locked --offline -p cloud139 --lib services::download::tests` 验证下载断流、错误响应、已有文件及进度重试。[download_dir_paging_test](../../../../packages/lib/src/tests/download_dir_paging_test.rs) 核对下载链接的业务错误和空 CDN 地址的回退。 |
 | 13.9 | [personal_pc_test](../../../../packages/lib/src/tests/personal_pc_test.rs) 和 `cargo test --locked --offline -p cloud139 --lib client::api::upload::tests` 核对 PC 请求头、上传权益由远端判断、分片和完成失败时保留原同步目标。用 mock 覆盖大文件权益错误。 |
 | 13.12 | `cargo test --locked --offline -p cloud139 --lib personal_pc_test::rapid_upload_` 核对 `rapidUpload: true` 且无分片时返回成功，未确认秒传且无分片时返回失败。 |
-| 13.13 | `cargo test --locked --offline -p cloud139 --lib client::api::personal::transfer::tests` 使用虚拟时钟验证单个分片持续传输时可超过 30 秒，最后一次发送数据后停滞 30 秒则超时。 |
+| 13.13 | `cargo test --locked --offline -p cloud139 --lib client::api::personal::transfer::tests` 使用虚拟时钟验证单个分片有进展时可超过 90 秒，最后一次请求体进展后停滞 90 秒则超时，并区分请求体未交完和等待响应。 |
 | 13.14 | 目录测试的 `batch_copy_and_move_reuse_source_directory_pages` 对各 302 个源文件断言只有 8 次列表请求和一次批量写入。`recursive_upload_reuses_each_parents_listing_for_multiple_files` 对两个父目录的 242 个文件核对列表次数、上传请求和内容哈希。`recursive_upload_resolves_deep_destination_ancestors_once` 核对多层目标的 21 次列表请求，`recursive_upload_rejects_a_child_that_aliases_an_ancestor_of_the_target` 验证目录循环会阻止写入。`recursive_upload_checks_names_assigned_by_the_server` 核对已确认的新文件名参与后续冲突检查。`rename_reads_each_parent_page_once_and_checks_later_conflicts` 核对重命名复用列表且能发现后续页的同名目录。 |
 | 13.15 | `log_file_test` 核对全局参数在子命令前后生效、日志路径冲突在请求前报错、同步 JSON 仍为单行、分页和 HTTP 429 的事件数匹配实际请求，以及签名下载链接未写入日志。`sync_retries_list_request_and_succeeds` 核对断连重试分别记录。 |
 

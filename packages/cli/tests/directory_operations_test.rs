@@ -255,7 +255,7 @@ impl Server {
                                 assert_eq!(body.as_str().unwrap().as_bytes(), content);
                                 if state.stall_upload_reply {
                                     drop(state);
-                                    let deadline = Instant::now() + Duration::from_secs(40);
+                                    let deadline = Instant::now() + Duration::from_secs(120);
                                     while !stopped.load(Ordering::Relaxed)
                                         && Instant::now() < deadline
                                     {

@@ -9,12 +9,55 @@ use reqwest::{
     header::{CONTENT_LENGTH, HeaderMap, HeaderValue},
 };
 use std::io;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::{error::Elapsed, timeout};
 
-const UPLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+const UPLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+
+#[derive(Default)]
+struct UploadActivity {
+    changed: Notify,
+    body_bytes: AtomicU64,
+}
+
+impl UploadActivity {
+    fn on_body_chunk(&self, bytes: u64) -> u64 {
+        let total = self.body_bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        self.changed.notify_one();
+        total
+    }
+
+    fn timeout_error(&self, part_number: i32, size: u64) -> io::Error {
+        let body_bytes = self.body_bytes.load(Ordering::Relaxed);
+        let (phase, detail) = if body_bytes < size {
+            (
+                "sending_body",
+                "请求体未全部交给 HTTP 客户端，未出现新的请求体字节",
+            )
+        } else {
+            (
+                "awaiting_response",
+                "请求体已全部交给 HTTP 客户端，尚未收到分片响应",
+            )
+        };
+        // 交给 HTTP 客户端的字节不等于已经上网或已被云端确认。
+        let idle_seconds = UPLOAD_IDLE_TIMEOUT.as_secs();
+        crate::debug!(
+            "分片传输停滞 event=upload_part_idle_timeout part_number={part_number} phase={phase} idle_seconds={idle_seconds} body_bytes={body_bytes} part_bytes={size}"
+        );
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!(
+                "分片 {part_number} 上传超时：{detail} phase={phase} idle_seconds={idle_seconds} body_bytes={body_bytes} part_bytes={size}"
+            ),
+        )
+    }
+}
 
 pub(crate) struct DownloadLink<'a> {
     client: &'a HttpClientWrapper,
@@ -128,11 +171,18 @@ pub(crate) async fn put_upload_part(
     size: u64,
     stream: impl Stream<Item = Result<Vec<u8>, io::Error>> + Send + 'static,
 ) -> Result<(), ClientError> {
-    let activity = Arc::new(Notify::new());
+    let activity = Arc::new(UploadActivity::default());
     let stream_activity = Arc::clone(&activity);
     let stream = stream.inspect(move |chunk| {
-        if chunk.as_ref().is_ok_and(|bytes| !bytes.is_empty()) {
-            stream_activity.notify_one();
+        if let Ok(bytes) = chunk
+            && !bytes.is_empty()
+        {
+            let body_bytes = stream_activity.on_body_chunk(bytes.len() as u64);
+            if body_bytes == size {
+                crate::debug!(
+                    "分片请求体已交给 HTTP 客户端 event=upload_part_body_ready part_number={part_number} body_bytes={body_bytes} part_bytes={size}"
+                );
+            }
         }
     });
     let request = client
@@ -143,25 +193,17 @@ pub(crate) async fn put_upload_part(
         .build()
         .map_err(reqwest::Error::without_url)?;
     let trace = RequestTrace::start("PUT", "cdn_upload_part");
-    let response = with_upload_idle_timeout(client.upload_parts.execute(request), &activity)
-        .await
-        .map_err(|_| {
-            // 分片的空闲计时器独立于 reqwest 的请求超时。
-            io::Error::new(
-                io::ErrorKind::TimedOut,
-                format!(
-                    "分片 {part_number} 上传超时，连续 {} 秒未发送数据或收到响应",
-                    UPLOAD_IDLE_TIMEOUT.as_secs()
-                ),
-            )
-        });
-    let response = match response {
-        Ok(result) => result,
-        Err(error) => {
-            trace.record(None, "timeout");
-            return Err(error.into());
-        }
-    };
+    // 分片的空闲计时器独立于 reqwest 的连接超时和调用方的总时限。
+    let response =
+        match with_upload_idle_timeout(client.upload_parts.execute(request), &activity.changed)
+            .await
+        {
+            Ok(result) => result,
+            Err(_) => {
+                trace.record(None, "timeout");
+                return Err(activity.timeout_error(part_number, size).into());
+            }
+        };
 
     let status = response.as_ref().ok().map(Response::status);
     if let Some(status) = status.filter(|status| *status != StatusCode::OK) {
@@ -199,27 +241,45 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn upload_can_take_longer_than_the_idle_timeout_with_progress() {
-        let activity = Notify::new();
+        let activity = UploadActivity::default();
+        let start = Instant::now();
         let request = async {
-            sleep(Duration::from_secs(20)).await;
-            activity.notify_one();
-            sleep(Duration::from_secs(20)).await;
+            sleep(Duration::from_secs(60)).await;
+            activity.on_body_chunk(5);
+            sleep(Duration::from_secs(60)).await;
         };
 
-        with_upload_idle_timeout(request, &activity).await.unwrap();
+        with_upload_idle_timeout(request, &activity.changed)
+            .await
+            .unwrap();
+        assert_eq!(start.elapsed(), Duration::from_secs(120));
     }
 
     #[tokio::test(start_paused = true)]
-    async fn upload_times_out_without_progress_after_sending_data() {
-        let activity = Notify::new();
-        let start = Instant::now();
-        let request = async {
-            sleep(Duration::from_secs(20)).await;
-            activity.notify_one();
-            pending::<()>().await;
-        };
+    async fn upload_timeout_distinguishes_incomplete_body_from_waiting_for_response() {
+        for (bytes, phase) in [(7, "sending_body"), (10, "awaiting_response")] {
+            let activity = UploadActivity::default();
+            let start = Instant::now();
+            let request = async {
+                sleep(Duration::from_secs(40)).await;
+                activity.on_body_chunk(bytes);
+                pending::<()>().await;
+            };
 
-        assert!(with_upload_idle_timeout(request, &activity).await.is_err());
-        assert_eq!(start.elapsed(), Duration::from_secs(50));
+            assert!(
+                with_upload_idle_timeout(request, &activity.changed)
+                    .await
+                    .is_err()
+            );
+            assert_eq!(start.elapsed(), Duration::from_secs(130));
+
+            let error = activity.timeout_error(2, 10);
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+            let message = error.to_string();
+            assert!(message.contains("分片 2 上传超时"));
+            assert!(message.contains(&format!(
+                "phase={phase} idle_seconds=90 body_bytes={bytes} part_bytes=10"
+            )));
+        }
     }
 }
