@@ -45,10 +45,8 @@ Token 需要使用浏览器登陆移动云盘后打开开发者工具获取，�
 - 打开浏览器，登录[移动云盘网页版](https://yun.139.com/)
 - 打开开发者工具（F12 或右键点击 -> 检查）
 - 切换到`应用（Application）`标签页，点击`存储（Storage）`-`Cookie`-`https://yun.139.com`
-- 找到 `authorization` 项，复制其值即可
+- 找到 `authorization` 项，复制 Base64 凭据，省略 `Basic ` 前缀
 
-> Token 可以带 `Basic ` 前缀。传入带空格的完整值时，用引号包住整个值。
->
 > 更多详情可参考：[AList 文档](https://alistgo.com/zh/guide/drivers/139.html#%E6%96%B0%E4%B8%AA%E4%BA%BA%E4%BA%91)
 
 ### 基本使用
@@ -148,7 +146,7 @@ cloud139 sync cloud:/remote/path ./local/path -r
 | --config | -c | - | 仅使用指定的配置文件。`login` 将配置写入该路径 |
 | --log-file | - | - | 新建文件并写入调试日志，可放在子命令前后 |
 
-`--log-file` 需要指定一个尚不存在的文件，父目录须已存在。日志路径应与配置、命令输出及本地传输目录分开。文件记录调试日志，终端仍由 `-v` 控制。`sync --format json` 继续在 stdout 只输出一行 JSON。
+`--log-file` 需要指定一个尚不存在的文件，父目录须已存在。日志路径应与配置、命令输出及本地传输目录分开。文件记录调试日志，`-v` 控制终端日志级别。`sync --format json` 在 stdout 输出一行 JSON。
 
 ```bash
 # 记录同步扫描与执行阶段的 API 请求
@@ -179,7 +177,7 @@ cloud139 login -t <TOKEN>
 
 | 参数 | 简写 | 必填 | 说明 |
 |------|------|------|------|
-| --token | -t | 是 | 授权Token |
+| --token | -t | 是 | 从浏览器开发者工具获取的 Base64 Token，省略 `Basic ` 前缀 |
 
 **示例：**
 
@@ -519,10 +517,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 上传和下载的本地参数可以直接传 `Path` 或 `PathBuf`。上传目录时，设置 `UploadOptions::default()` 的 `contents_only` 字段可只上传目录内容。`DownloadOptions::to_path(path).with_recursive()` 可将远端目录内容下载到指定的本地目录。复制、移动和重命名默认拒绝同名冲突，需要允许同名文件时向对应的 `*_with_options` 方法传入 `ConflictOptions::allow_file_conflict()`。递归移入回收站使用 `remove_with_options(path, RemoveOptions::recursive())`，递归创建父目录使用 `mkdir_all`。操作错误可按 `ClientError` 匹配。
 
-使用 `Cloud139::new(config)?.with_progress(make_progress)` 可为上传、下载和同步配置同一个进度工厂。工厂接收文件路径和大小，并为每个文件返回可选的 `Arc<dyn TransferProgress>`。通过 `sync::SyncRequest::new` 传入本地和云端的 `SyncEndpoint`。可用 `plan_sync` 检查计划的 `actions()`，再用 `execute()` 执行。同步返回结果后，用 `SyncOutcome::failed()` 检查是否有条目失败。
+使用 `Cloud139::new(config)?.with_progress(make_progress)` 可为上传、下载和同步配置同一个进度工厂。工厂接收文件路径和大小，并为每个文件返回可选的 `Arc<dyn TransferProgress>`。文件操作成功和失败分别调用 `finish` 和 `fail`。通过 `sync::SyncRequest::new` 传入本地和云端的 `SyncEndpoint`。可用 `plan_sync` 检查计划的 `actions()`，再用 `execute()` 执行。同步返回结果后，用 `SyncOutcome::failed()` 检查是否有条目失败。
 
 `auth::login` 用 Token 获取配置，`auth::refresh_token_if_due` 在达到续期条件时返回更新后的配置。调用方通过 `Config::save_to` 写回。库通过 `log` 发出日志，多个进程读改写同一份配置文件时由调用方协调。
-
-### 从 4.0.0 迁移
-
-文件操作统一从 `Cloud139` 调用。认证使用 `cloud139::auth`，同步使用 `cloud139::sync`。列表、传输选项、结果和错误类型可直接从 `cloud139` 导入。原 `client`、`services`、`models` 和 `utils` 模块属于库内部实现，原先通过这些路径直接调用文件操作的代码需要迁移。此前的位置布尔参数改为显式选项，`mkdir(path, MkdirMode::Parents)` 改为 `mkdir_all(path)`。原同步字符串参数可通过 `SyncRequest::from_paths(source, destination, options)` 构建请求。

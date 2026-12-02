@@ -48,7 +48,6 @@ mod tests {
         assert!(ready, "child did not acquire the config lock");
         assert!(matches!(result, Err(ConfigWriteError::Busy)));
         assert!(ConfigLock::acquire(&path).is_ok());
-        assert!(!path.with_extension("toml.lock").exists());
     }
 
     #[test]

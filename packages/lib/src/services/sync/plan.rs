@@ -1,6 +1,6 @@
 use super::diff::SyncDiffOptions;
 use super::executor::{MAX_JOBS, SyncExecuteOptions, execute_scanned_sync};
-use super::paths::{normalize_sync_endpoint, parse_sync_endpoint, sync_direction};
+use super::paths::{normalize_sync_endpoint, sync_direction};
 use super::remote::SyncCloud;
 use super::report::SyncReport;
 use super::scan::{CloudSyncScan, scan_personal_cloud};
@@ -138,19 +138,6 @@ impl SyncRequest {
             delete: options.delete,
             verify: options.verify,
         })
-    }
-
-    /// 从字符串解析端点。以 `cloud:` 开头的路径指向云端，其余指向本地。
-    pub fn from_paths(
-        source: &str,
-        destination: &str,
-        options: SyncOptions,
-    ) -> Result<Self, ClientError> {
-        Self::new(
-            parse_sync_endpoint(source),
-            parse_sync_endpoint(destination),
-            options,
-        )
     }
 
     pub(crate) async fn plan(

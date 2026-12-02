@@ -188,7 +188,7 @@ async fn children_by_id(
         .into_iter()
         .map(|item| {
             let folder = item.is_folder();
-            let modified = parse_personal_time(item.modified_time().unwrap_or_default());
+            let modified = parse_personal_time(item.updated_at.as_deref().unwrap_or_default());
             Ok((
                 item.name.ok_or(ClientError::InvalidFilePath)?,
                 RemoteEntry {

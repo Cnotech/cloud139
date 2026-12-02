@@ -4,10 +4,9 @@ mod protocol {
     use crate::client::http::HttpClientWrapper;
     use crate::config::Config;
 
-    use crate::models::batch_ops::ApiResult;
     use crate::models::common::BaseResp;
     use crate::models::download::DownloadUrlResp;
-    use crate::models::list::{PersonalFileItem, PersonalListResp};
+    use crate::models::list::{PersonalFileItem, PersonalFileType, PersonalListResp};
     use crate::models::route::{QueryRoutePolicyResp, RoutePolicy};
     use crate::models::upload::PersonalUploadResp;
 
@@ -52,27 +51,11 @@ mod protocol {
     }
 
     #[tokio::test]
-    async fn test_get_file_id_by_path_root() {
-        let config = Config::default();
-        let result = crate::client::api::files::get_file_id_by_path(&config, "/").await;
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap(), "");
-    }
-
-    #[tokio::test]
-    async fn test_get_file_id_by_path_empty() {
-        let config = Config::default();
-        let result = crate::client::api::files::get_file_id_by_path(&config, "").await;
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap(), "");
-    }
-
-    #[tokio::test]
     async fn test_list_personal_files_empty_parent() {
         let config = Config {
             personal_cloud_host: Some("https://test.example.com".to_string()),
             account: "test@139.com".to_string(),
-            authorization: "Basic dGVzdA==".to_string(),
+            authorization: "dGVzdA==".to_string(),
             ..Default::default()
         };
 
@@ -86,7 +69,7 @@ mod protocol {
         let config = Config {
             personal_cloud_host: Some("https://test.example.com".to_string()),
             account: "test@139.com".to_string(),
-            authorization: "Basic dGVzdA==".to_string(),
+            authorization: "dGVzdA==".to_string(),
             ..Default::default()
         };
 
@@ -102,14 +85,6 @@ mod protocol {
         let json = r#"{"success": true}"#;
         let resp: BaseResp = serde_json::from_str(json).unwrap();
         assert!(resp.success);
-    }
-
-    #[test]
-    fn test_api_result_deserialize() {
-        let json = r#"{"resultCode": "0", "resultDesc": "success"}"#;
-        let result: ApiResult = serde_json::from_str(json).unwrap();
-        assert_eq!(result.result_code, "0");
-        assert_eq!(result.result_desc, Some("success".to_string()));
     }
 
     #[test]
@@ -206,16 +181,13 @@ mod protocol {
             "size": 1024,
             "type": "file",
             "createdAt": "2024-01-01T00:00:00Z",
-            "updatedAt": "2024-01-02T00:00:00Z",
-            "createDate": "2024-01-01",
-            "updateDate": "2024-01-02",
-            "lastModified": "2024-01-03"
+            "updatedAt": "2024-01-02T00:00:00Z"
         }"#;
         let item: PersonalFileItem = serde_json::from_str(json).unwrap();
         assert_eq!(item.file_id, Some("123".to_string()));
         assert_eq!(item.name, Some("test.txt".to_string()));
         assert_eq!(item.size, Some(1024));
-        assert_eq!(item.file_type, Some("file".to_string()));
+        assert_eq!(item.file_type, Some(PersonalFileType::File));
     }
 
     #[test]

@@ -44,7 +44,7 @@ async fn refresh_rebuilds_authorization_and_expiry() {
             .header("Content-Type", "application/xml;charset=UTF-8")
             .header("Referer", "https://yun.139.com/")
             .body("<root><token>old-refresh-token</token><account>13800138000</account><clienttype>656</clienttype></root>");
-        // 使用非默认有效期，确保实际读取接口返回值。
+        // 使用较短的有效期，核对结果采用服务端返回值。
         then.status(200).body(success_body("new-token", 7200));
     });
 
@@ -172,67 +172,18 @@ async fn refreshes_when_token_is_near_expiry() {
 }
 
 #[tokio::test]
-async fn refresh_prefers_token_over_access_token() {
-    let server = MockServer::start();
-    let mock = server.mock(|when, then| {
-        when.method(POST).path(REFRESH_PATH);
-        then.status(200).body(
-            "<root><return>0</return><token>primary-token</token>\
-             <accessToken>fallback-token</accessToken><expiretime>3600</expiretime></root>",
-        );
-    });
-    let config = refresh::refresh_token(&base_config(), refresh_options(&server.url(REFRESH_PATH)))
-        .await
-        .unwrap();
-    mock.assert_calls(1);
-    assert_eq!(config.refresh_token.as_deref(), Some("primary-token"));
-    assert_eq!(
-        config.authorization,
-        base64::engine::general_purpose::STANDARD.encode("pc:13800138000:primary-token")
-    );
-}
-
-#[tokio::test]
-async fn refresh_uses_access_token_when_token_is_missing_or_empty() {
-    for token_element in ["", "<token></token>"] {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(POST).path(REFRESH_PATH);
-            then.status(200).body(format!(
-                "<root><return>0</return>{token_element}\
-                 <accessToken>fallback-token</accessToken></root>"
-            ));
-        });
-        let config =
-            refresh::refresh_token(&base_config(), refresh_options(&server.url(REFRESH_PATH)))
-                .await
-                .unwrap();
-        mock.assert_calls(1);
-        assert_eq!(config.refresh_token.as_deref(), Some("fallback-token"));
-        assert_eq!(
-            config.authorization,
-            base64::engine::general_purpose::STANDARD.encode("pc:13800138000:fallback-token")
-        );
-    }
-}
-
-#[tokio::test]
-async fn refresh_defaults_to_thirty_days_without_expiretime() {
+async fn refresh_requires_expiretime() {
     let server = MockServer::start();
     let mock = server.mock(|when, then| {
         when.method(POST).path(REFRESH_PATH);
         then.status(200)
             .body("<root><return>0</return><token>new-token</token></root>");
     });
-    let before = chrono::Utc::now().timestamp_millis();
-    let config = refresh::refresh_token(&base_config(), refresh_options(&server.url(REFRESH_PATH)))
+    let error = refresh::refresh_token(&base_config(), refresh_options(&server.url(REFRESH_PATH)))
         .await
-        .unwrap();
-    let after = chrono::Utc::now().timestamp_millis();
+        .unwrap_err();
     mock.assert_calls(1);
-    let expiry = config.token_expire_time.unwrap();
-    let lifetime = 30 * 86_400_000;
-    assert!((before + lifetime..=after + lifetime).contains(&expiry));
+    assert!(error.to_string().contains("响应未返回有效期"), "{error}");
 }
 
 #[tokio::test]

@@ -459,7 +459,7 @@ fn verified_file(id: &str, name: &str, bytes: &[u8], publish_hash: bool) -> Valu
     item["size"] = json!(bytes.len());
     if publish_hash {
         item["contentHash"] = json!(hash_bytes(bytes));
-        item["contentHashAlgorithm"] = json!("SHA-256");
+        item["contentHashAlgorithm"] = json!("SHA256");
     }
     item
 }
@@ -1240,7 +1240,7 @@ fn sync_json_reports_planned_and_completed_downloads_and_deletions() {
     let server = Server::new();
     let root = tempfile::tempdir().unwrap();
     let mut unchanged = file("unchanged", "same.bin");
-    unchanged["lastModified"] = json!("2024-01-01T00:00:00Z");
+    unchanged["updatedAt"] = json!("2024-01-01T00:00:00Z");
     server.set("/", vec![file("download", "new.bin"), unchanged]);
     let destination = root.path().join("destination");
     std::fs::create_dir_all(destination.join("empty")).unwrap();
@@ -1392,49 +1392,6 @@ fn file(id: &str, name: &str) -> Value {
 fn hash_bytes(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     hex::encode(Sha256::digest(bytes))
-}
-
-#[test]
-fn removed_options_fail_before_config_changes() {
-    let temp = tempfile::tempdir().unwrap();
-    let config = temp.path().join("profile.toml");
-    let original = br#"account = "test"
-authorization = "test"
-storage_type = "personal_new"
-"#;
-    std::fs::write(&config, original).unwrap();
-
-    for (args, flag) in [
-        (
-            &["login", "--token", "invalid", "--storage-type", "group"][..],
-            "--storage-type",
-        ),
-        (
-            &["login", "--token", "invalid", "--cloud-id", "test"],
-            "--cloud-id",
-        ),
-        (
-            &["login", "--token", "invalid", "--root-folder-id", "test"],
-            "--root-folder-id",
-        ),
-        (&["sync", ".", "cloud:/", "--json"], "--json"),
-        (&["mkdir", "--force", "/folder"], "--force"),
-        (&["mkdir", "-f", "/folder"], "-f"),
-        (&["rm", "--yes", "--permanent", "/file"], "--permanent"),
-        (&["rm", "--yes", "-p", "/file"], "-p"),
-    ] {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_cloud139"))
-            .current_dir(temp.path())
-            .arg("--config")
-            .arg(&config)
-            .args(args)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{args:?}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains(flag), "{stderr}");
-        assert_eq!(std::fs::read(&config).unwrap(), original);
-    }
 }
 
 #[tokio::test]

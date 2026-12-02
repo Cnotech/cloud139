@@ -301,9 +301,9 @@ async fn sync_executor_rejects_invalid_concurrency_before_execution() {
             .await
             .unwrap_err();
         assert!(error.to_string().contains("1 和 32"));
-        let error = SyncRequest::from_paths(
-            "local",
-            "cloud:/",
+        let error = SyncRequest::new(
+            SyncEndpoint::Local("local".into()),
+            SyncEndpoint::Cloud("/".into()),
             SyncOptions {
                 jobs,
                 ..SyncOptions::default()

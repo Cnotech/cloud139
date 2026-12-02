@@ -22,7 +22,7 @@ mod config_test_extended {
     #[test]
     fn test_config_serialize() {
         let config = Config {
-            authorization: "Basic dGVzdA==".to_string(),
+            authorization: "dGVzdA==".to_string(),
             account: "test@139.com".to_string(),
             storage_type: "personal_new".to_string(),
             custom_upload_part_size: 0,
@@ -39,7 +39,7 @@ mod config_test_extended {
 
     #[test]
     fn test_config_deserialize() {
-        let toml_str = r#"authorization = "Basic dGVzdA=="
+        let toml_str = r#"authorization = "dGVzdA=="
 account = "test@139.com"
 storage_type = "personal_new"
 custom_upload_part_size = 0
@@ -54,7 +54,7 @@ personal_cloud_host = "https://test.com"
 
     #[test]
     fn test_config_deserialize_with_optional_fields() {
-        let toml_str = r#"authorization = "Basic dGVzdA=="
+        let toml_str = r#"authorization = "dGVzdA=="
 account = "test@139.com"
 storage_type = "family"
 custom_upload_part_size = 1048576
@@ -133,7 +133,7 @@ token_expire_time = 1234567890
     fn test_config_clone() {
         let config = Config {
             account: "test@139.com".to_string(),
-            authorization: "Basic dGVzdA==".to_string(),
+            authorization: "dGVzdA==".to_string(),
             ..Default::default()
         };
 

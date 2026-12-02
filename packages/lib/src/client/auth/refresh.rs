@@ -86,8 +86,6 @@ pub async fn refresh_token_if_due(
     refresh_personal_token(config, options).await.map(Some)
 }
 
-const DEFAULT_TOKEN_LIFETIME_SECS: i64 = 30 * 24 * 60 * 60;
-
 struct RefreshedToken {
     token: String,
     expire_seconds: i64,
@@ -162,15 +160,10 @@ fn parse_refresh_response(text: &str) -> Result<RefreshedToken, ClientError> {
         return_code: String,
         #[serde(default)]
         desc: String,
-        /// 新 token；接口实际把新 token 放在这里
         #[serde(default)]
         token: String,
-        /// 新 token 有效期（秒），实测固定返回 2592000（30 天）
         #[serde(default, rename = "expiretime")]
         expire_time: Option<i64>,
-        /// 部分场景为空，仅在 token 缺失时兜底使用
-        #[serde(default, rename = "accessToken")]
-        access_token: String,
     }
 
     let refresh_resp: RefreshResp = serde_xml_rs::from_str(text)
@@ -183,13 +176,7 @@ fn parse_refresh_response(text: &str) -> Result<RefreshedToken, ClientError> {
         )));
     }
 
-    // 以 <token> 为准；<accessToken> 实测为空，只在 token 缺失时兜底。
-    let new_token = if refresh_resp.token.is_empty() {
-        refresh_resp.access_token
-    } else {
-        refresh_resp.token
-    };
-    if new_token.is_empty() {
+    if refresh_resp.token.is_empty() {
         return Err(ClientError::Other(
             "续期 Token 失败，响应未返回有效 Token".into(),
         ));
@@ -197,9 +184,9 @@ fn parse_refresh_response(text: &str) -> Result<RefreshedToken, ClientError> {
 
     let expire_seconds = refresh_resp
         .expire_time
-        .unwrap_or(DEFAULT_TOKEN_LIFETIME_SECS);
+        .ok_or_else(|| ClientError::Other("续期 Token 失败，响应未返回有效期".into()))?;
     Ok(RefreshedToken {
-        token: new_token,
+        token: refresh_resp.token,
         expire_seconds,
     })
 }

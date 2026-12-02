@@ -1,17 +1,7 @@
-use crate::models::batch_ops::{ApiResult, BatchMoveResp};
-use crate::models::common::CommonAccountInfo;
 use crate::models::download::DownloadUrlData;
-use crate::models::files::QueryFileResp;
-use crate::models::list::{PersonalFileItem, PersonalListResp};
+use crate::models::list::{PersonalFileItem, PersonalFileType, PersonalListResp};
 use crate::models::route::RoutePolicy;
-use crate::models::upload::{PartInfo, PersonalPartInfo, PersonalUploadData};
-
-#[test]
-fn test_query_file_resp_with_defaults() {
-    let json = r#"{"success": true, "data": {"fileId": "123", "name": "test", "type": "file"}}"#;
-    let resp: QueryFileResp = serde_json::from_str(json).unwrap();
-    assert!(resp.base.success);
-}
+use crate::models::upload::{PersonalPartInfo, PersonalUploadData};
 
 #[test]
 fn test_personal_file_item_with_all_fields() {
@@ -21,16 +11,19 @@ fn test_personal_file_item_with_all_fields() {
         "size": 1024,
         "type": "file",
         "createdAt": "2024-01-01T00:00:00Z",
-        "updatedAt": "2024-01-02T00:00:00Z",
-        "createDate": "2024-01-01",
-        "updateDate": "2024-01-02",
-        "lastModified": "2024-01-03"
+        "updatedAt": "2024-01-02T00:00:00Z"
     }"#;
     let item: PersonalFileItem = serde_json::from_str(json).unwrap();
     assert_eq!(item.file_id, Some("123".to_string()));
     assert_eq!(item.name, Some("test.txt".to_string()));
     assert_eq!(item.size, Some(1024));
-    assert_eq!(item.file_type, Some("file".to_string()));
+    assert_eq!(item.file_type, Some(PersonalFileType::File));
+}
+
+#[test]
+fn personal_file_item_rejects_unknown_type() {
+    let json = r#"{"fileId":"123","name":"test","type":"unknown"}"#;
+    assert!(serde_json::from_str::<PersonalFileItem>(json).is_err());
 }
 
 #[test]
@@ -89,37 +82,4 @@ fn test_personal_list_data_without_next_cursor() {
     let resp: PersonalListResp = serde_json::from_str(json).unwrap();
     let data = resp.data.unwrap();
     assert_eq!(data.next_page_cursor, None);
-}
-
-#[test]
-fn test_batch_responses_with_error() {
-    let json = r#"{"success": false, "code": "500", "message": "error"}"#;
-    let resp: BatchMoveResp = serde_json::from_str(json).unwrap();
-    assert!(!resp.base.success);
-    assert_eq!(resp.base.code, Some("500".to_string()));
-}
-
-#[test]
-fn test_common_account_info_default() {
-    let info = CommonAccountInfo {
-        account: "".to_string(),
-        account_type: 0,
-    };
-    let json = serde_json::to_string(&info).unwrap();
-    assert!(json.contains("\"account\":\"\""));
-    assert!(json.contains("\"accountType\":0"));
-}
-
-#[test]
-fn test_api_result_defaults() {
-    let json = r#"{"resultCode": "0"}"#;
-    let result: ApiResult = serde_json::from_str(json).unwrap();
-    assert_eq!(result.result_desc, None);
-}
-
-#[test]
-fn test_part_info_defaults() {
-    let json = r#"{"partNumber": 1, "partSize": 1024, "parallelHashCtx": {"partOffset": 0}}"#;
-    let part: PartInfo = serde_json::from_str(json).unwrap();
-    assert_eq!(part.parallel_hash_ctx.part_offset, 0);
 }

@@ -5,8 +5,6 @@ pub(crate) const ROUTE_POLICY_URL: &str = "https://user-njs.yun.139.com/user/rou
 pub(crate) const AUTH_TOKEN_REFRESH_URL: &str =
     "https://aas.caiyun.feixin.10086.cn/tellin/authTokenRefresh.do";
 pub(crate) const LIST_FILES: &str = "/file/list";
-#[cfg(test)]
-pub(crate) const QUERY_FILE: &str = "/file/query";
 pub(crate) const CREATE_FILE: &str = "/file/create";
 pub(crate) const UPDATE_FILE: &str = "/file/update";
 pub(crate) const BATCH_MOVE: &str = "/file/batchMove";
@@ -38,14 +36,11 @@ pub(crate) const SIGNATURE_NONCE_LENGTH: usize = 16;
 pub(crate) const ROOT_FILE_ID: &str = "/";
 pub(crate) const FILE_TYPE_FILE: &str = "file";
 pub(crate) const FILE_TYPE_FOLDER: &str = "folder";
-pub(crate) const FILE_TYPE_DIR: &str = "dir";
-pub(crate) const FILE_TYPE_DIRECTORY_CODE: &str = "1";
 pub(crate) const LIST_ORDER_FIELD: &str = "updated_at";
 pub(crate) const LIST_ORDER_DIRECTION: &str = "DESC";
 pub(crate) const STANDARD_THUMBNAILS: &[&str] = &["Small", "Large"];
 pub(crate) const THUMBNAILS_WITH_ORIGINAL: &[&str] = &["Small", "Large", "Original"];
 pub(crate) const CONTENT_HASH_SHA256: &str = "SHA256";
-pub(crate) const CONTENT_HASH_SHA256_ALIAS: &str = "SHA-256";
 pub(crate) const UPLOAD_AUTO_RENAME: &str = "auto_rename";
 pub(crate) const UPLOAD_PARTS_PER_REQUEST: i64 = 100;
 

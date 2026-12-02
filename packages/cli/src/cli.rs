@@ -139,7 +139,7 @@ pub(crate) struct LoginArgs {
         short,
         long,
         required = true,
-        help = "Authorization Token (从浏览器开发者工具获取)"
+        help = "从浏览器开发者工具获取的 Base64 Token（省略 Basic 前缀）"
     )]
     pub(crate) token: String,
 }

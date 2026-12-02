@@ -3,7 +3,14 @@ use crate::error::{CommandExit, client_error_message};
 use crate::presentation::console::Console;
 use crate::presentation::sync::{print_outcome, print_plan};
 use cloud139::Cloud139;
-use cloud139::sync::{SyncOptions, SyncPlanOptions, SyncRequest};
+use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
+
+fn parse_endpoint(value: &str) -> SyncEndpoint {
+    match value.strip_prefix("cloud:") {
+        Some(path) => SyncEndpoint::Cloud(path.trim().to_owned()),
+        None => SyncEndpoint::Local(value.into()),
+    }
+}
 
 pub(super) fn preflight(
     args: &SyncArgs,
@@ -18,8 +25,12 @@ pub(super) fn preflight(
     options.print_actions = format != OutputFormat::Ndjson && !show_terminal && !args.dry_run;
     options.delete = args.delete;
     options.verify = args.verify;
-    SyncRequest::from_paths(&args.src, &args.dest, options)
-        .map_err(|error| CommandExit::new(2, client_error_message(&error)))
+    SyncRequest::new(
+        parse_endpoint(&args.src),
+        parse_endpoint(&args.dest),
+        options,
+    )
+    .map_err(|error| CommandExit::new(2, client_error_message(&error)))
 }
 
 pub(super) async fn execute(
@@ -53,4 +64,23 @@ pub(super) async fn execute(
         return Err(CommandExit::new(1, format!("同步未完成: {failed} 个失败")).into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_sync_endpoints() {
+        for path in ["/remote/docs", "remote/docs/", "", "/"] {
+            assert_eq!(
+                parse_endpoint(&format!("cloud:{path}")),
+                SyncEndpoint::Cloud(path.into())
+            );
+        }
+        assert_eq!(
+            parse_endpoint("./local/docs"),
+            SyncEndpoint::Local("./local/docs".into())
+        );
+    }
 }

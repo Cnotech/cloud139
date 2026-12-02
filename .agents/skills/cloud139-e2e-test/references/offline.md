@@ -27,7 +27,6 @@ cargo test --locked --offline -p cloud139-cli --test commands_test
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test ndjson_
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test structured_formats
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test json_transfer_commands
-cargo test --locked --offline -p cloud139-cli --test directory_operations_test removed_options_fail_before_config_changes
 cargo test --locked --offline -p cloud139-cli --test log_file_test
 cargo test --locked --offline -p cloud139 --test client_progress_test
 ```
@@ -36,7 +35,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 | 用例 | 命令和断言 |
 | --- | --- |
-| 13.16 | `commands_test` 核对全局 `--format` 放在子命令前后。帮助和版本保持文本，非法格式和缺参返回 2，诊断走 stderr。进入 `sync` 前置检查后的参数错误用 NDJSON 返回两个生命周期事件和 `invalid_arguments`。旧的 `sync --json` 见 13.2。 |
+| 13.16 | `commands_test` 核对全局 `--format` 放在子命令前后。帮助和版本保持文本，非法格式和缺参返回 2，诊断走 stderr。进入 `sync` 前置检查后的参数错误用 NDJSON 返回两个生命周期事件和 `invalid_arguments`。 |
 | 13.17 | `ls` 核对默认输出与显式 `text` 一致。分页 JSON 为单行对象，递归 JSON 为单行数组，NDJSON 分别为目录、条目和命令生命周期事件。覆盖 UTF-8 名称、分页字段、空目录及 `-o` 文件导出。 |
 | 13.18 | `cp`、`mv`、`mkdir`、`rename`、`rm` 核对 JSON 和 NDJSON 的业务状态与关键字段。失败的 `login` 核对退出码、配置原字节和 stdout、stderr 无虚构 Token。成功的 `login` 见[真实用例 1.7](real-run.md)。 |
 | 13.19 | `upload`、`download` 核对单文件 JSON 结果、落盘内容和目录 NDJSON 逐文件事件。不同文件使用不同 `transfer_id`，同一文件的事件使用相同 ID。核对服务器确认字节、秒传计数为零、未知下载大小为 `null`。 |
@@ -51,7 +50,6 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 用例 | 覆盖与定位 |
 | --- | --- |
 | 非个人云（1.3） | [storage_support_test](../../../../packages/cli/tests/storage_support_test.rs) 验证 CLI 和库操作拒绝非 `personal_new`，在续期、传输和进度初始化之前失败。 |
-| 13.2 | [directory_operations_test](../../../../packages/cli/tests/directory_operations_test.rs) 的 `removed_options_fail_before_config_changes` 覆盖已移除参数，断言退出码 2 且配置不变。 |
 | 13.6 | [storage_support_test](../../../../packages/cli/tests/storage_support_test.rs) 核对配置错误和续期前校验。CLI 缺少必需参数为 2。配置隔离、失败登录和并发写回见下节。 |
 
 ## 配置和认证
@@ -60,6 +58,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 - **1.4 路径选择**：显式 `--config` 只使用指定路径；缺失或无效时应报错。省略时先用工作目录，缺失才查临时 HOME 的 `.config/cloud139/cloud139rc.toml`。需要核对整套顺序时，在能隔离默认配置目录的平台放置可区分的虚构配置，用本地 mock 验证。若已有测试只覆盖部分分支，据实记录。
 - **1.4 失败登录**：用临时用户目录，执行 `login --token '!invalid!'`。分别指定不存在的配置、已存在的虚构配置，退出码均为 1，前者仍不存在，后者字节不变。Token 解析失败的落盘行为用 CLI 子进程核对。有效格式 Token 被服务端拒绝时，由库的 `login_rejects_failed_root_listing` 和 CLI 的 `rejected_login_does_not_create_or_overwrite_config` 分别验证认证错误和持久化边界。完整登录链路见[真实用例](real-run.md)。
+- **1.4 续期响应**：成功响应需提供 `token` 和 `expiretime`。库的 `auth_refresh_test` 核对有效期来自响应。CLI 的 `startup_refresh_failures_keep_config_and_release_lock` 核对缺少所需字段时配置原字节不变，且释放配置锁。
 - CLI 子进程使用独立 HOME、XDG_CONFIG_HOME 和 USERPROFILE。显式指定配置的用例沿用临时路径。平台目录无法可靠隔离时，可在库或配置层注入候选路径验证。
 
 ## 路径分页与故障

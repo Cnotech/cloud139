@@ -62,7 +62,7 @@ pub(crate) fn personal_item_to_file_entry(
 }
 
 fn parse_cloud_mtime(item: &crate::models::list::PersonalFileItem) -> Option<i64> {
-    let raw = item.modified_time()?;
+    let raw = item.updated_at.as_deref()?;
 
     chrono::DateTime::parse_from_rfc3339(raw)
         .map(|time| time.timestamp())
@@ -100,7 +100,7 @@ impl From<&crate::models::list::PersonalFileItem> for CloudSyncFile {
             id,
             size,
             sha256: item.content_sha256(),
-            modified: item.modified_time().map(str::to_owned),
+            modified: item.updated_at.clone(),
         }
     }
 }

@@ -84,7 +84,8 @@ pub(crate) async fn list_personal(
                     } else {
                         EntryKind::File
                     };
-                    let modified = parse_personal_time(item.modified_time().unwrap_or_default());
+                    let modified =
+                        parse_personal_time(item.updated_at.as_deref().unwrap_or_default());
                     FileItem {
                         name: item.name.unwrap_or_default(),
                         kind,

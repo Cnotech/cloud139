@@ -32,6 +32,10 @@ impl TransferProgress for FileProgress {
     fn finish(&self) {
         self.finished.fetch_add(1, Ordering::Relaxed);
     }
+
+    fn fail(&self) {
+        panic!("传输应成功");
+    }
 }
 
 #[tokio::test]

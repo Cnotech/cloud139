@@ -1,10 +1,6 @@
 use serde::Deserialize;
-#[cfg(test)]
-use serde::Serialize;
 
 use super::common::BaseResp;
-#[cfg(test)]
-use super::common::CommonAccountInfo;
 use crate::error::ClientError;
 
 /// 上传请求和分片读取共用的布局。
@@ -47,24 +43,6 @@ impl UploadLayout {
     }
 }
 
-#[cfg(test)]
-#[derive(Debug, Deserialize)]
-pub(crate) struct PartInfo {
-    #[serde(rename = "partNumber")]
-    pub part_number: i64,
-    #[serde(rename = "partSize")]
-    pub part_size: i64,
-    #[serde(rename = "parallelHashCtx")]
-    pub parallel_hash_ctx: ParallelHashCtx,
-}
-
-#[cfg(test)]
-#[derive(Debug, Deserialize)]
-pub(crate) struct ParallelHashCtx {
-    #[serde(rename = "partOffset")]
-    pub part_offset: i64,
-}
-
 #[derive(Debug, Deserialize)]
 pub(crate) struct PersonalUploadResp {
     #[serde(flatten)]
@@ -95,29 +73,6 @@ pub(crate) struct PersonalPartInfo {
     pub part_number: i32,
     #[serde(rename = "uploadUrl")]
     pub upload_url: String,
-}
-
-#[cfg(test)]
-#[derive(Debug, Serialize)]
-pub(crate) struct UploadRequest {
-    #[serde(rename = "contentHash")]
-    pub content_hash: String,
-    #[serde(rename = "contentHashAlgorithm")]
-    pub content_hash_algorithm: String,
-    #[serde(rename = "size")]
-    pub size: i64,
-    #[serde(rename = "parentFileId")]
-    pub parent_file_id: String,
-    #[serde(rename = "name")]
-    pub name: String,
-    #[serde(rename = "fileRenameMode")]
-    pub file_rename_mode: Option<String>,
-    #[serde(rename = "type")]
-    pub file_type: Option<String>,
-    #[serde(rename = "contentType")]
-    pub content_type: Option<String>,
-    #[serde(rename = "commonAccountInfo")]
-    pub common_account_info: Option<CommonAccountInfo>,
 }
 
 #[cfg(test)]

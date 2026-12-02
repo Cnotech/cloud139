@@ -47,7 +47,7 @@ fn test_login_valid() {
     let token_str = format!("pc:13800138000:token|abc|def|{}", expire_time);
     let token = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &token_str);
 
-    let result = parse_login_token(&format!("Basic {token}"));
+    let result = parse_login_token(&token);
     assert!(result.is_ok());
 
     let config = result.unwrap();

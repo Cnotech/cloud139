@@ -1,5 +1,4 @@
 use crate::Cloud139;
-use crate::client::api::files::get_personal_file_detail;
 use crate::config::Config;
 use crate::error::ClientError;
 use crate::services::directory::{
@@ -74,27 +73,6 @@ async fn directory_apis_resolve_and_list_the_same_tree() {
     );
     root.assert_calls(4);
     docs.assert_calls(2);
-}
-
-#[tokio::test]
-async fn public_file_detail_returns_metadata_for_the_requested_id() {
-    let server = MockServer::start();
-    let detail = server.mock(|when, then| {
-        when.method(POST)
-            .path("/file/query")
-            .json_body(json!({"fileId": "note"}));
-        then.json_body(json!({
-            "success": true,
-            "data": {"fileId": "note", "name": "note.txt", "type": "file"}
-        }));
-    });
-    let result = get_personal_file_detail(&config(&server), "note")
-        .await
-        .unwrap();
-    assert_eq!(result.file_id, "note");
-    assert_eq!(result.name, "note.txt");
-    assert_eq!(result.file_type, "file");
-    detail.assert_calls(1);
 }
 
 #[tokio::test]

@@ -223,7 +223,7 @@ async fn refresh_does_not_overwrite_external_replacement() {
         .await
         .unwrap()
         .unwrap();
-    // 模拟不使用旁路锁的编辑器或旧版本程序。
+    // 模拟编辑器在续期请求进行时直接保存配置。
     let replacement = toml::to_string(&expiring_config("account-b")).unwrap();
     fs::write(&path, &replacement).unwrap();
     release.send(()).unwrap();
@@ -387,6 +387,10 @@ async fn startup_refresh_failures_keep_config_and_release_lock() {
         ),
         ("not XML", false),
         ("<root><return>0</return></root>", false),
+        (
+            "<root><return>0</return><token>new-token</token></root>",
+            false,
+        ),
         ("<root><return>0</return><token>unused</token></root>", true),
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -438,34 +442,6 @@ async fn startup_connection_failure_keeps_config_and_continues() {
     .unwrap();
     assert_eq!(fs::read(&path).unwrap(), original);
     save_config(&config, &path).unwrap();
-}
-
-#[tokio::test]
-async fn startup_refresh_does_not_depend_on_legacy_sidecar_path() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("config.toml");
-    let config = expiring_config("account-a");
-    save_config(&config, &path).unwrap();
-    let lock_path = dir.path().join("config.toml.lock");
-    fs::create_dir(&lock_path).unwrap();
-    let server = MockServer::start();
-    let mock = server.mock(|when, then| {
-        when.method(POST).path("/refresh");
-        then.status(200).body(
-            "<root><return>0</return><token>new-token</token><expiretime>2592000</expiretime></root>",
-        );
-    });
-    run_startup_refresh(
-        std::slice::from_ref(&path),
-        &server.url("/refresh"),
-        Duration::from_secs(1),
-    )
-    .await
-    .unwrap();
-    mock.assert_calls(1);
-    let saved: Config = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(saved.refresh_token.as_deref(), Some("new-token"));
-    assert!(lock_path.is_dir());
 }
 
 #[tokio::test]

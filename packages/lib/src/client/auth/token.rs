@@ -1,15 +1,11 @@
 use crate::config::Config;
 use crate::debug;
 use crate::error::ClientError;
-use crate::protocol;
 
 /// 从登录 Token 中解析账号、续期凭据和过期时间，生成配置。
 ///
-/// 接受可选的 `Basic ` 前缀。需要在线验证时可调用 [`crate::services::login::login`]。
+/// `token` 为 Base64 凭据。需要在线验证时可调用 [`crate::auth::login`]。
 pub fn parse_login_token(token: &str) -> Result<Config, ClientError> {
-    let token = token
-        .strip_prefix(protocol::BASIC_AUTH_PREFIX)
-        .unwrap_or(token);
     debug!("开始解析 Token");
     let (account, refresh_token, expire_time) = parse_token(token)?;
     Ok(Config {

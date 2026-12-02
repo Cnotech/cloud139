@@ -19,10 +19,8 @@ pub trait TransferProgress: Send + Sync {
     /// 文件操作成功，结束当前进度显示。
     fn finish(&self);
 
-    /// 传输失败。默认沿用结束显示的行为，需要区分结果时可覆盖。
-    fn fail(&self) {
-        self.finish();
-    }
+    /// 文件操作失败，结束当前进度显示。
+    fn fail(&self);
 }
 
 /// 可在传输任务之间共享的进度实例。

@@ -4,21 +4,6 @@ use crate::error::ClientError;
 use crate::protocol;
 
 impl PersonalClient<'_> {
-    #[cfg(test)]
-    pub(crate) async fn file_detail_for_test(
-        &self,
-        file_id: &str,
-    ) -> Result<crate::models::files::QueryFileData, ClientError> {
-        let response: crate::models::files::QueryFileResp = self
-            .request(
-                protocol::QUERY_FILE,
-                &serde_json::json!({ "fileId": file_id }),
-            )
-            .await?;
-        require_success(response.base, "获取文件详情失败")?;
-        Ok(response.data)
-    }
-
     pub(crate) async fn create_directory(
         &self,
         parent_id: &str,

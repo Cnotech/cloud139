@@ -7,7 +7,7 @@ use self::personal::PERSONAL_STORAGE_TYPE;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-// 保留 CLI 和库调用方使用的配置文件操作入口。
+// CLI 持锁写回配置时使用这些文件操作。
 #[doc(hidden)]
 pub use self::file::{prepare_save_path, read_config, save_atomically};
 

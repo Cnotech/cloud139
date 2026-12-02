@@ -1,13 +1,8 @@
-use crate::models::batch_ops::{
-    ApiResult, BatchCopyResp, BatchDeleteResp, BatchMoveResp, BatchRenameResp, BatchTrashResp,
-    CreateBatchOprTaskResp,
-};
-use crate::models::common::{BaseResp, CommonAccountInfo};
+use crate::models::common::BaseResp;
 use crate::models::download::DownloadUrlResp;
-use crate::models::files::{CreateFolderResp, QueryFileResp};
 use crate::models::list::{PersonalFileItem, PersonalListResp, PersonalThumbnail};
 use crate::models::route::{QueryRoutePolicyResp, RoutePolicy};
-use crate::models::upload::{PartInfo, PersonalUploadResp, UploadRequest};
+use crate::models::upload::PersonalUploadResp;
 
 #[test]
 fn test_base_resp_deserialize() {
@@ -25,49 +20,6 @@ fn test_base_resp_default() {
     assert!(!resp.success);
     assert_eq!(resp.code, None);
     assert_eq!(resp.message, None);
-}
-
-#[test]
-fn test_api_result_deserialize() {
-    let json = r#"{"resultCode": "0", "resultDesc": "success"}"#;
-    let result: ApiResult = serde_json::from_str(json).unwrap();
-    assert_eq!(result.result_code, "0");
-    assert_eq!(result.result_desc, Some("success".to_string()));
-}
-
-#[test]
-fn test_common_account_info() {
-    let info = CommonAccountInfo {
-        account: "13800138000".to_string(),
-        account_type: 1,
-    };
-    let json = serde_json::to_string(&info).unwrap();
-    assert!(json.contains("\"account\":\"13800138000\""));
-    assert!(json.contains("\"accountType\":1"));
-}
-
-#[test]
-fn test_create_batch_opr_task_resp_deserialize() {
-    let json = r#"{
-        "result": {"resultCode": "0", "resultDesc": "ok"},
-        "taskID": "task123"
-    }"#;
-    let resp: CreateBatchOprTaskResp = serde_json::from_str(json).unwrap();
-    assert_eq!(resp.result.result_code, "0");
-    assert_eq!(resp.task_id, "task123");
-}
-
-#[test]
-fn test_part_info_deserialize() {
-    let json = r#"{
-        "partNumber": 1,
-        "partSize": 1048576,
-        "parallelHashCtx": {"partOffset": 0}
-    }"#;
-    let part: PartInfo = serde_json::from_str(json).unwrap();
-    assert_eq!(part.part_number, 1);
-    assert_eq!(part.part_size, 1048576);
-    assert_eq!(part.parallel_hash_ctx.part_offset, 0);
 }
 
 #[test]
@@ -172,65 +124,4 @@ fn test_download_url_resp_deserialize() {
         resp.data.cdn_url,
         Some("http://cdn.example.com/file".to_string())
     );
-}
-
-#[test]
-fn test_create_folder_resp_deserialize() {
-    let json = r#"{
-        "success": true,
-        "data": {
-            "fileId": "123",
-            "fileName": "newfolder"
-        }
-    }"#;
-    let resp: CreateFolderResp = serde_json::from_str(json).unwrap();
-    assert!(resp.base.success);
-    assert_eq!(resp.data.file_id, "123");
-}
-
-#[test]
-fn test_batch_responses_deserialize() {
-    let json = r#"{"success": true}"#;
-
-    let _: BatchMoveResp = serde_json::from_str(json).unwrap();
-    let _: BatchCopyResp = serde_json::from_str(json).unwrap();
-    let _: BatchTrashResp = serde_json::from_str(json).unwrap();
-    let _: BatchRenameResp = serde_json::from_str(json).unwrap();
-    let _: BatchDeleteResp = serde_json::from_str(json).unwrap();
-}
-
-#[test]
-fn test_upload_request_serialize() {
-    let req = UploadRequest {
-        content_hash: "abc123".to_string(),
-        content_hash_algorithm: "SHA1".to_string(),
-        size: 1024,
-        parent_file_id: "parent123".to_string(),
-        name: "test.txt".to_string(),
-        file_rename_mode: Some("overwrite".to_string()),
-        file_type: Some("txt".to_string()),
-        content_type: Some("text/plain".to_string()),
-        common_account_info: Some(CommonAccountInfo {
-            account: "13800138000".to_string(),
-            account_type: 1,
-        }),
-    };
-    let json = serde_json::to_string(&req).unwrap();
-    assert!(json.contains("\"contentHash\":\"abc123\""));
-}
-
-#[test]
-fn test_query_file_resp_deserialize() {
-    let json = r#"{
-        "success": true,
-        "data": {
-            "fileId": "123",
-            "name": "test.txt",
-            "type": "file"
-        }
-    }"#;
-    let resp: QueryFileResp = serde_json::from_str(json).unwrap();
-    assert!(resp.base.success);
-    assert_eq!(resp.data.file_id, "123");
-    assert_eq!(resp.data.name, "test.txt");
 }

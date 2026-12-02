@@ -64,6 +64,10 @@ impl TransferProgress for TerminalProgress {
     fn finish(&self) {
         self.0.finish_and_clear();
     }
+
+    fn fail(&self) {
+        self.0.finish_and_clear();
+    }
 }
 
 #[cfg(test)]

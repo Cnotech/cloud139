@@ -119,7 +119,6 @@ fn test_json_is_available_with_or_without_verify() {
         assert_eq!(args.jobs, jobs);
         assert_eq!(args.verify, verify);
     }
-    assert!(Cli::try_parse_from(["cloud139", "sync", ".", "cloud:/", "--json"]).is_err());
 }
 
 #[test]

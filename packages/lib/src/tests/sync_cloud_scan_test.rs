@@ -1,7 +1,6 @@
 use crate::config::Config;
 use crate::models::list::PersonalFileItem;
 use crate::models::sync_item::SyncDirection;
-use crate::services::sync::paths::normalize_cloud_path;
 use crate::services::sync::scan::{
     SyncScanOptions, personal_item_to_file_entry, scan_cloud_for_test,
 };
@@ -194,27 +193,19 @@ fn item(
     file_type: &str,
     updated_at: Option<&str>,
 ) -> PersonalFileItem {
-    PersonalFileItem {
-        file_id: Some(format!("id-{name}")),
-        name: Some(name.to_string()),
-        size,
-        file_type: Some(file_type.to_string()),
-        created_at: None,
-        updated_at: updated_at.map(str::to_string),
-        create_date: None,
-        update_date: None,
-        last_modified: None,
-        thumbnail_urls: None,
-        content_hash: None,
-        content_hash_algorithm: None,
-    }
+    serde_json::from_value(json!({
+        "fileId": format!("id-{name}"),
+        "name": name,
+        "size": size,
+        "type": file_type,
+        "updatedAt": updated_at,
+    }))
+    .unwrap()
 }
 
 #[test]
-fn test_should_treat_personal_item_as_folder_accepts_known_folder_values() {
+fn personal_item_distinguishes_files_and_folders() {
     assert!(item("docs", None, "folder", None).is_folder());
-    assert!(item("docs", None, "dir", None).is_folder());
-    assert!(item("docs", None, "1", None).is_folder());
     assert!(!item("readme.md", Some(3), "file", None).is_folder());
 }
 
@@ -239,16 +230,6 @@ fn test_personal_item_to_file_entry_uses_relative_path_and_mtime() {
     assert_eq!(entry.rel_path, "docs/readme.md");
     assert_eq!(entry.size, 42);
     assert_eq!(entry.mtime, Some(1704067203));
-}
-
-#[test]
-fn test_normalize_cloud_path_maps_root_variants() {
-    assert_eq!(normalize_cloud_path(""), "/");
-    assert_eq!(normalize_cloud_path("/"), "/");
-    assert_eq!(normalize_cloud_path("docs"), "/docs");
-    assert_eq!(normalize_cloud_path("/docs"), "/docs");
-    assert_eq!(normalize_cloud_path("docs/"), "/docs");
-    assert_eq!(normalize_cloud_path("/docs/"), "/docs");
 }
 
 #[test]

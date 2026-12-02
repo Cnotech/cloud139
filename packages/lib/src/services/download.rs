@@ -431,6 +431,8 @@ mod tests {
         }
 
         fn finish(&self) {}
+
+        fn fail(&self) {}
     }
 
     async fn test_download_file(

@@ -60,7 +60,7 @@ impl ConfigUpdate {
     }
 
     fn save(mut self, config: &Config) -> Result<(), ConfigWriteError> {
-        // 也保护不遵循系统锁的编辑器或旧版本程序在网络等待期间写入的内容。
+        // 避免覆盖编辑器在网络续期期间对配置文件的修改。
         if self.lock.read_to_string(&self.path)? != self.original {
             return Err(ConfigWriteError::Changed);
         }
