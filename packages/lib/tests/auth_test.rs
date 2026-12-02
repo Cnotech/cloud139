@@ -47,13 +47,15 @@ fn test_login_valid() {
     let token_str = format!("pc:13800138000:token|abc|def|{}", expire_time);
     let token = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &token_str);
 
-    let result = parse_login_token(&token);
-    assert!(result.is_ok());
-
-    let config = result.unwrap();
-    assert_eq!(config.authorization, token);
-    assert_eq!(config.account, "13800138000");
-    assert_eq!(config.storage_type, "personal_new");
-    assert!(config.refresh_token.is_some());
-    assert!(config.token_expire_time.is_some());
+    for input in [&token, &format!("Basic {token}")] {
+        let config = parse_login_token(input).unwrap();
+        assert_eq!(config.authorization, token);
+        assert_eq!(config.account, "13800138000");
+        assert_eq!(config.storage_type, "personal_new");
+        assert_eq!(
+            config.refresh_token,
+            Some(format!("token|abc|def|{expire_time}"))
+        );
+        assert_eq!(config.token_expire_time, Some(expire_time));
+    }
 }

@@ -45,7 +45,7 @@ Token 需要使用浏览器登陆移动云盘后打开开发者工具获取，�
 - 打开浏览器，登录[移动云盘网页版](https://yun.139.com/)
 - 打开开发者工具（F12 或右键点击 -> 检查）
 - 切换到`应用（Application）`标签页，点击`存储（Storage）`-`Cookie`-`https://yun.139.com`
-- 找到 `authorization` 项，复制 Base64 凭据，省略 `Basic ` 前缀
+- 找到 `authorization` 项，复制其值。值以 `Basic ` 开头时，用引号包住完整值，例如 `cloud139 login -t "Basic <TOKEN>"`
 
 > 更多详情可参考：[AList 文档](https://alistgo.com/zh/guide/drivers/139.html#%E6%96%B0%E4%B8%AA%E4%BA%BA%E4%BA%91)
 
@@ -177,7 +177,7 @@ cloud139 login -t <TOKEN>
 
 | 参数 | 简写 | 必填 | 说明 |
 |------|------|------|------|
-| --token | -t | 是 | 从浏览器开发者工具获取的 Base64 Token，省略 `Basic ` 前缀 |
+| --token | -t | 是 | 从浏览器开发者工具获取的 Base64 Token，可带 `Basic ` 前缀 |
 
 **示例：**
 

@@ -8,6 +8,7 @@ use crate::{info, protocol};
 
 /// 解析登录 Token，通过读取云端根目录验证凭据，再返回配置。
 ///
+/// 接受 Base64 凭据或带 `Basic ` 前缀的完整值。
 /// 调用方可用 [`Config::save_to`] 将配置保存到指定路径。
 pub async fn login(token: &str) -> Result<Config, ClientError> {
     login_with_route_url(token, protocol::ROUTE_POLICY_URL).await
@@ -136,7 +137,7 @@ mod tests {
             }));
         });
 
-        let config = login_with_route_url(&token, &server.url(ROUTE_PATH))
+        let config = login_with_route_url(&format!("Basic {token}"), &server.url(ROUTE_PATH))
             .await
             .unwrap();
         assert_eq!(config.account, ACCOUNT);
