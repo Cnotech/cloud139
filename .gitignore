@@ -11,7 +11,6 @@
 /tarpaulin-report.html
 /cobertura.xml
 /node_modules
-/bot-database.json
 /docs/superpowers
 /review_tmp_target
 /target_review*.worktrees/
