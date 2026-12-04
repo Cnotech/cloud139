@@ -47,6 +47,8 @@ jobs:
           echo 'CC_x86_64_unknown_linux_musl=musl-gcc' >> "$GITHUB_ENV"
 
       - name: Build
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
         run: cargo build --locked -p cloud139-cli --release --target ${{ matrix.target }}
 
       - name: Verify static Linux binary
@@ -57,6 +59,20 @@ jobs:
             echo 'Linux 发布产物包含动态加载器或共享库依赖' >&2
             exit 1
           fi
+
+      - name: Verify Windows binary
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: |
+          $binary = "./target/${{ matrix.target }}/release/cloud139.exe"
+          $imports = llvm-readobj --coff-imports $binary
+          if ($LASTEXITCODE -ne 0) {
+            throw '无法读取 Windows 发布产物的 DLL 导入表'
+          }
+          $runtimeImports = $imports -match '^\s*Name:\s+(?:vcruntime|msvcp|msvcr|concrt|vcomp)\d\w*\.dll\s*$'
+          if ($runtimeImports) {
+            throw "Windows 发布产物仍依赖 VC++ 运行库：$runtimeImports"
+          }
+          & $binary --version
 
       - name: Create artifact (Windows)
         if: matrix.os == 'windows-latest'
