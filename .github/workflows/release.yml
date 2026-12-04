@@ -17,7 +17,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             artifact_name: cloud139-windows-x86_64.zip
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-musl
             artifact_name: cloud139-linux-x86_64.tar.gz
           - os: macos-latest
             target: x86_64-apple-darwin
@@ -39,8 +39,24 @@ jobs:
         if: matrix.target != ''
         run: rustup target add ${{ matrix.target }}
 
+      - name: Install musl tools
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils musl-tools
+          echo 'CC_x86_64_unknown_linux_musl=musl-gcc' >> "$GITHUB_ENV"
+
       - name: Build
-        run: cargo build -p cloud139-cli --release --target ${{ matrix.target }}
+        run: cargo build --locked -p cloud139-cli --release --target ${{ matrix.target }}
+
+      - name: Verify static Linux binary
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          elf_info=$(readelf --wide --program-headers --dynamic target/${{ matrix.target }}/release/cloud139)
+          if grep -Eq '^[[:space:]]*INTERP[[:space:]]|\(NEEDED\)' <<< "$elf_info"; then
+            echo 'Linux 发布产物包含动态加载器或共享库依赖' >&2
+            exit 1
+          fi
 
       - name: Create artifact (Windows)
         if: matrix.os == 'windows-latest'
