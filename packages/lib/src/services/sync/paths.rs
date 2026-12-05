@@ -36,8 +36,21 @@ pub(crate) fn sync_direction(
 pub(super) const SYNC_UPLOAD_PREFIX: &str = ".cloud139-upload-";
 pub(super) const UPLOAD_BACKUP_PREFIX: &str = ".cloud139-backup-";
 
-pub(super) fn is_recovery_name(name: &str) -> bool {
+/// 同步自己保留的名称：上传中的临时副本与替换前的旧内容备份。
+pub(super) fn is_reserved_name(name: &str) -> bool {
     name.starts_with(SYNC_UPLOAD_PREFIX) || name.starts_with(UPLOAD_BACKUP_PREFIX)
+}
+
+/// 旧内容的恢复副本：可能是旧内容唯一的远端副本，同步永远不删除。
+///
+/// 上传中的临时副本（`SYNC_UPLOAD_PREFIX`）不在此列：它只是还没发布的新内容，
+/// 内容可以从本地重建，中断留下的由下一轮 `--delete` 回收。
+pub(super) fn is_recovery_name(name: &str) -> bool {
+    name.starts_with(UPLOAD_BACKUP_PREFIX)
+}
+
+pub(super) fn is_reserved_path(path: &str) -> bool {
+    path.split('/').any(is_reserved_name)
 }
 
 pub(super) fn is_recovery_path(path: &str) -> bool {

@@ -1939,6 +1939,57 @@ fn pc_sync_delete_retry_preserves_recovery_copies_and_their_ancestors() {
 }
 
 #[test]
+fn pc_sync_delete_reclaims_interrupted_upload_copies_but_keeps_backup_copies() {
+    let server = Server::new();
+    let root = tempfile::tempdir().unwrap();
+    server.set(
+        "/",
+        vec![
+            verified_file("keep", "movie.bin", b"new content", true),
+            file("temp", ".cloud139-upload-abc"),
+            file("backup", ".cloud139-backup-xyz"),
+        ],
+    );
+    server.state.lock().unwrap().sync_mutations = true;
+    let report = sync_report(
+        server
+            .sync_command(root.path())
+            .args(["-r", "--verify", "--format", "json", "--delete"])
+            .output()
+            .unwrap(),
+        0,
+    );
+    assert_eq!(report["deleted"], 1);
+    assert_eq!(report["failures"], json!([]));
+    assert_eq!(
+        report["changes"],
+        json!([{"path": ".cloud139-upload-abc", "action": "delete"}])
+    );
+
+    let state = server.state.lock().unwrap();
+    let names: Vec<_> = state.children["/"]
+        .iter()
+        .filter_map(|item| item["name"].as_str())
+        .collect();
+    assert!(names.contains(&"movie.bin"), "{names:?}");
+    assert!(
+        names.contains(&".cloud139-backup-xyz"),
+        "旧内容备份必须保留: {names:?}"
+    );
+    assert!(
+        !names.contains(&".cloud139-upload-abc"),
+        "中断上传的临时副本应被回收: {names:?}"
+    );
+    let trashed: Vec<_> = state
+        .requests
+        .iter()
+        .filter(|(path, _)| path == "/recyclebin/batchTrash")
+        .map(|(_, body)| body["fileIds"].clone())
+        .collect();
+    assert_eq!(trashed, vec![json!(["temp"])]);
+}
+
+#[test]
 fn pc_sync_refuses_to_replace_cloud_directories_outside_the_scope() {
     let server = Server::new();
     let tmp = tempfile::tempdir().unwrap();

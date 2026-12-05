@@ -19,6 +19,10 @@ use crate::{
 };
 use std::{collections::HashMap, ops::Range, path::Path};
 
+/// 创建上传失败。
+///
+/// 这里不用可重试标记：每次调用都会在云端新建一个文件条目，没有客户端幂等键，
+/// 即使返回的是云侧临时故障，重试也会多出一个孤儿。
 fn upload_creation_error(response: &BaseResp, file_size: i64) -> ClientError {
     let code = response.code.as_deref();
     let message = format_api_error(

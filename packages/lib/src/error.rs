@@ -11,6 +11,11 @@ pub enum ClientError {
     Http(#[from] reqwest::Error),
     #[error("API 错误: {0}")]
     Api(String),
+    /// 云侧临时故障（例如系统服务调用超时）：同一请求重试有恢复可能。
+    ///
+    /// 与 [`ClientError::Api`] 显示相同，只有重试判定认这个标记。
+    #[error("API 错误: {0}")]
+    ApiTransient(String),
     #[error("未登录")]
     NotLoggedIn,
     #[error("Token 已过期")]
@@ -57,6 +62,16 @@ pub enum ClientError {
     },
     #[error("{0}")]
     Operation(#[source] Box<dyn error::Error + Send + Sync>),
+    /// 分片上传连续 90 秒没有进展：本地判定为停滞，不在原地重试——重试要再等满一个窗口。
+    #[error("{0}")]
+    TransferStalled(String),
+    /// 请求级重试用尽后仍失败；保留实际尝试次数供同步报告统计。
+    #[error("重试 {attempts} 次后仍失败: {source}")]
+    Retried {
+        attempts: u32,
+        #[source]
+        source: Box<ClientError>,
+    },
     #[error(transparent)]
     UploadIncomplete(#[from] UploadIncomplete),
     #[error("同步的源和目标必须分别位于本地和云端")]

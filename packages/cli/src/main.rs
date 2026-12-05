@@ -82,6 +82,7 @@ async fn execute(cli: Cli, console: Console, transfers: &Transfers) -> anyhow::R
 
 fn is_timeout(err: &(dyn std::error::Error + 'static)) -> bool {
     match err.downcast_ref::<ClientError>() {
+        Some(ClientError::TransferStalled(_)) => true,
         Some(ClientError::Io(err)) => err.kind() == std::io::ErrorKind::TimedOut,
         Some(ClientError::Http(err)) => err.is_timeout(),
         _ => err

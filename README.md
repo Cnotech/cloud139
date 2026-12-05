@@ -452,7 +452,7 @@ cloud139 sync cloud:/photos ./photos -r -n
 cloud139 sync ./backup cloud:/backup -r --verify --delete --format json > sync-report.json
 ```
 
-替换与清理规则、退出码和 JSON 报告字段见 [同步与清理](docs/directory-operations.md#同步与清理)。
+替换与清理规则、请求级重试范围、退出码和 JSON 报告字段见 [同步与清理](docs/directory-operations.md#同步与清理)。
 
 ## 配置文件
 

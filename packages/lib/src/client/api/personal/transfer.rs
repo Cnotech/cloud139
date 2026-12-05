@@ -32,7 +32,7 @@ impl UploadActivity {
         total
     }
 
-    fn timeout_error(&self, part_number: i32, size: u64) -> io::Error {
+    fn timeout_error(&self, part_number: i32, size: u64) -> ClientError {
         let body_bytes = self.body_bytes.load(Ordering::Relaxed);
         let (phase, detail) = if body_bytes < size {
             (
@@ -50,12 +50,9 @@ impl UploadActivity {
         crate::debug!(
             "分片传输停滞 event=upload_part_idle_timeout part_number={part_number} phase={phase} idle_seconds={idle_seconds} body_bytes={body_bytes} part_bytes={size}"
         );
-        io::Error::new(
-            io::ErrorKind::TimedOut,
-            format!(
-                "分片 {part_number} 上传超时：{detail} phase={phase} idle_seconds={idle_seconds} body_bytes={body_bytes} part_bytes={size}"
-            ),
-        )
+        ClientError::TransferStalled(format!(
+            "分片 {part_number} 上传超时：{detail} phase={phase} idle_seconds={idle_seconds} body_bytes={body_bytes} part_bytes={size}"
+        ))
     }
 }
 
@@ -201,7 +198,7 @@ pub(crate) async fn put_upload_part(
             Ok(result) => result,
             Err(_) => {
                 trace.record(None, "timeout");
-                return Err(activity.timeout_error(part_number, size).into());
+                return Err(activity.timeout_error(part_number, size));
             }
         };
 
@@ -274,7 +271,7 @@ mod tests {
             assert_eq!(start.elapsed(), Duration::from_secs(130));
 
             let error = activity.timeout_error(2, 10);
-            assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+            assert!(matches!(error, ClientError::TransferStalled(_)));
             let message = error.to_string();
             assert!(message.contains("分片 2 上传超时"));
             assert!(message.contains(&format!(
