@@ -163,3 +163,86 @@ fn sync_does_not_retry_incompatible_json() {
     assert!(log.contains("endpoint=/file/list status=200"));
     assert!(log.contains("outcome=decode_error"));
 }
+/// 前 failures 次 /file/list 返回云侧业务码，之后返回空列表。
+fn spawn_business_error_server(failures: usize, code: &'static str) -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&hits);
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf);
+            let n = counter.fetch_add(1, Ordering::SeqCst);
+            let body = if n < failures {
+                format!(
+                    r#"{{"success":false,"code":"{code}","message":"系统服务调用超时(00010015)"}}"#
+                )
+            } else {
+                r#"{"success":true,"code":"0000","data":{"items":[],"nextPageCursor":""}}"#
+                    .to_owned()
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+    (format!("http://{addr}"), hits)
+}
+
+/// 云侧“系统服务调用超时”是登记过的可重试业务码：列表失败一次后应就地重试。
+#[test]
+fn sync_retries_cloud_side_timeout_on_list_once() {
+    let (host, hits) = spawn_business_error_server(1, "04000015");
+    let tmp = tempfile::tempdir().expect("tmp");
+    let config = write_config(tmp.path(), &host);
+    let empty_local = tmp.path().join("empty");
+    std::fs::create_dir_all(&empty_local).expect("dir");
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_cloud139"))
+        .arg("-c")
+        .arg(&config)
+        .arg("sync")
+        .arg(&empty_local)
+        .arg("cloud:/")
+        .output()
+        .expect("run cloud139");
+
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(0), "重试后应成功: {combined}");
+    assert_eq!(hits.load(Ordering::SeqCst), 2, "1 次超时 + 1 次成功");
+    assert!(
+        combined.contains("操作失败") && combined.contains("重试"),
+        "{combined}"
+    );
+}
+
+/// 没有登记的云侧业务码不重试：一次失败就结束，请求只有一次。
+#[test]
+fn sync_does_not_retry_non_retryable_business_code() {
+    let (host, hits) = spawn_business_error_server(5, "04010319");
+    let tmp = tempfile::tempdir().expect("tmp");
+    let config = write_config(tmp.path(), &host);
+    let empty_local = tmp.path().join("empty");
+    std::fs::create_dir_all(&empty_local).expect("dir");
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_cloud139"))
+        .arg("-c")
+        .arg(&config)
+        .arg("sync")
+        .arg(&empty_local)
+        .arg("cloud:/")
+        .output()
+        .expect("run cloud139");
+
+    assert_eq!(output.status.code(), Some(2), "扫描失败应退出 2");
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "不可重试的业务码只请求一次");
+}

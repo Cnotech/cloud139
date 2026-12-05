@@ -1,4 +1,4 @@
-use crate::{error::ClientError, models::common::BaseResp};
+use crate::{error::ClientError, models::common::BaseResp, protocol::is_retryable_code};
 use serde_json::Value;
 
 pub(super) fn is_response_successful(response: &Value) -> bool {
@@ -28,18 +28,34 @@ pub(super) fn format_api_error(operation: &str, message: &str, code: Option<&str
     }
 }
 
+/// 按业务码构造 API 错误：只有登记过的云侧临时故障才带可重试标记。
+///
+/// 显示文案与 `ClientError::Api` 完全一致；是否真的重试由调用点决定
+/// （例如创建上传即使返回临时故障也不能就地重试）。
+fn api_error(message: String, code: Option<&str>) -> ClientError {
+    if code.is_some_and(is_retryable_code) {
+        ClientError::ApiTransient(message)
+    } else {
+        ClientError::Api(message)
+    }
+}
+
 pub(super) fn json_api_error(operation: &str, response: &Value, fallback: &str) -> ClientError {
-    ClientError::Api(format_api_error(
+    let code = response["code"].as_str().unwrap_or("未返回");
+    let message = format_api_error(
         operation,
         response["message"].as_str().unwrap_or(fallback),
-        Some(response["code"].as_str().unwrap_or("未返回")),
-    ))
+        Some(code),
+    );
+    api_error(message, Some(code))
 }
 
 pub(super) fn require_success(response: BaseResp, fallback: &str) -> Result<(), ClientError> {
     if !response.success {
-        return Err(ClientError::Api(
-            response.message.unwrap_or_else(|| fallback.to_owned()),
+        let BaseResp { code, message, .. } = response;
+        return Err(api_error(
+            message.unwrap_or_else(|| fallback.to_owned()),
+            code.as_deref(),
         ));
     }
     Ok(())

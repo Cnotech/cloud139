@@ -284,6 +284,8 @@ impl CloudScanner<'_> {
                 } else {
                     format!("{}/{}", rel_parent, name)
                 };
+                // 旧内容恢复副本不参与同步比较；上传临时副本照常扫描，
+                // 中断留下的会在删除阶段按"远端多余项"回收。
                 if is_excluded(&rel_path, self.patterns)
                     || (self.upload_target && is_recovery_name(name))
                 {

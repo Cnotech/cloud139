@@ -4,9 +4,12 @@
 //! 而断连这类瞬时错误恰恰是重试能救回来的。
 //!
 //! 分工（避免叠成 5×5）：
-//! - 本模块挂在**调用点**（列表、下载、路径解析等读操作）；
+//! - 本模块挂在**调用点**（列表、下载、路径解析、上传分片/完成上传等）；
 //! - 底层 HTTP 客户端**不加**重试；
 //! - 所以一次失败最多重试 `retries` 次，不会出现「上层 5 × 下层 5」。
+//!
+//! 写操作只挂能安全重放的那几步：创建上传每次都会新建文件条目，改名+回收是多步状态迁移，
+//! 这两步不重试，失败由下一轮同步收敛。
 
 use std::time::Duration;
 
@@ -40,7 +43,12 @@ pub(crate) fn is_transient(err: &anyhow::Error) -> bool {
             return match client_err {
                 ClientError::Http(err) => http_is_transient(err),
                 ClientError::Io(io) => io_is_transient(io.kind()),
-                ClientError::Context { .. } | ClientError::Operation(_) => continue,
+                ClientError::ApiTransient(_) => true,
+                // 分片停滞是本地等满一个窗口后的结论，重试只会再等一个窗口。
+                ClientError::TransferStalled(_) => false,
+                ClientError::Context { .. }
+                | ClientError::Operation(_)
+                | ClientError::Retried { .. } => continue,
                 _ => false,
             };
         }
@@ -107,6 +115,47 @@ where
                 }
                 let delay = backoff_delay(attempt, base_secs);
                 warn!("操作失败，{} 秒后重试: {err:#}", delay.as_secs());
+                tokio::time::sleep(delay).await;
+                attempt += 1;
+            }
+        }
+    }
+}
+
+/// 同上，但直接作用于返回 `ClientError` 的调用点（上传分片、完成上传等）。
+///
+/// 用尽重试时用 `ClientError::Retried` 保留实际尝试次数：同步报告靠它给出
+/// `failures[].retries`，CLI 也能在错误里看到"重试过几次仍失败"。
+pub(crate) async fn with_client_retries<T, F, Fut>(
+    retries: u32,
+    base_secs: u64,
+    mut action: F,
+) -> Result<T, ClientError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, ClientError>>,
+{
+    let mut attempt = 0u32;
+    loop {
+        match action().await {
+            Ok(value) => return Ok(value),
+            Err(err) => {
+                let error = anyhow::Error::new(err);
+                if attempt >= retries || !is_transient(&error) {
+                    let err = error
+                        .downcast::<ClientError>()
+                        .unwrap_or_else(|error| ClientError::Other(format!("{error:#}")));
+                    return if attempt == 0 {
+                        Err(err)
+                    } else {
+                        Err(ClientError::Retried {
+                            attempts: attempt,
+                            source: Box::new(err),
+                        })
+                    };
+                }
+                let delay = backoff_delay(attempt, base_secs);
+                warn!("操作失败，{} 秒后重试: {error:#}", delay.as_secs());
                 tokio::time::sleep(delay).await;
                 attempt += 1;
             }
@@ -259,5 +308,58 @@ mod tests {
             format!("{err:#}").contains("重试 1 次后仍失败"),
             "应报实际重试次数: {err:#}"
         );
+    }
+
+    /// 云侧"系统服务调用超时"是唯一登记过的可重试业务码。
+    #[test]
+    fn retryable_api_code_is_classified_as_transient() {
+        let err: anyhow::Error =
+            ClientError::ApiTransient("API 错误: 系统服务调用超时(00010015)".into()).into();
+        assert!(is_transient(&err));
+    }
+
+    /// 已登记码之外的业务错误一次就返回。
+    #[test]
+    fn other_api_codes_are_not_transient() {
+        let err: anyhow::Error = ClientError::Api("权益不足（错误码: 04010319）".into()).into();
+        assert!(!is_transient(&err));
+    }
+
+    /// 包在 context 里的瞬时错误仍要重试。
+    #[test]
+    fn transient_error_behind_context_is_detected() {
+        let err =
+            anyhow::Error::new(ClientError::ApiTransient("timeout".into())).context("同步上传失败");
+        assert!(is_transient(&err));
+    }
+
+    /// 用 ClientError 级别的重试记录实际尝试次数，供同步报告使用。
+    #[tokio::test]
+    async fn client_retries_report_attempts_after_exhaustion() {
+        let mut calls = 0;
+        let result: Result<(), ClientError> = with_client_retries(2, 0, || {
+            calls += 1;
+            async { Err(ClientError::ApiTransient("云侧超时".into())) }
+        })
+        .await;
+        let err = result.unwrap_err();
+        assert_eq!(calls, 3, "1 次首次 + 2 次重试");
+        match err {
+            ClientError::Retried { attempts, .. } => assert_eq!(attempts, 2),
+            other => panic!("应当是 Retried: {other}"),
+        }
+    }
+
+    /// 业务错误不经过重试，直接原样返回。
+    #[tokio::test]
+    async fn client_retries_return_business_error_unchanged() {
+        let mut calls = 0;
+        let result: Result<(), ClientError> = with_client_retries(4, 0, || {
+            calls += 1;
+            async { Err(ClientError::Api("权益不足".into())) }
+        })
+        .await;
+        assert_eq!(calls, 1);
+        assert!(matches!(result, Err(ClientError::Api(_))));
     }
 }
