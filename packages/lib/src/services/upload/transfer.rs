@@ -1,5 +1,5 @@
 use super::checked_upload_size;
-use crate::client::api::personal::client::PersonalClient;
+use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::api::personal::transfer::put_upload_part;
 use crate::client::api::upload::UploadFile;
 use crate::client::http::HttpClientWrapper;
@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, SeekFrom};
 
 /// 上传写步骤的重试：与读请求同口径（最多 4 次重试，退避 2/4/8/16 秒）。
 ///
-/// 只挂在能安全重放的两步上：取分片地址与分片 PUT；完成上传单独见下。
+/// 只挂在能安全重放的两步上：取分片地址与分片 PUT；完成上传的结果不确定时另有只读复核。
 /// 创建上传不重试（每次都会新建文件条目），改名+回收不重试（多步状态迁移）。
 const UPLOAD_RETRIES: u32 = 4;
 const UPLOAD_BACKOFF_SECS: u64 = 2;
@@ -75,6 +75,7 @@ pub(in crate::services) async fn transfer_to_parent(
         upload_parts(UploadPartsParams {
             personal,
             local_path,
+            parent_file_id,
             upload_id: &pending.upload_id,
             file_id: &receipt.id,
             layout,
@@ -92,6 +93,8 @@ pub(in crate::services) async fn transfer_to_parent(
 struct UploadPartsParams<'a> {
     personal: &'a PersonalClient<'a>,
     local_path: &'a Path,
+    /// 父目录 ID：完成上传结果不确定时，用于只读复核文件是否已提交。
+    parent_file_id: &'a str,
     upload_id: &'a str,
     file_id: &'a str,
     layout: UploadLayout,
@@ -103,6 +106,7 @@ struct UploadPartsParams<'a> {
 async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), ClientError> {
     let personal = params.personal;
     let local_path = params.local_path;
+    let parent_file_id = params.parent_file_id;
     let upload_id = params.upload_id;
     let file_id = params.file_id;
     let layout = params.layout;
@@ -169,14 +173,63 @@ async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), ClientError> 
         }
     }
 
-    // 完成上传用同一 fileId + uploadId + 内容哈希提交；结果不确定时不当成成功，
-    // 本轮失败后由下一轮同步重传该对象。
-    with_client_retries(UPLOAD_RETRIES, UPLOAD_BACKOFF_SECS, || async {
+    // 完成上传用同一 fileId + uploadId + 内容哈希提交。重放本身是幂等的，
+    // 但服务端没有把这个语义写进契约：重试用尽后先只读复核文件是否已提交，
+    // 确认已提交就按成功继续，确认不了才按失败报告（下一轮同步重传）。
+    let completed = with_client_retries(UPLOAD_RETRIES, UPLOAD_BACKOFF_SECS, || async {
         personal
             .complete_upload(file_id, upload_id, content_hash)
             .await
     })
-    .await
+    .await;
+    match completed {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            // 业务码明确拒绝说明服务端没有提交，不需要复核；其它失败（网络、超时、
+            // 重放后的会话不存在等）结果不确定，先只读复核再决定。
+            let confirmed = !matches!(error, ClientError::Api(_))
+                && confirm_completed_upload(
+                    personal,
+                    parent_file_id,
+                    file_id,
+                    file_size,
+                    content_hash,
+                )
+                .await;
+            if confirmed {
+                crate::warn!("完成上传结果不确定，只读复核确认已提交 file_id={file_id}");
+                Ok(())
+            } else {
+                Err(error)
+            }
+        }
+    }
+}
+
+/// 完成上传结果不确定时，按同一 fileId 只读复核父目录：
+/// 文件 ID、类型、大小和内容哈希都一致才算已提交。
+///
+/// 完成前云端不会列出该条目，完成后才带大小和内容哈希，所以四项都对上足以证明提交成功。
+/// 复核本身失败（网络、列表错误）或服务端没给可比哈希时，一律不确认。
+async fn confirm_completed_upload(
+    personal: &PersonalClient<'_>,
+    parent_file_id: &str,
+    file_id: &str,
+    file_size: i64,
+    content_hash: &str,
+) -> bool {
+    let listing = personal.with_listing_retry(ListingRetry::DIRECTORY);
+    let Ok(items) = listing.list_files(parent_file_id).await else {
+        return false;
+    };
+    items.iter().any(|item| {
+        item.file_id.as_deref() == Some(file_id)
+            && !item.is_folder()
+            && item.size == Some(file_size)
+            && item
+                .content_sha256()
+                .is_some_and(|hash| hash.eq_ignore_ascii_case(content_hash))
+    })
 }
 
 async fn upload_part(
@@ -272,6 +325,7 @@ mod tests {
         upload_parts(UploadPartsParams {
             personal: &personal,
             local_path: source.path(),
+            parent_file_id: "/",
             upload_id: "upload",
             file_id: "new",
             layout: UploadLayout::new(101, 1).unwrap(),
@@ -316,6 +370,7 @@ mod tests {
         let error = upload_parts(UploadPartsParams {
             personal: &personal,
             local_path: source.path(),
+            parent_file_id: "/",
             upload_id: "upload",
             file_id: "new",
             layout: UploadLayout::new(2, 2).unwrap(),
@@ -353,6 +408,21 @@ mod tests {
 
     impl RetryCloud {
         fn start(failures: &[(&str, usize)], failure_code: &'static str) -> Self {
+            Self::spawn(failures, failure_code, false, Vec::new())
+        }
+
+        /// 第一次 `/file/complete` 已提交但响应丢失，之后重放返回会话不存在；
+        /// `/file/list` 返回给定条目，用于完成上传后的只读复核。
+        fn start_committed_complete(listed_items: Vec<serde_json::Value>) -> Self {
+            Self::spawn(&[], "", true, listed_items)
+        }
+
+        fn spawn(
+            failures: &[(&str, usize)],
+            failure_code: &'static str,
+            committed_complete: bool,
+            listed_items: Vec<serde_json::Value>,
+        ) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
             let base = format!("http://{}", listener.local_addr().expect("addr"));
             let counts: Arc<Mutex<Map<String, usize>>> = Arc::default();
@@ -362,6 +432,7 @@ mod tests {
                     .map(|(path, count)| ((*path).to_owned(), *count))
                     .collect(),
             ));
+            let listed_items = Arc::new(Mutex::new(listed_items));
             let worker_base = base.clone();
             let worker_counts = Arc::clone(&counts);
             thread::spawn(move || {
@@ -370,8 +441,17 @@ mod tests {
                     let base = worker_base.clone();
                     let counts = Arc::clone(&worker_counts);
                     let remaining = Arc::clone(&remaining);
+                    let listed_items = Arc::clone(&listed_items);
                     thread::spawn(move || {
-                        serve_one(stream, &base, &counts, &remaining, failure_code)
+                        serve_one(
+                            stream,
+                            &base,
+                            &counts,
+                            &remaining,
+                            failure_code,
+                            committed_complete,
+                            &listed_items,
+                        )
                     });
                 }
             });
@@ -389,6 +469,8 @@ mod tests {
         counts: &Mutex<Map<String, usize>>,
         remaining: &Mutex<Map<String, usize>>,
         failure_code: &str,
+        committed_complete: bool,
+        listed_items: &Mutex<Vec<serde_json::Value>>,
     ) {
         let Some((method, path, body)) = read_request(&mut stream) else {
             return;
@@ -435,6 +517,10 @@ Connection: close
             return;
         }
         let response = match path.as_str() {
+            "/file/list" => {
+                let items = listed_items.lock().unwrap().clone();
+                json!({"success": true, "data": {"items": items, "nextPageCursor": ""}})
+            }
             "/file/create" => {
                 let parts: Vec<serde_json::Value> = (1..=100)
                     .map(
@@ -472,7 +558,14 @@ Connection: close
                 }
             }
             "/file/complete" => {
-                if failed {
+                if committed_complete {
+                    let calls = *counts.lock().unwrap().get("/file/complete").unwrap_or(&0);
+                    if calls == 1 {
+                        // 服务端已提交，但故意不返回响应，模拟响应丢失。
+                        return;
+                    }
+                    json!({"success": false, "code": "04000010", "message": "资源不存在(00010010)"})
+                } else if failed {
                     json!({"success": false, "code": failure_code, "message": "系统服务调用超时(00010015)"})
                 } else {
                     json!({"success": true})
@@ -633,5 +726,55 @@ Connection: close
             .unwrap_err();
         assert_eq!(cloud.count("/file/create"), 1, "创建上传只调用一次");
         assert!(format!("{error}").contains("创建上传任务失败"), "{error}");
+    }
+
+    /// 第一次完成上传已提交但响应丢失，重放返回会话不存在：只读复核命中后按成功处理。
+    #[tokio::test]
+    async fn completed_upload_lost_response_is_confirmed_by_listing() {
+        let source = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(source.path(), vec![b'x'; 17]).unwrap();
+        let hash = crate::utils::crypto::calc_file_sha256(source.path()).unwrap();
+        let cloud = RetryCloud::start_committed_complete(vec![json!({
+            "fileId": "new-file",
+            "name": "pack.bin",
+            "type": "file",
+            "size": 17,
+            "contentHash": hash,
+            "contentHashAlgorithm": "SHA256",
+        })]);
+        let config = crate::config::Config::default();
+        let client = HttpClientWrapper::new().unwrap();
+        let personal = retry_personal(&cloud, &client, &config);
+        let receipt =
+            super::transfer_to_parent(&personal, source.path(), "/", "pack.bin", 17, None)
+                .await
+                .expect("只读复核确认已提交后应成功");
+        assert_eq!(receipt.id, "new-file");
+        assert_eq!(
+            cloud.count("/file/complete"),
+            2,
+            "1 次已提交但断连 + 1 次重放失败"
+        );
+        assert_eq!(cloud.count("/file/list"), 1, "失败后只读复核一次");
+    }
+
+    /// 复核列表里没有同一 fileId 的匹配条目时，保留原始失败。
+    #[tokio::test]
+    async fn unconfirmed_completed_upload_reports_original_failure() {
+        let source = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(source.path(), vec![b'x'; 17]).unwrap();
+        let cloud = RetryCloud::start_committed_complete(Vec::new());
+        let config = crate::config::Config::default();
+        let client = HttpClientWrapper::new().unwrap();
+        let personal = retry_personal(&cloud, &client, &config);
+        let error = super::transfer_to_parent(&personal, source.path(), "/", "pack.bin", 17, None)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, ClientError::Retried { attempts: 1, .. }),
+            "应保留重放失败的原始错误: {error}"
+        );
+        assert_eq!(cloud.count("/file/complete"), 2);
+        assert_eq!(cloud.count("/file/list"), 1);
     }
 }
