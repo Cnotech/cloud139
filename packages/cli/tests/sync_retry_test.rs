@@ -246,3 +246,69 @@ fn sync_does_not_retry_non_retryable_business_code() {
     assert_eq!(output.status.code(), Some(2), "扫描失败应退出 2");
     assert_eq!(hits.load(Ordering::SeqCst), 1, "不可重试的业务码只请求一次");
 }
+
+/// 第一次 `/file/list` 成功（空目录），之后都返回云侧超时。
+fn spawn_failing_list_after_scan() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&hits);
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf);
+            let n = counter.fetch_add(1, Ordering::SeqCst);
+            let body = if n == 0 {
+                r#"{"success":true,"code":"0000","data":{"items":[],"nextPageCursor":""}}"#
+            } else {
+                r#"{"success":false,"code":"04000015","message":"系统服务调用超时(00010015)"}"#
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+    (format!("http://{addr}"), hits)
+}
+
+/// 初始扫描成功，随后上传预检的列表连续超时：失败报告要带实际重试次数。
+///
+/// 列表重试上限是 4（退避 2/4/8/16 秒），所以这条用例约需 30 秒。
+#[test]
+fn sync_reports_list_retry_count_when_upload_precheck_keeps_failing() {
+    let (host, hits) = spawn_failing_list_after_scan();
+    let tmp = tempfile::tempdir().expect("tmp");
+    let config = write_config(tmp.path(), &host);
+    let source = tmp.path().join("source");
+    std::fs::create_dir_all(&source).expect("dir");
+    std::fs::write(source.join("pack.bin"), b"payload").expect("file");
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_cloud139"))
+        .arg("-c")
+        .arg(&config)
+        .arg("sync")
+        .arg(&source)
+        .arg("cloud:/")
+        .arg("--format")
+        .arg("json")
+        .output()
+        .expect("run cloud139");
+
+    assert_eq!(output.status.code(), Some(1), "上传失败应退出 1");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+        panic!(
+            "stdout 应为一行 JSON: {}",
+            String::from_utf8_lossy(&output.stdout)
+        )
+    });
+    assert_eq!(report["failures"][0]["retries"], 4, "{report}");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        6,
+        "扫描 1 次 + 预检 1 次 + 4 次重试"
+    );
+}
