@@ -1,4 +1,4 @@
-use super::paths::is_recovery_name;
+use super::paths::{is_recovery_name, is_reserved_name, is_upload_temp_name};
 use super::remote::SYNC_LIST_RETRY;
 use crate::client::api::personal::client::PersonalClient;
 use crate::client::api::personal::listing::ListPageOptions;
@@ -284,8 +284,12 @@ impl CloudScanner<'_> {
                 } else {
                     format!("{}/{}", rel_parent, name)
                 };
-                if is_excluded(&rel_path, self.patterns)
-                    || (self.upload_target && is_recovery_name(name))
+                // 旧内容备份、同前缀目录和不可能是同步生成的同前缀名字都不参与比较，
+                // 并保护整棵子树；只有实际生成格式的临时文件照常扫描，
+                // 中断留下的会在删除阶段按"远端多余项"回收。
+                let reserved_subtree = is_reserved_name(name)
+                    && (is_recovery_name(name) || item.is_folder() || !is_upload_temp_name(name));
+                if is_excluded(&rel_path, self.patterns) || (self.upload_target && reserved_subtree)
                 {
                     if self.upload_target {
                         self.scan.protect(&rel_path);

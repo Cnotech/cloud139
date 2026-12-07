@@ -200,6 +200,13 @@ impl TransferProgress for Transfer {
         });
     }
 
+    fn set_position(&self, bytes: u64) {
+        self.update(|state| {
+            state.bytes_processed = bytes;
+            state.dirty = true;
+        });
+    }
+
     fn confirm(&self, bytes: u64) {
         self.update(|state| {
             state.bytes_confirmed += bytes;

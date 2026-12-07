@@ -8,6 +8,7 @@ use crate::debug;
 use crate::error::{ClientError, invalid};
 use crate::models::list::{PersonalFileItem, PersonalListData, PersonalListResp};
 use crate::protocol;
+use crate::utils::retry::RetryError;
 use futures_util::{Stream, TryStreamExt};
 use std::{
     collections::{HashMap, HashSet},
@@ -251,10 +252,19 @@ impl PersonalClient<'_> {
         if let Some(styles) = options.thumbnails {
             body["imageThumbnailStyleList"] = serde_json::json!(styles);
         }
-        let request = || self.request::<PersonalListResp>(protocol::LIST_FILES, &body);
-        // 分页器推进游标前，先重试当前请求。
-        let response = match self.retry {
-            ListingRetry::None => request().await?,
+        // 分页器推进游标前，先重试当前请求；业务失败判定也在重试范围内
+        // （云侧“系统服务调用超时”会以 success=false 返回）。
+        let request = || async {
+            let response = self
+                .request::<PersonalListResp>(protocol::LIST_FILES, &body)
+                .await?;
+            require_success(response.base, "获取目录列表失败")?;
+            response
+                .data
+                .ok_or_else(|| ClientError::Api("获取目录列表失败: 无数据".into()))
+        };
+        match self.retry {
+            ListingRetry::None => request().await,
             ListingRetry::Transient {
                 retries,
                 backoff_secs,
@@ -276,15 +286,23 @@ impl PersonalClient<'_> {
             })
             .await
             .map_err(|error| {
-                error
+                // 保留实际重试次数：成功报告要靠它给出 failures[].retries。
+                // 没有发生重试时 `with_retries` 不加这个 context，错误按原样返回。
+                let attempts = error
+                    .downcast_ref::<RetryError>()
+                    .map(|error| error.attempts);
+                let error = error
                     .downcast::<ClientError>()
-                    .unwrap_or_else(|error| ClientError::Other(format!("{error:#}")))
-            })?,
-        };
-        require_success(response.base, "获取目录列表失败")?;
-        response
-            .data
-            .ok_or_else(|| ClientError::Api("获取目录列表失败: 无数据".into()))
+                    .unwrap_or_else(|error| ClientError::Other(format!("{error:#}")));
+                match attempts {
+                    Some(attempts) => ClientError::Retried {
+                        attempts,
+                        source: Box::new(error),
+                    },
+                    None => error,
+                }
+            }),
+        }
     }
 }
 

@@ -61,6 +61,10 @@ impl TransferProgress for TerminalProgress {
         self.0.inc(bytes);
     }
 
+    fn set_position(&self, bytes: u64) {
+        self.0.set_position(bytes);
+    }
+
     fn finish(&self) {
         self.0.finish_and_clear();
     }

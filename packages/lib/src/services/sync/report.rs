@@ -1,4 +1,5 @@
 use super::scan::CloudSyncScan;
+use crate::error::ClientError;
 use crate::models::sync_item::{ChangeKind, FileEntry, SyncAction, SyncEntryKind};
 use crate::utils::retry::RetryError;
 use serde::Serialize;
@@ -132,7 +133,16 @@ impl SyncReport {
     pub(super) fn record_failure(&mut self, path: &str, error: &anyhow::Error, message: String) {
         let retries = error
             .downcast_ref::<RetryError>()
-            .map_or(0, |error| error.attempts);
+            .map(|error| error.attempts)
+            .or_else(|| {
+                error
+                    .downcast_ref::<ClientError>()
+                    .and_then(|error| match error {
+                        ClientError::Retried { attempts, .. } => Some(*attempts),
+                        _ => None,
+                    })
+            })
+            .unwrap_or(0);
         self.failures.push(SyncFailure {
             path: path.into(),
             error: message,
@@ -185,5 +195,24 @@ fn change_marker(change: ChangeKind) -> &'static str {
         ChangeKind::New => ">f+++++++++",
         ChangeKind::SizeOrTime => ">f.st......",
         ChangeKind::Verify => "?f.sha256..",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SyncReport;
+    use crate::error::ClientError;
+
+    /// 同步失败里的 retries 要能读出上传步骤的实际重试次数。
+    #[test]
+    fn failure_retries_come_from_client_retry_count() {
+        let mut report = SyncReport::default();
+        let error = anyhow::Error::new(ClientError::Retried {
+            attempts: 2,
+            source: Box::new(ClientError::Api("完成上传失败".into())),
+        })
+        .context("同步上传 pack.bin 失败");
+        report.record_failure("pack.bin", &error, format!("{error:#}"));
+        assert_eq!(report.failures[0].retries, 2);
     }
 }

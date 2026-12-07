@@ -1939,6 +1939,76 @@ fn pc_sync_delete_retry_preserves_recovery_copies_and_their_ancestors() {
 }
 
 #[test]
+fn pc_sync_delete_reclaims_only_generated_upload_temp_files() {
+    let server = Server::new();
+    let root = tempfile::tempdir().unwrap();
+    // 同步实际生成的临时副本：前缀 + 24 位字母数字。
+    let temporary = ".cloud139-upload-A1b2C3d4E5f6G7h8I9j0K1l2";
+    server.set(
+        "/",
+        vec![
+            verified_file("keep", "movie.bin", b"new content", true),
+            file("temp", temporary),
+            // 同前缀但不是生成格式的文件和目录：不是同步创建的，必须保留。
+            file("legacy", ".cloud139-upload-abc"),
+            folder("upload-dir", ".cloud139-upload-archive"),
+            file("backup", ".cloud139-backup-xyz"),
+        ],
+    );
+    server.set("upload-dir", vec![file("report", "report.pdf")]);
+    server.state.lock().unwrap().sync_mutations = true;
+    let report = sync_report(
+        server
+            .sync_command(root.path())
+            .args(["-r", "--verify", "--format", "json", "--delete"])
+            .output()
+            .unwrap(),
+        0,
+    );
+    assert_eq!(report["deleted"], 1);
+    assert_eq!(report["failures"], json!([]));
+    assert_eq!(
+        report["changes"],
+        json!([{"path": temporary, "action": "delete"}])
+    );
+
+    let state = server.state.lock().unwrap();
+    let names: Vec<_> = state.children["/"]
+        .iter()
+        .filter_map(|item| item["name"].as_str())
+        .collect();
+    assert!(names.contains(&"movie.bin"), "{names:?}");
+    assert!(
+        !names.contains(&temporary),
+        "中断上传的临时副本应被回收: {names:?}"
+    );
+    assert!(
+        names.contains(&".cloud139-upload-abc"),
+        "同前缀但不是生成格式的文件必须保留: {names:?}"
+    );
+    assert!(
+        names.contains(&".cloud139-upload-archive"),
+        "同前缀目录必须保留: {names:?}"
+    );
+    assert_eq!(
+        state.children["upload-dir"],
+        vec![file("report", "report.pdf")],
+        "同前缀目录的内容必须保留"
+    );
+    assert!(
+        names.contains(&".cloud139-backup-xyz"),
+        "旧内容备份必须保留: {names:?}"
+    );
+    let trashed: Vec<_> = state
+        .requests
+        .iter()
+        .filter(|(path, _)| path == "/recyclebin/batchTrash")
+        .map(|(_, body)| body["fileIds"].clone())
+        .collect();
+    assert_eq!(trashed, vec![json!(["temp"])]);
+}
+
+#[test]
 fn pc_sync_refuses_to_replace_cloud_directories_outside_the_scope() {
     let server = Server::new();
     let tmp = tempfile::tempdir().unwrap();

@@ -18,6 +18,17 @@ pub(crate) const COMPLETE_UPLOAD: &str = "/file/complete";
 pub(crate) const UPLOAD_ENTITLEMENT_ERROR_CODE: &str = "04010319";
 pub(crate) const TOKEN_REFRESH_SUCCESS_CODE: &str = "0";
 
+/// 云侧临时故障，重试同一请求有恢复可能。
+///
+/// `04000015` 是"系统服务调用超时"：2026-12-04 prod 备份实测，同一对象次日重传成功。
+/// 只收录有原始报错证据的码；权益不足 `04010319` 这类真正的业务失败不能重试。
+pub(crate) const RETRYABLE_ERROR_CODES: &[&str] = &["04000015"];
+
+/// 业务码是否属于可重试的云侧临时故障。
+pub(crate) fn is_retryable_code(code: &str) -> bool {
+    RETRYABLE_ERROR_CODES.contains(&code)
+}
+
 // 路由、签名与续期标识。
 pub(crate) const PERSONAL_MODULE: &str = "personal";
 pub(crate) const ROUTE_USER_TYPE: i32 = 1;

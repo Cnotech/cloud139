@@ -13,6 +13,8 @@ pub trait TransferProgress: Send + Sync {
 
     /// 累加本次传输的字节数。
     fn inc(&self, bytes: u64);
+    /// 把已传输字节数设到指定位置，例如重试某个分片前回退到该分片的起点。
+    fn set_position(&self, _bytes: u64) {}
     /// 累加已由上传服务端确认的字节数。
     fn confirm(&self, _bytes: u64) {}
 

@@ -1,7 +1,7 @@
-use super::paths::{SYNC_UPLOAD_PREFIX, UPLOAD_BACKUP_PREFIX};
+use super::paths::{SYNC_UPLOAD_PREFIX, SYNC_UPLOAD_RANDOM_LEN, UPLOAD_BACKUP_PREFIX};
 use super::remote::{SYNC_LIST_RETRY, remote_sha256};
 use super::scan::{CloudSyncFile, CloudSyncScan};
-use crate::client::api::personal::client::{ListingRetry, PersonalClient};
+use crate::client::api::personal::client::PersonalClient;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
@@ -52,8 +52,12 @@ pub(super) async fn upload_sync_to_parent(
     let file_size = checked_upload_size(local_path)?;
     remote_path::validate_name(file_name)?;
     let verify_content_addressed = hash_missing.is_some() && is_sha256_hex(file_name);
-    let temporary_name = format!("{SYNC_UPLOAD_PREFIX}{}", generate_rand_str(24));
-    let personal = PersonalClient::with_host(config, host, client, ListingRetry::None);
+    let temporary_name = format!(
+        "{SYNC_UPLOAD_PREFIX}{}",
+        generate_rand_str(SYNC_UPLOAD_RANDOM_LEN)
+    );
+    // 预检/复核的列目录是只读操作：与同步其它读请求一样按瞬时错误重试。
+    let personal = PersonalClient::with_host(config, host, client, SYNC_LIST_RETRY);
     let before = personal.list_files(parent_id).await?;
     if before
         .iter()

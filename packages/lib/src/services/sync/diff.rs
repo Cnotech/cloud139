@@ -1,4 +1,4 @@
-use super::paths::{is_recovery_path, rel_to_local};
+use super::paths::{is_recovery_path, is_reserved_path, rel_to_local};
 use super::scan::CloudSyncScan;
 use crate::debug;
 use crate::models::sync_item::{
@@ -70,14 +70,19 @@ fn compute_diff_inner(
         let protected = recovery_paths.contains(path)
             || cloud_target.is_some_and(|scan| scan.is_protected(path))
             || local_target.is_some_and(|scan| scan.protected.contains(path));
-        if options.direction == SyncDirection::LocalToCloud && is_recovery_path(path) {
+        if options.direction == SyncDirection::LocalToCloud && is_reserved_path(path) {
+            // 源里出现保留名：既不能上传，也不能当作同名更新。
             if source_by_path.contains_key(path) {
                 actions.push(SyncAction::Conflict {
                     rel_path: path.to_owned(),
                     reason: "名称保留给同步临时副本和备份",
                 });
+                continue;
             }
-            continue;
+            // 旧内容备份永远保留；上传临时副本没有源对应时按普通多余项回收。
+            if is_recovery_path(path) {
+                continue;
+            }
         }
         if protected
             && source_by_path
