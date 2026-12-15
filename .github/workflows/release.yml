@@ -19,6 +19,9 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             artifact_name: cloud139-linux-x86_64.tar.gz
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            artifact_name: cloud139-linux-x86_64-gnu.tar.gz
           - os: macos-latest
             target: x86_64-apple-darwin
             artifact_name: cloud139-macos-x86_64.tar.gz
@@ -36,7 +39,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Add target
-        if: matrix.target != ''
+        if: matrix.target != 'x86_64-unknown-linux-gnu'
         run: rustup target add ${{ matrix.target }}
 
       - name: Install musl tools
@@ -47,9 +50,39 @@ jobs:
           echo 'CC_x86_64_unknown_linux_musl=musl-gcc' >> "$GITHUB_ENV"
 
       - name: Build
+        if: matrix.target != 'x86_64-unknown-linux-gnu'
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
         run: cargo build --locked -p cloud139-cli --release --target ${{ matrix.target }}
+
+      # 使用 Rocky 9 的 glibc 构建，避免引用较新的 glibc 符号。
+      - name: Build and verify glibc Linux binary
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          output="$RUNNER_TEMP/cloud139-gnu"
+          mkdir -p "$output"
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/src:ro" \
+            --volume "$output:/out" \
+            --workdir /src \
+            --env CARGO_TARGET_DIR=/out/target \
+            --env RUSTFLAGS="-C target-cpu=x86-64" \
+            --env CFLAGS="-march=x86-64" \
+            --env CXXFLAGS="-march=x86-64" \
+            rockylinux:9 bash -euo pipefail -c '
+              dnf -y install binutils ca-certificates cmake gcc gcc-c++ make
+              curl --proto "=https" --tlsv1.2 -fsSL https://sh.rustup.rs |
+                sh -s -- -y --profile minimal --default-toolchain stable
+              export PATH="/root/.cargo/bin:$PATH"
+              cargo build --locked -p cloud139-cli --release --target x86_64-unknown-linux-gnu
+              binary="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/cloud139"
+              elf_info=$(readelf --wide --dynamic "$binary")
+              grep -Fq "Shared library: [libc.so.6]" <<< "$elf_info"
+              "$binary" --version
+              "$binary" --help >/dev/null
+              install -m 755 "$binary" /out/cloud139
+            '
+          install -D -m 755 "$output/cloud139" target/x86_64-unknown-linux-gnu/release/cloud139
 
       - name: Verify static Linux binary
         if: matrix.target == 'x86_64-unknown-linux-musl'
