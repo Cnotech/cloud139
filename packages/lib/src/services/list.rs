@@ -7,7 +7,7 @@ use crate::config::{Config, personal::PersonalConfig};
 use crate::debug;
 use crate::error::ClientError;
 use crate::models::file_item::{EntryKind, FileItem};
-use crate::models::list::parse_personal_time;
+use crate::models::list::{PersonalThumbnail, parse_personal_time};
 use crate::protocol;
 use crate::utils::remote_path;
 use futures_util::TryStreamExt;
@@ -93,6 +93,7 @@ pub(crate) async fn list_personal(
                         modified,
                         content_hash: item.content_hash,
                         content_hash_algorithm: item.content_hash_algorithm,
+                        thumbnail_url: pick_thumbnail(item.thumbnail_urls),
                     }
                 }),
         );
@@ -141,6 +142,7 @@ pub(crate) async fn list_recursive(
                 modified: entry.modified,
                 content_hash: None,
                 content_hash_algorithm: None,
+                thumbnail_url: None,
             });
     }
     Ok(grouped
@@ -151,4 +153,23 @@ pub(crate) async fn list_recursive(
             items,
         })
         .collect())
+}
+
+/// 从 wire 的 `thumbnailUrls` 中选取缩略图直链，优先 `Large`，其次 `Small`，
+/// 最后取任意非空地址；没有可用地址时返回 `None`。
+fn pick_thumbnail(thumbnails: Option<Vec<PersonalThumbnail>>) -> Option<String> {
+    let items = thumbnails?;
+    let by_style = |style: &str| {
+        items
+            .iter()
+            .filter(|t| t.style.as_deref() == Some(style))
+            .filter_map(|t| t.url.clone())
+            .find(|url| !url.is_empty())
+    };
+    by_style("Large").or_else(|| by_style("Small")).or_else(|| {
+        items
+            .iter()
+            .filter_map(|t| t.url.clone())
+            .find(|url| !url.is_empty())
+    })
 }

@@ -36,7 +36,6 @@ pub(crate) struct PersonalFileItem {
     #[serde(rename = "updatedAt", default)]
     pub updated_at: Option<String>,
     #[serde(rename = "thumbnailUrls", default)]
-    #[allow(dead_code)]
     pub thumbnail_urls: Option<Vec<PersonalThumbnail>>,
     #[serde(rename = "contentHash", default)]
     pub content_hash: Option<String>,
@@ -80,8 +79,6 @@ pub(crate) fn parse_personal_time(time_str: &str) -> String {
 
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct PersonalThumbnail {
-    #[cfg_attr(not(test), allow(dead_code))]
     pub style: Option<String>,
-    #[cfg_attr(not(test), allow(dead_code))]
     pub url: Option<String>,
 }

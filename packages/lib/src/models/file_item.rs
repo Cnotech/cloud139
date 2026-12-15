@@ -16,4 +16,7 @@ pub struct FileItem {
     pub modified: String,
     pub content_hash: Option<String>,
     pub content_hash_algorithm: Option<String>,
+    /// 缩略图直链，优先 `Large` 尺寸，其次 `Small`，最后取任意非空地址。预签名 URL
+    /// 有时效，过期后重新列目录即可获取新的；目录条目没有缩略图，恒为 `None`。
+    pub thumbnail_url: Option<String>,
 }
