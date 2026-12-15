@@ -284,6 +284,7 @@ version = "4.2.2"
 dependencies = [
  "anyhow",
  "base64",
+ "bytes",
  "chrono",
  "filetime",
  "futures-util",

@@ -2,11 +2,12 @@ use super::client::PersonalClient;
 use crate::client::api::response::format_api_error;
 use crate::client::http::{HttpClientWrapper, RequestTrace, insert_static_headers};
 use crate::error::ClientError;
+use crate::instance::OpenedFile;
 use crate::protocol;
 use futures_util::{Stream, StreamExt};
 use reqwest::{
     Body, Response, StatusCode,
-    header::{CONTENT_LENGTH, HeaderMap, HeaderValue},
+    header::{CONTENT_LENGTH, HeaderMap, HeaderValue, RANGE},
 };
 use std::io;
 use std::sync::{
@@ -91,6 +92,75 @@ impl DownloadLink<'_> {
             name: None,
         }
     }
+
+    /// 打开下载内容，可按闭区间 `(start, end)` 请求分段（`Range: bytes=start-end`）。
+    ///
+    /// `listed_size` 是目录列表里的文件大小，仅在响应没有 Content-Length 时
+    /// 用作整文件长度兜底。云端忽略 Range 返回 200 时 `partial` 为 `false`，
+    /// 由调用方决定如何处理整文件响应。
+    pub(crate) async fn open_with_range(
+        &self,
+        range: Option<(u64, u64)>,
+        listed_size: Option<u64>,
+    ) -> Result<OpenedFile, ClientError> {
+        let mut request = self.client.client.get(&self.url);
+        if let Some((start, end)) = range {
+            request = request.header(RANGE, range_header_value(start, end)?);
+        }
+        // 下载链接带签名，错误中不能包含 URL。
+        let request = request.build().map_err(reqwest::Error::without_url)?;
+        let trace = RequestTrace::start("GET", "cdn_download");
+        let response = self.client.client.execute(request).await;
+        let status = response.as_ref().ok().map(Response::status);
+        let response = response.and_then(Response::error_for_status);
+        if let Ok(response) = &response
+            && !matches!(
+                response.status(),
+                StatusCode::OK | StatusCode::PARTIAL_CONTENT
+            )
+        {
+            let status = response.status();
+            trace.record(Some(status), "unexpected_status");
+            return Err(ClientError::Api(format!(
+                "下载内容响应状态异常: HTTP {}",
+                status.as_u16()
+            )));
+        }
+        trace.finish(status, &response);
+        let response = response.map_err(reqwest::Error::without_url)?;
+        let partial = response.status() == StatusCode::PARTIAL_CONTENT;
+        let content_length = resolve_content_length(response.content_length(), listed_size, range)
+            .ok_or_else(|| ClientError::Api("无法确定下载内容长度".into()))?;
+        let body = response.bytes_stream().map(|chunk| {
+            chunk
+                .map_err(reqwest::Error::without_url)
+                .map_err(ClientError::Http)
+        });
+        Ok(OpenedFile {
+            content_length,
+            partial,
+            body: Box::pin(body),
+        })
+    }
+}
+
+/// 响应头的 Content-Length 优先；缺失时整文件用列表大小、分段用区间长度兜底。
+pub(crate) fn resolve_content_length(
+    response_len: Option<u64>,
+    listed_size: Option<u64>,
+    range: Option<(u64, u64)>,
+) -> Option<u64> {
+    response_len.or_else(|| match range {
+        None => listed_size,
+        Some((start, end)) => end.checked_sub(start).and_then(|len| len.checked_add(1)),
+    })
+}
+
+/// 闭区间转换为 HTTP Range 头的取值。
+fn range_header_value(start: u64, end: u64) -> Result<HeaderValue, ClientError> {
+    let value = format!("bytes={start}-{end}");
+    HeaderValue::from_str(&value)
+        .map_err(|_| ClientError::InvalidHeader(format!("无效的下载区间: bytes={start}-{end}")))
 }
 
 pub(crate) struct DownloadContent {

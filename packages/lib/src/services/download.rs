@@ -5,6 +5,7 @@ use crate::client::api::personal::transfer::DownloadLink;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
+use crate::instance::OpenedFile;
 use crate::progress::{Progress, ProgressFactory, complete_progress};
 use crate::utils::path::{check_destination_collisions, local_parent_directory, safe_local};
 use crate::utils::remote_path;
@@ -401,6 +402,36 @@ fn progress_size(size: Option<i64>) -> u64 {
     size.and_then(|size| u64::try_from(size).ok()).unwrap_or(0)
 }
 
+/// 打开云端文件的下载流，供调用方边下边传，不落盘。
+///
+/// 只能打开文件；根目录与目录返回错误。`range` 为闭区间 `(start, end)`，
+/// 请求 CDN 时转换为 `Range: bytes=start-end` 头。
+pub(crate) async fn open_file_stream(
+    config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
+    remote: &str,
+    range: Option<(u64, u64)>,
+) -> Result<OpenedFile, ClientError> {
+    use super::directory as dirs;
+    let remote = remote_path::normalize(remote)?;
+    if remote == "/" {
+        return Err(ClientError::CannotOperateOnRoot);
+    }
+    if let Some((start, end)) = range
+        && start > end
+    {
+        return Err(invalid(format!("无效的下载区间: {start}-{end}")));
+    }
+    let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
+    let (entry, listed_size) = dirs::resolve_entry(&personal, &remote).await?;
+    if entry.folder {
+        return Err(invalid(format!("目标路径不是文件: {remote}")));
+    }
+    let listed_size = listed_size.and_then(|size| u64::try_from(size).ok());
+    let link = personal.download_link(&entry.id).await?;
+    link.open_with_range(range, listed_size).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -578,3 +609,7 @@ mod tests {
 #[cfg(test)]
 #[path = "../tests/download_hash_test.rs"]
 mod download_hash_test;
+
+#[cfg(test)]
+#[path = "../tests/download_open_test.rs"]
+mod download_open_test;

@@ -44,7 +44,7 @@ mod utils;
 pub use client::auth;
 pub use config::Config;
 pub use error::{ClientError, ConfigError, UploadFailure, UploadIncomplete};
-pub use instance::{Cloud139, ConflictOptions, RemoveOptions, UploadOptions};
+pub use instance::{Cloud139, ConflictOptions, OpenedFile, RemoveOptions, UploadOptions};
 pub use models::file_item::{EntryKind, FileItem};
 pub use services::download::DownloadOptions;
 pub use services::list::{ListOptions, ListResult};

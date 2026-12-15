@@ -12,7 +12,10 @@ use crate::services::{
     upload,
 };
 use crate::utils::remote_path;
+use bytes::Bytes;
+use futures_util::Stream;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::Arc;
 
 /// 可重复执行个人云操作，复用 HTTP 连接及可选的传输进度工厂。
@@ -285,9 +288,31 @@ impl Cloud139 {
         .await
     }
 
+    /// 解析云端文件并打开下载流；`range` 为闭区间 `(start, end)`，`None` 为整文件。
+    ///
+    /// 只能打开文件；目录、不存在的路径返回错误。流按需从 CDN 拉取，不落盘。
+    pub async fn open_file(
+        &self,
+        remote: &str,
+        range: Option<(u64, u64)>,
+    ) -> Result<OpenedFile, ClientError> {
+        download::open_file_stream(self.config.as_ref(), &self.http, remote, range).await
+    }
+
     fn progress_factory(&self) -> Option<&ProgressFactory<'_>> {
         self.progress
             .as_deref()
             .map(|make| make as &ProgressFactory<'_>)
     }
+}
+
+/// 已打开的云端下载流，调用方可边下边传，不必先落盘。
+pub struct OpenedFile {
+    /// 本次响应体的字节数：整文件即文件大小，分段即该段长度。
+    pub content_length: u64,
+    /// 云端是否按请求返回了分段（206）。请求了 `range` 却为 `false`，
+    /// 表示云端忽略了 Range、返回了整文件。
+    pub partial: bool,
+    /// 下载流；错误信息不含带签名的下载 URL。
+    pub body: Pin<Box<dyn Stream<Item = Result<Bytes, ClientError>> + Send>>,
 }
