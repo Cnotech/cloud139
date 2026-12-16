@@ -27,9 +27,9 @@ jobs:
       - run: cargo doc --locked --no-deps -p cloud139 --no-default-features
         env:
           RUSTDOCFLAGS: -D warnings
-      - run: cargo package --locked -p cloud139 --no-verify
+      # 两个包一起打包，再由下游项目和 CLI 试装验证归档。
+      - run: cargo publish --dry-run --locked --no-verify -p cloud139 -p cloud139-cli --registry crates-io
       - run: bash scripts/check-crate-consumer.sh
-      - run: cargo publish --dry-run --locked -p cloud139 --registry crates-io
 
   build:
     needs: verify
@@ -149,17 +149,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  publish:
+  publish-library:
     needs: build
     if: github.repository == 'Cnotech/cloud139'
     runs-on: ubuntu-latest
     environment: crates-io
-    permissions:
+    permissions: &publish-permissions
       contents: read
       id-token: write
     env:
+      PACKAGE: cloud139
       HAS_PUBLISH_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
-    steps:
+    steps: &publish-steps
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -169,7 +170,18 @@ jobs:
         if: env.HAS_PUBLISH_TOKEN != 'true'
         id: auth
         uses: rust-lang/crates-io-auth-action@v1
-      - name: Publish cloud139
-        run: cargo publish --locked -p cloud139 --registry crates-io
+      - name: Publish to crates.io
+        run: cargo publish --locked -p "$PACKAGE" --registry crates-io
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+
+  # 等库进入索引后再发布 CLI。失败时可单独重跑 CLI 发布任务。
+  publish-cli:
+    needs: publish-library
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions: *publish-permissions
+    env:
+      PACKAGE: cloud139-cli
+      HAS_PUBLISH_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    steps: *publish-steps

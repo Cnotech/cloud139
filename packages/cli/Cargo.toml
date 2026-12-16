@@ -1,5 +1,11 @@
 [package]
 name = "cloud139-cli"
+description = "Command-line client for China Mobile Cloud Drive"
+license = "MIT"
+repository = "https://github.com/Cnotech/cloud139"
+readme = "README.md"
+keywords = ["cloud139", "cloud-storage", "sync", "cli"]
+categories = ["command-line-utilities", "filesystem"]
 version.workspace = true
 edition = "2024"
 rust-version = "1.88"

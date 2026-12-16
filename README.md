@@ -8,15 +8,14 @@
 
 ### 安装
 
-从 [GitHub Releases](https://github.com/Cnotech/cloud139/releases) 下载对应平台的压缩包，解压后将可执行文件所在目录加入 `PATH`。
-
-也可使用 Rust 1.88 或更高版本从源码构建。编译结果位于 `target/release/`。
+使用 Rust 1.88 或更高版本，通过 Cargo 安装。包名为 `cloud139-cli`，安装后的命令名为 `cloud139`。
 
 ```sh
-git clone https://github.com/Cnotech/cloud139.git
-cd cloud139
-cargo build --release --locked
+cargo install cloud139-cli
+cloud139 --version
 ```
+
+也可以从 [GitHub Releases](https://github.com/Cnotech/cloud139/releases) 下载对应平台的压缩包，解压后将可执行文件所在目录加入 `PATH`。从源码构建见[开发命令](docs/commands.md)。
 
 ### 登录
 

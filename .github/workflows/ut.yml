@@ -52,6 +52,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.88.0
       - uses: swatinem/rust-cache@v2
       - run: cargo check --locked -p cloud139 --lib --no-default-features
+      - run: cargo check --locked -p cloud139-cli
 
   crate:
     runs-on: ubuntu-latest
@@ -71,9 +72,9 @@ jobs:
           cargo clippy --locked -p cloud139 --no-default-features --all-targets -- -D warnings
           cargo doc --locked -p cloud139 --no-default-features --no-deps
           cargo doc --locked -p cloud139 --all-features --no-deps
-      - name: Compile a downstream consumer of the packaged crate
+      - name: Test the packaged library and install the packaged CLI
         run: |
-          cargo package --locked -p cloud139 --no-verify
+          cargo package --locked --no-verify -p cloud139 -p cloud139-cli --registry crates-io
           bash scripts/check-crate-consumer.sh
       - name: Find the latest stable 5.x baseline
         id: baseline

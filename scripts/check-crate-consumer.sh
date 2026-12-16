@@ -31,3 +31,18 @@ cp "$package/tests/async_api_test.rs" "$consumer/tests/async_api_test.rs"
 export CARGO_TARGET_DIR="$consumer/build"
 cargo build --manifest-path "$consumer/Cargo.toml"
 cargo test --manifest-path "$consumer/Cargo.toml" --test async_api_test
+
+# 试装 CLI 归档，使用同批打包、尚未上传到 crates.io 的库。
+tar -xzf "$target/package/cloud139-cli-$version.crate" -C "$consumer"
+cli="$consumer/cloud139-cli-$version"
+cat >> "$cli/Cargo.toml" <<EOF
+
+[workspace]
+
+[patch.crates-io]
+cloud139 = { path = "../cloud139-$version" }
+EOF
+cargo install --locked --debug --path "$cli" --root "$consumer/install"
+binary="$consumer/install/bin/cloud139"
+"$binary" --version | grep -Fx "cloud139 $version"
+"$binary" --help >/dev/null

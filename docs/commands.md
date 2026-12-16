@@ -4,13 +4,14 @@
 
 ```sh
 cargo build --locked
+cargo build --release --locked
 cargo check --workspace --all-targets --locked
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked
 cargo test --workspace --locked --no-fail-fast
 ```
 
-`cargo build` 默认构建 CLI 及其依赖的库，加 `--release` 构建发布版本。CI 在 Linux、macOS 和 Windows 的 stable 工具链上运行 Clippy 与工作区测试。Linux 还运行 `bash scripts/check-rust-file-length.sh`，对超过 500 行的 Rust 源文件发出告警，跳过各包的 `src/tests/`。见 [CI 工作流](../.github/workflows/ut.yml)。
+`cargo build` 默认构建 CLI 及其依赖的库，加 `--release` 构建发布版本，可执行文件位于 `target/release/`。CI 在 Linux、macOS 和 Windows 的 stable 工具链上运行 Clippy 与工作区测试。Linux 还运行 `bash scripts/check-rust-file-length.sh`，对超过 500 行的 Rust 源文件发出告警，跳过各包的 `src/tests/`。见 [CI 工作流](../.github/workflows/ut.yml)。
 
 ## 定向验证
 
@@ -29,11 +30,18 @@ HTTP mock 测试需要监听本地回环端口。依赖已缓存时，可以给 
 
 ## 发布版本
 
-[持续集成](../.github/workflows/ut.yml) 会用 Rust 1.88 单独检查库，在稳定版检查公开文档、默认特性和打包后的下游项目。首次打出稳定版 `v5.x.y` 标签后，后续改动将通过 [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks-action) 与最新稳定版 5.x 标签比较。`cli-support` 仅供仓库内的 CLI 协调配置文件锁和写回，默认关闭。
+[持续集成](../.github/workflows/ut.yml) 会用 Rust 1.88 分别检查库和 CLI，在稳定版检查公开文档、默认特性、打包后的下游项目和 CLI 安装。首次打出稳定版 `v5.x.y` 标签后，后续改动将通过 [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks-action) 与最新稳定版 5.x 标签比较。`cli-support` 仅供 CLI 协调配置文件锁和写回，默认关闭。
 
-推送与工作区版本一致的标签（如 `v5.0.0`）会触发 [Release](../.github/workflows/release.yml)。工作流检查版本、运行测试和发布演练，待全部 CLI 平台构建并上传到 GitHub Release 后，再发布 `cloud139` 库。CLI 仍通过 GitHub Releases 分发。
+推送与工作区版本一致的标签（如 `v5.0.0`）会触发 [Release](../.github/workflows/release.yml)。工作流先运行测试和发布演练，将各平台的 CLI 上传到 GitHub Release，再依次向 crates.io 发布库 `cloud139` 和命令行工具 `cloud139-cli`。如果库已发布而 CLI 发布失败，只重跑失败的任务。
 
-1. 首次发布前，在 [crates.io](https://crates.io/settings/profile) 验证邮箱，在 [API tokens](https://crates.io/settings/tokens) 创建允许发布新 crate 的短期令牌。请勿将令牌写入仓库或日志。
+1. 首次发布前，在 [crates.io](https://crates.io/settings/profile) 验证邮箱，在 [API tokens](https://crates.io/settings/tokens) 创建允许发布两个新 crate 的短期令牌。请勿将令牌写入仓库或日志。
 2. 在 [GitHub Environments](https://github.com/Cnotech/cloud139/settings/environments) 创建 `crates-io` 环境，限制到发布标签 `v*`，将令牌保存为环境密钥 `CARGO_REGISTRY_TOKEN`。
-3. 提交并推送代码，确认主分支检查通过，再创建并推送对应版本标签。可在本地先运行 `cargo publish --dry-run --locked -p cloud139 --registry crates-io`。
-4. 首次发布成功后，建议在 crate 设置中启用 [Trusted Publishing](https://crates.io/docs/trusted-publishing)。填写仓库 `Cnotech/cloud139`、工作流文件名 `release.yml`、环境 `crates-io`，然后删除环境密钥并撤销首次使用的令牌。没有该密钥时，工作流自动使用 GitHub OIDC 换取短期凭据。
+3. 提交并推送代码，确认主分支检查通过，再创建并推送对应版本标签。
+4. 首次发布成功后，建议为 `cloud139` 和 `cloud139-cli` 分别启用 [Trusted Publishing](https://crates.io/docs/trusted-publishing)。两处都填写仓库 `Cnotech/cloud139`、工作流文件名 `release.yml`、环境 `crates-io`，然后删除环境密钥并撤销首次使用的令牌。没有该密钥时，工作流自动使用 GitHub OIDC 换取短期凭据。
+
+本地发布演练使用 Cargo 1.90 或更高版本。第一步只打包并检查发布元数据，第二步用同批归档编译下游项目、试装 CLI 并检查命令名和版本。
+
+```sh
+cargo publish --dry-run --locked --no-verify -p cloud139 -p cloud139-cli --registry crates-io
+bash scripts/check-crate-consumer.sh
+```
