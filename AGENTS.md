@@ -13,7 +13,7 @@
 - 公开 API 或 CLI 行为测试放在对应包的 `tests/`，需要访问 crate 内部接口的独立测试放在 `src/tests/`。私有实现的单测可在对应源码文件中用 `#[cfg(test)]` 内联。
 - 在业务模块中单独定义的测试辅助函数使用 `#[cfg(test)]` 和 `_for_test` 后缀。测试模块中的用例和夹具按职责命名。
 - 常用检查为 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked` 和 `cargo test --workspace --locked`。构建和定向测试见[开发命令](docs/commands.md)。
-- CLI 命令变更后，立即核对 [cloud139-e2e-test 的 SKILL.md](.agents/skills/cloud139-e2e-test/SKILL.md)。检查命令示例、测试矩阵和预期结果是否覆盖变更后的参数、默认值及行为，有遗漏或过时内容就随本次变更一并更新。
+- CLI 命令或影响 CLI 的库行为变更后，立即核对 [cloud139-e2e-test 的 SKILL.md](.agents/skills/cloud139-e2e-test/SKILL.md) 及相关参考文档和脚本。技能只覆盖当前仓库中的 cloud139，无需向下兼容。按功能直接更新对应的命令示例、测试矩阵和预期结果，覆盖当前参数、默认值及行为。删除过时内容，不按版本追加变更说明或兼容性用例。
 - 用户要求在真实云盘测试时，使用 [cloud139-e2e-test 技能](.agents/skills/cloud139-e2e-test/SKILL.md)。
 
 修改命令参数、默认值或行为时，对照 `--help` 和相关测试更新 [README.md](README.md)。格式见[命令文档约定](docs/command-docs-style.md)。
