@@ -39,7 +39,7 @@ HTTP mock 测试需要监听本地回环端口。依赖已缓存时，可以给 
 3. 提交并推送代码，确认主分支检查通过，再创建并推送对应版本标签。
 4. 首次发布成功后，建议为 `cloud139` 和 `cloud139-cli` 分别启用 [Trusted Publishing](https://crates.io/docs/trusted-publishing)。两处都填写仓库 `Cnotech/cloud139`、工作流文件名 `release.yml`、环境 `crates-io`，然后删除环境密钥并撤销首次使用的令牌。没有该密钥时，工作流自动使用 GitHub OIDC 换取短期凭据。
 
-本地发布演练使用 Cargo 1.90 或更高版本。第一步只打包并检查发布元数据，第二步用同批归档编译下游项目、试装 CLI 并检查命令名和版本。
+本地发布演练使用 Cargo 1.90 或更高版本。第一步检查发布元数据。第二步独立打包库和 CLI，用新生成的归档编译下游项目、试装 CLI 并检查命令名和版本。
 
 ```sh
 cargo publish --dry-run --locked --no-verify -p cloud139 -p cloud139-cli --registry crates-io

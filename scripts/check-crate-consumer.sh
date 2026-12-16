@@ -2,6 +2,8 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# 发布演练只生成临时文件。显式打包，保证每次验证的都是当前源码。
+cargo package --locked --no-verify -p cloud139 -p cloud139-cli --registry crates-io
 pkgid=$(cargo pkgid --locked -p cloud139)
 version="${pkgid##*@}"
 target="${CARGO_TARGET_DIR:-target}"

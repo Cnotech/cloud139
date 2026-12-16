@@ -73,9 +73,7 @@ jobs:
           cargo doc --locked -p cloud139 --no-default-features --no-deps
           cargo doc --locked -p cloud139 --all-features --no-deps
       - name: Test the packaged library and install the packaged CLI
-        run: |
-          cargo package --locked --no-verify -p cloud139 -p cloud139-cli --registry crates-io
-          bash scripts/check-crate-consumer.sh
+        run: bash scripts/check-crate-consumer.sh
       - name: Find the latest stable 5.x baseline
         id: baseline
         run: |
