@@ -32,7 +32,7 @@ async fn content_hash_requires_the_listed_size() {
         let error = personal_content_sha256(config, &client, &host, "file", Some(expected_size))
             .await
             .unwrap_err();
-        assert!(matches!(error, ClientError::Api(detail) if detail.contains(message)));
+        assert!(matches!(error, ClientError::Api(detail) if detail.message.contains(message)));
     }
     link.assert_calls(3);
     blob.assert_calls(3);

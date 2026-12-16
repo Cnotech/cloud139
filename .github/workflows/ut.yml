@@ -25,7 +25,11 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
+
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --all -- --check
 
       - name: Check Rust source file lengths
         if: runner.os == 'Linux'
@@ -36,3 +40,50 @@ jobs:
 
       - name: Run tests
         run: cargo test --workspace --locked --no-fail-fast
+
+  msrv:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: swatinem/rust-cache@v2
+      - run: cargo check --locked -p cloud139 --lib --no-default-features
+
+  crate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: Check the default library independently of the CLI
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: |
+          cargo clippy --locked -p cloud139 --no-default-features --all-targets -- -D warnings
+          cargo doc --locked -p cloud139 --no-default-features --no-deps
+          cargo doc --locked -p cloud139 --all-features --no-deps
+      - name: Compile a downstream consumer of the packaged crate
+        run: |
+          cargo package --locked -p cloud139 --no-verify
+          bash scripts/check-crate-consumer.sh
+      - name: Find the latest stable 5.x baseline
+        id: baseline
+        run: |
+          tag=$(git tag --list 'v5.*' --sort=-version:refname | awk '/^v5\.[0-9]+\.[0-9]+$/ {print; exit}')
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Check public API compatibility
+        if: steps.baseline.outputs.tag != ''
+        uses: obi1kenobi/cargo-semver-checks-action@v2
+        with:
+          package: cloud139
+          feature-group: default-features
+          baseline-rev: ${{ steps.baseline.outputs.tag }}

@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::json;
 use std::fs;
 
-pub(crate) fn format_size(size: i64) -> String {
+pub(crate) fn format_size(size: u64) -> String {
     if size < 1024 {
         format!("{} B", size)
     } else if size < 1024 * 1024 {
@@ -18,6 +18,12 @@ pub(crate) fn format_size(size: i64) -> String {
     }
 }
 
+fn modified_time(item: &FileItem) -> String {
+    item.modified
+        .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+        .unwrap_or_default()
+}
+
 fn render_list(result: &ListResult) {
     print!("\n文件列表 ({}):", result.path);
     print!("{:<40} {:>15} {:<20}", "名称", "大小", "修改时间");
@@ -27,14 +33,15 @@ fn render_list(result: &ListResult) {
         let marker = match item.kind {
             EntryKind::Folder => "d",
             EntryKind::File => "-",
+            _ => "?",
         };
 
         print!(
             "{} {:<38} {:>15} {:<20}",
             marker,
             item.name,
-            format_size(item.size),
-            item.modified
+            format_size(item.size.unwrap_or_default()),
+            modified_time(item)
         );
     }
 }
@@ -55,7 +62,7 @@ struct JsonFileItem {
     name: String,
     #[serde(rename = "type")]
     file_type: String,
-    size: i64,
+    size: u64,
     modified: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     content_hash: Option<String>,
@@ -85,9 +92,10 @@ fn item_json(item: &FileItem) -> JsonFileItem {
         file_type: match item.kind {
             EntryKind::Folder => "folder".to_string(),
             EntryKind::File => "file".to_string(),
+            _ => "unknown".to_string(),
         },
-        size: item.size,
-        modified: item.modified.clone(),
+        size: item.size.unwrap_or_default(),
+        modified: modified_time(item),
         content_hash: item.content_hash.clone(),
         content_hash_algorithm: item.content_hash_algorithm.clone(),
     }

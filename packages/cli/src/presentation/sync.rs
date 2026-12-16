@@ -1,8 +1,45 @@
 use super::console::Console;
 use crate::cli::OutputFormat;
 use crate::{success, warn};
-use cloud139::sync::{SyncAction, SyncOutcome, SyncReport, SyncSummary, format_action_line};
+use cloud139::sync::{ChangeKind, SyncAction, SyncOutcome, SyncReport, SyncSummary};
 use serde::Serialize;
+
+/// 将同步操作格式化为一行文本。预览时附加标记。
+fn format_action_line(action: &SyncAction, dry_run: bool) -> String {
+    let prefix = if dry_run { "(DRY RUN) " } else { "" };
+    match action {
+        SyncAction::Upload {
+            rel_path, change, ..
+        }
+        | SyncAction::Download {
+            rel_path, change, ..
+        } => {
+            format!("{}{} {}", prefix, change_marker(*change), rel_path)
+        }
+        SyncAction::CreateDir { rel_path, .. } => format!("{}cd+++++++++ {}", prefix, rel_path),
+        SyncAction::Delete { rel_path, .. } => format!("{}*deleting   {}", prefix, rel_path),
+        SyncAction::Skip { rel_path, .. } => format!("{}skipping    {}", prefix, rel_path),
+        SyncAction::Conflict {
+            rel_path, reason, ..
+        } => {
+            format!("{prefix}*conflict    {rel_path}：{reason}")
+        }
+        _ => format!("{prefix}{}", action.relative_path()),
+    }
+}
+
+fn change_marker(change: ChangeKind) -> &'static str {
+    match change {
+        ChangeKind::New => ">f+++++++++",
+        ChangeKind::SizeOrTime => ">f.st......",
+        ChangeKind::Verify => "?f.sha256..",
+        _ => "?f.........",
+    }
+}
+
+pub(crate) fn print_action(action: &SyncAction) {
+    crate::step!("{}", format_action_line(action, false));
+}
 
 pub(crate) fn print_plan(actions: &[SyncAction]) {
     for action in actions
@@ -41,6 +78,7 @@ pub(crate) fn print_outcome(
                 report.failures.len(),
             );
         }
+        _ => anyhow::bail!("无法处理当前同步结果"),
     }
     Ok(())
 }

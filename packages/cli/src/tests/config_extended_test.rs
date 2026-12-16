@@ -15,21 +15,21 @@ mod config_test_extended {
         assert!(config.account.is_empty());
         assert_eq!(config.storage_type, "personal_new");
         assert_eq!(config.custom_upload_part_size, 0);
-        assert!(!config.use_large_thumbnail);
         assert!(config.personal_cloud_host.is_none());
     }
 
     #[test]
     fn test_config_serialize() {
-        let config = Config {
-            authorization: "dGVzdA==".to_string(),
-            account: "test@139.com".to_string(),
-            storage_type: "personal_new".to_string(),
-            custom_upload_part_size: 0,
-            use_large_thumbnail: false,
-            personal_cloud_host: Some("https://test.com".to_string()),
-            refresh_token: None,
-            token_expire_time: None,
+        let config = {
+            let mut cfg = Config::default();
+            cfg.authorization = "dGVzdA==".to_string();
+            cfg.account = "test@139.com".to_string();
+            cfg.storage_type = "personal_new".to_string();
+            cfg.custom_upload_part_size = 0;
+            cfg.personal_cloud_host = Some("https://test.com".to_string());
+            cfg.refresh_token = None;
+            cfg.token_expire_time = None;
+            cfg
         };
 
         let toml_str = toml::to_string(&config).unwrap();
@@ -67,7 +67,11 @@ token_expire_time = 1234567890
         let config: Config = toml::from_str(toml_str).unwrap();
         assert_eq!(config.refresh_token, Some("token123".to_string()));
         assert_eq!(config.token_expire_time, Some(1234567890));
-        assert!(config.use_large_thumbnail);
+        assert!(
+            !toml::to_string(&config)
+                .unwrap()
+                .contains("use_large_thumbnail")
+        );
     }
 
     #[test]
@@ -95,9 +99,10 @@ token_expire_time = 1234567890
     #[test]
     fn test_token_refresh_due_past() {
         let past = chrono::Utc::now().timestamp_millis() - 24 * 60 * 60 * 1000;
-        let config = Config {
-            token_expire_time: Some(past),
-            ..Default::default()
+        let config = {
+            let mut cfg = Config::default();
+            cfg.token_expire_time = Some(past);
+            cfg
         };
         assert!(config.is_token_refresh_due());
     }
@@ -105,9 +110,10 @@ token_expire_time = 1234567890
     #[test]
     fn test_token_refresh_due_future() {
         let future = chrono::Utc::now().timestamp_millis() + 24 * 60 * 60 * 1000 * 30;
-        let config = Config {
-            token_expire_time: Some(future),
-            ..Default::default()
+        let config = {
+            let mut cfg = Config::default();
+            cfg.token_expire_time = Some(future);
+            cfg
         };
         assert!(!config.is_token_refresh_due());
     }
@@ -115,9 +121,10 @@ token_expire_time = 1234567890
     #[test]
     fn test_token_refresh_due_near_expiry() {
         let near = chrono::Utc::now().timestamp_millis() + 3 * 24 * 60 * 60 * 1000;
-        let config = Config {
-            token_expire_time: Some(near),
-            ..Default::default()
+        let config = {
+            let mut cfg = Config::default();
+            cfg.token_expire_time = Some(near);
+            cfg
         };
         assert!(config.is_token_refresh_due());
     }
@@ -131,10 +138,11 @@ token_expire_time = 1234567890
 
     #[test]
     fn test_config_clone() {
-        let config = Config {
-            account: "test@139.com".to_string(),
-            authorization: "dGVzdA==".to_string(),
-            ..Default::default()
+        let config = {
+            let mut cfg = Config::default();
+            cfg.account = "test@139.com".to_string();
+            cfg.authorization = "dGVzdA==".to_string();
+            cfg
         };
 
         let cloned = config.clone();
@@ -156,7 +164,7 @@ token_expire_time = 1234567890
 
     #[test]
     fn test_config_error_display_toml() {
-        let err = ConfigError::TomlDe(toml::from_str::<toml::Value>("invalid").unwrap_err());
+        let err = Config::from_toml("invalid").unwrap_err();
         assert!(err.to_string().contains("TOML"));
     }
 
@@ -176,8 +184,7 @@ token_expire_time = 1234567890
 
     #[test]
     fn test_config_error_from_toml() {
-        let toml_err = toml::from_str::<toml::Value>("invalid").unwrap_err();
-        let config_err: ConfigError = toml_err.into();
+        let config_err = Config::from_toml("invalid").unwrap_err();
         assert!(matches!(config_err, ConfigError::TomlDe(_)));
     }
 }

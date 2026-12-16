@@ -35,7 +35,7 @@ fn upload_creation_error(response: &BaseResp, file_size: i64) -> ClientError {
     } else {
         message
     };
-    ClientError::Api(message)
+    ClientError::Api(crate::ApiError::new(message, code))
 }
 
 pub(crate) fn get_part_size(size: i64, custom_size: i64) -> i64 {

@@ -41,9 +41,10 @@ fn test_cp_args_with_force() {
 
 #[tokio::test]
 async fn test_cp_family_rejects_multiple_sources() {
-    let config = Config {
-        storage_type: "family".to_string(),
-        ..Config::default()
+    let config = {
+        let mut cfg = Config::default();
+        cfg.storage_type = "family".to_string();
+        cfg
     };
     let result = Cloud139::new(config);
 
@@ -52,9 +53,10 @@ async fn test_cp_family_rejects_multiple_sources() {
 
 #[tokio::test]
 async fn test_cp_group_rejects_multiple_sources() {
-    let config = Config {
-        storage_type: "group".to_string(),
-        ..Config::default()
+    let config = {
+        let mut cfg = Config::default();
+        cfg.storage_type = "group".to_string();
+        cfg
     };
     let result = Cloud139::new(config);
 

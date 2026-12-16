@@ -126,7 +126,7 @@ impl<'a> SyncCloud<'a> {
 
         let mut ancestors = std::collections::HashSet::from([id.clone()]);
         let mut rel_path = String::new();
-        for name in relative.split('/').filter(|name| !name.is_empty()) {
+        for name in remote_path::components(relative) {
             let parent_path = path;
             path = cloud_child_path(&parent_path, name);
             if !rel_path.is_empty() {
@@ -325,7 +325,7 @@ fn scanned_directory_chain<'a>(
     }
     let mut chain = Vec::new();
     let mut prefix = String::new();
-    for name in relative.split('/').filter(|name| !name.is_empty()) {
+    for name in remote_path::components(relative) {
         if !prefix.is_empty() {
             prefix.push('/');
         }

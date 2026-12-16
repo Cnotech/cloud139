@@ -52,14 +52,22 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 非个人云（1.3） | [storage_support_test](../../../../packages/cli/tests/storage_support_test.rs) 验证 CLI 和库操作拒绝非 `personal_new`，在续期、传输和进度初始化之前失败。 |
 | 13.6 | [storage_support_test](../../../../packages/cli/tests/storage_support_test.rs) 核对配置错误和续期前校验。CLI 缺少必需参数为 2。配置隔离、失败登录和并发写回见下节。 |
 
+## 5.0 列表与配置回归
+
+- `ls_renders_entries_and_writes_json_for_both_listing_modes` 验证普通及递归列表按 UTC 输出修改时间，缺失的时间和大小分别输出空字符串和 0，结果不含签名地址。
+- [列表接口测试](../../../../packages/lib/tests/list_thumbnails_test.rs) 核对默认列表、路径解析和递归列表都省略 `imageThumbnailStyleList`。缩略图和 [分段读取](../../../../packages/lib/tests/open_file_test.rs) 仅通过库的公开接口测试，CLI 无对应参数。
+- `test_config_deserialize_with_optional_fields` 核对旧配置中的 `use_large_thumbnail` 可读且重新序列化时丢弃。
+
 ## 配置和认证
+
+用 `config_errors_never_print_toml_or_credentials` 验证损坏的配置仅输出定位信息和通用说明，标准输出和错误输出均不含原始凭据。库的 `parse_errors_omit_credentials_from_every_cause` 还会逐层检查错误链。
 
 用 `cargo test --locked --offline -p cloud139-cli --bin cloud139 config` 跑配置相关测试。现有 [config_startup_test](../../../../packages/cli/src/tests/config_startup_test.rs) 验证独立配置路径、续期写回原路径、超时和并发续期。[config_atomic_test](../../../../packages/cli/src/tests/config_atomic_test.rs) 验证并发保存和写入失败后的文件完整性。
 
 - **1.4 路径选择**：显式 `--config` 只使用指定路径；缺失或无效时应报错。省略时先用工作目录，缺失才查临时 HOME 的 `.config/cloud139/cloud139rc.toml`。需要核对整套顺序时，在能隔离默认配置目录的平台放置可区分的虚构配置，用本地 mock 验证。若已有测试只覆盖部分分支，据实记录。
 - **1.4 失败登录**：用临时用户目录，执行 `login --token '!invalid!'`。分别指定不存在的配置、已存在的虚构配置，退出码均为 1，前者仍不存在，后者字节不变。Token 解析失败的落盘行为用 CLI 子进程核对。有效格式 Token 被服务端拒绝时，由库的 `login_rejects_failed_root_listing` 和 CLI 的 `rejected_login_does_not_create_or_overwrite_config` 分别验证认证错误和持久化边界。完整登录链路见[真实用例](real-run.md)。
 - **1.4 登录凭据格式**：`auth_test` 核对纯 Base64 和带 `Basic ` 前缀的输入生成相同配置，配置中的 `authorization` 为纯 Base64。`login_returns_resolved_config_after_root_listing` 用本地 mock 核对带前缀的输入在请求中只出现一个 `Basic ` 前缀。
-- **1.4 续期响应**：成功响应需提供 `token` 和 `expiretime`。库的 `auth_refresh_test` 核对有效期来自响应。CLI 的 `startup_refresh_failures_keep_config_and_release_lock` 核对缺少所需字段时配置原字节不变，且释放配置锁。
+- **1.4 续期响应**：成功响应需提供 `token` 和 `expiretime`。库的 `auth_refresh_test` 核对有效期来自响应，拒绝失败 HTTP 状态、非正或溢出的有效期。CLI 的 `startup_refresh_failures_keep_config_and_release_lock` 核对缺少所需字段时配置原字节不变，且释放配置锁。
 - CLI 子进程使用独立 HOME、XDG_CONFIG_HOME 和 USERPROFILE。显式指定配置的用例沿用临时路径。平台目录无法可靠隔离时，可在库或配置层注入候选路径验证。
 
 ## 路径分页与故障

@@ -26,6 +26,14 @@ pub(crate) fn validate_name(name: &str) -> Result<(), ClientError> {
     Ok(())
 }
 
+/// 供跨越异步调用的路径迭代器复用，避免闭包绑定到特定的借用周期。
+pub(crate) fn components(path: &str) -> impl Iterator<Item = &str> {
+    fn present(part: &&str) -> bool {
+        !part.is_empty()
+    }
+    path.split('/').filter(present)
+}
+
 pub(crate) fn normalize(path: &str) -> Result<String, ClientError> {
     let mut parts = Vec::new();
     for part in path.split('/') {

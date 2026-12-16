@@ -11,14 +11,15 @@ const SIGNATURE: &str = "fixture-private-signature";
 
 fn command(root: &Path, host: String) -> Command {
     let profile = root.join("profile.toml");
-    Config {
-        account: "13800138000".into(),
-        storage_type: "personal_new".into(),
-        authorization: AUTHORIZATION.into(),
-        refresh_token: Some(REFRESH_TOKEN.into()),
-        personal_cloud_host: Some(host),
-        token_expire_time: Some(i64::MAX),
-        ..Config::default()
+    {
+        let mut cfg = Config::default();
+        cfg.account = "13800138000".into();
+        cfg.storage_type = "personal_new".into();
+        cfg.authorization = AUTHORIZATION.into();
+        cfg.refresh_token = Some(REFRESH_TOKEN.into());
+        cfg.personal_cloud_host = Some(host);
+        cfg.token_expire_time = Some(i64::MAX);
+        cfg
     }
     .save_to(&profile)
     .unwrap();

@@ -3,7 +3,7 @@ use crate::error::ClientError;
 use crate::protocol;
 use crate::utils::crypto::{generate_rand_str, md5_hash};
 use reqwest::{
-    Client, ClientBuilder, RequestBuilder, StatusCode,
+    Client, RequestBuilder, StatusCode,
     header::{HeaderMap, HeaderValue},
 };
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,15 +19,18 @@ pub(crate) struct HttpClientWrapper {
 
 impl HttpClientWrapper {
     pub(crate) fn new() -> Result<Self, ClientError> {
+        Self::with_timeouts(Duration::from_secs(10), Duration::from_secs(30))
+    }
+
+    pub(crate) fn with_timeouts(connect: Duration, read: Duration) -> Result<Self, ClientError> {
+        let builder = || Client::builder().connect_timeout(connect);
         Ok(Self {
-            client: http_client_builder()
-                .read_timeout(Duration::from_secs(30))
+            client: builder()
+                .read_timeout(read)
                 .build()
-                .map_err(reqwest::Error::without_url)?,
+                .map_err(ClientError::http)?,
             // 分片上传按传输活动计时，连接仍使用通用超时。
-            upload_parts: http_client_builder()
-                .build()
-                .map_err(reqwest::Error::without_url)?,
+            upload_parts: builder().build().map_err(ClientError::http)?,
         })
     }
 
@@ -49,7 +52,7 @@ impl HttpClientWrapper {
     ) -> Result<T, ClientError> {
         let request = build_signed_post(authorization, url, body, &self.client, build_headers)?
             .build()
-            .map_err(reqwest::Error::without_url)?;
+            .map_err(ClientError::http)?;
         let trace = RequestTrace::start("POST", endpoint);
         let mut status = None;
         let result = async {
@@ -59,7 +62,15 @@ impl HttpClientWrapper {
         }
         .await;
         trace.finish(status, &result);
-        Ok(result.map_err(reqwest::Error::without_url)?)
+        result.map_err(|error| {
+            if error.is_decode()
+                && std::error::Error::source(&error).is_some_and(|e| e.is::<serde_json::Error>())
+            {
+                ClientError::Json(Box::new(error.without_url()))
+            } else {
+                ClientError::http(error)
+            }
+        })
     }
 }
 
@@ -112,10 +123,6 @@ impl RequestTrace {
             );
         }
     }
-}
-
-fn http_client_builder() -> ClientBuilder {
-    Client::builder().connect_timeout(Duration::from_secs(10))
 }
 
 fn build_signed_post(

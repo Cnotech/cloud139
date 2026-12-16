@@ -13,7 +13,8 @@
 //! #[tokio::main(flavor = "current_thread")]
 //! async fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     let config = Config::load_from_path(Path::new("cloud139.toml"))?;
-//!     let cloud = Cloud139::new(config)?;
+//!     let client = Cloud139::new(config)?;
+//!     let cloud = client.personal();
 //!     let result = cloud.list("/").await?;
 //!     for item in result.items {
 //!         println!("{}", item.name);
@@ -24,12 +25,16 @@
 //!
 //! ## 常用接口
 //!
-//! - [`Cloud139`] 提供文件及目录操作，复用 HTTP 连接和传输进度工厂。云端路径以 `/` 分隔，根目录为 `/`。
+//! - [`Cloud139::personal`] 返回 [`PersonalDrive`]，个人云操作复用账号的 HTTP 连接和传输进度工厂。云端路径以 `/` 分隔，根目录为 `/`。
+//! - [`PersonalDrive::list_pages`] 按需翻页。用 [`PersonalDrive::metadata`] 或列表获取文件标识后，可调用 [`PersonalDrive::open_file_by_id`]。
+//! - [`PersonalDrive::upload_stream`] 可上传已知长度和摘要的异步字节流。
+//! - [`PersonalDrive::list_with_options`] 可通过 [`ThumbnailMode`] 请求临时缩略图地址。
+//! - [`PersonalDrive::open_file`] 和 [`PersonalDrive::open_file_with_options`] 无需落盘即可读取文件或字节区间。
 //! - [`sync`] 提供本地与云端之间的单向同步，可先查看计划再执行。
 //! - [`auth::refresh_token_if_due`] 在接近过期时取得新配置，由调用方通过 [`Config::save_to`] 写回。
 //! - [`progress`] 定义调用方可实现的传输进度接口。
 
-#![warn(unreachable_pub)]
+#![warn(unreachable_pub, missing_docs, rustdoc::broken_intra_doc_links)]
 
 mod client;
 pub mod config;
@@ -43,11 +48,16 @@ mod utils;
 
 pub use client::auth;
 pub use config::Config;
-pub use error::{ClientError, ConfigError, UploadFailure, UploadIncomplete};
-pub use instance::{Cloud139, ConflictOptions, RemoveOptions, UploadOptions};
-pub use models::file_item::{EntryKind, FileItem};
+pub use error::{
+    ApiError, ClientError, ConfigError, ConfigParseError, UploadFailure, UploadIncomplete,
+};
+pub use instance::{
+    Cloud139, Cloud139Builder, ConflictOptions, PersonalDrive, RemoveOptions, UploadOptions,
+};
+pub use models::file_item::{EntryKind, FileId, FileItem, Thumbnails};
+pub use models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
 pub use services::download::DownloadOptions;
-pub use services::list::{ListOptions, ListResult};
+pub use services::list::{ListOptions, ListPages, ListResult, ThumbnailMode};
 pub use services::sync;
 
 pub(crate) use utils::logger::{debug, error, info, step, success, warn};

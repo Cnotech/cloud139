@@ -38,13 +38,14 @@ impl PersonalClient<'_> {
             )
             .await?;
         if !is_mutation_successful(&response) {
-            return Err(ClientError::Api(
+            return Err(ClientError::Api(crate::ApiError::new(
                 response["message"]
                     .as_str()
                     .filter(|message| !message.is_empty())
                     .unwrap_or("删除失败：服务端未确认全部条目已移到回收站")
                     .to_owned(),
-            ));
+                response["code"].as_str(),
+            )));
         }
         Ok(())
     }
@@ -80,9 +81,10 @@ impl PersonalClient<'_> {
             )
             .await?;
         if !is_mutation_successful(&response) {
-            return Err(ClientError::Api(
+            return Err(ClientError::Api(crate::ApiError::new(
                 "批量操作失败（可能部分完成），请检查云端状态".into(),
-            ));
+                response["code"].as_str(),
+            )));
         }
         Ok(())
     }

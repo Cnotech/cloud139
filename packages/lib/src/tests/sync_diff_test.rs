@@ -2,7 +2,6 @@ use crate::models::sync_item::{
     ChangeKind, FileEntry, SyncAction, SyncDirection, SyncEntryKind, SyncTarget,
 };
 use crate::services::sync::diff::{SyncDiffOptions, compute_diff_for_test};
-use crate::services::sync::report::format_action_line;
 
 fn entry(path: &str, size: u64, mtime: i64) -> FileEntry {
     FileEntry {
@@ -108,13 +107,14 @@ fn test_compute_diff_uploads_missing_target() {
     );
 
     assert_eq!(actions.len(), 1);
-    assert!(
-        matches!(actions[0], SyncAction::Upload { ref rel_path, .. } if rel_path == "docs/readme.md")
-    );
-    assert_eq!(
-        format_action_line(&actions[0], false),
-        ">f+++++++++ docs/readme.md"
-    );
+    assert!(matches!(
+        actions[0],
+        SyncAction::Upload {
+            change: ChangeKind::New,
+            ..
+        }
+    ));
+    assert_eq!(actions[0].relative_path(), "docs/readme.md");
 }
 
 #[test]
@@ -303,13 +303,14 @@ fn test_compute_diff_transfers_when_mtime_diff_is_larger_than_two_seconds() {
         },
     );
 
-    assert!(
-        matches!(actions[0], SyncAction::Download { ref rel_path, .. } if rel_path == "changed.txt")
-    );
-    assert_eq!(
-        format_action_line(&actions[0], false),
-        ">f.st...... changed.txt"
-    );
+    assert!(matches!(
+        actions[0],
+        SyncAction::Download {
+            change: ChangeKind::SizeOrTime,
+            ..
+        }
+    ));
+    assert_eq!(actions[0].relative_path(), "changed.txt");
 }
 
 #[test]

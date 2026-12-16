@@ -8,12 +8,38 @@ use serde::Deserialize;
 use std::time::Duration;
 
 /// 续期端点及整个 HTTP 请求的超时。
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct RefreshOptions<'a> {
     /// 自定义续期端点。默认使用官方端点。
     pub endpoint: Option<&'a str>,
     /// 单次请求的总超时，默认 10 秒。
     pub timeout: Duration,
+}
+
+impl std::fmt::Debug for RefreshOptions<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RefreshOptions")
+            .field("custom_endpoint", &self.endpoint.is_some())
+            .field("timeout", &self.timeout)
+            .finish()
+    }
+}
+
+impl<'a> RefreshOptions<'a> {
+    /// 指定可信的续期服务。该服务会收到账号和续期凭据。
+    #[must_use]
+    pub fn with_endpoint(mut self, endpoint: &'a str) -> Self {
+        self.endpoint = Some(endpoint);
+        self
+    }
+
+    /// 设置整个续期请求的超时。
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
 }
 
 impl Default for RefreshOptions<'_> {
@@ -63,13 +89,17 @@ async fn refresh_personal_token(
         ),
     );
 
+    let expires = expire_seconds
+        .checked_mul(1000)
+        .filter(|ms| *ms > 0)
+        .and_then(|ms| chrono::Utc::now().timestamp_millis().checked_add(ms))
+        .ok_or_else(|| ClientError::Other("续期 Token 失败，有效期无效".into()))?;
     debug!("已续期 Token valid_days={}", expire_seconds / 86400);
 
     let mut new_config = (*config).clone();
     new_config.authorization = authorization;
     new_config.refresh_token = Some(new_token);
-    new_config.token_expire_time =
-        Some(chrono::Utc::now().timestamp_millis() + expire_seconds * 1000);
+    new_config.token_expire_time = Some(expires);
 
     Ok(new_config)
 }
@@ -99,11 +129,12 @@ fn build_refresh_headers() -> HeaderMap {
 
 fn refresh_http_client(timeout: Duration) -> Result<Client, ClientError> {
     // 总超时覆盖连接、响应头和完整响应体读取。
-    Ok(Client::builder()
+    Client::builder()
         .connect_timeout(Duration::from_secs(3).min(timeout))
         .timeout(timeout)
         .user_agent(protocol::TOKEN_REFRESH_USER_AGENT)
-        .build()?)
+        .build()
+        .map_err(ClientError::http)
 }
 
 fn build_refresh_body(account: &str, token: &str) -> String {
@@ -134,13 +165,13 @@ async fn request_refresh(
         .headers(build_refresh_headers())
         .body(build_refresh_body(account, token))
         .build()
-        .map_err(reqwest::Error::without_url)?;
+        .map_err(ClientError::http)?;
     let trace = RequestTrace::start("POST", "token_refresh");
     let mut status = None;
     let result = async {
         let response = client.execute(request).await?;
         status = Some(response.status());
-        response.text().await
+        response.error_for_status()?.text().await
     }
     .await;
     if status.is_some_and(|code| code.is_client_error() || code.is_server_error()) {
@@ -148,7 +179,13 @@ async fn request_refresh(
     } else {
         trace.finish(status, &result);
     }
-    let text = result.map_err(reqwest::Error::without_url)?;
+    let text = result.map_err(ClientError::http)?;
+    if let Some(status) = status.filter(|s| !s.is_success()) {
+        return Err(ClientError::Api(crate::ApiError::status(
+            "续期服务响应状态异常".into(),
+            status.as_u16(),
+        )));
+    }
     parse_refresh_response(&text)
 }
 
@@ -167,16 +204,19 @@ fn parse_refresh_response(text: &str) -> Result<RefreshedToken, ClientError> {
     }
 
     let refresh_resp: RefreshResp = serde_xml_rs::from_str(text)
-        .map_err(|error| ClientError::Other(format!("无法解析 Token 续期响应，{error}")))?;
+        .map_err(|_| ClientError::Other("无法解析 Token 续期响应".into()))?;
 
     if refresh_resp.return_code != protocol::TOKEN_REFRESH_SUCCESS_CODE {
-        return Err(ClientError::Other(format!(
-            "续期 Token 失败 code={} desc={}",
-            refresh_resp.return_code, refresh_resp.desc
+        return Err(ClientError::Api(crate::ApiError::new(
+            format!(
+                "续期 Token 失败 code={} desc={}",
+                refresh_resp.return_code, refresh_resp.desc
+            ),
+            Some(&refresh_resp.return_code),
         )));
     }
 
-    if refresh_resp.token.is_empty() {
+    if refresh_resp.token.trim().is_empty() {
         return Err(ClientError::Other(
             "续期 Token 失败，响应未返回有效 Token".into(),
         ));

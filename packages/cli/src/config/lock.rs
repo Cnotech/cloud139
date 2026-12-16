@@ -205,7 +205,7 @@ mod unix {
 #[cfg(windows)]
 mod windows {
     use crate::config::error::ConfigWriteError;
-    use cloud139::config::{prepare_save_path, read_config};
+    use cloud139::config::cli_support::{prepare_save_path, read_config};
     use sha2::{Digest, Sha256};
     #[cfg(test)]
     use std::fs;

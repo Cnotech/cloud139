@@ -1,8 +1,11 @@
 use crate::cli::CpArgs;
 use crate::presentation::operation::OperationResult;
-use cloud139::{Cloud139, ConflictOptions};
+use cloud139::{ConflictOptions, PersonalDrive};
 
-pub(super) async fn execute(args: CpArgs, cloud: &Cloud139) -> anyhow::Result<OperationResult> {
+pub(super) async fn execute(
+    args: CpArgs,
+    cloud: PersonalDrive<'_>,
+) -> anyhow::Result<OperationResult> {
     let mut options = ConflictOptions::default();
     options.allow_file_conflict = args.force;
     cloud

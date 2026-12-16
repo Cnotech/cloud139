@@ -1,0 +1,115 @@
+use cloud139::{Cloud139, Config};
+use httpmock::prelude::*;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+
+fn client(server: &MockServer) -> Cloud139 {
+    server.mock(|when, then| {
+        when.path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[]}}));
+    });
+    let mut cfg = Config::default();
+    cfg.personal_cloud_host = Some(server.base_url());
+    cfg.custom_upload_part_size = 2;
+    Cloud139::new(cfg).unwrap()
+}
+
+#[tokio::test]
+async fn sequential_parts_must_match_the_declared_size_and_hash() {
+    let hash = hex::encode(Sha256::digest(b"abc"));
+    for data in ["abc", "ab", "abcd", "abz"] {
+        let server = MockServer::start();
+        let account = client(&server);
+        let cloud = account.personal();
+        let created = server.mock(|when, then| {
+            when.method(POST).path("/file/create").json_body_includes(
+                json!({"name":"x.bin","size":3,"parentFileId":"/","contentHash":hash}).to_string(),
+            );
+            then.json_body(
+                json!({"success":true,"data":{"fileId":"new","uploadId":"upload","partInfos":[
+                    {"partNumber":1,"uploadUrl":server.url("/first")},
+                    {"partNumber":2,"uploadUrl":server.url("/last")}
+                ]}}),
+            );
+        });
+        let first = server.mock(|when, then| {
+            when.method(PUT).path("/first").body("ab");
+            then.status(200);
+        });
+        let last = server.mock(|when, then| {
+            when.method(PUT).path("/last").body("c");
+            then.status(200);
+        });
+        let complete = server.mock(|when, then| {
+            when.path("/file/complete");
+            then.json_body(json!({"success":true}));
+        });
+        let result = cloud
+            .upload_stream(
+                "/x.bin",
+                data.as_bytes(),
+                3,
+                &hash.to_uppercase(),
+                Default::default(),
+            )
+            .await;
+        assert_eq!(result.is_ok(), data == "abc", "{result:?}");
+        created.assert_calls(1);
+        first.assert_calls(1);
+        last.assert_calls(usize::from(data == "abc"));
+        complete.assert_calls(usize::from(data == "abc"));
+    }
+}
+
+#[tokio::test]
+async fn rapid_upload_needs_no_input_and_creation_is_never_retried() {
+    for success in [false, true] {
+        let server = MockServer::start();
+        let account = client(&server);
+        let cloud = account.personal();
+        let created=server.mock(|when,then|{
+            when.path("/file/create");
+            then.json_body(json!({"success":success,"code":"04000015","data":{"fileId":"new","rapidUpload":true}}));
+        });
+        let hash = hex::encode(Sha256::digest(b"abc"));
+        let result = cloud
+            .upload_stream("/x", tokio::io::empty(), 3, &hash, Default::default())
+            .await;
+        if success {
+            result.unwrap();
+        } else {
+            let err = result.unwrap_err();
+            assert_eq!(err.api_code(), Some("04000015"));
+            assert!(!err.is_transient());
+        }
+        created.assert_calls(1);
+    }
+}
+
+#[tokio::test]
+async fn malformed_stream_requests_fail_before_contacting_cloud() {
+    let server = MockServer::start();
+    let mut cfg = Config::default();
+    cfg.personal_cloud_host = Some(server.base_url());
+    let account = Cloud139::new(cfg).unwrap();
+    let cloud = account.personal();
+    let requests = server.mock(|when, then| {
+        when.any_request();
+        then.status(500);
+    });
+    let hash = hex::encode(Sha256::digest([]));
+    for (path, size, sha) in [
+        ("/x", 0, hash.as_str()),
+        ("/x", 1, "bad"),
+        ("/dir/", 1, &hash),
+        ("/x", u64::MAX, &hash),
+    ] {
+        assert!(
+            cloud
+                .upload_stream(path, "x".as_bytes(), size, sha, Default::default())
+                .await
+                .is_err()
+        );
+    }
+    requests.assert_calls(0);
+}

@@ -1,6 +1,8 @@
 //! 上传本地文件和目录到个人云。
 
 mod directory;
+mod stream;
+pub(crate) use stream::{StreamUpload, upload_stream};
 pub(super) mod transfer;
 
 use self::directory::upload_personal_tree;
@@ -30,7 +32,7 @@ pub(crate) async fn upload_path(
         }
         result => result?,
     };
-    safe_local(local)?;
+    crate::utils::path::check_local_path(local).await?;
     if metadata.is_dir() {
         return upload_personal_tree(config, client, local, remote, options, progress).await;
     }
@@ -41,8 +43,7 @@ pub(crate) async fn upload_path(
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or(ClientError::InvalidFilePath)?;
-    let file_size = checked_upload_size(local)
-        .map_err(|error| error.context(format!("无法上传 {}", local.display())))?;
+    let file_size = i64::try_from(metadata.len()).map_err(|_| invalid("文件过大"))?;
     let remote_dir = remote.trim_end_matches('/');
     crate::debug!(
         "准备上传文件 local={} remote={}/{}",
@@ -63,6 +64,13 @@ pub(crate) async fn upload_path(
         pb,
     )
     .await
+}
+
+pub(crate) async fn upload_size(path: &Path) -> Result<i64, ClientError> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || checked_upload_size(&path))
+        .await
+        .map_err(ClientError::background)?
 }
 
 /// 检查路径是否指向安全可用的普通文件，并返回其当前大小（字节）。
@@ -116,7 +124,7 @@ async fn upload_personal_file(
 ) -> Result<(), ClientError> {
     let result = async {
         remote_path::validate_name(file_name)?;
-        checked_upload_size(local_path)?;
+        upload_size(local_path).await?;
         let remote_path = remote_path::normalize(remote_path)?;
         let listing = PersonalClient::connect(config, client, ListingRetry::DIRECTORY).await?;
         let parent = dirs::directory_with_listing(&listing, &remote_path).await?;
@@ -135,7 +143,7 @@ async fn upload_file(
     force: bool,
     pb: Option<Progress>,
 ) -> Result<(), ClientError> {
-    let size = checked_upload_size(path)?;
+    let size = upload_size(path).await?;
     let items = listing.list_files(parent_id).await?;
     check_upload_conflicts(
         items

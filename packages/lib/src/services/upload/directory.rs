@@ -1,4 +1,4 @@
-use super::{check_upload_conflicts, checked_upload_size, log_uploaded, upload_to_parent};
+use super::{check_upload_conflicts, log_uploaded, upload_size, upload_to_parent};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
@@ -24,7 +24,8 @@ pub(super) async fn upload_personal_tree(
     let remote = remote_path::normalize(remote)?;
     let source = local.to_owned();
     let entries = tokio::task::spawn_blocking(move || scan_upload_directory(&source))
-        .await?
+        .await
+        .map_err(ClientError::background)?
         .map_err(ClientError::from_anyhow)?;
     let root = if options.contents_only {
         remote
@@ -117,7 +118,7 @@ async fn upload_directory_entries(
             continue;
         }
         let path = local.join(&entry.rel_path);
-        let size = checked_upload_size(&path);
+        let size = upload_size(&path).await;
         let pb = size
             .as_ref()
             .ok()

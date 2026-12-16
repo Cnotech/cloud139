@@ -1,6 +1,6 @@
 # cloud139
 
-139云盘（移动云盘）命令行客户端，支持文件上传、下载、管理等操作。
+139 云盘（移动云盘）的命令行客户端和 [Rust 库](#以-crate-形式使用)，支持文件管理、上传下载和目录同步。
 
 > 当前仅支持个人云。家庭云、和家亲、群组盘及其他存储类型会统一返回“未实现：当前仅支持个人云”。
 
@@ -188,7 +188,7 @@ cloud139 login -t your_authorization_token
 
 ### ls
 
-列出云盘文件。
+列出云盘文件。修改时间按 UTC 显示到秒，缺失时为空，大小未知时显示为 0。CLI 不请求或输出缩略图地址。
 
 ```bash
 cloud139 ls [-R] [-p <页码>] [-s <数量>] [-o <输出文件>] [路径]
@@ -467,7 +467,6 @@ authorization = "..."
 account = "13800138000"
 storage_type = "personal_new"
 custom_upload_part_size = 0
-use_large_thumbnail = false
 personal_cloud_host = "https://personal-kd-njs.yun.139.com/hcy"
 refresh_token = "..."
 token_expire_time = 1775454807088
@@ -481,18 +480,18 @@ token_expire_time = 1775454807088
 | `account` | String | 登录账号（手机号） |
 | `storage_type` | String | 必填，个人云使用 `personal_new` |
 | `custom_upload_part_size` | Number | 自定义分片大小（字节），0表示使用默认值 |
-| `use_large_thumbnail` | Boolean | 是否使用大缩略图 |
 | `personal_cloud_host` | String | 个人云 API 服务器地址，登录成功时写入 |
 | `refresh_token` | String | 刷新Token，用于自动续期 |
 | `token_expire_time` | Number | Token过期时间（毫秒时间戳） |
 
 ## 以 crate 形式使用
 
-在 Rust 项目的 `Cargo.toml` 中加入 `cloud139` 库依赖，`path` 指向本地检出的 `packages/lib` 目录。异步接口在 Tokio 运行时中调用。
+在 Rust 项目的 `Cargo.toml` 中加入 [cloud139](https://crates.io/crates/cloud139)。库要求 Rust 1.88 或更高版本，异步接口在 Tokio 运行时中调用。详见 [API 文档](https://docs.rs/cloud139/)。
 
 ```toml
 [dependencies]
-cloud139 = { path = "../cloud139/packages/lib" }
+cloud139 = "5"
+futures-util = "0.3"  # 用于下方的流式读取示例
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
@@ -505,18 +504,107 @@ use std::path::Path;
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::load_from_path(Path::new("cloud139rc.toml"))?;
-    let cloud = Cloud139::new(config)?;
-    for item in cloud.list("/").await?.items {
+    let client = Cloud139::new(config)?;
+    let cloud = client.personal();
+    let result = cloud.list("/").await?;
+    for item in result.items {
         println!("{}", item.name);
     }
     Ok(())
 }
 ```
 
-同一个 `Cloud139` 可以连续执行多次操作并复用 HTTP 连接。各操作的选项通过 `Default` 取得默认值，再按需设置具名字段。`list` 默认返回第一页的至多 100 个条目，并遍历服务端分页计算总数。指定页码时设置 `ListOptions` 的 `page` 和 `page_size`，再传给 `list_with_options`。递归列表使用 `list_recursive`。
+`Cloud139` 可以直接克隆并交给 `tokio::spawn`，各副本共享配置和连接池。进入任务后再调用 `client.personal()`，获得借用账号的 `PersonalDrive<'_>`，复用连接池和进度工厂。需要自定义超时时可用 `Cloud139::builder(config).connect_timeout(...).read_timeout(...).build()?`。配置和操作选项可以从 `Default` 开始构造。匹配标有 `#[non_exhaustive]` 的枚举时请保留兜底分支，解构可扩展字段时使用 `..`。
 
-上传和下载的本地参数可以直接传 `Path` 或 `PathBuf`。上传目录时，设置 `UploadOptions::default()` 的 `contents_only` 字段可只上传目录内容。`DownloadOptions::to_path(path).with_recursive()` 可将远端目录内容下载到指定的本地目录。复制、移动和重命名默认拒绝同名冲突，需要允许同名文件时向对应的 `*_with_options` 方法传入 `ConflictOptions::allow_file_conflict()`。递归移入回收站使用 `remove_with_options(path, RemoveOptions::recursive())`，递归创建父目录使用 `mkdir_all`。操作错误可按 `ClientError` 匹配。
+`list` 默认返回第一页的至多 100 个条目，并遍历服务端分页计算总数。指定页码时设置 `ListOptions` 的 `page` 和 `page_size`，再传给 `list_with_options`。递归列表使用 `list_recursive`。
 
-使用 `Cloud139::new(config)?.with_progress(make_progress)` 可为上传、下载和同步配置同一个进度工厂。工厂接收文件路径和大小，并为每个文件返回可选的 `Arc<dyn TransferProgress>`。文件操作成功和失败分别调用 `finish` 和 `fail`。通过 `sync::SyncRequest::new` 传入本地和云端的 `SyncEndpoint`。可用 `plan_sync` 检查计划的 `actions()`，再用 `execute()` 执行。同步返回结果后，用 `SyncOutcome::failed()` 检查是否有条目失败。
+只需浏览前几页时，使用 `cloud.list_pages("/", 100, ThumbnailMode::None).await?`，按需调用 `next_page().await?`，直到返回 `None`。`metadata(path)` 获取单个条目。列表和元数据中的文件标识 `item.id` 可配合 `open_file_by_id(&id, options)` 在同一账号下重复读取，省去按路径逐级查询。
+
+上传和下载的本地参数可以直接传 `Path` 或 `PathBuf`。上传目录时，设置 `UploadOptions::default()` 的 `contents_only` 字段可只上传目录内容。`DownloadOptions::to_path(path).with_recursive()` 可将远端目录内容下载到指定的本地目录。复制、移动和重命名默认拒绝同名冲突，需要允许同名文件时向对应的 `*_with_options` 方法传入 `ConflictOptions::allow_file_conflict()`。递归移入回收站使用 `remove_with_options(path, RemoveOptions::recursive())`，递归创建父目录使用 `mkdir_all`。操作失败时可通过 `ClientError` 的 `is_timeout()`、`is_not_found()`、`is_transient()`、`http_status()` 和 `api_code()` 判断原因。创建上传任务等写操作可能已生效，重试前应先核实结果。
+
+使用 `Cloud139::new(config)?.with_progress(make_progress)` 可为上传、下载和同步配置同一个进度工厂。工厂接收文件路径和大小，并为每个文件返回可选的 `Arc<dyn TransferProgress>`。文件操作成功和失败分别调用 `finish` 和 `fail`。通过 `sync::SyncRequest::new` 传入本地和云端的 `SyncEndpoint`。可用 `plan_sync` 检查计划的 `actions()`，再用 `execute()` 执行。普通同步可使用 `SyncOptions::with_action_callback` 接收已成功执行的操作。同步返回 `Ok` 时仍可能有部分条目失败，请用 `SyncOutcome::is_success()` 或 `failed()` 检查，再用 `as_summary()` 或 `as_report()` 读取结果。
 
 `auth::login` 用 Token 获取配置，`auth::refresh_token_if_due` 在达到续期条件时返回更新后的配置。调用方通过 `Config::save_to` 写回。库通过 `log` 发出日志，多个进程读改写同一份配置文件时由调用方协调。
+
+### 按需获取缩略图
+
+`list` 默认不请求缩略图。`list_with_options` 使用 `ThumbnailMode::Standard` 请求 Small 和 Large，使用 `WithOriginal` 可额外请求 Original。目录条目和递归列表的缩略图始终为空。
+
+```rust
+use cloud139::{ClientError, PersonalDrive, ListOptions, ThumbnailMode};
+
+async fn previews(cloud: PersonalDrive<'_>) -> Result<(), ClientError> {
+    let options = ListOptions::default().with_thumbnails(ThumbnailMode::Standard);
+    for item in cloud.list_with_options("/照片", options).await?.items {
+        if let Some(_url) = item.thumbnails.preferred() {
+            // 将临时地址交给有权访问该文件的界面，避免写入日志。
+        }
+    }
+    Ok(())
+}
+```
+
+`preferred()` 优先选大图，其次选小图。也可通过 `small()`、`large()` 和 `original()` 单独读取各规格。签名地址失效后重新列目录获取。
+
+### 流式上传
+
+`upload_stream` 接受 Tokio 的 `AsyncRead`，目标路径包含文件名，父目录必须存在。创建上传任务要提供准确的总字节数和十六进制 SHA-256。服务端确认秒传时直接使用该摘要对应的文件，可能不读取输入，调用方应先确认摘要可信。
+
+```rust
+use cloud139::{ClientError, PersonalDrive};
+
+async fn upload(cloud: PersonalDrive<'_>) -> Result<(), ClientError> {
+    let data = b"abc";
+    let sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    cloud.upload_stream("/example.txt", data.as_slice(), 3, sha256, Default::default()).await
+}
+```
+
+普通上传只缓存当前分片，分片重试不会回退输入。默认每片 8 MiB，`custom_upload_part_size` 可调整至最多 100 MiB。输入需在声明长度处结束。长度或摘要不符时，库不会提交最后一片或调用完成接口，云端可能保留未完成的上传任务。
+
+### 流式读取文件
+
+`open_file(path)` 打开整个文件。`open_file_with_options` 支持一个从零开始的字节区间，可使用 `range(2..=5)`、`from_offset(1024)` 或 `suffix(4096)`。返回的 `OpenedFile` 实现了 `Stream<Item = Result<Bytes, ClientError>>`，按需读取，不写入磁盘。丢弃流即可停止读取。进度和重试由调用方管理。
+
+```rust
+use cloud139::{ClientError, PersonalDrive, OpenFileOptions};
+use futures_util::StreamExt;
+
+async fn preview(cloud: PersonalDrive<'_>) -> Result<(), ClientError> {
+    let mut file = cloud.open_file_with_options(
+        "/video.mp4", OpenFileOptions::range(0..=4095),
+    ).await?;
+    let Some(range) = file.content_range() else {
+        // 云端忽略了 Range，返回的是整文件。本例停止读取。
+        return Ok(());
+    };
+    println!("实际区间 {} 到 {}", range.start, range.end);
+    while let Some(chunk) = file.next().await {
+        println!("收到 {} 字节", chunk?.len());
+    }
+    Ok(())
+}
+```
+
+`content_length()` 表示本次响应的预期长度，`total_size()` 表示整个文件大小，未知时返回 `None`。转发给 HTTP 客户端前请检查实际区间。无效区间返回 `ClientError::InvalidRange`，云端返回 416 时可匹配 `ClientError::RangeNotSatisfiable { total_size, .. }`。读取过程中也可能返回错误。
+
+### 从 4.x 升级到 5.0
+
+- `Cloud139` 负责账号配置、连接和进度。个人云操作统一迁移到 `PersonalDrive`，例如将 `client.list("/")` 改为 `client.personal().list("/")`。删除前的路径检查使用 `PersonalDrive::validate_remove_path`。仍只支持 `personal_new`。
+- 移除 `Config::use_large_thumbnail`，改用 `ListOptions::thumbnails`。旧 TOML 中的该字段会被忽略，下次保存时自动移除。
+- `FileItem::size` 改为 `Option<u64>`，`modified` 改为 `Option<chrono::DateTime<chrono::Utc>>`。时间缺失或无法解析时为 `None`，没有时区的时间按 UTC 处理。CLI 的 `ls` 对带偏移量的时间也统一显示 UTC。
+- `Config`、`RefreshOptions`、列表结果、同步操作和报告明细等类型标记为 `#[non_exhaustive]`。配置和选项可以先调用 `default()` 再设置字段。解构可扩展结构体和枚举变体时使用 `..`，匹配可扩展枚举时保留通配分支。列表结果不再支持直接判等。
+- `SyncOptions::print_actions` 和 `sync::format_action_line` 已移除。程序可通过 `with_action_callback` 接收操作，预览时遍历 `SyncPlan::actions()`。文本格式由 CLI 处理。
+- `ClientError::Api` 和 `ApiTransient` 携带 `ApiError`。优先使用错误查询方法，底层网络、解析和后台任务错误可通过 `std::error::Error::source` 查看。配置解析错误只保留定位信息，以免泄露凭据。
+- 读写配置时使用 `Config::load_from_path`、`Config::from_toml` 和 `Config::save_to`。CLI 用于加锁写回的辅助函数已移出默认公开接口。
+
+## 发布版本（维护者）
+
+[持续集成](.github/workflows/ut.yml) 会用 Rust 1.88 单独检查库，在稳定版检查公开文档、默认特性和打包后的下游项目。首次打出稳定版 `v5.x.y` 标签后，后续改动将通过 [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks-action) 与最新稳定版 5.x 标签比较。`cli-support` 仅供仓库内的 CLI 协调配置文件锁和写回，默认关闭。
+
+推送与工作区版本一致的标签（如 `v5.0.0`）会触发 [Release](.github/workflows/release.yml)。工作流检查版本、运行测试和发布演练，待全部 CLI 平台构建并上传 GitHub Release 后，再发布 `cloud139` 库。CLI 仍通过 GitHub Releases 分发。
+
+1. 首次发布前，在 [crates.io](https://crates.io/settings/profile) 验证邮箱，在 [API tokens](https://crates.io/settings/tokens) 创建允许发布新 crate 的短期令牌。请勿将令牌写入仓库或日志。
+2. 在 [GitHub Environments](https://github.com/Cnotech/cloud139/settings/environments) 创建 `crates-io` 环境，限制到发布标签 `v*`，将令牌保存为环境密钥 `CARGO_REGISTRY_TOKEN`。
+3. 提交并推送代码，确认主分支检查通过，再创建并推送对应版本标签。可在本地先运行 `cargo publish --dry-run --locked -p cloud139 --registry crates-io`。
+4. 首次发布成功后，建议在 crate 设置中启用 [Trusted Publishing](https://crates.io/docs/trusted-publishing)。填写仓库 `Cnotech/cloud139`、工作流文件名 `release.yml`、环境 `crates-io`，然后删除环境密钥并撤销首次使用的令牌。没有该密钥时，工作流自动使用 GitHub OIDC 换取短期凭据。

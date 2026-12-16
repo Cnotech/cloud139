@@ -6,9 +6,10 @@ const EXPECTED: &str = "未实现：当前仅支持个人云";
 #[test]
 fn non_personal_configs_are_rejected_at_client_construction() {
     for storage in ["family", "group", "unknown", "personal", ""] {
-        let profile = Config {
-            storage_type: storage.into(),
-            ..Config::default()
+        let profile = {
+            let mut cfg = Config::default();
+            cfg.storage_type = storage.into();
+            cfg
         };
         assert!(matches!(
             Cloud139::new(profile),
@@ -100,9 +101,10 @@ fn all_commands_reject_unsupported_profiles_before_renewal_or_io() {
 fn invalid_command_arguments_are_rejected_before_token_refresh() {
     let dir = tempfile::tempdir().unwrap();
     let profile = dir.path().join("profile.toml");
-    Config {
-        token_expire_time: Some(0),
-        ..Config::default()
+    {
+        let mut cfg = Config::default();
+        cfg.token_expire_time = Some(0);
+        cfg
     }
     .save_to(&profile)
     .unwrap();

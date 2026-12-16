@@ -19,6 +19,15 @@ use glob::Pattern;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+#[derive(Clone)]
+pub(crate) struct ActionCallback(pub std::sync::Arc<dyn Fn(&SyncAction) + Send + Sync>);
+
+impl std::fmt::Debug for ActionCallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ActionCallback")
+    }
+}
+
 /// 同步扫描及执行选项。默认使用四个并发任务。
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -31,12 +40,61 @@ pub struct SyncOptions {
     pub dry_run: bool,
     /// 同时传输的文件数。启用内容校验时须设为 1。
     pub jobs: usize,
-    /// 通过日志逐条报告执行操作。
-    pub print_actions: bool,
+    /// 普通同步时每个操作成功后的回调，不用于预览。
+    pub(crate) on_action: Option<ActionCallback>,
     /// 删除目标端多余的条目。
     pub delete: bool,
     /// 比对并修复目标端的文件内容，仅支持从本地同步到云端。
     pub verify: bool,
+}
+
+impl SyncOptions {
+    /// 在普通同步中接收每个成功执行的操作。跳过、预览或校验时不会触发。
+    #[must_use]
+    pub fn with_action_callback(
+        mut self,
+        callback: impl Fn(&SyncAction) + Send + Sync + 'static,
+    ) -> Self {
+        self.on_action = Some(ActionCallback(std::sync::Arc::new(callback)));
+        self
+    }
+
+    /// 设置是否递归。
+    #[must_use]
+    pub fn with_recursive(mut self, recursive: bool) -> Self {
+        self.recursive = recursive;
+        self
+    }
+    /// 设置排除的相对路径模式。
+    #[must_use]
+    pub fn with_exclude(mut self, exclude: Vec<String>) -> Self {
+        self.exclude = exclude;
+        self
+    }
+    /// 设置是否仅预览。
+    #[must_use]
+    pub fn with_dry_run(mut self, dry_run: bool) -> Self {
+        self.dry_run = dry_run;
+        self
+    }
+    /// 设置传输并发数。
+    #[must_use]
+    pub fn with_jobs(mut self, jobs: usize) -> Self {
+        self.jobs = jobs;
+        self
+    }
+    /// 设置是否删除目标端多余条目。
+    #[must_use]
+    pub fn with_delete(mut self, delete: bool) -> Self {
+        self.delete = delete;
+        self
+    }
+    /// 设置是否校验内容，启用时需将并发数设为 1。
+    #[must_use]
+    pub fn with_verify(mut self, verify: bool) -> Self {
+        self.verify = verify;
+        self
+    }
 }
 
 impl Default for SyncOptions {
@@ -46,7 +104,7 @@ impl Default for SyncOptions {
             exclude: Vec::new(),
             dry_run: false,
             jobs: 4,
-            print_actions: false,
+            on_action: None,
             delete: false,
             verify: false,
         }
@@ -81,6 +139,7 @@ pub struct SyncRequest {
 }
 
 /// 同步扫描结果和据此生成的操作计划。
+#[must_use = "请查看计划或调用 execute 执行同步"]
 pub struct SyncPlan {
     client: HttpClientWrapper,
     config: PersonalConfig<Config>,
@@ -98,6 +157,9 @@ enum SyncMode {
 }
 
 /// 同步生成的摘要或文件变更明细。
+#[must_use = "请检查同步是否存在部分失败"]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum SyncOutcome {
     /// 普通同步的汇总计数。
     Summary(SyncSummary),
@@ -133,7 +195,7 @@ impl SyncRequest {
             execution: SyncExecuteOptions {
                 dry_run: options.dry_run,
                 jobs: options.jobs,
-                print_actions: options.print_actions,
+                on_action: options.on_action,
             },
             delete: options.delete,
             verify: options.verify,
@@ -163,7 +225,8 @@ impl SyncRequest {
                         scan_local_source(local_root, self.recursive, &self.exclude, self.delete);
                     result.map(|(root, source)| (self.exclude, root, source))
                 })
-                .await??;
+                .await
+                .map_err(ClientError::background)??;
                 let objects = source
                     .iter()
                     .filter(|entry| entry.kind == SyncEntryKind::File)
@@ -216,7 +279,8 @@ impl SyncRequest {
                     local.validate_destinations(&cloud.items, &local_root)?;
                     Ok::<_, anyhow::Error>((local_root, local, cloud))
                 })
-                .await?
+                .await
+                .map_err(ClientError::background)?
                 .map_err(ClientError::from_anyhow)?;
                 crate::step!("正在计算同步差异...");
                 let actions =
@@ -302,6 +366,27 @@ impl SyncPlan {
 }
 
 impl SyncOutcome {
+    /// 所有操作是否都没有报告失败。
+    pub fn is_success(&self) -> bool {
+        self.failed() == 0
+    }
+    /// 借用普通同步摘要。
+    pub fn as_summary(&self) -> Option<&SyncSummary> {
+        if let Self::Summary(s) = self {
+            Some(s)
+        } else {
+            None
+        }
+    }
+    /// 借用校验或启用路径跟踪时生成的报告。
+    pub fn as_report(&self) -> Option<&SyncReport> {
+        if let Self::Report(r) = self {
+            Some(r)
+        } else {
+            None
+        }
+    }
+
     /// 返回结果中记录的失败数。部分操作失败时仍可能返回同步结果。
     pub fn failed(&self) -> usize {
         match self {

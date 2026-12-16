@@ -1,0 +1,62 @@
+use cloud139::{
+    Cloud139, Config,
+    sync::{SyncPlan, SyncRequest},
+};
+
+fn assert_send<T: Send>(_: T) {}
+
+// 只检查类型，避免向云端发送请求。
+#[allow(dead_code)]
+fn check(
+    client: Cloud139,
+    req: SyncRequest,
+    plan: SyncPlan,
+    config: Config,
+    id: cloud139::FileId,
+    mut pages: cloud139::ListPages<'_>,
+) {
+    let cloud = client.personal();
+    assert_send(pages.next_page());
+    assert_send(cloud.open_file_by_id(&id, Default::default()));
+    assert_send(cloud.list("/"));
+    assert_send(cloud.list_pages("/", 10, Default::default()));
+    assert_send(cloud.metadata("/a"));
+    assert_send(cloud.upload_stream("/a", tokio::io::empty(), 0, "", Default::default()));
+    assert_send(cloud.open_file("/a"));
+    assert_send(cloud.list_recursive("/"));
+    assert_send(cloud.download("/a", "a"));
+    assert_send(cloud.upload("a", "/"));
+    assert_send(cloud.mkdir("/a"));
+    assert_send(cloud.mkdir_all("/a"));
+    assert_send(cloud.remove("/a"));
+    assert_send(cloud.copy(&[], "/b"));
+    assert_send(cloud.move_entries(&[], "/b"));
+    assert_send(cloud.rename("/a", "b"));
+    assert_send(cloud.sync(req));
+    assert_send(plan.execute());
+    assert_send(cloud139::auth::login(""));
+    assert_send(cloud139::auth::refresh_token_if_due(
+        &config,
+        Default::default(),
+    ));
+    tokio::spawn(async move { client.personal().open_file("/a").await });
+}
+
+#[test]
+fn thread_traits() {
+    fn shared<T: Send + Sync + Clone>() {}
+    shared::<Cloud139>();
+    shared::<cloud139::PersonalDrive<'_>>();
+    fn copy<T: Copy>() {}
+    copy::<cloud139::PersonalDrive<'_>>();
+}
+
+#[test]
+fn builder_rejects_zero_timeout() {
+    assert!(
+        Cloud139::builder(Config::default())
+            .read_timeout(std::time::Duration::ZERO)
+            .build()
+            .is_err()
+    );
+}

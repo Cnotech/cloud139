@@ -7,9 +7,10 @@ use serde_json::{Value, json};
 use std::fs;
 
 fn client(server: &MockServer) -> Cloud139 {
-    Cloud139::new(Config {
-        personal_cloud_host: Some(server.base_url()),
-        ..Config::default()
+    Cloud139::new({
+        let mut cfg = Config::default();
+        cfg.personal_cloud_host = Some(server.base_url());
+        cfg
     })
     .unwrap()
 }
@@ -30,12 +31,14 @@ async fn malformed_credentials_are_rejected_before_sending_request() {
         when.any_request();
         then.status(500);
     });
-    let cloud = Cloud139::new(Config {
-        authorization: "fixture-token\n".into(),
-        personal_cloud_host: Some(server.base_url()),
-        ..Config::default()
+    let account = Cloud139::new({
+        let mut cfg = Config::default();
+        cfg.authorization = "fixture-token\n".into();
+        cfg.personal_cloud_host = Some(server.base_url());
+        cfg
     })
     .unwrap();
+    let cloud = account.personal();
 
     let error = cloud.list("/").await.unwrap_err();
 
@@ -63,16 +66,23 @@ async fn sync_executes_the_default_plan_and_reports_downloaded_bytes() {
         then.body("note");
     });
     let local = tempfile::tempdir().unwrap();
+    let (send, recv) = std::sync::mpsc::channel();
     let request = SyncRequest::new(
         SyncEndpoint::Cloud("/".into()),
         SyncEndpoint::Local(local.path().to_owned()),
-        SyncOptions::default(),
+        SyncOptions::default().with_action_callback(move |action| {
+            send.send((action.relative_path().to_owned(), action.size()))
+                .unwrap();
+        }),
     )
     .unwrap();
 
-    let outcome = client(&server).sync(request).await.unwrap();
+    let outcome = client(&server).personal().sync(request).await.unwrap();
 
-    let SyncOutcome::Summary(summary) = outcome else {
+    assert!(outcome.is_success());
+    assert!(outcome.as_report().is_none());
+    assert_eq!(recv.try_recv().unwrap(), ("note.txt".to_owned(), Some(4)));
+    let Some(summary) = outcome.as_summary() else {
         panic!("默认同步应返回汇总");
     };
     assert_eq!(
@@ -111,7 +121,8 @@ async fn default_move_rejects_a_conflict_and_recursive_remove_requires_opt_in() 
             .json_body(json!({"fileIds":["dest"]}));
         then.json_body(json!({"success":true,"data":{"results":[{"success":true}]}}));
     });
-    let cloud = client(&server);
+    let account = client(&server);
+    let cloud = account.personal();
 
     assert!(matches!(
         cloud.move_entries(&["/note.txt".into()], "/docs").await,
@@ -140,7 +151,8 @@ async fn local_preflight_and_empty_upload_finish_before_sending_requests() {
         when.any_request();
         then.status(500);
     });
-    let cloud = client(&server);
+    let account = client(&server);
+    let cloud = account.personal();
     let local = tempfile::tempdir().unwrap();
     let missing = local.path().join("missing.txt");
 
@@ -183,6 +195,7 @@ async fn exact_file_destination_rejects_an_existing_directory_without_reading_co
     fs::write(&original, b"keep").unwrap();
 
     let error = client(&server)
+        .personal()
         .download_with_options("/note.txt", DownloadOptions::to_path(local.path()))
         .await
         .unwrap_err();
@@ -214,7 +227,8 @@ async fn reserved_sync_names_report_conflicts_and_prevent_remote_cleanup() {
     });
     let local = tempfile::tempdir().unwrap();
     fs::write(local.path().join(reserved_name), b"source").unwrap();
-    let cloud = client(&server);
+    let account = client(&server);
+    let cloud = account.personal();
     for (verify, dry_run) in [(false, true), (true, false)] {
         let mut options = SyncOptions::default();
         options.jobs = 1;
@@ -234,7 +248,8 @@ async fn reserved_sync_names_report_conflicts_and_prevent_remote_cleanup() {
             .execute()
             .await
             .unwrap();
-        let SyncOutcome::Report(report) = outcome else {
+        assert!(!outcome.is_success());
+        let Some(report) = outcome.as_report() else {
             panic!("路径明细应生成报告");
         };
         assert_eq!(report.deleted, 0);
@@ -265,6 +280,7 @@ async fn sync_keeps_local_file_replaced_after_delete_plan_was_created() {
     )
     .unwrap();
     let plan = client(&server)
+        .personal()
         .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
         .await
         .unwrap();
@@ -312,6 +328,7 @@ async fn sync_keeps_remote_directory_that_gained_a_file_after_scan() {
     )
     .unwrap();
     let plan = client(&server)
+        .personal()
         .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
         .await
         .unwrap();
@@ -352,13 +369,18 @@ async fn sync_preserves_directory_created_at_download_destination_after_scan() {
         then.status(500);
     });
     let local = tempfile::tempdir().unwrap();
+    let (send, recv) = std::sync::mpsc::channel();
     let request = SyncRequest::new(
         SyncEndpoint::Cloud("/".into()),
         SyncEndpoint::Local(local.path().to_owned()),
-        SyncOptions::default(),
+        SyncOptions::default().with_action_callback(move |action| {
+            send.send((action.relative_path().to_owned(), action.size()))
+                .unwrap();
+        }),
     )
     .unwrap();
     let plan = client(&server)
+        .personal()
         .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
         .await
         .unwrap();
@@ -374,6 +396,7 @@ async fn sync_preserves_directory_created_at_download_destination_after_scan() {
     let SyncOutcome::Report(report) = plan.execute().await.unwrap() else {
         panic!("路径明细应生成报告");
     };
+    assert!(recv.try_recv().is_err());
     assert_eq!(report.downloaded, 0);
     assert_eq!(report.failures.len(), 1);
     assert_eq!(report.failures[0].path, "note.txt");

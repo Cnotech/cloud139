@@ -1,7 +1,7 @@
 use crate::cli::DownloadArgs;
 use crate::presentation::operation::OperationResult;
 use crate::success;
-use cloud139::{Cloud139, DownloadOptions};
+use cloud139::{DownloadOptions, PersonalDrive};
 use std::path::Path;
 
 impl DownloadArgs {
@@ -15,7 +15,7 @@ impl DownloadArgs {
 
 pub(super) async fn execute(
     args: DownloadArgs,
-    cloud: &Cloud139,
+    cloud: PersonalDrive<'_>,
 ) -> anyhow::Result<OperationResult> {
     cloud
         .download_with_options(&args.remote_path, args.download_options())

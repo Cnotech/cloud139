@@ -42,7 +42,7 @@ mod tests {
                 .await
                 .unwrap_err();
             assert!(matches!(error.downcast_ref::<ClientError>(),
-                Some(ClientError::Api(message)) if message == rejection));
+                Some(ClientError::Api(message)) if message.message == rejection));
         }
 
         assert!(!missing.exists());

@@ -1,8 +1,8 @@
 use crate::cli::{OutputFormat, SyncArgs};
 use crate::error::{CommandExit, client_error_message};
 use crate::presentation::console::Console;
-use crate::presentation::sync::{print_outcome, print_plan};
-use cloud139::Cloud139;
+use crate::presentation::sync::{print_action, print_outcome, print_plan};
+use cloud139::PersonalDrive;
 use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
 
 fn parse_endpoint(value: &str) -> SyncEndpoint {
@@ -22,7 +22,9 @@ pub(super) fn preflight(
     options.exclude = args.exclude.clone();
     options.dry_run = args.dry_run;
     options.jobs = args.jobs;
-    options.print_actions = format != OutputFormat::Ndjson && !show_terminal && !args.dry_run;
+    if format != OutputFormat::Ndjson && !show_terminal && !args.dry_run {
+        options = options.with_action_callback(print_action);
+    }
     options.delete = args.delete;
     options.verify = args.verify;
     SyncRequest::new(
@@ -36,7 +38,7 @@ pub(super) fn preflight(
 pub(super) async fn execute(
     args: SyncArgs,
     request: SyncRequest,
-    cloud: &Cloud139,
+    cloud: PersonalDrive<'_>,
     console: Console,
 ) -> anyhow::Result<()> {
     crate::debug!("开始同步扫描 event=sync_phase_start phase=scan");

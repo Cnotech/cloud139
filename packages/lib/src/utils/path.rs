@@ -1,6 +1,14 @@
 use crate::error::{ClientError, invalid};
 use std::path::{Path, PathBuf};
 
+/// 将逐级文件系统检查放到阻塞线程池。
+pub(crate) async fn check_local_path(path: &Path) -> Result<(), ClientError> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || safe_local(&path))
+        .await
+        .map_err(ClientError::background)?
+}
+
 /// 检查路径中每个已存在的部分（含调用方指定的父目录），发现符号链接即拒绝。
 pub(crate) fn safe_local(path: &Path) -> Result<(), ClientError> {
     let absolute = if path.is_absolute() {

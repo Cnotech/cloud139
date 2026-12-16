@@ -5,13 +5,47 @@ use crate::client::api::personal::transfer::DownloadLink;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
+use crate::models::stream::{OpenFileOptions, OpenedFile};
 use crate::progress::{Progress, ProgressFactory, complete_progress};
 use crate::utils::path::{check_destination_collisions, local_parent_directory, safe_local};
 use crate::utils::remote_path;
+use futures_util::TryStreamExt;
 use sha2::{Digest, Sha256};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
+
+pub(crate) async fn open_file(
+    config: PersonalConfig<&Config>,
+    http: &HttpClientWrapper,
+    remote: &str,
+    options: OpenFileOptions,
+) -> Result<OpenedFile, ClientError> {
+    let personal = PersonalClient::connect(config, http, ListingRetry::None).await?;
+    let (entry, size) = super::directory::resolve_entry(&personal, remote).await?;
+    if entry.folder {
+        return Err(invalid("目标路径不是文件"));
+    }
+    personal
+        .download_link(&entry.id)
+        .await?
+        .open(options.range, size.and_then(|n| n.try_into().ok()))
+        .await
+}
+
+pub(crate) async fn open_file_by_id(
+    config: PersonalConfig<&Config>,
+    http: &HttpClientWrapper,
+    id: &crate::FileId,
+    options: OpenFileOptions,
+) -> Result<OpenedFile, ClientError> {
+    let personal = PersonalClient::connect(config, http, ListingRetry::None).await?;
+    personal
+        .download_link(&id.0)
+        .await?
+        .open(options.range, None)
+        .await
+}
 
 async fn download_personal(
     personal: &PersonalClient<'_>,
@@ -84,10 +118,14 @@ pub(super) async fn personal_content_sha256(
     expected_size: Option<u64>,
 ) -> Result<String, ClientError> {
     let personal = PersonalClient::with_host(config, host, client, ListingRetry::None);
-    let mut body = personal.download_link(file_id).await?.open().await?;
+    let mut body = personal
+        .download_link(file_id)
+        .await?
+        .open(None, None)
+        .await?;
     let mut hasher = Sha256::new();
     let mut bytes = 0;
-    while let Some(chunk) = body.next_chunk().await? {
+    while let Some(chunk) = body.try_next().await? {
         let chunk = chunk.as_ref();
         bytes += chunk.len() as u64;
         if expected_size.is_some_and(|size| bytes > size) {
@@ -117,14 +155,15 @@ async fn write_download(
         safe_local(&destination)?;
         local_file_metadata(&destination)
     })
-    .await??;
+    .await
+    .map_err(ClientError::background)??;
     // 重试会复用同一个进度条（clone 共享状态）；每次下载都从头写文件，进度也要归零。
     if let Some(pb) = &pb {
         pb.reset();
         pb.start();
     }
 
-    let mut response = link.open().await?;
+    let mut response = link.open(None, None).await?;
 
     let parent = local_parent_directory(local_path);
     tokio::fs::create_dir_all(parent).await?;
@@ -152,9 +191,10 @@ async fn write_download(
             .tempfile_in(parent)
             .map(tempfile::NamedTempFile::into_parts)
     })
-    .await??;
+    .await
+    .map_err(ClientError::background)??;
     let mut file = tokio::fs::File::from_std(file);
-    while let Some(chunk) = response.next_chunk().await? {
+    while let Some(chunk) = response.try_next().await? {
         let chunk = chunk.as_ref();
         file.write_all(chunk).await?;
         if let Some(pb) = &pb {
@@ -165,7 +205,7 @@ async fn write_download(
     if let Some(expected) = expected_size {
         let actual = file.metadata().await?.len();
         if actual != expected {
-            return Err(ClientError::Api(format!(
+            return Err(ClientError::api(format!(
                 "下载大小不匹配：预期 {expected} 字节，实际 {actual} 字节"
             )));
         }
@@ -180,7 +220,8 @@ async fn write_download(
         file.persist(destination).map_err(|error| error.error)?;
         Ok(())
     })
-    .await?
+    .await
+    .map_err(ClientError::background)?
 }
 
 fn local_file_metadata(path: &Path) -> Result<Option<std::fs::Metadata>, ClientError> {
@@ -220,6 +261,7 @@ impl<'a> DownloadOptions<'a> {
     }
 
     /// 允许递归下载目录。
+    #[must_use]
     pub fn with_recursive(mut self) -> Self {
         self.recursive = true;
         self
@@ -258,7 +300,18 @@ pub(crate) async fn download_path(
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<(), ClientError> {
     let remote = remote_path::normalize(remote)?;
-    let local = options.destination_for_normalized_path(&remote);
+    let destination = options.local_path.map(Path::to_owned);
+    let (local, remote) = tokio::task::spawn_blocking(move || {
+        let options = DownloadOptions {
+            local_path: destination.as_deref(),
+            recursive: options.recursive,
+            exact_destination: options.exact_destination,
+        };
+        let local = options.destination_for_normalized_path(&remote);
+        (local, remote)
+    })
+    .await
+    .map_err(ClientError::background)?;
     crate::debug!("准备下载文件 remote={} local={}", remote, local.display());
     crate::step!("开始下载到: {:?}", local);
     download_normalized(
@@ -309,7 +362,7 @@ async fn download_normalized(
     progress: DownloadProgress<'_>,
 ) -> Result<(), ClientError> {
     use super::directory as dirs;
-    safe_local(local)?;
+    crate::utils::path::check_local_path(local).await?;
     if remote == "/" && !recursive {
         return Err(ClientError::UnsupportedDownloadDirectory);
     }
@@ -340,11 +393,12 @@ async fn download_normalized(
     let root = local.to_owned();
     let plan =
         tokio::task::spawn_blocking(move || plan_directory_download(entries, &remote, &root))
-            .await??;
+            .await
+            .map_err(ClientError::background)??;
     tokio::fs::create_dir_all(local).await?;
     for (entry, id, relative) in plan {
         let dest = local.join(relative);
-        safe_local(&dest)?;
+        crate::utils::path::check_local_path(&dest).await?;
         if entry.folder {
             tokio::fs::create_dir_all(&dest).await?;
         } else {
@@ -561,8 +615,8 @@ mod tests {
                 .await
                 .expect_err("HTTP error must not be treated as a file");
             match err {
-                ClientError::Http(err) => {
-                    assert_eq!(err.status(), Some(reqwest::StatusCode::SERVICE_UNAVAILABLE))
+                err @ ClientError::Http(_) => {
+                    assert_eq!(err.http_status(), Some(503))
                 }
                 other => panic!("unexpected error: {other}"),
             }

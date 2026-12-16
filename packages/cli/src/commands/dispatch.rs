@@ -31,28 +31,28 @@ pub(crate) async fn execute(
         progress::terminal_enabled(console.format) && super::supports_terminal_progress(&command);
     let make_progress = progress::factory(console.format, transfers, show_terminal);
     // Future 在命令参数通过前置检查后才会开始续期。
-    let cloud = async {
-        let cloud = Cloud139::new(prepare_config(loaded).await?)?;
+    let client = async {
+        let account = Cloud139::new(prepare_config(loaded).await?)?;
         Ok::<_, ClientError>(match make_progress {
-            Some(make) => cloud.with_progress(make),
-            None => cloud,
+            Some(make) => account.with_progress(make),
+            None => account,
         })
     };
     let result = match command {
-        Commands::Ls(args) => return list::execute(args, &cloud.await?, console).await,
-        Commands::Upload(args) => upload::execute(args, &cloud.await?).await?,
-        Commands::Download(args) => download::execute(args, &cloud.await?).await?,
+        Commands::Ls(args) => return list::execute(args, client.await?.personal(), console).await,
+        Commands::Upload(args) => upload::execute(args, client.await?.personal()).await?,
+        Commands::Download(args) => download::execute(args, client.await?.personal()).await?,
         Commands::Rm(args) => {
             delete::preflight(&args)?;
-            delete::execute(args, &cloud.await?).await?
+            delete::execute(args, client.await?.personal()).await?
         }
-        Commands::Mkdir(args) => mkdir::execute(args, &cloud.await?).await?,
-        Commands::Mv(args) => mv::execute(args, &cloud.await?).await?,
-        Commands::Cp(args) => cp::execute(args, &cloud.await?).await?,
-        Commands::Rename(args) => rename::execute(args, &cloud.await?).await?,
+        Commands::Mkdir(args) => mkdir::execute(args, client.await?.personal()).await?,
+        Commands::Mv(args) => mv::execute(args, client.await?.personal()).await?,
+        Commands::Cp(args) => cp::execute(args, client.await?.personal()).await?,
+        Commands::Rename(args) => rename::execute(args, client.await?.personal()).await?,
         Commands::Sync(args) => {
             let request = sync::preflight(&args, console.format, show_terminal)?;
-            return sync::execute(args, request, &cloud.await?, console).await;
+            return sync::execute(args, request, client.await?.personal(), console).await;
         }
         Commands::Login(_) => unreachable!("登录已单独处理"),
     };

@@ -45,9 +45,14 @@ mod client_test_extended {
 
     #[test]
     fn test_client_error_from_json() {
-        let err: ClientError = serde_json::from_str::<serde_json::Value>("invalid")
-            .unwrap_err()
-            .into();
+        let err = ClientError::Json(Box::new(
+            serde_json::from_str::<serde_json::Value>("invalid").unwrap_err(),
+        ));
+        assert!(
+            std::error::Error::source(&err)
+                .unwrap()
+                .is::<serde_json::Error>()
+        );
         assert!(matches!(err, ClientError::Json(_)));
     }
 

@@ -20,10 +20,11 @@ fn command(profile: &Path, args: &[&str]) -> Output {
 
 fn write_profile(root: &Path, server: &MockServer) -> PathBuf {
     let profile = root.join("profile.toml");
-    Config {
-        personal_cloud_host: Some(server.base_url()),
-        token_expire_time: Some(i64::MAX),
-        ..Config::default()
+    {
+        let mut cfg = Config::default();
+        cfg.personal_cloud_host = Some(server.base_url());
+        cfg.token_expire_time = Some(i64::MAX);
+        cfg
     }
     .save_to(&profile)
     .unwrap();
@@ -124,10 +125,11 @@ fn cli_preserves_config_and_warns_when_refresh_credentials_are_unavailable() {
     let server = MockServer::start();
     let temp = tempfile::tempdir().unwrap();
     let profile = temp.path().join("profile.toml");
-    Config {
-        personal_cloud_host: Some(server.base_url()),
-        token_expire_time: Some(0),
-        ..Config::default()
+    {
+        let mut cfg = Config::default();
+        cfg.personal_cloud_host = Some(server.base_url());
+        cfg.token_expire_time = Some(0);
+        cfg
     }
     .save_to(&profile)
     .unwrap();
@@ -163,6 +165,8 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
         json!([
             {"fileId": "docs", "name": "docs", "type": "folder"},
             {"fileId": "file", "name": "note.txt", "type": "file", "size": 2048,
+             "updatedAt": "2026-01-10T11:00:00+08:00",
+             "thumbnailUrls": [{"style":"Large","url":"signed-preview"}],
              "contentHash": "example-hash", "contentHashAlgorithm": "SHA256"},
         ]),
     );
@@ -186,6 +190,10 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     assert!(page["items"][0].get("content_hash").is_none());
     assert_eq!(page["items"][1]["type"], "file");
     assert_eq!(page["items"][1]["content_hash"], "example-hash");
+    assert_eq!(page["items"][1]["modified"], "2026-01-10 03:00:00");
+    assert_eq!(page["items"][0]["size"], 0);
+    assert_eq!(page["items"][0]["modified"], "");
+    assert!(!page.to_string().contains("signed-preview"));
 
     let output = command(&profile, &["ls", "-R", "/", "-o", "tree.json"]);
     assert_success(&output);
@@ -194,6 +202,7 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     let tree: Value =
         serde_json::from_slice(&std::fs::read(temp.path().join("tree.json")).unwrap()).unwrap();
     assert_eq!(tree[0]["path"], "/");
+    assert_eq!(tree[0]["items"][1]["modified"], "2026-01-10 03:00:00");
     assert!(tree[0].get("page").is_none());
     assert_eq!(tree[1]["path"], "/docs");
     assert_eq!(tree[1]["items"], json!([]));
@@ -472,4 +481,24 @@ fn global_format_preserves_parser_output_and_preflight_exit_codes() {
         ]
     );
     assert!(!missing.exists());
+}
+
+#[test]
+fn config_errors_never_print_toml_or_credentials() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("config.toml");
+    std::fs::write(
+        &path,
+        "authorization = 'secret-access' garbage\naccount = 'secret-account'",
+    )
+    .unwrap();
+    let output = command(&path, &["ls", "/"]);
+    assert!(!output.status.success());
+    let message = format!(
+        "{} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(message.contains("第 1 行"), "{message}");
+    assert!(!message.contains("secret-"));
 }

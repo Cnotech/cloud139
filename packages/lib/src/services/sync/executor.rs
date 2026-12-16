@@ -1,6 +1,6 @@
 use super::publish::{SyncUploadPlan, upload_sync_to_parent};
 use super::remote::{SYNC_BACKOFF_SECS, SYNC_RETRIES, SyncCloud};
-use super::report::{SyncReport, format_action_line};
+use super::report::SyncReport;
 use super::scan::CloudSyncScan;
 #[cfg(test)]
 use crate::client::http::HttpClientWrapper;
@@ -8,7 +8,7 @@ use crate::config::{Config, personal::PersonalConfig};
 use crate::models::sync_item::{SyncAction, SyncSummary, SyncTarget};
 use crate::progress::{Progress, ProgressFactory, complete_progress};
 use crate::services::local_scan::LocalSyncScan;
-use crate::utils::path::safe_local;
+use crate::utils::path::check_local_path;
 use anyhow::{Context, Result, ensure};
 use futures_util::StreamExt;
 use std::path::Path;
@@ -17,14 +17,14 @@ use std::path::Path;
 pub const MAX_JOBS: usize = 32;
 
 /// 控制同步计划如何执行。
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct SyncExecuteOptions {
     /// 仅预览计划，跳过写入、传输和删除操作。
     pub dry_run: bool,
     /// 传输并发数，范围为 `1..=MAX_JOBS`。
     pub jobs: usize,
-    /// 执行时通过库的日志输出逐条操作信息。
-    pub print_actions: bool,
+    /// 在操作成功时通知调用方。
+    pub on_action: Option<super::plan::ActionCallback>,
 }
 
 impl SyncExecuteOptions {
@@ -106,14 +106,24 @@ pub(super) async fn execute_scanned_sync(
             &mut summary,
             report.as_deref_mut(),
             run(action).await,
-            options,
+            &options,
             cloud,
         );
     }
-    let mut pending =
-        futures_util::stream::iter(transfers.into_iter().map(run)).buffer_unordered(options.jobs);
-    while let Some(result) = pending.next().await {
-        record_result(&mut summary, report.as_deref_mut(), result, options, cloud);
+    // 只创建并发窗口内的任务，避免把借用动作的映射闭包保留在异步流中。
+    let mut pending = futures_util::stream::FuturesUnordered::new();
+    let mut transfers = transfers.into_iter();
+    loop {
+        while pending.len() < options.jobs {
+            let Some(action) = transfers.next() else {
+                break;
+            };
+            pending.push(run(action));
+        }
+        let Some(result) = pending.next().await else {
+            break;
+        };
+        record_result(&mut summary, report.as_deref_mut(), result, &options, cloud);
     }
     if summary.failed == 0 {
         for action in deletes {
@@ -121,7 +131,7 @@ pub(super) async fn execute_scanned_sync(
                 &mut summary,
                 report.as_deref_mut(),
                 run(action).await,
-                options,
+                &options,
                 cloud,
             );
             if summary.failed > 0 {
@@ -136,14 +146,14 @@ fn record_result(
     summary: &mut SyncSummary,
     mut report: Option<&mut SyncReport>,
     (action, file_changed, outcome): (&SyncAction, bool, Result<()>),
-    options: SyncExecuteOptions,
+    options: &SyncExecuteOptions,
     cloud: Option<&CloudSyncScan>,
 ) {
     if file_changed && let Some(report) = report.as_deref_mut() {
         report.record_file_action(action, cloud);
     }
     if let Err(error) = outcome {
-        let path = action_rel_path(action);
+        let path = action.relative_path();
         let detail = format!("{error:#}");
         let message = format!("同步失败: {path}: {detail}");
         crate::error!("{message}");
@@ -153,9 +163,8 @@ fn record_result(
         summary.failed += 1;
         return;
     }
-    if options.print_actions {
-        let message = format_action_line(action, false);
-        crate::step!("{message}");
+    if let Some(callback) = &options.on_action {
+        (callback.0)(action);
     }
     merge_summary(summary, summary_for_success(action));
 }
@@ -254,18 +263,7 @@ fn make_action_progress(
         SyncAction::Upload { size, .. } | SyncAction::Download { size, .. } => *size,
         _ => return None,
     };
-    progress?(action_rel_path(action), length)
-}
-
-fn action_rel_path(action: &SyncAction) -> &str {
-    match action {
-        SyncAction::Upload { rel_path, .. }
-        | SyncAction::Download { rel_path, .. }
-        | SyncAction::CreateDir { rel_path, .. }
-        | SyncAction::Delete { rel_path, .. }
-        | SyncAction::Conflict { rel_path, .. }
-        | SyncAction::Skip { rel_path } => rel_path,
-    }
+    progress?(action.relative_path(), length)
 }
 
 async fn execute_one_action(
@@ -286,7 +284,7 @@ async fn execute_one_action(
             ..
         } => {
             // 创建缺失的云端父目录前，先校验本地源文件。
-            crate::services::upload::checked_upload_size(local_abs)?;
+            crate::services::upload::upload_size(local_abs).await?;
             let remote_dir = remote_parent(remote_abs);
             let file_name = local_abs
                 .file_name()
@@ -320,9 +318,11 @@ async fn execute_one_action(
             cloud_mtime,
             ..
         } => {
-            safe_local(local_abs)?;
+            check_local_path(local_abs).await?;
             ensure!(
-                !local_abs.is_dir(),
+                !tokio::fs::metadata(local_abs)
+                    .await
+                    .is_ok_and(|m| m.is_dir()),
                 "本地同名目录阻止下载: {}",
                 local_abs.display()
             );
@@ -367,7 +367,9 @@ async fn execute_one_action(
             *file_changed = true;
             if let Some(mtime) = cloud_mtime {
                 let file_time = filetime::FileTime::from_unix_time(*mtime, 0);
-                filetime::set_file_mtime(local_abs, file_time)?;
+                let path = local_abs.clone();
+                tokio::task::spawn_blocking(move || filetime::set_file_mtime(path, file_time))
+                    .await??;
             }
         }
         SyncAction::Delete {
@@ -379,7 +381,8 @@ async fn execute_one_action(
                 let path = Path::new(target_abs);
                 let metadata = local
                     .context("删除本地条目需要扫描记录")?
-                    .confirm(rel_path, path)?;
+                    .confirm(rel_path, path)
+                    .await?;
                 if metadata.is_file() {
                     tokio::fs::remove_file(path).await?;
                     *file_changed = true;
@@ -400,7 +403,7 @@ async fn execute_one_action(
             }
             SyncTarget::Local => {
                 let path = Path::new(target_abs);
-                safe_local(path)?;
+                check_local_path(path).await?;
                 tokio::fs::create_dir_all(path).await?;
             }
         },

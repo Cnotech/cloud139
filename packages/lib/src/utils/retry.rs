@@ -38,10 +38,18 @@ pub(crate) fn backoff_delay(attempt: u32, base_secs: u64) -> Duration {
 /// 业务错误（FileNotFound、Api 返回的业务码、未登录、配置错）重试不会变好，直接返回。
 #[must_use]
 pub(crate) fn is_transient(err: &anyhow::Error) -> bool {
-    for cause in err.chain() {
+    transient_causes(err.chain())
+}
+
+pub(crate) fn transient_causes<'a>(
+    causes: impl Iterator<Item = &'a (dyn std::error::Error + 'static)>,
+) -> bool {
+    for cause in causes {
         if let Some(client_err) = cause.downcast_ref::<ClientError>() {
             return match client_err {
-                ClientError::Http(err) => http_is_transient(err),
+                ClientError::Http(err) => err
+                    .downcast_ref::<reqwest::Error>()
+                    .is_some_and(http_is_transient),
                 ClientError::Io(io) => io_is_transient(io.kind()),
                 ClientError::ApiTransient(_) => true,
                 // 分片停滞是本地等满一个窗口后的结论，重试只会再等一个窗口。
@@ -185,7 +193,7 @@ mod tests {
         let err: anyhow::Error = ClientError::FileNotFound.into();
         assert!(!is_transient(&err));
 
-        let err: anyhow::Error = ClientError::Api("文件或目录不存在".to_string()).into();
+        let err: anyhow::Error = ClientError::Api("文件或目录不存在".into()).into();
         assert!(!is_transient(&err));
 
         let err: anyhow::Error = ClientError::NotLoggedIn.into();

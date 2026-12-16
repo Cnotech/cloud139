@@ -6,7 +6,7 @@ use super::scan::{CloudSyncFile, CloudSyncScan};
 use crate::config::{Config, personal::PersonalConfig};
 use crate::models::sync_item::{ChangeKind, SyncAction, SyncTarget};
 use crate::progress::{ProgressFactory, complete_progress};
-use crate::services::upload::checked_upload_size;
+use crate::services::upload::upload_size;
 use crate::utils::crypto::{calc_file_sha256, is_sha256_hex};
 use crate::utils::remote_path::cloud_child_path;
 use anyhow::{Context, Result, anyhow, ensure};
@@ -125,7 +125,7 @@ impl VerifiedSync<'_> {
         else {
             unreachable!("only upload actions are verified");
         };
-        let size = checked_upload_size(local_abs)? as u64;
+        let size = upload_size(local_abs).await? as u64;
         let (parent, name) = parent_and_name(rel_path);
         let scanned_file = if *change == ChangeKind::Verify {
             Some(self.cloud.file(rel_path).context("扫描缺少原文件")?)

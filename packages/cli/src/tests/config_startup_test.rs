@@ -58,10 +58,9 @@ async fn run_startup_refresh(
     if config.is_token_refresh_due() {
         refresh_saved_token(
             &path,
-            RefreshOptions {
-                endpoint: Some(url),
-                timeout,
-            },
+            RefreshOptions::default()
+                .with_endpoint(url)
+                .with_timeout(timeout),
         )
         .await?;
     }
@@ -69,12 +68,13 @@ async fn run_startup_refresh(
 }
 
 fn expiring_config(account: &str) -> Config {
-    Config {
-        account: account.into(),
-        authorization: "old-authorization".into(),
-        refresh_token: Some("old-refresh-token".into()),
-        token_expire_time: Some(chrono::Utc::now().timestamp_millis() + 60_000),
-        ..Default::default()
+    {
+        let mut cfg = Config::default();
+        cfg.account = account.into();
+        cfg.authorization = "old-authorization".into();
+        cfg.refresh_token = Some("old-refresh-token".into());
+        cfg.token_expire_time = Some(chrono::Utc::now().timestamp_millis() + 60_000);
+        cfg
     }
 }
 
@@ -331,7 +331,6 @@ async fn startup_persists_refreshed_credentials_and_skips_next_refresh() {
         let mut config = expiring_config("account-a");
         config.token_expire_time = expiry;
         config.storage_type = "personal_new".into();
-        config.use_large_thumbnail = true;
         save_config(&config, &path).unwrap();
         let server = MockServer::start();
         let mock = server.mock(|when, then| {

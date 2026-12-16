@@ -105,7 +105,7 @@ pub(super) async fn ensure_personal_dir(
     parents: bool,
 ) -> Result<(String, HashSet<String>), ClientError> {
     let mut parent_id = protocol::ROOT_FILE_ID.to_owned();
-    let mut parts = path.split('/').filter(|part| !part.is_empty()).peekable();
+    let mut parts = remote_path::components(path).peekable();
     let mut seen_ids = HashSet::from([parent_id.clone()]);
     while let Some(name) = parts.next() {
         let last = parts.peek().is_none();
@@ -161,15 +161,22 @@ pub(crate) struct TreeEntry {
     pub path: String,
     pub folder: bool,
     pub size: Option<i64>,
-    pub modified: String,
+    pub modified: Option<chrono::DateTime<chrono::Utc>>,
 }
+
+type ListedChild = (
+    String,
+    RemoteEntry,
+    Option<i64>,
+    Option<chrono::DateTime<chrono::Utc>>,
+);
 
 /// 返回直属子条目，每项依次包含名称、条目信息、大小（字节）和修改时间。
 #[cfg(test)]
 pub(crate) async fn list_children_for_test(
     config: &Config,
     path: &str,
-) -> Result<Vec<(String, RemoteEntry, Option<i64>, String)>, ClientError> {
+) -> Result<Vec<ListedChild>, ClientError> {
     let config = PersonalConfig::new(config)?;
     let path = remote_path::normalize(path)?;
     let client = HttpClientWrapper::new()?;
@@ -181,7 +188,7 @@ pub(crate) async fn list_children_for_test(
 async fn children_by_id(
     listing: &PersonalClient<'_>,
     id: &str,
-) -> Result<Vec<(String, RemoteEntry, Option<i64>, String)>, ClientError> {
+) -> Result<Vec<ListedChild>, ClientError> {
     listing
         .list_files(id)
         .await?
@@ -212,26 +219,25 @@ pub(crate) async fn list_tree_for_test(
     root: &str,
 ) -> Result<Vec<TreeEntry>, ClientError> {
     let config = PersonalConfig::new(config)?;
-    tree_normalized(
+    Ok(tree_normalized(
         config,
         &HttpClientWrapper::new()?,
         remote_path::normalize(root)?,
     )
-    .await
+    .await?
+    .into_iter()
+    .map(|(entry, _)| entry)
+    .collect())
 }
 
 pub(super) async fn tree_normalized(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
     root: String,
-) -> Result<Vec<TreeEntry>, ClientError> {
+) -> Result<Vec<(TreeEntry, String)>, ClientError> {
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
     let root_id = directory_with_listing(&listing, &root).await?;
-    Ok(tree_with_listing(&listing, root, root_id)
-        .await?
-        .into_iter()
-        .map(|(entry, _)| entry)
-        .collect())
+    tree_with_listing(&listing, root, root_id).await
 }
 
 pub(super) async fn tree_with_listing(

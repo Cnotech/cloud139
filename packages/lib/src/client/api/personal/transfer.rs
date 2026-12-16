@@ -1,7 +1,9 @@
 use super::client::PersonalClient;
+use super::content::{open_response, range_header};
 use crate::client::api::response::format_api_error;
 use crate::client::http::{HttpClientWrapper, RequestTrace, insert_static_headers};
 use crate::error::ClientError;
+use crate::models::stream::{ByteRange, OpenedFile};
 use crate::protocol;
 use futures_util::{Stream, StreamExt};
 use reqwest::{
@@ -63,21 +65,43 @@ pub(crate) struct DownloadLink<'a> {
 }
 
 impl DownloadLink<'_> {
-    pub(crate) async fn open(&self) -> Result<DownloadContent, ClientError> {
-        // 下载链接带签名，错误中不能包含 URL。
-        let request = self
+    pub(crate) async fn open(
+        &self,
+        range: Option<ByteRange>,
+        listed_size: Option<u64>,
+    ) -> Result<OpenedFile, ClientError> {
+        // 要求原始字节，确保区间与文件偏移量一致。
+        let mut request = self
             .client
             .client
             .get(&self.url)
-            .build()
-            .map_err(reqwest::Error::without_url)?;
+            .header(reqwest::header::ACCEPT_ENCODING, "identity");
+        if let Some(range) = range {
+            request = request.header(reqwest::header::RANGE, range_header(range));
+        }
+        let request = request.build().map_err(ClientError::http)?;
         let trace = RequestTrace::start("GET", "cdn_download");
-        let response = self.client.client.execute(request).await;
-        let status = response.as_ref().ok().map(Response::status);
-        let response = response.and_then(Response::error_for_status);
-        trace.finish(status, &response);
-        let response = response.map_err(reqwest::Error::without_url)?;
-        Ok(DownloadContent { response })
+        let response = match self.client.client.execute(request).await {
+            Ok(response) => response,
+            Err(error) => {
+                let result = Err(error.without_url());
+                trace.finish(None, &result);
+                return result.map_err(ClientError::http);
+            }
+        };
+        let status = response.status();
+        let result = open_response(response, range, listed_size);
+        trace.record(
+            Some(status),
+            if result.is_ok() {
+                "ok"
+            } else if status.is_success() {
+                "unexpected_response"
+            } else {
+                "http_error"
+            },
+        );
+        result
     }
 
     #[cfg(test)]
@@ -90,26 +114,6 @@ impl DownloadLink<'_> {
             url: url.to_owned(),
             name: None,
         }
-    }
-}
-
-pub(crate) struct DownloadContent {
-    response: Response,
-}
-
-impl DownloadContent {
-    pub(crate) fn content_length(&self) -> Option<u64> {
-        self.response.content_length()
-    }
-
-    pub(crate) async fn next_chunk(
-        &mut self,
-    ) -> Result<Option<impl AsRef<[u8]> + use<>>, ClientError> {
-        Ok(self
-            .response
-            .chunk()
-            .await
-            .map_err(reqwest::Error::without_url)?)
     }
 }
 
@@ -132,10 +136,13 @@ impl PersonalClient<'_> {
             )
             .await?;
         if !response.base.success {
-            return Err(ClientError::Api(format_api_error(
-                "获取下载链接失败",
-                response.base.message.as_deref().unwrap_or("未知错误"),
-                None,
+            return Err(ClientError::Api(crate::ApiError::new(
+                format_api_error(
+                    "获取下载链接失败",
+                    response.base.message.as_deref().unwrap_or("未知错误"),
+                    response.base.code.as_deref(),
+                ),
+                response.base.code.as_deref(),
             )));
         }
         let data = response
@@ -188,7 +195,7 @@ pub(crate) async fn put_upload_part(
         .headers(build_upload_part_headers(size))
         .body(Body::wrap_stream(stream))
         .build()
-        .map_err(reqwest::Error::without_url)?;
+        .map_err(ClientError::http)?;
     let trace = RequestTrace::start("PUT", "cdn_upload_part");
     // 分片的空闲计时器独立于 reqwest 的连接超时和调用方的总时限。
     let response =
@@ -205,13 +212,13 @@ pub(crate) async fn put_upload_part(
     let status = response.as_ref().ok().map(Response::status);
     if let Some(status) = status.filter(|status| *status != StatusCode::OK) {
         trace.record(Some(status), "http_error");
-        return Err(ClientError::Api(format!(
-            "分片 {part_number} 上传失败: HTTP {}",
-            status.as_u16()
+        return Err(ClientError::Api(crate::ApiError::status(
+            format!("分片 {part_number} 上传失败: HTTP {}", status.as_u16()),
+            status.as_u16(),
         )));
     }
     trace.finish(status, &response);
-    response.map_err(reqwest::Error::without_url)?;
+    response.map_err(ClientError::http)?;
     Ok(())
 }
 

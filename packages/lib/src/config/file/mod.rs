@@ -30,7 +30,7 @@ impl Config {
                 Err(err) => return Err(err.into()),
             };
             let content = read_config(&path)?;
-            return Ok((toml::from_str(&content)?, path));
+            return Ok((Self::from_toml(&content)?, path));
         }
         Err(ConfigError::NotFound)
     }
@@ -41,7 +41,8 @@ impl Config {
     }
 }
 
-pub fn prepare_save_path(path: &Path) -> Result<PathBuf, ConfigError> {
+/// 解析符号链接并为独占写入准备规范路径。
+pub(super) fn prepare_save_path(path: &Path) -> Result<PathBuf, ConfigError> {
     // 保留已有符号链接的语义，并让相对路径和符号链接共享同一把锁。
     match canonicalize(path) {
         Ok(path) => return Ok(path),
@@ -59,12 +60,19 @@ pub fn prepare_save_path(path: &Path) -> Result<PathBuf, ConfigError> {
     Ok(canonicalize(parent)?.join(name))
 }
 
-pub fn read_config(path: &Path) -> io::Result<String> {
+/// 读取已经加锁的配置文件原文。
+pub(super) fn read_config(path: &Path) -> io::Result<String> {
     read_to_string(path)
 }
 
-pub fn save_atomically(config: &Config, path: &Path, overwrite: bool) -> Result<(), ConfigError> {
-    let content = toml::to_string_pretty(config)?;
+/// 在准备好的路径上原子写入配置，按需拒绝覆盖。
+pub(super) fn save_atomically(
+    config: &Config,
+    path: &Path,
+    overwrite: bool,
+) -> Result<(), ConfigError> {
+    let content =
+        toml::to_string_pretty(config).map_err(|err| ConfigError::TomlSer(Box::new(err)))?;
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "配置路径缺少父目录"))?;

@@ -10,7 +10,7 @@ use crate::progress::Progress;
 use crate::protocol::is_non_root_file_id;
 use crate::services::directory as dirs;
 use crate::services::upload::transfer::transfer_to_parent;
-use crate::services::upload::{checked_upload_size, log_uploaded};
+use crate::services::upload::{log_uploaded, upload_size};
 use crate::utils::{
     crypto::{generate_rand_str, is_sha256_hex},
     remote_path,
@@ -49,7 +49,7 @@ pub(super) async fn upload_sync_to_parent(
         rel_path,
         file_changed,
     } = plan;
-    let file_size = checked_upload_size(local_path)?;
+    let file_size = upload_size(local_path).await?;
     remote_path::validate_name(file_name)?;
     let verify_content_addressed = hash_missing.is_some() && is_sha256_hex(file_name);
     let temporary_name = format!(
@@ -238,7 +238,7 @@ async fn install_uploaded_file(
             .ok_or(ClientError::InvalidFilePath)?;
         if conflicts.next().is_some() || item.is_folder().then_some(old_id) != replace_directory_id
         {
-            return Err(ClientError::Api(format!(
+            return Err(ClientError::api(format!(
                 "同名条目无法安全替换，新文件保存在 {saved_name}"
             )));
         }
@@ -265,7 +265,7 @@ async fn install_uploaded_file(
         if !published.iter().any(|entry| {
             entry.name.as_deref() == Some(&backup_name) && entry.file_id.as_deref() == Some(old_id)
         }) {
-            return Err(ClientError::Api(format!(
+            return Err(ClientError::api(format!(
                 "旧文件备份 {backup_name} 已变更，停止回收"
             )));
         }
@@ -309,7 +309,7 @@ async fn confirm_uploaded_name(
             tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
         }
     }
-    Err(ClientError::Api(format!(
+    Err(ClientError::api(format!(
         "无法在云端列表确认新文件 {name} 的身份"
     )))
 }

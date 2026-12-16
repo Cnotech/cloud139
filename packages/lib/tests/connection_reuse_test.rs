@@ -41,16 +41,23 @@ async fn client_reuses_connection_across_list_calls() {
             .unwrap();
         }
     });
-    let client = Cloud139::new(Config {
-        personal_cloud_host: Some(host),
-        ..Config::default()
+    let client = Cloud139::new({
+        let mut cfg = Config::default();
+        cfg.personal_cloud_host = Some(host);
+        cfg
     })
     .unwrap();
-    assert_eq!(client.list("/").await.unwrap().total, 0);
+    assert_eq!(client.personal().list("/").await.unwrap().total, 0);
     let mut options = ListOptions::default();
     options.page_size = 2;
     assert_eq!(
-        client.list_with_options("/", options).await.unwrap().total,
+        client
+            .clone()
+            .personal()
+            .list_with_options("/", options)
+            .await
+            .unwrap()
+            .total,
         0
     );
     server.join().unwrap();

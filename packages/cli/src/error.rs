@@ -35,12 +35,12 @@ pub(crate) fn client_error_message(error: &cloud139::ClientError) -> String {
         ClientError::ForceRequired => "请使用 --force 参数确认继续",
         ClientError::UnsupportedDownloadDirectory => "下载目录需要显式指定 -r / --recursive",
         ClientError::RecursiveRemoveRequired => "删除目录需要显式指定 -r / --recursive",
-        ClientError::InvalidSyncEndpoints { both_remote: false } => {
-            "SRC 和 DEST 都是本地路径，请使用 cp/mv 或系统工具"
-        }
-        ClientError::InvalidSyncEndpoints { both_remote: true } => {
-            "SRC 和 DEST 都是云端路径，请使用 cp/mv 命令"
-        }
+        ClientError::InvalidSyncEndpoints {
+            both_remote: false, ..
+        } => "SRC 和 DEST 都是本地路径，请使用 cp/mv 或系统工具",
+        ClientError::InvalidSyncEndpoints {
+            both_remote: true, ..
+        } => "SRC 和 DEST 都是云端路径，请使用 cp/mv 命令",
         ClientError::VerifyRequiresUpload => "--verify 要求目标路径以 cloud: 开头",
         ClientError::VerifyRequiresSerial => "--verify 只允许 -j 1",
         ClientError::VerifyDeleteRequiresSourceFile => {

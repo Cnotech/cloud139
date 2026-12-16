@@ -91,6 +91,7 @@ async fn single_mkdir_rejects_existing_or_missing_parents_without_creating() {
 
     let error = Cloud139::new(config.clone())
         .unwrap()
+        .personal()
         .mkdir("/keep")
         .await
         .unwrap_err();
@@ -98,6 +99,7 @@ async fn single_mkdir_rejects_existing_or_missing_parents_without_creating() {
     assert!(matches!(
         Cloud139::new(config.clone())
             .unwrap()
+            .personal()
             .mkdir("/missing/child")
             .await,
         Err(ClientError::FileNotFound)
@@ -119,6 +121,7 @@ async fn mkdir_fails_when_created_name_cannot_be_confirmed() {
 
     let error = Cloud139::new(config(&server))
         .unwrap()
+        .personal()
         .mkdir("/new")
         .await
         .unwrap_err();
@@ -154,7 +157,8 @@ async fn transfer_rejects_duplicate_names_and_moves_into_the_source_parent() {
         when.method(POST).path_matches(r"^/file/batch(Copy|Move)$");
         then.status(500);
     });
-    let cloud = Cloud139::new(config(&server)).unwrap();
+    let account = Cloud139::new(config(&server)).unwrap();
+    let cloud = account.personal();
 
     assert!(matches!(
         cloud.copy(&[], "/dest").await,

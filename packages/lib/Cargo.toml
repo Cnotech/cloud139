@@ -3,9 +3,16 @@ name = "cloud139"
 description = "Rust client for China Mobile Cloud Drive"
 license = "MIT"
 repository = "https://github.com/Cnotech/cloud139"
+readme = "README.md"
+keywords = ["cloud139", "cloud-storage", "sync", "async"]
+categories = ["api-bindings", "asynchronous", "filesystem"]
 version.workspace = true
 edition = "2024"
 rust-version = "1.88"
+
+[features]
+default = []
+cli-support = []
 
 [dependencies]
 reqwest = { version = "0.13", features = ["json", "stream"] }
@@ -13,6 +20,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1"
 toml = "1.1"
 base64 = "0.22"
+bytes = "1"
 sha2 = "0.11"
 md-5 = "0.11"
 tokio = { version = "1.51", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }

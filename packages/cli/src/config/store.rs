@@ -1,8 +1,11 @@
 use super::error::ConfigWriteError;
 use super::lock::ConfigLock;
+use cloud139::ClientError;
+use cloud139::Config;
+#[cfg(unix)]
+use cloud139::ConfigError;
 use cloud139::auth::{RefreshOptions, refresh_token_if_due};
-use cloud139::config::{Config, prepare_save_path, save_atomically};
-use cloud139::error::{ClientError, ConfigError};
+use cloud139::config::cli_support::{prepare_save_path, save_atomically};
 #[cfg(unix)]
 use std::io;
 use std::path::{Path, PathBuf};
@@ -50,7 +53,7 @@ impl ConfigUpdate {
     fn load(path: &Path) -> Result<Self, ConfigWriteError> {
         let mut lock = ConfigLock::acquire(path)?;
         let original = lock.read_to_string(path)?;
-        let config = toml::from_str(&original).map_err(ConfigError::from)?;
+        let config = Config::from_toml(&original)?;
         Ok(Self {
             config,
             path: path.to_path_buf(),

@@ -1,8 +1,11 @@
 use crate::cli::MkdirArgs;
 use crate::presentation::operation::OperationResult;
-use cloud139::Cloud139;
+use cloud139::PersonalDrive;
 
-pub(super) async fn execute(args: MkdirArgs, cloud: &Cloud139) -> anyhow::Result<OperationResult> {
+pub(super) async fn execute(
+    args: MkdirArgs,
+    cloud: PersonalDrive<'_>,
+) -> anyhow::Result<OperationResult> {
     if args.parents {
         cloud.mkdir_all(&args.path).await?;
     } else {

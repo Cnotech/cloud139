@@ -81,11 +81,12 @@ async fn one_progress_factory_serves_upload_download_and_sync() -> anyhow::Resul
 
     let files = Arc::new(Mutex::new(Vec::new()));
     let record = Arc::clone(&files);
-    let cloud = Cloud139::new(Config {
-        account: "13800138000".into(),
-        authorization: "test-authorization".into(),
-        personal_cloud_host: Some(server.base_url()),
-        ..Config::default()
+    let client = Cloud139::new({
+        let mut cfg = Config::default();
+        cfg.account = "13800138000".into();
+        cfg.authorization = "test-authorization".into();
+        cfg.personal_cloud_host = Some(server.base_url());
+        cfg
     })?
     .with_progress(move |path, size| {
         let progress = Arc::new(FileProgress::default());
@@ -95,6 +96,7 @@ async fn one_progress_factory_serves_upload_download_and_sync() -> anyhow::Resul
             .push((path.to_owned(), size, Arc::clone(&progress)));
         Some(progress as Progress)
     });
+    let cloud = client.personal();
 
     cloud.upload(&source, "/").await?;
     cloud.download("/remote.bin", &saved).await?;
@@ -110,7 +112,7 @@ async fn one_progress_factory_serves_upload_download_and_sync() -> anyhow::Resul
     let plan = cloud
         .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
         .await?;
-    drop(cloud);
+    drop(client);
     assert_eq!(plan.execute().await?.failed(), 0);
     assert_eq!(std::fs::read(saved)?, b"data");
     assert_eq!(std::fs::read(sync_dest.join("remote.bin"))?, b"data");
@@ -165,17 +167,19 @@ async fn failed_operations_notify_retained_progress_observers() -> anyhow::Resul
     }
     let observers = Arc::new(Mutex::new(Vec::new()));
     let retained = observers.clone();
-    let cloud = Cloud139::new(Config {
-        account: "13800138000".into(),
-        authorization: "test-authorization".into(),
-        personal_cloud_host: Some(server.base_url()),
-        ..Config::default()
+    let client = Cloud139::new({
+        let mut cfg = Config::default();
+        cfg.account = "13800138000".into();
+        cfg.authorization = "test-authorization".into();
+        cfg.personal_cloud_host = Some(server.base_url());
+        cfg
     })?
     .with_progress(move |_, _| {
         let observer = Arc::new(Observed::default());
         retained.lock().unwrap().push(observer.clone());
         Some(observer as Progress)
     });
+    let cloud = client.personal();
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("same.bin");
     std::fs::write(&path, b"data")?;

@@ -1,4 +1,4 @@
-use chrono::NaiveDateTime;
+use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Deserialize;
 
 use super::common::BaseResp;
@@ -36,7 +36,6 @@ pub(crate) struct PersonalFileItem {
     #[serde(rename = "updatedAt", default)]
     pub updated_at: Option<String>,
     #[serde(rename = "thumbnailUrls", default)]
-    #[allow(dead_code)]
     pub thumbnail_urls: Option<Vec<PersonalThumbnail>>,
     #[serde(rename = "contentHash", default)]
     pub content_hash: Option<String>,
@@ -64,24 +63,27 @@ impl PersonalFileItem {
     }
 }
 
-/// 将个人云列表中的时间统一为日期和时分秒。
-pub(crate) fn parse_personal_time(time_str: &str) -> String {
-    if time_str.is_empty() {
-        return String::new();
-    }
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(time_str) {
-        return dt.format("%Y-%m-%d %H:%M:%S").to_string();
-    }
-    if let Ok(dt) = NaiveDateTime::parse_from_str(time_str, "%Y-%m-%dT%H:%M:%S%.f") {
-        return dt.format("%Y-%m-%d %H:%M:%S").to_string();
-    }
-    time_str.to_string()
+/// 优先使用服务端提供的时区。无偏移的旧格式沿用原始钟面时间。
+pub(crate) fn parse_personal_time(raw: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(raw)
+        .map(|dt| dt.to_utc())
+        .ok()
+        .or_else(|| {
+            ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f"]
+                .into_iter()
+                .find_map(|fmt| NaiveDateTime::parse_from_str(raw, fmt).ok())
+                .map(|dt| dt.and_utc())
+        })
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct PersonalThumbnail {
-    #[cfg_attr(not(test), allow(dead_code))]
     pub style: Option<String>,
-    #[cfg_attr(not(test), allow(dead_code))]
     pub url: Option<String>,
+}
+
+impl std::fmt::Debug for PersonalThumbnail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PersonalThumbnail").finish_non_exhaustive()
+    }
 }

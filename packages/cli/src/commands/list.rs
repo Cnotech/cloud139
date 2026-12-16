@@ -2,11 +2,11 @@ use crate::cli::ListArgs;
 use crate::debug;
 use crate::presentation::console::Console;
 use crate::presentation::list::{present_directory, present_tree};
-use cloud139::{Cloud139, ListOptions};
+use cloud139::{ListOptions, PersonalDrive};
 
 pub(super) async fn execute(
     args: ListArgs,
-    cloud: &Cloud139,
+    cloud: PersonalDrive<'_>,
     console: Console,
 ) -> anyhow::Result<()> {
     debug!(

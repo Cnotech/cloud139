@@ -50,6 +50,7 @@ async fn sync_preview_reports_download_and_pruning_without_touching_files() {
     .unwrap();
     let plan = Cloud139::new(config)
         .unwrap()
+        .personal()
         .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
         .await
         .unwrap();
@@ -127,7 +128,7 @@ async fn explicit_download_action_resolves_path_and_preserves_cloud_mtime() {
         SyncExecuteOptions {
             dry_run: false,
             jobs: 1,
-            print_actions: false,
+            on_action: None,
         },
     )
     .await
@@ -181,7 +182,7 @@ async fn test_execute_sync_actions_dry_run_counts_transfer_delete_and_skip() {
             dry_run: true,
             jobs: 2,
 
-            print_actions: false,
+            on_action: None,
         },
     )
     .await
@@ -235,7 +236,7 @@ async fn missing_local_upload_preserves_cloud_objects_and_other_actions_continue
             dry_run: false,
             jobs: 2,
 
-            print_actions: false,
+            on_action: None,
         },
     )
     .await
@@ -271,7 +272,7 @@ async fn test_execute_create_dir_preserves_existing_local_file() {
             dry_run: false,
             jobs: 1,
 
-            print_actions: false,
+            on_action: None,
         },
     )
     .await
@@ -289,14 +290,17 @@ async fn sync_executor_rejects_invalid_concurrency_before_execution() {
         dry_run: true,
         jobs: 32,
 
-        print_actions: false,
+        on_action: None,
     };
-    execute_sync_actions_for_test(&config, vec![], options)
+    execute_sync_actions_for_test(&config, vec![], options.clone())
         .await
         .unwrap();
 
     for jobs in [0, 33] {
-        let invalid = SyncExecuteOptions { jobs, ..options };
+        let invalid = SyncExecuteOptions {
+            jobs,
+            ..options.clone()
+        };
         let error = execute_sync_actions_for_test(&config, vec![], invalid)
             .await
             .unwrap_err();

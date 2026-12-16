@@ -52,6 +52,7 @@ async fn download_dir_check_stops_at_first_page() {
     let local = tmp.path().join("out.bin");
     let result = Cloud139::new(config_for(&server))
         .unwrap()
+        .personal()
         .download_with_options("/hit", DownloadOptions::to_path(&local))
         .await;
 
@@ -93,6 +94,7 @@ async fn public_link_and_download_fall_back_when_cdn_link_is_empty() {
     let target = dir.path().join("file.txt");
     Cloud139::new(config.clone())
         .unwrap()
+        .personal()
         .download_with_options("/file.txt", DownloadOptions::to_path(&target))
         .await
         .unwrap();
@@ -123,7 +125,7 @@ async fn public_download_link_rejects_missing_url_and_missing_data() {
             then.json_body(response);
         });
         let error = get_personal_download_link(&config, id).await.unwrap_err();
-        assert!(matches!(error, ClientError::Api(message) if message.contains(expected)));
+        assert!(matches!(error, ClientError::Api(message) if message.message.contains(expected)));
         request.assert_calls(1);
     }
 }
@@ -138,6 +140,6 @@ async fn public_download_link_preserves_business_error_without_data() {
     let error = crate::client::api::files::get_personal_download_link(&config_for(&server), "file")
         .await
         .unwrap_err();
-    assert!(matches!(error, ClientError::Api(message) if message.contains("link denied")));
+    assert!(matches!(error, ClientError::Api(message) if message.message.contains("link denied")));
     request.assert_calls(1);
 }

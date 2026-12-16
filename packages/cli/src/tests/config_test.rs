@@ -25,15 +25,16 @@ fn test_config_load_invalid_toml() {
 fn test_config_save_and_load() {
     let (_temp_dir, config_path) = create_temp_dir();
 
-    let config = Config {
-        authorization: "test_auth".to_string(),
-        account: "test_account".to_string(),
-        storage_type: "personal_new".to_string(),
-        custom_upload_part_size: 1024,
-        use_large_thumbnail: false,
-        personal_cloud_host: Some("host.example.com".to_string()),
-        refresh_token: Some("token123".to_string()),
-        token_expire_time: Some(1234567890000i64),
+    let config = {
+        let mut cfg = Config::default();
+        cfg.authorization = "test_auth".to_string();
+        cfg.account = "test_account".to_string();
+        cfg.storage_type = "personal_new".to_string();
+        cfg.custom_upload_part_size = 1024;
+        cfg.personal_cloud_host = Some("host.example.com".to_string());
+        cfg.refresh_token = Some("token123".to_string());
+        cfg.token_expire_time = Some(1234567890000i64);
+        cfg
     };
 
     let content = toml::to_string_pretty(&config).unwrap();
@@ -45,7 +46,6 @@ fn test_config_save_and_load() {
     assert_eq!(loaded.account, "test_account");
     assert_eq!(loaded.storage_type, "personal_new");
     assert_eq!(loaded.custom_upload_part_size, 1024);
-    assert!(!loaded.use_large_thumbnail);
     assert_eq!(
         loaded.personal_cloud_host,
         Some("host.example.com".to_string())
@@ -56,9 +56,10 @@ fn test_config_save_and_load() {
 
 #[test]
 fn test_token_refresh_due_no_time() {
-    let config = Config {
-        token_expire_time: None,
-        ..Default::default()
+    let config = {
+        let mut cfg = Config::default();
+        cfg.token_expire_time = None;
+        cfg
     };
     assert!(config.is_token_refresh_due());
 }
@@ -66,9 +67,10 @@ fn test_token_refresh_due_no_time() {
 #[test]
 fn test_token_refresh_due_expired() {
     let past_time = chrono::Utc::now().timestamp_millis() - 24 * 60 * 60 * 1000;
-    let config = Config {
-        token_expire_time: Some(past_time),
-        ..Default::default()
+    let config = {
+        let mut cfg = Config::default();
+        cfg.token_expire_time = Some(past_time);
+        cfg
     };
     assert!(config.is_token_refresh_due());
 }
@@ -76,9 +78,10 @@ fn test_token_refresh_due_expired() {
 #[test]
 fn test_token_refresh_due_not_expired() {
     let future_time = chrono::Utc::now().timestamp_millis() + 30 * 24 * 60 * 60 * 1000;
-    let config = Config {
-        token_expire_time: Some(future_time),
-        ..Default::default()
+    let config = {
+        let mut cfg = Config::default();
+        cfg.token_expire_time = Some(future_time);
+        cfg
     };
     assert!(!config.is_token_refresh_due());
 }
@@ -86,9 +89,10 @@ fn test_token_refresh_due_not_expired() {
 #[test]
 fn test_token_refresh_due_near_expiry() {
     let near_time = chrono::Utc::now().timestamp_millis() + 3 * 24 * 60 * 60 * 1000;
-    let config = Config {
-        token_expire_time: Some(near_time),
-        ..Default::default()
+    let config = {
+        let mut cfg = Config::default();
+        cfg.token_expire_time = Some(near_time);
+        cfg
     };
     assert!(config.is_token_refresh_due());
 }
@@ -100,7 +104,6 @@ fn test_default_values() {
     assert_eq!(config.account, "");
     assert_eq!(config.storage_type, "personal_new");
     assert_eq!(config.custom_upload_part_size, 0);
-    assert!(!config.use_large_thumbnail);
     assert_eq!(config.personal_cloud_host, None);
     assert_eq!(config.refresh_token, None);
     assert_eq!(config.token_expire_time, None);

@@ -10,19 +10,17 @@ use cloud139::config::{Config, TOKEN_REFRESH_THRESHOLD_MS};
 const REFRESH_PATH: &str = "/tellin/authTokenRefresh.do";
 
 fn refresh_options(endpoint: &str) -> refresh::RefreshOptions<'_> {
-    refresh::RefreshOptions {
-        endpoint: Some(endpoint),
-        ..Default::default()
-    }
+    refresh::RefreshOptions::default().with_endpoint(endpoint)
 }
 
 fn base_config() -> Config {
-    Config {
-        account: "13800138000".to_string(),
-        authorization: "old-authorization".to_string(),
-        refresh_token: Some("old-refresh-token".to_string()),
-        storage_type: "personal_new".to_string(),
-        ..Default::default()
+    {
+        let mut cfg = Config::default();
+        cfg.account = "13800138000".to_string();
+        cfg.authorization = "old-authorization".to_string();
+        cfg.refresh_token = Some("old-refresh-token".to_string());
+        cfg.storage_type = "personal_new".to_string();
+        cfg
     }
 }
 
@@ -78,10 +76,11 @@ async fn refresh_escapes_account_and_token_as_xml_text() {
         ));
         then.status(200).body(success_body("new-token", 7200));
     });
-    let config = Config {
-        account: "account&<name>".into(),
-        refresh_token: Some("old&<token>".into()),
-        ..base_config()
+    let config = {
+        let mut cfg = base_config();
+        cfg.account = "account&<name>".into();
+        cfg.refresh_token = Some("old&<token>".into());
+        cfg
     };
 
     let refreshed = refresh::refresh_token(&config, refresh_options(&server.url(REFRESH_PATH)))
@@ -107,6 +106,7 @@ async fn refresh_reports_server_error_code() {
         .await
         .expect_err("refresh should fail");
     mock.assert();
+    assert_eq!(err.api_code(), Some("4006"));
     let text = err.to_string();
     assert!(text.contains("4006"), "error should carry code: {}", text);
     assert!(
@@ -252,7 +252,6 @@ async fn refreshed_authorization_can_be_parsed_by_login() {
     let original_authorization =
         base64::engine::general_purpose::STANDARD.encode(format!("pc:13800138000:{old_token}"));
     let mut config = parse_login_token(&original_authorization).unwrap();
-    config.use_large_thumbnail = true;
     config.personal_cloud_host = Some("https://example.invalid".into());
     config.custom_upload_part_size = 8 * 1024 * 1024;
     let original = toml::to_string(&config).unwrap();
@@ -282,4 +281,30 @@ async fn refreshed_authorization_can_be_parsed_by_login() {
         toml::to_string(&refreshed).unwrap(),
         toml::to_string(&expected).unwrap()
     );
+}
+
+#[tokio::test]
+async fn rejects_failed_http_and_invalid_expiration_without_leaking_endpoint() {
+    let mut config = base_config();
+    config.token_expire_time = Some(i64::MIN);
+    assert!(config.is_token_refresh_due());
+    for (status, ttl) in [(500, 7200), (200, 0), (200, -1), (200, i64::MAX)] {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.path(REFRESH_PATH);
+            then.status(status)
+                .body(success_body("secret-new-token", ttl));
+        });
+        let url = format!("{}?token=secret-query", server.url(REFRESH_PATH));
+        let opts = refresh_options(&url);
+        let err = refresh::refresh_token_if_due(&config, opts)
+            .await
+            .unwrap_err();
+        assert!(!format!("{opts:?} {err:#?} {err}").contains("secret-"));
+        if status == 500 {
+            assert_eq!(err.http_status(), Some(500));
+        } else {
+            assert!(err.to_string().contains("有效期"));
+        }
+    }
 }

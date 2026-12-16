@@ -25,12 +25,12 @@ impl Default for ListPageOptions {
     fn default() -> Self {
         Self {
             size: 100,
-            thumbnails: Some(protocol::STANDARD_THUMBNAILS),
+            thumbnails: None,
         }
     }
 }
 
-struct DirectoryCursor {
+pub(crate) struct DirectoryCursor {
     next: Option<String>,
     seen: HashSet<String>,
 }
@@ -45,7 +45,7 @@ impl Default for DirectoryCursor {
 }
 
 impl DirectoryCursor {
-    async fn next_page(
+    pub(crate) async fn next_page(
         &mut self,
         client: &PersonalClient<'_>,
         parent_id: &str,
@@ -98,10 +98,7 @@ impl<'a, 'config> PathLookup<'a, 'config> {
         &mut self,
         path: &str,
     ) -> Result<Option<PersonalFileItem>, ClientError> {
-        resolve_path_with(path, async |parent, name, _| {
-            self.find_child(parent, name).await
-        })
-        .await
+        resolve_path_with(path, Lookup::Cached(self)).await
     }
 
     pub(crate) async fn find_child(
@@ -130,16 +127,23 @@ impl<'a, 'config> PathLookup<'a, 'config> {
     }
 }
 
+// 显式表示查找方式，使跨 await 的状态可在线程间发送。
+enum Lookup<'a, 'b, 'c> {
+    Direct(&'a PersonalClient<'c>),
+    Cached(&'a mut PathLookup<'b, 'c>),
+    WithSiblings(&'a PersonalClient<'c>, &'a mut Vec<PersonalFileItem>),
+}
+
 async fn resolve_path_with(
     path: &str,
-    mut find_child: impl AsyncFnMut(&str, &str, bool) -> Result<Option<PersonalFileItem>, ClientError>,
+    mut lookup: Lookup<'_, '_, '_>,
 ) -> Result<Option<PersonalFileItem>, ClientError> {
     if path.split('/').count() > 258 {
         return Err(invalid("目录层级过深"));
     }
     let mut current: Option<PersonalFileItem> = None;
     let mut seen = HashSet::from([protocol::ROOT_FILE_ID.to_owned()]);
-    let mut parts = path.split('/').filter(|name| !name.is_empty()).peekable();
+    let mut parts = crate::utils::remote_path::components(path).peekable();
     while let Some(part) = parts.next() {
         let parent = match &current {
             Some(item) if item.is_folder() => item
@@ -149,9 +153,20 @@ async fn resolve_path_with(
             Some(_) => return Err(invalid("父路径不是目录")),
             None => protocol::ROOT_FILE_ID,
         };
-        let item = find_child(parent, part, parts.peek().is_none())
-            .await?
-            .ok_or(ClientError::FileNotFound)?;
+        let item = match &mut lookup {
+            Lookup::Cached(cache) => cache.find_child(parent, part).await?,
+            Lookup::WithSiblings(client, entries) if parts.peek().is_none() => {
+                **entries = client.list_files(parent).await?;
+                entries
+                    .iter()
+                    .find(|item| item.name.as_deref() == Some(part))
+                    .cloned()
+            }
+            Lookup::Direct(client) | Lookup::WithSiblings(client, _) => {
+                client.find_child(parent, part).await?
+            }
+        }
+        .ok_or(ClientError::FileNotFound)?;
         let id = item
             .file_id
             .as_ref()
@@ -171,10 +186,7 @@ impl PersonalClient<'_> {
         &self,
         path: &str,
     ) -> Result<Option<PersonalFileItem>, ClientError> {
-        resolve_path_with(path, async |parent, name, _| {
-            self.find_child(parent, name).await
-        })
-        .await
+        resolve_path_with(path, Lookup::Direct(self)).await
     }
 
     /// 解析条目，并复用最后一级列表返回同级条目。
@@ -183,17 +195,7 @@ impl PersonalClient<'_> {
         path: &str,
     ) -> Result<(Option<PersonalFileItem>, Vec<PersonalFileItem>), ClientError> {
         let mut siblings = Vec::new();
-        let item = resolve_path_with(path, async |parent, name, last| {
-            if !last {
-                return self.find_child(parent, name).await;
-            }
-            siblings = self.list_files(parent).await?;
-            Ok(siblings
-                .iter()
-                .find(|item| item.name.as_deref() == Some(name))
-                .cloned())
-        })
-        .await?;
+        let item = resolve_path_with(path, Lookup::WithSiblings(self, &mut siblings)).await?;
         Ok((item, siblings))
     }
 
@@ -293,7 +295,7 @@ impl PersonalClient<'_> {
                     .map(|error| error.attempts);
                 let error = error
                     .downcast::<ClientError>()
-                    .unwrap_or_else(|error| ClientError::Other(format!("{error:#}")));
+                    .unwrap_or_else(ClientError::from_anyhow);
                 match attempts {
                     Some(attempts) => ClientError::Retried {
                         attempts,

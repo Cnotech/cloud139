@@ -6,7 +6,33 @@ on:
       - 'v*'
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check release tag
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "cloud139") | .version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "发布标签必须与库版本 v$version 一致" >&2
+            exit 1
+          fi
+      - run: cargo test --workspace --locked
+      - run: cargo doc --locked --no-deps -p cloud139 --no-default-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo package --locked -p cloud139 --no-verify
+      - run: bash scripts/check-crate-consumer.sh
+      - run: cargo publish --dry-run --locked -p cloud139 --registry crates-io
+
   build:
+    needs: verify
     permissions:
       contents: write
     runs-on: ${{ matrix.os }}
@@ -122,3 +148,28 @@ jobs:
           generate_release_notes: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    needs: build
+    if: github.repository == 'Cnotech/cloud139'
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      HAS_PUBLISH_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      # 首次发布使用环境密钥。配置可信发布并删除密钥后，自动切换到短期凭据。
+      - name: Authenticate with crates.io
+        if: env.HAS_PUBLISH_TOKEN != 'true'
+        id: auth
+        uses: rust-lang/crates-io-auth-action@v1
+      - name: Publish cloud139
+        run: cargo publish --locked -p cloud139 --registry crates-io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}

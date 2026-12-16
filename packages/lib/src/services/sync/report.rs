@@ -6,17 +6,26 @@ use serde::Serialize;
 use std::collections::HashSet;
 
 /// 同步的计数、耗时、失败信息和可选的文件路径明细。
-#[derive(Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncReport {
+    /// 源文件总数。
     pub objects: usize,
+    /// 上传文件数。
     pub uploaded: usize,
+    /// 下载文件数。
     pub downloaded: usize,
+    /// 跳过的文件数。
     pub skipped: usize,
+    /// 删除的条目数。
     pub deleted: usize,
+    /// 缺少可比较哈希的文件数。
     pub hash_missing: usize,
+    /// 同步耗时，单位为秒。
     pub seconds: f64,
+    /// 失败明细。
     pub failures: Vec<SyncFailure>,
+    /// 是否仅预览。
     pub dry_run: bool,
     /// 已确认的文件变更。
     pub changes: Vec<SyncFileChange>,
@@ -26,25 +35,40 @@ pub struct SyncReport {
     track_paths: bool,
 }
 
-#[derive(Serialize)]
+/// 单个路径的同步失败记录。
+#[non_exhaustive]
+#[derive(Debug, Clone, Serialize)]
 pub struct SyncFailure {
+    /// 相对于同步根目录的路径。
     pub path: String,
+    /// 失败原因。
     pub error: String,
+    /// 已发生的重试次数。
     pub retries: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+/// 报告中记录的文件操作类型。
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileOperation {
+    /// 上传文件。
     Upload,
+    /// 下载文件。
     Download,
+    /// 删除条目。
     Delete,
+    /// 校验内容。
     Verify,
 }
 
-#[derive(Serialize)]
+/// 单个文件的变更或计划。
+#[non_exhaustive]
+#[derive(Debug, Clone, Serialize)]
 pub struct SyncFileChange {
+    /// 相对于同步根目录的路径。
     pub path: String,
+    /// 文件操作类型。
     pub action: FileOperation,
 }
 
@@ -156,6 +180,7 @@ impl SyncReport {
         self.record_failure(path, &error, message);
     }
 
+    /// 按路径排序变更、计划和失败记录。
     pub fn sort_paths(&mut self) {
         for entries in [&mut self.changes, &mut self.plan] {
             entries.sort_unstable_by(|left, right| {
@@ -166,35 +191,6 @@ impl SyncReport {
         }
         self.failures
             .sort_by(|left, right| left.path.cmp(&right.path));
-    }
-}
-
-/// 将同步操作格式化为一行文本。预览时附加标记。
-pub fn format_action_line(action: &SyncAction, dry_run: bool) -> String {
-    let prefix = if dry_run { "(DRY RUN) " } else { "" };
-    match action {
-        SyncAction::Upload {
-            rel_path, change, ..
-        }
-        | SyncAction::Download {
-            rel_path, change, ..
-        } => {
-            format!("{}{} {}", prefix, change_marker(*change), rel_path)
-        }
-        SyncAction::CreateDir { rel_path, .. } => format!("{}cd+++++++++ {}", prefix, rel_path),
-        SyncAction::Delete { rel_path, .. } => format!("{}*deleting   {}", prefix, rel_path),
-        SyncAction::Skip { rel_path } => format!("{}skipping    {}", prefix, rel_path),
-        SyncAction::Conflict { rel_path, reason } => {
-            format!("{prefix}*conflict    {rel_path}：{reason}")
-        }
-    }
-}
-
-fn change_marker(change: ChangeKind) -> &'static str {
-    match change {
-        ChangeKind::New => ">f+++++++++",
-        ChangeKind::SizeOrTime => ">f.st......",
-        ChangeKind::Verify => "?f.sha256..",
     }
 }
 

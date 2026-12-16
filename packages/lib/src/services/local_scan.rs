@@ -31,13 +31,13 @@ impl LocalSyncScan {
         self.paths.get(rel_path).is_some_and(fs::Metadata::is_file)
     }
 
-    pub(super) fn confirm(&self, rel_path: &str, path: &Path) -> Result<fs::Metadata> {
-        safe_local(path)?;
+    pub(super) async fn confirm(&self, rel_path: &str, path: &Path) -> Result<fs::Metadata> {
+        crate::utils::path::check_local_path(path).await?;
         let original = self
             .paths
             .get(rel_path)
             .ok_or_else(|| anyhow!("本地扫描未记录待删除条目"))?;
-        let current = fs::symlink_metadata(path)?;
+        let current = tokio::fs::symlink_metadata(path).await?;
         anyhow::ensure!(
             same_local_object(original, &current),
             "本地条目在扫描后已变更: {}",

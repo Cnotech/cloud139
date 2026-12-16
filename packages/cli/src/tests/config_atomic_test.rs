@@ -5,10 +5,11 @@ use std::fs;
 use std::sync::{Arc, Barrier};
 
 fn config(account: &str) -> Config {
-    Config {
-        account: account.into(),
-        authorization: "test-authorization".repeat(1000),
-        ..Default::default()
+    {
+        let mut cfg = Config::default();
+        cfg.account = account.into();
+        cfg.authorization = "test-authorization".repeat(1000);
+        cfg
     }
 }
 

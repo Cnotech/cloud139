@@ -55,9 +55,14 @@ fn test_client_error_from_config() {
 
 #[test]
 fn test_client_error_from_json() {
-    let err: ClientError = serde_json::from_str::<serde_json::Value>("invalid")
-        .unwrap_err()
-        .into();
+    let err = ClientError::Json(Box::new(
+        serde_json::from_str::<serde_json::Value>("invalid").unwrap_err(),
+    ));
+    assert!(
+        std::error::Error::source(&err)
+            .unwrap()
+            .is::<serde_json::Error>()
+    );
     assert!(matches!(err, ClientError::Json(_)));
 }
 
@@ -65,4 +70,16 @@ fn test_client_error_from_json() {
 fn test_client_error_other_new() {
     let err = ClientError::Other("custom error".to_string());
     assert_eq!(err.to_string(), "其他错误: custom error");
+}
+
+#[test]
+fn timeout_errors_survive_context_and_retry() {
+    let error = ClientError::Retried {
+        attempts: 1,
+        source: Box::new(ClientError::Context {
+            message: "失败".into(),
+            source: Box::new(std::io::Error::from(std::io::ErrorKind::TimedOut).into()),
+        }),
+    };
+    assert!(error.is_transient() && error.is_timeout());
 }

@@ -146,8 +146,7 @@ async fn all_path_lookup_entries_reject_the_root_id_as_a_child() {
 async fn listing_preserves_page_size_and_thumbnails_across_partial_wire_pages() {
     use crate::services::list::ListOptions;
     let server = MockServer::start();
-    let mut config = config_for(&server);
-    config.use_large_thumbnail = true;
+    let config = config_for(&server);
     let mock_page = |cursor: &str, names: &[&str], next: &str| {
         server.mock(|when, then| {
             when.method(POST).path("/file/list").json_body_includes(
@@ -166,11 +165,13 @@ async fn listing_preserves_page_size_and_thumbnails_across_partial_wire_pages() 
     let last = mock_page("last", &["d", "e"], "");
     let result = crate::Cloud139::new(config)
         .unwrap()
+        .personal()
         .list_with_options(
             "/",
             ListOptions {
                 page: 2,
                 page_size: 2,
+                thumbnails: crate::ThumbnailMode::WithOriginal,
             },
         )
         .await

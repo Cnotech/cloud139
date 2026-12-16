@@ -86,10 +86,7 @@ mod tests {
         let error = login_with_route_url(&test_token(), &server.url(ROUTE_PATH))
             .await
             .unwrap_err();
-        assert!(matches!(
-            error,
-            ClientError::Http(error) if error.status() == Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-        ));
+        assert_eq!(error.http_status(), Some(503));
         route.assert_calls(1);
     }
 

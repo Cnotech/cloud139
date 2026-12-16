@@ -359,7 +359,7 @@ async fn sync_transfer_and_completion_failures_never_delete_existing_file() {
                 dry_run: false,
                 jobs: 1,
 
-                print_actions: false,
+                on_action: None,
             },
         )
         .await
