@@ -62,6 +62,53 @@ async fn sequential_parts_must_match_the_declared_size_and_hash() {
 }
 
 #[tokio::test]
+async fn empty_stream_uploads_one_zero_length_part_when_requested() {
+    let server = MockServer::start();
+    let account = client(&server);
+    let hash = hex::encode(Sha256::digest([]));
+    let created = server.mock(|when, then| {
+        when.method(POST).path("/file/create").json_body_includes(
+            json!({
+                "size":0,"contentHash":hash,
+                "partInfos":[{"partNumber":1,"partSize":0,"parallelHashCtx":{"partOffset":0}}]
+            })
+            .to_string(),
+        );
+        then.json_body(json!({"success":true,"data":{
+            "fileId":"new","uploadId":"upload",
+            "partInfos":[{"partNumber":1,"uploadUrl":server.url("/part")}]
+        }}));
+    });
+    let part = server.mock(|when, then| {
+        when.method(PUT)
+            .path("/part")
+            .header("Content-Length", "0")
+            .body("");
+        then.status(200);
+    });
+    let complete = server.mock(|when, then| {
+        when.method(POST).path("/file/complete").json_body_includes(
+            json!({"fileId":"new","uploadId":"upload","contentHash":hash}).to_string(),
+        );
+        then.json_body(json!({"success":true}));
+    });
+    account
+        .personal()
+        .upload_stream(
+            "/empty.bin",
+            tokio::io::empty(),
+            0,
+            &hash,
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    created.assert_calls(1);
+    part.assert_calls(1);
+    complete.assert_calls(1);
+}
+
+#[tokio::test]
 async fn rapid_upload_needs_no_input_and_creation_is_never_retried() {
     for success in [false, true] {
         let server = MockServer::start();

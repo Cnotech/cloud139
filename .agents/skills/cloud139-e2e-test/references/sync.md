@@ -24,5 +24,6 @@
 | 11.16 | 在独立空目标上，先以 `--format ndjson -r -n` 预览，再去除 `-n` 执行。 | 均为 0。预览的计划与报告对应，无传输事件，云端清单不变。执行的传输完成事件与报告中的文件变更对应，下载后核对清单和 SHA-256。 |
 | 11.17 | 在 11.16 的下载副本中创建并登记多余文件和空目录。由云端向该副本执行 `-r --delete -n --format json`，再去掉 `-n`。 | 均为 0。预览报告计划删除，整个本地清单不变。执行后仅已登记的多余对象消失，副本与云端清单和 SHA-256 一致。 |
 | 11.18 | 新建并确认空云端目录 `"$CLOUD/s11/exclude"`。在新的本地目录 `"$LOCAL/exclude-target"` 内创建 `extra` 和 `protected/a.keep`。执行 `c139 sync -r --delete --exclude 'protected/*.keep' --format json -n "cloud:$CLOUD/s11/exclude" "$LOCAL/exclude-target"`，再去掉 `-n`。 | 均为 0。预览用 `-n`，只计划删除 `extra`，不改副本。执行后仅 `extra` 消失，被排除的文件和父目录保留，哈希不变。单个 `*` 不跨目录。 |
+| 11.19 | 预建两个独立空目标。执行两次 `c139 sync --format json "$FIX/zero" "cloud:$CLOUD/s11/zero"`，再执行两次 `c139 sync --verify --format json "$FIX/zero" "cloud:$CLOUD/s11/zero-verify"`。 | 均为 0。两种模式首次上传 `empty.bin`，重复执行跳过该文件。分别下载并与 `zero.json` 比对大小及 SHA-256。 |
 
 使用 `--format json` 时校验 stdout 只有一行 JSON，日志走 stderr。云端到本地同大小文件的 2 秒修改时间容差、冲突预览和执行、部分失败、清理中断、报告字段、保护旧内容备份及回收中断上传临时副本见[离线用例](offline.md#同步和清理)。

@@ -58,9 +58,13 @@ fn upload_without_parts_accepts_zero_bytes_or_existing_content_only() {
         std::fs::write(temp.path().join("data.bin"), bytes).unwrap();
         let list = mock_list(&server, "/", json!([]));
         let create = server.mock(|when, then| {
-            when.method(POST)
-                .path("/file/create")
-                .json_body_includes(json!({"size":bytes.len()}).to_string());
+            when.method(POST).path("/file/create").json_body_includes(
+                json!({
+                    "size":bytes.len(),
+                    "partInfos":[{"partNumber":1,"partSize":bytes.len(),"parallelHashCtx":{"partOffset":0}}]
+                })
+                .to_string(),
+            );
             then.json_body(json!({"success":true,"data":{
                 "fileId":"new","fileName":"data.bin","rapidUpload":false,"exist":exists
             }}));

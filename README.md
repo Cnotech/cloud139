@@ -47,6 +47,8 @@ cloud139 ls /
 | 移到回收站 | `cloud139 rm -y /backup/notes.txt` |
 | 从云端同步目录 | `cloud139 sync -r cloud:/backup/photos ./photos` |
 
+单文件上传、目录上传和从本地同步到云端都支持零字节文件。
+
 完整参数和示例见[命令参考](docs/cli.md)，也可运行 `cloud139 <命令> --help`。
 
 ## 全局选项
