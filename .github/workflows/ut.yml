@@ -7,6 +7,14 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'packages/*/src/**/*.rs'
+      - 'packages/*/tests/**/*.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'packages/*/Cargo.toml'
+      - '.cargo/**'
+      - '.github/workflows/ut.yml'
 
 jobs:
   test:
