@@ -33,7 +33,7 @@ LOG_DIR=$(mktemp -d "$REPO/logs/cloud139-e2e-${RUN_ID}.XXXXXX")
 mkdir -p "$LOCAL/home" "$LOCAL/profile" "$LOCAL/logs" "$LOCAL/manifests" "$LOCAL/downloads" "$LOCAL/work"
 chmod 700 "$LOCAL" "$LOCAL/profile"
 python3 "$TOOL" init "$FIX"
-for fixture in tree paged empty; do
+for fixture in tree paged empty zero jobs; do
     python3 "$TOOL" manifest "$FIX/$fixture" --output "$LOCAL/manifests/$fixture.json"
 done
 cd "$LOCAL/work"
@@ -49,7 +49,14 @@ c139() {
         --case "${CASE_ID:?请登记用例编号}" --purpose "${PURPOSE:-case}" \
         --expected-exit "${EXPECTED_EXIT:-0}" "${options[@]}" -- "$@"
 }
+check_root() {
+    env HOME="$LOCAL/home" XDG_CONFIG_HOME="$LOCAL/home/.config" USERPROFILE="$LOCAL/home" \
+        python3 "$REQUEST_LOGS" check-root --directory "$LOG_DIR" --bin "$BIN" --config "$CONFIG" \
+        --case "${CASE_ID:?请登记用例编号}" --name "${CLOUD#/}" --expect "$1"
+}
 ```
+
+`check_root absent` 和 `check_root present` 每次只读核对根目录直属条目。运行器逐页调用 `ls --format json -p N -s 100 /`，按 `poll` 归档每次请求，不保存其他条目的名称。返回 0 表示完整列表符合预期，1 表示状态相反，2 表示无法确认（如重名文件、缺页、跨页重复、总数变化或读取失败）。根目录有多页时，每次 CLI 调用都会重新统计全部分页，按实际请求量安排轮询。不得凭第一页、读取失败或空输出认定目录消失。
 
 | 用例 | 操作与预期 |
 | --- | --- |
@@ -57,7 +64,7 @@ c139() {
 | 1.2 | 关闭 shell 命令跟踪，将用户提供的测试凭据存入 `TOKEN`，可使用带 `Basic ` 前缀的完整值。执行 `CASE_ID=1.2 c139 login --token "$TOKEN"`。登录解析 Token、获取个人云路由并只读检查根目录列表，成功后原子保存配置。 |
 | 1.3 | 非个人云配置的拒绝在[离线用例](offline.md#命令参数和存储类型)中验证。 |
 | 1.4 | 配置选择、失败登录、续期写回和并发保存在[离线用例](offline.md#配置和认证)中验证。 |
-| 1.5 | `c139 ls / -o "$LOCAL/logs/before-root.json"` 只查本轮 UUID 是否存在。名称未占用时执行 `c139 mkdir "$CLOUD"` 并轮询确认，登记归属。名称已占用时停止本轮创建。 |
+| 1.5 | `CASE_ID=1.5 check_root absent` 连续两次返回 0 才执行一次 `CASE_ID=1.5 c139 mkdir "$CLOUD"`。查重返回非零时停止创建。创建成功后轮询 `CASE_ID=1.5 check_root present` 并登记归属。 |
 | 1.6 | `c139 ls "$CLOUD" -o "$LOCAL/logs/empty-root.json"` 返回 0，`total=0`、`items=[]`。 |
 | 1.7 | 使用两个新的临时配置路径，分别用 `--format json` 和 `--format ndjson` 登录，将 stdout、stderr 保存到独立文件。两次均为 0。JSON 为单行 `status=saved`，NDJSON 的 `result` 携带相同状态且由开始和结束事件包围。两种格式都核对 `config_path` 和实际落盘路径，并用对应配置只读列出本轮 UUID 子树。核对 stdout、stderr 和文件日志无凭据，报告只保留脱敏证据。 |
 
@@ -104,7 +111,7 @@ python3 "$REQUEST_LOGS" analyze --directory "$LOG_DIR"
 | --- | --- |
 | 12.1 | 清理代理对照台账和创建证据重新列出本轮子树，审核在途任务。发现外来对象或归属不明时暂停相关清理并报告。 |
 | 12.2 | 用户未限制清理且已确认本轮根归属时，执行一次 `c139 rm -r --yes "$CLOUD"`。 |
-| 12.3 | 只读轮询根列表，确认本轮 UUID 消失。超时记录残留。 |
+| 12.3 | 只读轮询 `CASE_ID=12.3 check_root absent`，连续两次返回 0 才确认清理成功。1 表示仍存在，2 表示状态不明，均重置连续计数。超时记录残留或状态不明，不重复删除。 |
 | 12.4 | 完成整轮日志合并与分析，保留脱敏证据，核对临时根归属后清理其中的配置、锁、夹具和下载。 |
 | 12.5 | 比对工作区前后状态。遇到来源不明的改动，保留并报告。 |
 

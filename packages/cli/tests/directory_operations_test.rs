@@ -1,4 +1,6 @@
 //! 使用本机回环接口的有状态回归测试，仅使用模拟凭据和接口。
+#[path = "directory_operations/boundaries.rs"]
+mod boundaries;
 #[path = "directory_operations/structured_output.rs"]
 mod structured_output;
 
@@ -2802,7 +2804,7 @@ fn sync_preserves_excluded_local_subtree_and_skips_cleanup_on_conflict() {
         .cli(root.path())
         .args(["sync", "cloud:/"])
         .arg(&destination)
-        .args(["-r", "--delete", "--exclude", "*.keep"])
+        .args(["-r", "--delete", "--exclude", "nested/*.keep"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));

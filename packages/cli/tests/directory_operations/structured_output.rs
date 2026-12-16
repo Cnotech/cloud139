@@ -144,6 +144,57 @@ fn ndjson_reports_each_file_in_directory_transfers() {
 }
 
 #[test]
+fn ndjson_sync_limits_active_transfers_to_jobs() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    server.set(
+        "/",
+        (0..10)
+            .map(|n| file(&format!("id-{n}"), &format!("{n}.bin")))
+            .collect(),
+    );
+    for jobs in [2, 8] {
+        let destination = temp.path().join(format!("jobs-{jobs}"));
+        let events = ndjson_events(
+            server
+                .cli(temp.path())
+                .args(["sync", "--format", "ndjson", "-j"])
+                .arg(jobs.to_string())
+                .arg("cloud:/")
+                .arg(&destination)
+                .output()
+                .unwrap(),
+            "sync",
+            0,
+        );
+        let mut active = std::collections::HashSet::new();
+        let mut peak = 0;
+        for event in events {
+            match event["event"].as_str().unwrap() {
+                "transfer_started" => {
+                    assert!(active.insert(event["transfer_id"].as_u64().unwrap()));
+                    peak = peak.max(active.len());
+                }
+                "transfer_finished" => {
+                    assert_eq!(event["status"], "success");
+                    assert!(active.remove(&event["transfer_id"].as_u64().unwrap()));
+                }
+                "result" => assert_eq!(event["result"]["downloaded"], 10),
+                _ => {}
+            }
+        }
+        assert!(active.is_empty());
+        assert_eq!(peak, jobs);
+        for n in 0..10 {
+            assert_eq!(
+                std::fs::read(destination.join(format!("{n}.bin"))).unwrap(),
+                b"data"
+            );
+        }
+    }
+}
+
+#[test]
 fn ndjson_reports_sync_preview_execution_and_command_errors() {
     let server = Server::new();
     let temp = tempfile::tempdir().unwrap();

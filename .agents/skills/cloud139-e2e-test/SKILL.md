@@ -16,7 +16,7 @@ description: 维护或执行 cloud139 CLI 端到端回归，核对命令行为�
 | 2–5 | [列表、上传和下载](references/transfers.md) |
 | 6–10 | [复制、重命名、移动、建目录和回收](references/mutations.md) |
 | 11 | [普通同步、校验和 JSON 报告](references/sync.md) |
-| 13 | [离线故障、安全边界和结构化输出](references/offline.md) |
+| 13 | [离线故障、安全边界、结构化输出和 Rust SDK](references/offline.md) |
 
 真实测试以退出码、路径清单和逐文件 SHA-256 判定。服务端接受任务后，用后续读取确认最终结果。依赖用例失败时标为阻塞。报告区分本次通过、失败、阻塞、未运行和没有自动化断言的用例。
 

@@ -2,14 +2,18 @@
 
 使用虚构凭据、临时配置和只监听回环地址的 mock。运行前审查所选测试的请求目标。需要网络获取依赖时单独处理，缓存就绪后给 Cargo 加 `--locked --offline`。此选项只控制 Cargo 下载，测试的网络访问需另行隔离。若使用代理限制外连，在测试进程中将 HTTP、HTTPS 和 ALL_PROXY 指向不可用的回环端口，只让 localhost、127.0.0.1、::1 直连。
 
-缓存就绪后，用 `cargo test --workspace --locked --offline` 跑全量离线回归，包含等待真实 90 秒空闲超时的本地 mock 用例。定向回归可把用例表中的测试名作为 Cargo 过滤条件。仅报告实际运行并命中相关断言的用例。
+缓存就绪后，用 `cargo test --workspace --locked --offline` 跑全量 Rust 回归，包含等待真实 90 秒空闲超时的本地 mock 用例。另运行下方的 Python 脚本测试和 13.23 的终端检查。定向回归可把用例表中的测试名作为 Cargo 过滤条件。仅报告实际运行并命中相关断言的用例。
 
-手动执行离线 CLI 用例时，也通过[统一日志运行器](real-run.md#日志收集与分析)采集日志。Cargo 测试中的 CLI 子进程由各测试夹具管理。
+手动执行离线 CLI 用例时，通过[统一日志运行器](real-run.md#日志收集与分析)采集日志。运行器始终传入独立的 `--config`。需要省略该参数的用例 1.4 由 Cargo 测试直接启动 CLI 子进程，测试夹具负责隔离配置和输出。
 
 ```bash
 cargo test --locked --offline -p cloud139-cli --test commands_test
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test
 cargo test --locked --offline -p cloud139-cli --test storage_support_test
+cargo test --locked --offline -p cloud139-cli --test directory_operations_test boundaries::
+cargo test --locked --offline -p cloud139-cli --test directory_operations_test ndjson_sync_limits
+cargo test --locked --offline -p cloud139 --lib services::upload::transfer::tests
+python3 -B .agents/skills/cloud139-e2e-test/scripts/test_request_logs.py
 cargo test --locked --offline -p cloud139-cli --test sync_retry_test
 cargo test --locked --offline -p cloud139-cli --test log_file_test
 cargo test --locked --offline -p cloud139 --lib api_path_paging_test
@@ -60,7 +64,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 用 `cargo test --locked --offline -p cloud139-cli --bin cloud139 config` 跑配置相关测试。现有 [config_startup_test](../../../../packages/cli/src/tests/config_startup_test.rs) 验证独立配置路径、续期写回原路径、超时和并发续期。[config_atomic_test](../../../../packages/cli/src/tests/config_atomic_test.rs) 验证并发保存和写入失败后的文件完整性。
 
-- **1.4 路径选择**：显式 `--config` 只使用指定路径；缺失或无效时应报错。省略时先用工作目录，缺失才查临时 HOME 的 `.config/cloud139/cloud139rc.toml`。需要核对整套顺序时，在能隔离默认配置目录的平台放置可区分的虚构配置，用本地 mock 验证。若已有测试只覆盖部分分支，据实记录。
+- **1.4 路径选择**：显式 `--config` 只使用指定路径，缺失或无效时应报错。运行 [boundaries](../../../../packages/cli/tests/directory_operations/boundaries.rs) 的 `default_config_uses_working_directory_and_rejects_invalid_local_file`。省略配置参数时使用当前目录，损坏时返回 1。Unix 再以两个独立 mock 核对本地优先、损坏不回退、缺失才读取临时 HOME 的 `.config/cloud139/cloud139rc.toml`。Windows 另跑 `cargo test --locked --offline -p cloud139 --test config_test config_candidates` 核对候选路径逻辑，默认用户目录回退标为平台未运行。
 - **1.4 失败登录**：用临时用户目录，执行 `login --token '!invalid!'`。分别指定不存在的配置、已存在的虚构配置，退出码均为 1，前者仍不存在，后者字节不变。Token 解析失败的落盘行为用 CLI 子进程核对。有效格式 Token 被服务端拒绝时，由库的 `login_rejects_failed_root_listing` 和 CLI 的 `rejected_login_does_not_create_or_overwrite_config` 分别验证认证错误和持久化边界。完整登录链路见[真实用例](real-run.md)。
 - **1.4 登录凭据格式**：`auth_test` 核对纯 Base64 和带 `Basic ` 前缀的输入生成相同配置，配置中的 `authorization` 为纯 Base64。`login_returns_resolved_config_after_root_listing` 用本地 mock 核对带前缀的输入在请求中只出现一个 `Basic ` 前缀。
 - **1.4 续期响应**：成功响应需提供 `token` 和 `expiretime`。库的 `auth_refresh_test` 核对有效期来自响应，拒绝失败 HTTP 状态、非正或溢出的有效期。CLI 的 `startup_refresh_failures_keep_config_and_release_lock` 核对缺少所需字段时配置原字节不变，且释放配置锁。
@@ -71,12 +75,13 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 用例 | 覆盖与定位 |
 | --- | --- |
 | 13.1 | [directory_operations_test](../../../../packages/cli/tests/directory_operations_test.rs) 的 `root_mutations_are_rejected_for_personal_storage_without_network` 检查路径根别名；`server_root_id_alias_is_rejected_before_delete_or_rename` 检查服务端根 ID 与实际变更请求。[api_path_paging_test](../../../../packages/lib/src/tests/api_path_paging_test.rs) 核对库内路径查找拒绝根 ID 子项。 |
+| 13.2 | `listing_validates_pagination_and_export_errors` 核对普通 `ls -p 0`、`ls -s 0` 返回 1 且不发请求，越过末页保留总数，递归忽略分页参数，导出父目录缺失时报错。`recursive_listing_limits_directory_depth` 和 `recursive_listing_limits_total_entries` 核对深度 256、总条目 100,000 时成功，分别增加 1 后返回 1 且无部分 JSON。`test_request_logs.py` 用虚构分页验证根目录查重和清理确认。 |
 | 13.3 | [pagination_cursor_guard_test](../../../../packages/lib/src/tests/pagination_cursor_guard_test.rs) 与目录用例中的 `recursive_listing_collects_all_pages_empty_dirs_and_detects_cycles`、`ordinary_ls_rejects_cursor_cycles` 覆盖分页游标和目录循环。`failed_or_missing_listing_data_is_never_treated_as_empty` 核对失败或缺数据的列表。[列表请求测试](../../../../packages/lib/tests/list_thumbnails_test.rs) 的 `recursive_and_default_lists_skip_thumbnails_including_lookup` 核对默认列表、递归列表和路径查找均不请求缩略图。 |
 | 13.4 | [remote_path_test](../../../../packages/lib/src/tests/remote_path_test.rs) 的 `normalizes_root_aliases_and_checks_names`，以及目录用例的 `malicious_names_and_local_kind_conflicts_fail_before_writes`、`symlinks_in_upload_and_download_are_rejected` 及大小写、Unicode 冲突用例。检查绝对路径、穿越、Windows 设备名、链接和类型冲突。记录平台条件，核对临时根外及受保护文件未被覆盖。 |
-| 13.5 | 目录用例覆盖上传部分失败、批量条目失败、分页重试与断连、下载大小不符、失败列表和上传回执缺失。看 `upload_and_batch_errors_propagate_partial_failure`、`recursive_upload_retries_the_failed_page_without_replaying_writes` 和 `recursive_download_validates_listed_size_without_content_length`。确认已完成部分、重试范围和错误结果。 |
-| 13.8 | `cargo test --locked --offline -p cloud139 --lib services::download::tests` 验证下载断流、错误响应、已有文件及进度重试。[download_dir_paging_test](../../../../packages/lib/src/tests/download_dir_paging_test.rs) 核对下载链接的业务错误和空 CDN 地址的回退。[文件流测试](../../../../packages/lib/tests/open_file_test.rs) 核对响应长度、区间、断流和签名地址脱敏。 |
-| 13.9 | [personal_pc_test](../../../../packages/lib/src/tests/personal_pc_test.rs) 和 `cargo test --locked --offline -p cloud139 --lib client::api::upload::tests` 核对 PC 请求头、上传权益由远端判断、分片和完成失败时保留原同步目标。用 mock 覆盖大文件权益错误。 |
-| 13.12 | `cargo test --locked --offline -p cloud139 --lib personal_pc_test::rapid_upload_` 核对 `rapidUpload: true` 且无分片时返回成功，未确认秒传且无分片时返回失败。 |
+| 13.5 | 目录用例覆盖上传部分失败、批量条目失败、分页重试与断连、下载大小不符、失败列表和上传回执缺失。看 `upload_and_batch_errors_propagate_partial_failure`、`recursive_upload_retries_the_failed_page_without_replaying_writes` 和 `recursive_download_validates_listed_size_without_content_length`。确认已完成部分、重试范围和错误结果。另跑 `directory_upload_continues_after_file_failure_but_stops_on_directory_failure`。文件失败后继续，stderr 汇总成功 2 个、失败 1 个。建目录失败后停止，不提交后续文件。两者退出码均为 1。 |
+| 13.8 | `cargo test --locked --offline -p cloud139 --lib services::download::tests` 验证下载断流、错误响应、已有文件及进度重试。[download_dir_paging_test](../../../../packages/lib/src/tests/download_dir_paging_test.rs) 核对下载链接的业务错误和空 CDN 地址的回退。[文件流测试](../../../../packages/lib/tests/open_file_test.rs) 核对响应长度、区间、断流和签名地址脱敏。 `recursive_download_replaces_completed_file_and_stops_at_failure` 只在 mock 上运行 `download -r /`，检查默认 `./download`，首项替换、第二项失败保留原件、第三项不请求，退出 1。 |
+| 13.9 | [personal_pc_test](../../../../packages/lib/src/tests/personal_pc_test.rs) 和 `cargo test --locked --offline -p cloud139 --lib client::api::upload::tests` 核对 PC 请求头、上传权益由远端判断、分片和完成失败时保留原同步目标。用 mock 覆盖大文件权益错误。 `commands_test` 的 `upload_uses_configured_part_size_and_short_tail` 通过临时 TOML 设置 `custom_upload_part_size=2`，核对 5 字节按 2、2、1 拆分，每片偏移、PUT 内容、确认字节和一次完成请求。`services::upload::transfer::tests` 补充第 101 片取地址、重试、创建不重放及完成响应丢失复核。 |
+| 13.12 | `cargo test --locked --offline -p cloud139 --lib personal_pc_test` 同时运行 `rapid_upload_` 开头的成功用例与 `upload_rejects_no_parts_without_rapid_upload_confirmation`。再跑 `cargo test --locked --offline -p cloud139-cli --test commands_test upload_without_parts`。返回有效新文件 ID 但无分片时，`rapidUpload=true`、`exist=true` 或文件为空均可成功。非空且无确认则返回 1。 |
 | 13.13 | `cargo test --locked --offline -p cloud139 --lib client::api::personal::transfer::tests` 使用虚拟时钟验证单个分片有进展时可超过 90 秒，最后一次请求体进展后停滞 90 秒则超时，并区分请求体未交完和等待响应。 |
 | 13.14 | 目录测试的 `batch_copy_and_move_reuse_source_directory_pages` 对各 302 个源文件断言只有 8 次列表请求和一次批量写入。`recursive_upload_reuses_each_parents_listing_for_multiple_files` 对两个父目录的 242 个文件核对列表次数、上传请求和内容哈希。`recursive_upload_resolves_deep_destination_ancestors_once` 核对多层目标的 21 次列表请求，`recursive_upload_rejects_a_child_that_aliases_an_ancestor_of_the_target` 验证目录循环会阻止写入。`recursive_upload_checks_names_assigned_by_the_server` 核对已确认的新文件名参与后续冲突检查。`rename_reads_each_parent_page_once_and_checks_later_conflicts` 核对重命名复用列表且能发现后续页的同名目录。 |
 | 13.15 | `log_file_test` 核对全局参数在子命令前后生效、日志路径冲突在请求前报错、同步 JSON 仍为单行、分页和 HTTP 429 的事件数匹配实际请求，以及签名下载链接未写入日志。`sync_retries_list_request_and_succeeds` 核对断连重试分别记录。 |
@@ -85,8 +90,25 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 | 用例 | 覆盖与定位 |
 | --- | --- |
-| 13.7 | `cargo test --locked --offline -p cloud139-cli --bin cloud139 sync_args_test` 核对并发、方向和 `--format json`。再跑 `storage_support_test` 中的 `invalid_command_arguments_are_rejected_before_token_refresh`，覆盖 `--verify` 方向、并发和非法排除规则。 |
+| 13.7 | `cargo test --locked --offline -p cloud139-cli --bin cloud139 sync_args_test` 核对并发、方向和 `--format json`。再跑 `storage_support_test` 中的 `invalid_command_arguments_are_rejected_before_token_refresh`，覆盖 `--verify` 方向、并发和非法排除规则。 `ndjson_sync_limits_active_transfers_to_jobs` 对两个新目标各下载 10 个文件，按事件统计同时活动的文件数，峰值分别为 2、8，核对全部文件内容。 |
 | 13.10 | 目录测试的 `verified_sync` 用例覆盖 302 个未变化文件在执行阶段零列表请求、缺哈希时按 ID 读取一次、拒绝哈希与文件名不符的内容寻址对象、同大小修复、空源清理拒绝、发布前校验、清理前复核保留/删除对象及远端竞态。`pc_sync`、`ordinary_sync` 用例覆盖保留旧内容备份与祖先、只回收实际生成格式（前缀 + 24 位字母数字）的中断上传临时副本并保留同前缀目录与非匹配名字、目录替换范围、按扫描 ID 清理和先子后父。 |
-| 13.11 | 目录测试的 `sync_json` 用例核对计划和实际变更、部分失败跳过清理，以及发布成功但备份回收失败时仍报告已发布文件。`sync_retry_test` 核对暂时性列表错误可以恢复、响应 JSON 结构错误时不重试。 |
+| 13.11 | 目录测试的 `sync_json` 用例核对计划和实际变更、部分失败跳过清理，以及发布成功但备份回收失败时仍报告已发布文件。`sync_retry_test` 核对暂时性列表错误可以恢复、响应 JSON 结构错误时不重试。 `sync_download_observes_mtime_tolerance_and_restores_timestamp` 核对同大小下载时间差 2 秒跳过、3 秒下载并恢复云端时间。`sync_preview_reports_conflict_and_delete_protects_excluded_descendants` 核对冲突时预览返回 0、执行返回 1，均报告冲突且不清理。移除冲突后只清理未排除项。 |
+
+## 终端进度
+
+**13.23** 运行 `cargo test --locked --offline -p cloud139-cli --bin cloud139 presentation::progress::tests` 验证进度重置、结束与日志输出。终端呈现另做人工核对，使用临时个人云配置指向回环 mock，提供足够慢的成功分片 PUT 和一次失败响应。
+
+- 让 stderr 连接交互终端，以默认文本格式分别运行单文件上传和有实际传输的 `sync`。检查文件名、字节数、速率及预计剩余时间可刷新，成功和失败后均清除进度条。目录上传与独立 `download` 不显示终端进度条。
+- 用新目标重做并重定向 stderr，再分别用 `--format json`、`--format ndjson` 运行。确认没有终端进度条控制序列，结构化 stdout 按 13.19、13.20 解析。无交互终端或未观察到刷新时，注明未验证。
+
+## Rust SDK 专项
+
+下列测试位于 [packages/lib/tests](../../../../packages/lib/tests)。用工作区全量测试，或按表中目标运行 `cargo test --locked --offline -p cloud139 --test <目标>`。单独报告 SDK 和 CLI 的验证结果。
+
+| 用例 | 目标与断言 |
+| --- | --- |
+| 13.24 | `list_thumbnails_test` 核对缩略图规格及签名地址脱敏、惰性分页和结束条件、`metadata`、结构化业务错误、`open_file_by_id` 不重复查路径。 |
+| 13.25 | `open_file_test` 核对完整读取、字节区间、响应范围和长度、异常断流。 `upload_stream_test` 核对声明长度与 SHA-256、顺序分片、秒传不消费输入、错误请求不外发。 |
+| 13.26 | `async_api_test` 编译检查异步接口的 Send 约束，测试共享类型及零超时拒绝。 `connection_reuse_test` 核对复用连接。 `client_progress_test` 核对上传、下载、同步进度与失败回调。 `client_operations_test` 核对个人云操作和本地路径前置检查。 |
 
 阶段 13 可以单独运行。缺少断言时记为待补用例，已有源码行为说明也不能作为测试已通过的证据。

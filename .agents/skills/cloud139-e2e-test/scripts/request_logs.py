@@ -26,6 +26,10 @@ def run(args):
     argv = args.command_args
     if argv and argv[0] == "--":
         argv = argv[1:]
+    return invoke(args, argv)[0]
+
+
+def invoke(args, argv, *, stdout=None):
     if not argv or not CASE_LABEL.fullmatch(args.case):
         raise ValueError("执行命令需要用例编号和 cloud139 参数")
     directory = Path(tempfile.mkdtemp(prefix="cmd-", dir=args.directory))
@@ -43,11 +47,52 @@ def run(args):
     save_json(path, metadata)
     # 参数可能含登录凭据，只交给被测进程。保留原有的 stdout 和 stderr。
     result = subprocess.run(
-        [args.bin, "--config", args.config, "--log-file", str(directory / "cli.log"), *argv]
+        [args.bin, "--config", args.config, "--log-file", str(directory / "cli.log"), *argv],
+        stdout=stdout,
     )
     metadata["exit"] = result.returncode if result.returncode >= 0 else 128 - result.returncode
     save_json(path, metadata)
-    return metadata["exit"]
+    return metadata["exit"], result.stdout
+
+
+def check_root(args):
+    if not re.fullmatch(r"cloud139-e2e-[0-9a-f]{32}-personal", args.name):
+        raise ValueError("须提供本轮 UUID 目录名")
+    # 只在内存中核对根目录各页，不把其他条目的名称写入台账。
+    seen = set()
+    found = False
+    page = 1
+    total = None
+    while True:
+        code, output = invoke(
+            args, ["ls", "--format", "json", "-p", str(page), "-s", "100", "/"],
+            stdout=subprocess.PIPE,
+        )
+        if code != 0:
+            raise ValueError("读取根目录失败，无法确认目录状态")
+        data = json.loads(output)
+        if (not isinstance(data, dict) or data.get("path") != "/" or data.get("page") != page
+                or data.get("page_size") != 100 or type(data.get("total")) is not int
+                or data["total"] < 0 or not isinstance(data.get("items"), list)):
+            raise ValueError("根目录分页结果无效")
+        if total is None:
+            total = data["total"]
+        if data["total"] != total or len(data["items"]) != min(100, total - len(seen)):
+            raise ValueError("根目录总数变化或分页不完整")
+        for item in data["items"]:
+            name = item.get("name") if isinstance(item, dict) else None
+            if not isinstance(name, str) or not name or name in seen:
+                raise ValueError("根目录条目缺少名称或重复，无法确认目录状态")
+            seen.add(name)
+            if name == args.name:
+                if item.get("type") != "folder":
+                    raise ValueError("本轮目录名被非目录条目占用")
+                found = True
+        if len(seen) == total:
+            break
+        page += 1
+    print(f"已核对根目录 {page} 页，本轮目录{'存在' if found else '不存在'}。")
+    return 0 if found == (args.expect == "present") else 1
 
 
 def fields(line):
@@ -267,10 +312,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="action", required=True)
     capture = subparsers.add_parser("run")
-    capture.add_argument("--directory", type=Path, required=True)
-    capture.add_argument("--bin", required=True)
-    capture.add_argument("--config", required=True)
-    capture.add_argument("--case", required=True)
+    root = subparsers.add_parser("check-root")
+    for command in (capture, root):
+        command.add_argument("--directory", type=Path, required=True)
+        command.add_argument("--bin", required=True)
+        command.add_argument("--config", required=True)
+        command.add_argument("--case", required=True)
+    root.add_argument("--name", required=True)
+    root.add_argument("--expect", choices=("present", "absent"), required=True)
+    root.set_defaults(purpose="poll", expected_exit=0, execute_list_limit=None, request_limit=[])
     capture.add_argument("--purpose", choices=("case", "setup", "poll", "verify", "cleanup"), default="case")
     capture.add_argument("--expected-exit", type=nonnegative, default=0)
     capture.add_argument("--execute-list-limit", type=nonnegative)
@@ -281,10 +331,12 @@ def main():
     summary.add_argument("--peak-limit", type=nonnegative)
     args = parser.parse_args()
     try:
+        if args.action == "check-root":
+            return check_root(args)
         return run(args) if args.action == "run" else analyze(args)
     except (OSError, ValueError) as error:
         print(f"请求日志处理失败: {error}", file=sys.stderr)
-        return 1
+        return 2 if args.action == "check-root" else 1
 
 
 if __name__ == "__main__":

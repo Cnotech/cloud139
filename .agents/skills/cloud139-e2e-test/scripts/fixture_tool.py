@@ -34,7 +34,10 @@ def initialize(root):
         "sync-source/file1.txt": b"first\n",
         "sync-source/file2.txt": b"second\n",
         "sync-source/subdir/sub.txt": b"sub\n",
+        "zero/empty.bin": b"",
     }
+    for index in range(1, 11):
+        files[f"jobs/{index:02}.bin"] = bytes([index]) * 4096
     for index in range(1, 122):
         files[f"paged/page-{index:03}.txt"] = f"root {index}\n".encode()
         files[f"paged/child/page-{index:03}.txt"] = f"child {index}\n".encode()

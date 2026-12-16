@@ -50,6 +50,131 @@ fn assert_success(output: &Output) {
 }
 
 #[test]
+fn upload_without_parts_accepts_zero_bytes_or_existing_content_only() {
+    for (bytes, exists, code) in [("", false, 0), ("data", true, 0), ("data", false, 1)] {
+        let server = MockServer::start();
+        let temp = tempfile::tempdir().unwrap();
+        let profile = write_profile(temp.path(), &server);
+        std::fs::write(temp.path().join("data.bin"), bytes).unwrap();
+        let list = mock_list(&server, "/", json!([]));
+        let create = server.mock(|when, then| {
+            when.method(POST)
+                .path("/file/create")
+                .json_body_includes(json!({"size":bytes.len()}).to_string());
+            then.json_body(json!({"success":true,"data":{
+                "fileId":"new","fileName":"data.bin","rapidUpload":false,"exist":exists
+            }}));
+        });
+        let unexpected = server.mock(|when, then| {
+            when.any_request();
+            then.status(400);
+        });
+        let output = command(&profile, &["upload", "data.bin"]);
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        if code == 1 {
+            assert!(String::from_utf8_lossy(&output.stderr).contains("服务端未确认秒传"));
+        }
+        list.assert_calls(1);
+        create.assert_calls(1);
+        unexpected.assert_calls(0);
+    }
+}
+
+#[test]
+fn upload_uses_configured_part_size_and_short_tail() {
+    let server = MockServer::start();
+    let temp = tempfile::tempdir().unwrap();
+    let profile = write_profile(temp.path(), &server);
+    let mut config = Config::load_from_path(&profile).unwrap();
+    config.custom_upload_part_size = 2;
+    config.save_to(&profile).unwrap();
+    std::fs::write(temp.path().join("data.bin"), b"abcde").unwrap();
+    let list = mock_list(&server, "/", json!([]));
+    let create = server.mock(|when, then| {
+        when.method(POST).path("/file/create").json_body_includes(
+            json!({
+                "size":5, "partInfos":[
+                    {"partNumber":1,"partSize":2,"parallelHashCtx":{"partOffset":0}},
+                    {"partNumber":2,"partSize":2,"parallelHashCtx":{"partOffset":2}},
+                    {"partNumber":3,"partSize":1,"parallelHashCtx":{"partOffset":4}}
+                ]
+            })
+            .to_string(),
+        );
+        then.json_body(json!({"success":true,"data":{
+            "fileId":"new","fileName":"data.bin","uploadId":"upload","partInfos":[
+                {"partNumber":1,"uploadUrl":server.url("/1")},
+                {"partNumber":2,"uploadUrl":server.url("/2")},
+                {"partNumber":3,"uploadUrl":server.url("/3")}
+            ]
+        }}));
+    });
+    let parts = [("/1", "ab"), ("/2", "cd"), ("/3", "e")].map(|(path, bytes)| {
+        server.mock(|when, then| {
+            when.method(PUT).path(path).body(bytes);
+            then.status(200);
+        })
+    });
+    let complete = server.mock(|when, then| {
+        when.method(POST).path("/file/complete");
+        then.json_body(json!({"success":true}));
+    });
+    let output = command(&profile, &["upload", "--format", "ndjson", "data.bin"]);
+    assert_success(&output);
+    let finish = std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|event| event["event"] == "transfer_finished")
+        .unwrap();
+    assert_eq!(finish["bytes_confirmed"], 5);
+    assert_eq!(finish["bytes_processed"], 5);
+    list.assert_calls(1);
+    create.assert_calls(1);
+    for part in parts {
+        part.assert_calls(1);
+    }
+    complete.assert_calls(1);
+}
+
+#[test]
+fn recursive_listing_limits_total_entries() {
+    use std::fmt::Write;
+    // 用紧凑响应模拟大目录，避免为十万条 mock 数据逐项构造 JSON 对象。
+    let mut body = String::from(r#"{"success":true,"data":{"items":["#);
+    for n in 0..=100_000 {
+        if n > 0 {
+            body.push(',');
+        }
+        write!(body, r#"{{"fileId":"id{n}","name":"f{n}","type":"file"}}"#).unwrap();
+        if n < 99_999 {
+            continue;
+        }
+        let server = MockServer::start();
+        let temp = tempfile::tempdir().unwrap();
+        let profile = write_profile(temp.path(), &server);
+        let list = server.mock(|when, then| {
+            when.method(POST).path("/file/list");
+            then.body(body.clone() + "]}}");
+        });
+        let output = command(&profile, &["ls", "-R", "--format", "json"]);
+        list.assert_calls(1);
+        if n == 99_999 {
+            assert_success(&output);
+            assert!(
+                std::str::from_utf8(&output.stdout)
+                    .unwrap()
+                    .contains(r#""total":100000"#)
+            );
+        } else {
+            assert_eq!(output.status.code(), Some(1));
+            assert!(output.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("目录条目超过安全上限"));
+        }
+    }
+}
+
+#[test]
 fn cli_explains_transfer_preconditions_without_mutating_remote_entries() {
     let server = MockServer::start();
     let temp = tempfile::tempdir().unwrap();
