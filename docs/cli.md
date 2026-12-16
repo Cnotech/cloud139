@@ -43,13 +43,13 @@ cloud139 ls
 cloud139 ls /myfolder
 
 # 分页查看，每页 50 条，查看第 2 页
-cloud139 ls / -p 2 -s 50
+cloud139 ls -p 2 -s 50 /
 
 # 将结果保存为 JSON 文件
-cloud139 ls / -o result.json
+cloud139 ls -o result.json /
 
 # 递归导出目录树
-cloud139 ls -R /backup -o tree.json
+cloud139 ls -R -o tree.json /backup
 ```
 
 ## upload
@@ -61,7 +61,7 @@ cloud139 ls -R /backup -o tree.json
 上传目录时，单个文件失败后仍会处理其余文件，最后汇总成功和失败数量。有文件上传失败时，退出码为 1。创建目录失败会停止上传。
 
 ```bash
-cloud139 upload <本地路径> [远程目录] [-f]
+cloud139 upload [-f] <本地路径> [远程目录]
 ```
 
 | 参数 | 简写 | 必填 | 说明 |
@@ -78,7 +78,7 @@ cloud139 upload ./file.txt /
 cloud139 upload ./folder/photo.jpg /backup/
 
 # 上传同名文件，由云端为新文件分配名称
-cloud139 upload ./file.txt / -f
+cloud139 upload -f ./file.txt /
 
 # 上传目录到 /backup/photos
 cloud139 upload ./photos /backup
@@ -128,7 +128,7 @@ cloud139 rm [-r] --yes <路径>
 
 ```bash
 # 删除文件
-cloud139 rm /file.txt -y
+cloud139 rm -y /file.txt
 
 # 删除目录
 cloud139 rm -r --yes /folder
@@ -160,7 +160,7 @@ cloud139 mkdir -p /parent/child
 移动文件或目录。支持多个源路径，目标必须是已有目录。命令成功表示云端已接受任务。
 
 ```bash
-cloud139 mv <源路径...> <目标路径> [-f]
+cloud139 mv [-f] <源路径...> <目标路径>
 ```
 
 | 参数 | 简写 | 必填 | 说明 |
@@ -177,7 +177,7 @@ cloud139 mv /old.txt /existing-directory/
 cloud139 mv /file1.txt /file2.txt /folder/
 
 # 目标目录已有同名文件时仍提交移动
-cloud139 mv /file.txt /folder/ -f
+cloud139 mv -f /file.txt /folder/
 ```
 
 ## cp
@@ -185,7 +185,7 @@ cloud139 mv /file.txt /folder/ -f
 复制文件或目录。支持多个源路径，目标必须是已有目录。命令成功表示云端已接受任务。
 
 ```bash
-cloud139 cp <源路径...> <目标路径> [-f]
+cloud139 cp [-f] <源路径...> <目标路径>
 ```
 
 | 参数 | 简写 | 必填 | 说明 |
@@ -202,7 +202,7 @@ cloud139 cp /file.txt /backup/
 cloud139 cp /file1.txt /file2.txt /backup/
 
 # 目标目录已有同名文件时仍提交复制
-cloud139 cp /file.txt /backup/ -f
+cloud139 cp -f /file.txt /backup/
 ```
 
 ## rename
@@ -232,7 +232,7 @@ cloud139 rename /folder/old newname
 在本地和云端之间单向同步目录，也可将本地单个文件同步到云端目录。云端路径使用 `cloud:` 前缀，例如 `cloud:/backup`，云端同步根目录须已存在。从本地同步到云端时，默认跳过同名且同大小的文件，使用 `--verify` 可校验内容。
 
 ```bash
-cloud139 sync <源路径> <目标路径> [选项]
+cloud139 sync [选项] <源路径> <目标路径>
 ```
 
 | 参数 | 简写 | 必填 | 说明 |
@@ -248,13 +248,13 @@ cloud139 sync <源路径> <目标路径> [选项]
 
 ```bash
 # 递归同步到云端
-cloud139 sync ./backup cloud:/backup -r
+cloud139 sync -r ./backup cloud:/backup
 
 # 预览云端到本地的同步计划
-cloud139 sync cloud:/photos ./photos -r -n
+cloud139 sync -r -n cloud:/photos ./photos
 
 # 校验备份内容，更新成功后清理多余文件并保存报告
-cloud139 sync ./backup cloud:/backup -r --verify --delete --format json > sync-report.json
+cloud139 sync -r --verify --delete --format json ./backup cloud:/backup > sync-report.json
 ```
 
 替换与清理规则、请求级重试范围、退出码和 JSON 报告字段见 [同步与清理](directory-operations.md#同步与清理)。

@@ -45,7 +45,7 @@ cloud139 ls /
 | 移动文件 | `cloud139 mv /a.txt /backup` |
 | 重命名 | `cloud139 rename /backup/a.txt notes.txt` |
 | 移到回收站 | `cloud139 rm -y /backup/notes.txt` |
-| 从云端同步目录 | `cloud139 sync cloud:/backup/photos ./photos -r` |
+| 从云端同步目录 | `cloud139 sync -r cloud:/backup/photos ./photos` |
 
 完整参数和示例见[命令参考](docs/cli.md)，也可运行 `cloud139 <命令> --help`。
 
