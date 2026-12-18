@@ -29,6 +29,7 @@
 //! - [`PersonalDrive::list_pages`] 按需翻页。用 [`PersonalDrive::metadata`] 或列表获取文件标识后，可调用 [`PersonalDrive::open_file_by_id`]。
 //! - [`PersonalDrive::upload_stream`] 可上传已知长度和摘要的异步字节流。
 //! - [`PersonalDrive::list_with_options`] 可通过 [`ThumbnailMode`] 请求临时缩略图地址。
+//! - [`PersonalDrive::list_trash`] 分页查看回收站，可按条目标识还原或永久删除。
 //! - [`PersonalDrive::open_file`] 和 [`PersonalDrive::open_file_with_options`] 无需落盘即可读取文件或字节区间。
 //! - [`sync`] 提供本地与云端之间的单向同步，可先查看计划再执行。
 //! - [`auth::refresh_token_if_due`] 在接近过期时取得新配置，由调用方通过 [`Config::save_to`] 写回。
@@ -59,6 +60,7 @@ pub use models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
 pub use services::download::DownloadOptions;
 pub use services::list::{ListOptions, ListPages, ListResult, ThumbnailMode};
 pub use services::sync;
+pub use services::trash::{TrashItem, TrashListOptions, TrashPage};
 
 pub(crate) use utils::logger::{debug, error, info, step, success, warn};
 

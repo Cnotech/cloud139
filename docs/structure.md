@@ -18,7 +18,7 @@ CLI 使用显式的 `--config` 路径，省略时先查找当前目录，配置�
 | 位置 | 职责 |
 | --- | --- |
 | [`src/config/`](../packages/lib/src/config/) | TOML 读写、原子保存和个人云配置校验 |
-| [`src/instance.rs`](../packages/lib/src/instance.rs) | 公开客户端，复用配置及传输进度工厂 |
+| [`src/instance/`](../packages/lib/src/instance/) | 公开客户端，复用配置及传输进度工厂 |
 | [`src/client/`](../packages/lib/src/client/) 和 [`src/protocol.rs`](../packages/lib/src/protocol.rs) | 认证、HTTP 与签名、个人云请求和协议常量 |
 | [`src/services/`](../packages/lib/src/services/) | 文件和目录操作、传输与同步 |
 | [`src/models/`](../packages/lib/src/models/) | 请求响应模型、文件条目、同步计划和结果所用类型 |

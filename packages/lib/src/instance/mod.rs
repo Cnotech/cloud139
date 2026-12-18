@@ -1,3 +1,5 @@
+mod trash;
+
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;

@@ -10,4 +10,5 @@ pub(crate) mod mkdir;
 mod path_filter;
 pub(crate) mod rename;
 pub mod sync;
+pub(crate) mod trash;
 pub(crate) mod upload;
