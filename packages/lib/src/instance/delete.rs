@@ -1,0 +1,47 @@
+use super::PersonalDrive;
+use crate::error::ClientError;
+use crate::services::delete;
+use crate::utils::remote_path;
+
+/// 将云端条目移入回收站时的选项。
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct RemoveOptions {
+    /// 允许将目录及其内容一并移入回收站。
+    pub recursive: bool,
+}
+
+impl RemoveOptions {
+    /// 允许递归移除目录。
+    pub fn recursive() -> Self {
+        Self { recursive: true }
+    }
+}
+
+impl PersonalDrive<'_> {
+    /// 不发送请求，检查移除路径是否合法且不指向云端根目录。
+    pub fn validate_remove_path(path: &str) -> Result<(), ClientError> {
+        remote_path::non_root(path).map(|_| ())
+    }
+
+    /// 将云端文件移入回收站。
+    pub async fn remove(self, path: &str) -> Result<(), ClientError> {
+        self.remove_with_options(path, RemoveOptions::default())
+            .await
+    }
+
+    /// 将文件或目录移入回收站。移除目录要求显式启用递归。
+    pub async fn remove_with_options(
+        self,
+        path: &str,
+        options: RemoveOptions,
+    ) -> Result<(), ClientError> {
+        delete::remove(
+            self.client.config(),
+            &self.client.http,
+            path,
+            options.recursive,
+        )
+        .await
+    }
+}
