@@ -1,24 +1,24 @@
 use crate::models::list::parse_personal_time;
 
 #[test]
-fn test_parse_personal_time_edge_cases() {
-    assert_eq!(parse_personal_time(""), None);
-    assert!(
-        parse_personal_time("2024-01-01T10:00:00Z")
+fn legacy_personal_times_are_beijing_wall_clock() {
+    let expected = parse_personal_time("2026-12-17T14:45:09.125Z");
+    assert!(expected.is_some());
+    for raw in [
+        "2026-12-17 22:45:09.125",
+        "2026-12-17T22:45:09.125",
+        "2026-12-17T22:45:09.125+08:00",
+        "2026-12-17T09:45:09.125-05:00",
+    ] {
+        assert_eq!(parse_personal_time(raw), expected, "{raw}");
+    }
+    assert_eq!(
+        parse_personal_time("2026-12-18 00:00:01")
             .unwrap()
-            .to_rfc3339()
-            .contains("2024")
+            .to_rfc3339(),
+        "2026-12-17T16:00:01+00:00"
     );
-    assert!(
-        parse_personal_time("2024-01-01T10:00:00.000")
-            .unwrap()
-            .to_rfc3339()
-            .contains("2024")
-    );
-    assert!(
-        parse_personal_time("2024-01-01 10:00:00")
-            .unwrap()
-            .to_rfc3339()
-            .contains("2024")
-    );
+    for invalid in ["", "invalid", "2026-12-17", "2026-02-30 10:00:00"] {
+        assert_eq!(parse_personal_time(invalid), None);
+    }
 }

@@ -28,7 +28,8 @@ async fn lists_one_page_at_a_time_and_preserves_opaque_cursor() {
         100,
         json!([
             {"fileId":"f","type":"file","name":"同名","size":0,"trashedAt":"2026-01-02T12:00:00+08:00","remainingTime":0},
-            {"fileId":"d","type":"folder","name":"同名","size":-1,"trashedAt":"invalid"}
+            {"fileId":"d","type":"folder","name":"同名","size":-1,"trashedAt":"invalid"},
+            {"fileId":"legacy","type":"file","name":"旧格式","trashedAt":"2026-01-02 12:00:00"}
         ]),
         Some(cursor),
     );
@@ -36,7 +37,7 @@ async fn lists_one_page_at_a_time_and_preserves_opaque_cursor() {
     let drive = account.personal();
     let first = drive.list_trash().await.unwrap();
     assert_eq!(first.next_cursor.as_deref(), Some(cursor));
-    assert_eq!(first.items.len(), 2);
+    assert_eq!(first.items.len(), 3);
     let file = &first.items[0];
     assert_eq!(file.id, "f");
     assert_eq!(file.name, "同名");
@@ -53,6 +54,7 @@ async fn lists_one_page_at_a_time_and_preserves_opaque_cursor() {
     assert_eq!(folder.size, None);
     assert_eq!(folder.trashed_at, None);
     assert_eq!(folder.remaining_days, None);
+    assert_eq!(first.items[2].trashed_at, file.trashed_at);
 
     page(&server, Some(cursor), 7, json!([]), Some(""));
     let options = TrashListOptions::default()

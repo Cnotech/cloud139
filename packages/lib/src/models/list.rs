@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
 use serde::Deserialize;
 
 use super::common::BaseResp;
@@ -63,7 +63,7 @@ impl PersonalFileItem {
     }
 }
 
-/// 优先使用服务端提供的时区。无偏移的旧格式沿用原始钟面时间。
+/// 优先使用服务端提供的时区；139 个人云无偏移的旧格式是北京时间（UTC+8）。
 pub(crate) fn parse_personal_time(raw: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(raw)
         .map(|dt| dt.to_utc())
@@ -72,7 +72,11 @@ pub(crate) fn parse_personal_time(raw: &str) -> Option<DateTime<Utc>> {
             ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f"]
                 .into_iter()
                 .find_map(|fmt| NaiveDateTime::parse_from_str(raw, fmt).ok())
-                .map(|dt| dt.and_utc())
+                .and_then(|dt| {
+                    dt.and_local_timezone(FixedOffset::east_opt(8 * 3600)?)
+                        .single()
+                })
+                .map(|dt| dt.to_utc())
         })
 }
 

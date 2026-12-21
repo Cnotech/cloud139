@@ -47,7 +47,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 13.21 | `ndjson_flushes_upload_progress_before_caller_timeout` 让 mock 收完分片但暂缓响应，从尚在运行的子进程读取完整事件。核对一秒刷新、无变化时无重复快照、已处理与已确认字节、平均速度。模拟调用方终止并核对 stdout 中最后一个完整事件。 |
 | 13.22 | `ndjson_reports_upload_idle_timeout_with_last_progress` 等待 CLI 自身的 90 秒分片空闲超时。核对失败的传输快照、`command_finished.error_code=timeout`、stderr 的 `phase=awaiting_response` 与字节字段，以及文件日志的请求体交付和超时事件。单独运行约需 90 秒。 |
 
-用 `ls_renders_entries_and_writes_json_for_both_listing_modes` 核对 13.17 的导出结果。普通和递归列表均应将 `2026-01-10T11:00:00+08:00` 转为 UTC 的 `2026-01-10 03:00:00`。普通列表还要核对缺失的 `modified` 和 `size` 分别输出空字符串和 `0`，服务端返回的缩略图签名地址不出现在导出文件中。
+用 `ls_renders_entries_and_writes_json_for_both_listing_modes` 核对 13.17 的导出结果。普通和递归列表均应将 `2026-01-10T11:00:00+08:00` 与无偏移的 139 旧格式 `2026-01-10 11:00:00` 转为 UTC 的 `2026-01-10 03:00:00`。普通列表还要核对缺失的 `modified` 和 `size` 分别输出空字符串和 `0`，服务端返回的缩略图签名地址不出现在导出文件中。
 
 通用 NDJSON 断言核对每行完整 JSON、换行终止、协议版本、命令名、生命周期事件唯一且顺序正确，以及事件退出码与进程一致。请求日志和 SDK 进度回调另有测试，见 13.15 及 `client_progress_test`。
 

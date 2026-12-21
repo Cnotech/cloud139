@@ -297,6 +297,8 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
              "updatedAt": "2026-01-10T11:00:00+08:00",
              "thumbnailUrls": [{"style":"Large","url":"signed-preview"}],
              "contentHash": "example-hash", "contentHashAlgorithm": "SHA256"},
+            {"fileId": "legacy", "name": "legacy.txt", "type": "file",
+             "updatedAt": "2026-01-10 11:00:00"},
         ]),
     );
     let docs = mock_list(&server, "docs", json!([]));
@@ -314,12 +316,13 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
         serde_json::from_slice(&std::fs::read(temp.path().join("page.json")).unwrap()).unwrap();
     assert_eq!(page["page"], 1);
     assert_eq!(page["page_size"], 10);
-    assert_eq!(page["total"], 2);
+    assert_eq!(page["total"], 3);
     assert_eq!(page["items"][0]["type"], "folder");
     assert!(page["items"][0].get("content_hash").is_none());
     assert_eq!(page["items"][1]["type"], "file");
     assert_eq!(page["items"][1]["content_hash"], "example-hash");
     assert_eq!(page["items"][1]["modified"], "2026-01-10 03:00:00");
+    assert_eq!(page["items"][2]["modified"], page["items"][1]["modified"]);
     assert_eq!(page["items"][0]["size"], 0);
     assert_eq!(page["items"][0]["modified"], "");
     assert!(!page.to_string().contains("signed-preview"));
@@ -332,6 +335,10 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
         serde_json::from_slice(&std::fs::read(temp.path().join("tree.json")).unwrap()).unwrap();
     assert_eq!(tree[0]["path"], "/");
     assert_eq!(tree[0]["items"][1]["modified"], "2026-01-10 03:00:00");
+    assert_eq!(
+        tree[0]["items"][2]["modified"],
+        tree[0]["items"][1]["modified"]
+    );
     assert!(tree[0].get("page").is_none());
     assert_eq!(tree[1]["path"], "/docs");
     assert_eq!(tree[1]["items"], json!([]));

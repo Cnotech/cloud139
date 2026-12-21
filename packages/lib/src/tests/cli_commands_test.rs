@@ -1,34 +1,4 @@
 use crate::client::api::upload::get_part_size;
-use crate::models::list::parse_personal_time;
-
-#[test]
-fn test_parse_personal_time_empty() {
-    assert_eq!(parse_personal_time(""), None);
-}
-
-#[test]
-fn test_parse_personal_time_rfc3339() {
-    let result = parse_personal_time("2024-01-15T10:30:00+08:00");
-    assert_eq!(result.unwrap().to_rfc3339(), "2024-01-15T02:30:00+00:00");
-}
-
-#[test]
-fn test_parse_personal_time_iso() {
-    let result = parse_personal_time("2024-01-15T10:30:00.123");
-    assert!(result.unwrap().to_rfc3339().contains("2024-01-15"));
-}
-
-#[test]
-fn test_parse_personal_time_plain() {
-    let result = parse_personal_time("2024-01-15 10:30:00");
-    assert!(result.unwrap().to_rfc3339().contains("2024-01-15"));
-}
-
-#[test]
-fn test_parse_personal_time_already_formatted() {
-    let result = parse_personal_time("2024-01-15 10:30:00");
-    assert_eq!(result.unwrap().to_rfc3339(), "2024-01-15T10:30:00+00:00");
-}
 
 #[test]
 fn test_get_part_size_large_file() {

@@ -5,6 +5,7 @@ use crate::client::api::personal::listing::ListPageOptions;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
+use crate::models::list::parse_personal_time;
 use crate::models::sync_item::{FileEntry, SyncDirection, SyncEntryKind};
 use crate::protocol::is_non_root_file_id;
 use crate::services::directory::directory_with_listing;
@@ -62,11 +63,7 @@ pub(crate) fn personal_item_to_file_entry(
 }
 
 fn parse_cloud_mtime(item: &crate::models::list::PersonalFileItem) -> Option<i64> {
-    let raw = item.updated_at.as_deref()?;
-
-    chrono::DateTime::parse_from_rfc3339(raw)
-        .map(|time| time.timestamp())
-        .ok()
+    parse_personal_time(item.updated_at.as_deref()?).map(|time| time.timestamp())
 }
 
 /// 云端同步扫描得到的条目及其内部索引。

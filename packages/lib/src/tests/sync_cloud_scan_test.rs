@@ -248,3 +248,32 @@ fn test_personal_item_to_file_entry_top_level_has_no_prefix_dot() {
 
     assert_eq!(entry.rel_path, "top.txt");
 }
+
+#[test]
+fn cloud_to_local_sync_skips_unchanged_file_with_legacy_beijing_mtime() {
+    use crate::models::sync_item::SyncAction;
+    use crate::services::sync::diff::{SyncDiffOptions, compute_diff_for_test};
+
+    let cloud = personal_item_to_file_entry(
+        "",
+        &item("note.txt", Some(42), "file", Some("2026-12-18 00:00:01")),
+    )
+    .unwrap();
+    let mut local = cloud.clone();
+    local.mtime = Some(
+        chrono::DateTime::parse_from_rfc3339("2026-12-17T16:00:01Z")
+            .unwrap()
+            .timestamp(),
+    );
+    let actions = compute_diff_for_test(
+        &[cloud],
+        &[local],
+        SyncDiffOptions {
+            direction: SyncDirection::CloudToLocal,
+            delete: false,
+            local_root: "local".into(),
+            cloud_root: "/".into(),
+        },
+    );
+    assert!(matches!(&actions[..], [SyncAction::Skip { rel_path }] if rel_path == "note.txt"));
+}
