@@ -32,7 +32,9 @@ HTTP mock 测试需要监听本地回环端口。依赖已缓存时，可以给 
 
 [持续集成](../.github/workflows/ut.yml) 会用 Rust 1.88 分别检查库和 CLI，在稳定版检查公开文档、默认特性、打包后的下游项目和 CLI 安装。首次打出稳定版 `v5.x.y` 标签后，后续改动将通过 [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks-action) 与最新稳定版 5.x 标签比较。`cli-support` 仅供 CLI 协调配置文件锁和写回，默认关闭。
 
-推送与工作区版本一致的标签（如 `v5.0.0`）会触发 [Release](../.github/workflows/release.yml)。工作流先运行测试和发布演练，将各平台的 CLI 上传到 GitHub Release，再依次向 crates.io 发布库 `cloud139` 和命令行工具 `cloud139-cli`。如果库已发布而 CLI 发布失败，只重跑失败的任务。
+使用 [bump-version 技能](../.agents/skills/bump-version/SKILL.md) 升级版本时，AI 会在本地对比升级前的版本标签与当前提交，把中文摘要和完整变更链接写入版本提交正文。手动发布时也可以沿用此格式。提交标题须为 `chore: bump version to vX.Y.Z`，版本号与标签一致，正文以 `## 更新内容` 开头，包含至少一条以 `- ` 开头的要点。整个正文都会公开显示。未匹配此格式时，工作流使用 GitHub 自动生成的发布说明。
+
+推送与工作区版本一致的标签（如 `v5.0.0`）会触发 [Release](../.github/workflows/release.yml)。工作流先运行测试和发布演练，等所有平台构建通过后统一发布 GitHub Release 和 CLI 压缩包，再依次向 crates.io 发布库 `cloud139` 和命令行工具 `cloud139-cli`。如果库已发布而 CLI 发布失败，只重跑失败的任务。
 
 1. 首次发布前，在 [crates.io](https://crates.io/settings/profile) 验证邮箱，在 [API tokens](https://crates.io/settings/tokens) 创建允许发布两个新 crate 的短期令牌。请勿将令牌写入仓库或日志。
 2. 在 [GitHub Environments](https://github.com/Cnotech/cloud139/settings/environments) 创建 `crates-io` 环境，限制到发布标签 `v*`，将令牌保存为环境密钥 `CARGO_REGISTRY_TOKEN`。

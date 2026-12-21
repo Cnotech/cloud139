@@ -1,6 +1,6 @@
 ---
 name: bump-version
-description: 同步更新 cloud139 库和 CLI 的工作区版本及锁文件，提交并打标签
+description: 发布 cloud139 新版本时，同步更新库和 CLI 的版本及锁文件，根据上一版本以来的改动生成中文 GitHub Release 摘要，提交并推送版本标签。
 license: MIT
 compatibility: opencode
 metadata:
@@ -8,71 +8,64 @@ metadata:
   workflow: versioning
 ---
 
-## 功能描述
+## 1. 确定版本和比较范围
 
-同步更新 `cloud139` 库和 `cloud139-cli` 的版本号：
-- 根据用户选择增加 major、minor 或 patch 版本位
-- 更新根目录 `Cargo.toml` 中的工作区版本和 CLI 对库的版本约束
-- 运行 `cargo update --workspace`，将工作区版本写入 `Cargo.lock`
-- 提交根目录的 `Cargo.toml` 和 `Cargo.lock`
-- 创建并推送 Git tag
+读取根目录 `Cargo.toml` 的 `[workspace.package].version`。库和 CLI 都通过 `version.workspace = true` 继承该值。显示当前版本。如果用户尚未指定升级方式，列出 major、minor、patch 对应的新版本号供选择，升级时将低位清零。
 
-## 执行流程
+将升级前后的版本号（不含 `v`）分别赋给 `current` 和 `next`。在修改文件前同步标签，检查目标标签尚不存在，确认当前版本标签是 HEAD 的祖先。
 
-### 1. 读取当前版本
+```bash
+previous="v$current"
+tag="v$next"
+git fetch origin --tags
+git tag --list "$tag"
+git merge-base --is-ancestor "refs/tags/$previous" HEAD
+git log --reverse --format='%h %s%n%b' "$previous..HEAD"
+git diff --stat "$previous" HEAD
+```
 
-读取根目录 `Cargo.toml` 的 `[workspace.package].version`，解析并打印当前版本号（格式 `x.y.z`）。库和 CLI 都通过 `version.workspace = true` 继承该值。
+如果目标标签已存在，停止并报告，不覆盖标签。若历史不完整，先补齐历史。若当前版本标签缺失或不在当前分支历史中，核实上一发布版本再继续，不要猜测比较范围。
 
-### 2. 询问用户
+## 2. 撰写 Release 摘要
 
-询问用户新的版本号是增加 major、minor 还是 patch 位，并为每一个选项预览选择后版本号会升级到多少：
-- **major**: 主版本号增加（如 1.1.0 → 2.0.0）
-- **minor**: 次版本号增加（如 1.1.0 → 1.2.0）
-- **patch**: 补丁版本号增加（如 1.1.0 → 1.1.1）
+结合上述提交和相关文件的 `git diff "$previous" HEAD -- <路径>`，用简体中文写出面向 CLI 用户和库开发者的 Markdown 摘要。合并同一功能的相关提交，去掉已回退的改动。优先说明不兼容变更及迁移方法，再概括新增功能、修复和其他可感知的改进。仅有维护改动时简要说明实际变化。不要逐条照抄提交、夸大影响或包含凭据。
 
-### 3. 更新 Cargo.toml
+[Release 工作流](../../../.github/workflows/release.yml)读取标签所指提交的正文。保留下面的提交标题格式、正文首行 `## 更新内容` 和至少一条以 `- ` 开头的要点。将示例要点替换为实际摘要，末尾附上两个标签的比较链接。先向用户展示摘要和比较范围。
 
-根据用户选择更新版本号：
-- 选择 major: x+1.0.0
-- 选择 minor: x.y+1.0
-- 选择 patch: x.y.z+1
+```bash
+message=$(mktemp)
+{
+  printf 'chore: bump version to %s\n\n' "$tag"
+  cat <<'NOTES'
+## 更新内容
 
-在根目录 `Cargo.toml` 中，将 `[workspace.package].version` 和 `[workspace.dependencies]` 下 `cloud139` 的 `version` 更新为相同的新版本号。依赖的版本约束用于打包 CLI，`path` 用于从工作区构建。
+- 修复个人云时间戳缺少时区时文件时间偏移的问题，`sync` 现在也能识别这类修改时间。
+NOTES
+  printf '\n[完整变更](https://github.com/Cnotech/cloud139/compare/%s...%s)\n' "$previous" "$tag"
+} > "$message"
+```
 
-### 4. 运行 cargo update
+## 3. 同步版本并提交
 
-在项目根目录执行：
+在根目录 `Cargo.toml` 中，将 `[workspace.package].version` 和 `[workspace.dependencies]` 下 `cloud139` 的 `version` 都更新为新版本号，保留本地 `path`。检查差异，确保仅包含本次升级的版本变更，第三方依赖升级另行处理。
+
 ```bash
 cargo update --workspace
+git diff HEAD -- Cargo.toml Cargo.lock
+git commit --only --cleanup=whitespace -F "$message" -- Cargo.toml Cargo.lock
+git log -1 --format=%B
 ```
 
-这会同步 `Cargo.lock` 中工作区包的版本，并尽量保留第三方依赖的锁定版本。需要升级第三方依赖时，按用户请求单独更新对应依赖。
+核对提交标题和完整 Markdown 正文，确保没有额外的内部说明。若比较范围内有新提交，重新检查摘要。
 
-### 5. Git 提交
+## 4. 创建并推送标签
 
-提交根目录的 `Cargo.toml` 和 `Cargo.lock`：
+确认用户已授权发布后，推送分支和本次标签。推送标签会触发 GitHub Release 和 crates.io 发布。
+
 ```bash
-git add Cargo.toml Cargo.lock
-git commit -m "chore: bump version to v{x.y.z}"
-```
-
-### 6. 创建并推送 Tag
-
-创建 Git tag 并推送：
-```bash
-git tag v{x.y.z}
+git tag "$tag"
 git push
-git push --tags
+git push origin "refs/tags/$tag"
 ```
 
-## 错误处理
-
-- 如果 tag `v{x.y.z}` 已存在，报错并询问用户如何处理（跳过、删除旧 tag、或终止操作）
-- 如果 git push 失败，检查网络连接或远程仓库状态
-
-## 验证
-
-操作完成后，显示：
-- 新版本号
-- 提交的 commit hash
-- 创建的 tag 名称
+任一步失败即停止，检查本地和远端状态后再处理。完成后报告新版本号、提交哈希、标签、比较范围和发布工作流状态。

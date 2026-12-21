@@ -35,7 +35,7 @@ jobs:
   build:
     needs: verify
     permissions:
-      contents: write
+      contents: read
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -142,16 +142,49 @@ jobs:
         if: matrix.os != 'windows-latest'
         run: tar -czf ${{ matrix.artifact_name }} -C target/${{ matrix.target }}/release cloud139
 
-      - name: Upload Release Asset
+      - name: Upload CLI archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.target }}
+          path: ${{ matrix.artifact_name }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          path: dist
+          merge-multiple: true
+      - name: Read release notes from the version commit
+        id: notes
+        run: |
+          if [[ "$(git log -1 --format=%s)" == "chore: bump version to $GITHUB_REF_NAME" ]]; then
+            git log -1 --format=%b > "$RUNNER_TEMP/notes.md"
+            if [[ "$(head -n 1 "$RUNNER_TEMP/notes.md")" == '## 更新内容' ]] &&
+               grep -q '^- [^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+              echo "path=$RUNNER_TEMP/notes.md" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.artifact_name }}
-          generate_release_notes: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          files: dist/cloud139-*
+          fail_on_unmatched_files: true
+          body_path: ${{ steps.notes.outputs.path }}
+          generate_release_notes: ${{ steps.notes.outputs.path == '' }}
 
   publish-library:
-    needs: build
+    needs: release
     if: github.repository == 'Cnotech/cloud139'
     runs-on: ubuntu-latest
     environment: crates-io
