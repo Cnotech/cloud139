@@ -80,7 +80,7 @@ tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
 ```rust,no_run
-use cloud139::{Cloud139, Config, EntryKind, ThumbnailMode};
+use cloud139::{Cloud139, Config, EntryKind};
 use std::path::Path;
 
 #[tokio::main(flavor = "current_thread")]
@@ -89,7 +89,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = Cloud139::new(config)?;
     let cloud = client.personal();
 
-    let mut pages = cloud.list_pages("/", 100, ThumbnailMode::None).await?;
+    let mut pages = cloud.list_pages("/").await?;
     while let Some(items) = pages.next_page().await? {
         for item in items {
             if item.kind == EntryKind::File {

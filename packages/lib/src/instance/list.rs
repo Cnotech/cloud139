@@ -1,6 +1,6 @@
 use super::PersonalDrive;
 use crate::error::ClientError;
-use crate::services::list::{self, ListOptions, ListResult};
+use crate::services::list::{self, ListOptions, ListPages, ListPagesOptions, ListResult};
 use crate::utils::remote_path;
 
 impl<'a> PersonalDrive<'a> {
@@ -20,11 +20,12 @@ impl<'a> PersonalDrive<'a> {
         list::list_personal(self.client.config(), &self.client.http, path, options).await
     }
 
-    /// 按需分页，不扫描整个目录计算总数。每页大小须为正数，实际条数由服务端决定。
+    /// 按需翻页，每页请求 100 条，不请求缩略图，也不扫描整个目录计算总数。
+    /// 需要调整每页条目数或缩略图规格时，使用 [`Self::list_pages_with_options`]。
     ///
     /// ```no_run
     /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
-    /// let mut pages = cloud.list_pages("/", 100, cloud139::ThumbnailMode::None).await?;
+    /// let mut pages = cloud.list_pages("/").await?;
     /// while let Some(items) = pages.next_page().await? {
     ///     for item in items {
     ///         println!("{}", item.name);
@@ -32,19 +33,36 @@ impl<'a> PersonalDrive<'a> {
     /// }
     /// # Ok(()) }
     /// ```
-    pub async fn list_pages(
+    pub async fn list_pages(self, path: &str) -> Result<ListPages<'a>, ClientError> {
+        self.list_pages_with_options(path, ListPagesOptions::default())
+            .await
+    }
+
+    /// 按指定选项从第一页开始翻页。每页大小须为正数，实际条数由服务端决定。
+    ///
+    /// ```no_run
+    /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
+    /// use cloud139::{ListPagesOptions, ThumbnailMode};
+    ///
+    /// let options = ListPagesOptions::default()
+    ///     .with_page_size(50)
+    ///     .with_thumbnails(ThumbnailMode::Standard);
+    /// let mut pages = cloud.list_pages_with_options("/", options).await?;
+    /// let first_page = pages.next_page().await?;
+    /// # Ok(()) }
+    /// ```
+    pub async fn list_pages_with_options(
         self,
         path: &str,
-        page_size: i32,
-        thumbnails: crate::ThumbnailMode,
-    ) -> Result<list::ListPages<'a>, ClientError> {
+        options: ListPagesOptions,
+    ) -> Result<ListPages<'a>, ClientError> {
         let path = remote_path::normalize(path)?;
-        list::ListPages::new(
+        ListPages::new(
             self.client.config(),
             &self.client.http,
             &path,
-            page_size,
-            thumbnails,
+            options.page_size,
+            options.thumbnails,
         )
         .await
     }

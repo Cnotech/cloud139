@@ -19,7 +19,8 @@ fn check(
     assert_send(pages.next_page());
     assert_send(cloud.open_file_by_id(&id, Default::default()));
     assert_send(cloud.list("/"));
-    assert_send(cloud.list_pages("/", 10, Default::default()));
+    assert_send(cloud.list_pages("/"));
+    assert_send(cloud.list_pages_with_options("/", Default::default()));
     assert_send(cloud.metadata("/a"));
     assert_send(cloud.upload_stream("/a", tokio::io::empty(), 0, "", Default::default()));
     assert_send(cloud.open_file("/a"));

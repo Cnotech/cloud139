@@ -11,6 +11,8 @@ use crate::models::list::{PersonalFileItem, parse_personal_time};
 use crate::protocol;
 use crate::utils::remote_path;
 
+const DEFAULT_PAGE_SIZE: i32 = 100;
+
 /// 单个云端目录的列表结果。
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -73,9 +75,44 @@ impl Default for ListOptions {
     fn default() -> Self {
         Self {
             page: 1,
-            page_size: 100,
-            thumbnails: ThumbnailMode::None,
+            page_size: DEFAULT_PAGE_SIZE,
+            thumbnails: ThumbnailMode::default(),
         }
+    }
+}
+
+/// 按游标翻页时的请求参数。默认每页请求 100 条，不请求缩略图。
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct ListPagesOptions {
+    /// 每页请求的条目数，必须大于零。实际条数由服务端决定。
+    pub page_size: i32,
+    /// 各页使用的缩略图规格。
+    pub thumbnails: ThumbnailMode,
+}
+
+impl Default for ListPagesOptions {
+    fn default() -> Self {
+        Self {
+            page_size: DEFAULT_PAGE_SIZE,
+            thumbnails: ThumbnailMode::default(),
+        }
+    }
+}
+
+impl ListPagesOptions {
+    /// 指定每页请求的条目数。
+    #[must_use]
+    pub fn with_page_size(mut self, page_size: i32) -> Self {
+        self.page_size = page_size;
+        self
+    }
+
+    /// 选择各页请求的缩略图规格。
+    #[must_use]
+    pub fn with_thumbnails(mut self, thumbnails: ThumbnailMode) -> Self {
+        self.thumbnails = thumbnails;
+        self
     }
 }
 

@@ -1,5 +1,5 @@
 //! 列表参数、签名地址及公开元数据。
-use cloud139::{Cloud139, Config, ListOptions, ThumbnailMode};
+use cloud139::{ClientError, Cloud139, Config, ListOptions, ListPagesOptions, ThumbnailMode};
 use httpmock::prelude::*;
 use serde_json::json;
 
@@ -110,9 +110,14 @@ async fn recursive_and_default_lists_skip_thumbnails_including_lookup() {
 async fn pages_are_lazy_and_file_ids_avoid_a_second_lookup() {
     use futures_util::TryStreamExt;
     let server = MockServer::start();
-    let first=server.mock(|when,then|{
-        when.path("/file/list").json_body_includes(r#"{"pageInfo":{"pageCursor":"","pageSize":1}}"#);
-        then.json_body(json!({"success":true,"data":{"items":[{"name":"a","type":"file","fileId":"one"}],"nextPageCursor":"next"}}));
+    let first = server.mock(|when, then| {
+        when.method(POST).path("/file/list").json_body(json!({
+            "parentFileId": "/", "orderBy": "updated_at", "orderDirection": "DESC",
+            "pageInfo": {"pageCursor": "", "pageSize": 100}
+        }));
+        then.json_body(json!({"success":true,"data":{
+            "items":[{"name":"a","type":"file","fileId":"one"}],"nextPageCursor":"next"
+        }}));
     });
     let next = server.mock(|when, then| {
         when.path("/file/list")
@@ -132,7 +137,7 @@ async fn pages_are_lazy_and_file_ids_avoid_a_second_lookup() {
     });
     let account = client(&server);
     let cloud = account.personal();
-    let mut pages = cloud.list_pages("/", 1, ThumbnailMode::None).await.unwrap();
+    let mut pages = cloud.list_pages("/").await.unwrap();
     first.assert_calls(0);
     let page = pages.next_page().await.unwrap().unwrap();
     first.assert_calls(1);
@@ -146,6 +151,61 @@ async fn pages_are_lazy_and_file_ids_avoid_a_second_lookup() {
     assert!(pages.next_page().await.unwrap().is_none());
     first.assert_calls(1);
     next.assert_calls(1);
+}
+
+#[tokio::test]
+async fn list_pages_applies_size_and_thumbnails_to_every_page() {
+    let server = MockServer::start();
+    for (cursor, next, name) in [("", "next", "a"), ("next", "", "b")] {
+        server.mock(|when, then| {
+            when.method(POST).path("/file/list").json_body(json!({
+                "parentFileId": "/", "orderBy": "updated_at", "orderDirection": "DESC",
+                "pageInfo": {"pageCursor": cursor, "pageSize": 1},
+                "imageThumbnailStyleList": ["Small", "Large"]
+            }));
+            then.json_body(json!({"success":true, "data":{
+                "items":[{"name":name, "type":"file",
+                    "thumbnailUrls":[{"style":"Small", "url":"signed-small"}]}],
+                "nextPageCursor":next
+            }}));
+        });
+    }
+    let account = client(&server);
+    let options = ListPagesOptions::default()
+        .with_page_size(1)
+        .with_thumbnails(ThumbnailMode::Standard);
+    let mut pages = account
+        .personal()
+        .list_pages_with_options("/", options)
+        .await
+        .unwrap();
+    for name in ["a", "b"] {
+        let items = pages.next_page().await.unwrap().unwrap();
+        assert_eq!(items[0].name, name);
+        assert_eq!(items[0].thumbnails.preferred(), Some("signed-small"));
+    }
+    assert!(pages.next_page().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn list_pages_rejects_invalid_size_before_directory_lookup() {
+    let server = MockServer::start();
+    let lookup = server.mock(|when, then| {
+        when.path("/file/list");
+        then.status(500);
+    });
+    let account = client(&server);
+    for size in [0, -1] {
+        let options = ListPagesOptions::default().with_page_size(size);
+        assert!(matches!(
+            account
+                .personal()
+                .list_pages_with_options("/docs", options)
+                .await,
+            Err(ClientError::InvalidPagination)
+        ));
+    }
+    lookup.assert_calls(0);
 }
 
 #[tokio::test]
