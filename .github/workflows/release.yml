@@ -50,9 +50,6 @@ jobs:
             target: x86_64-unknown-linux-gnu
             artifact_name: cloud139-linux-x86_64-gnu.tar.gz
           - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact_name: cloud139-macos-x86_64.tar.gz
-          - os: macos-latest
             target: aarch64-apple-darwin
             artifact_name: cloud139-macos-arm64.tar.gz
 
