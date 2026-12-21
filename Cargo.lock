@@ -280,7 +280,7 @@ checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
 name = "cloud139"
-version = "5.1.0"
+version = "5.1.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "cloud139-cli"
-version = "5.1.0"
+version = "5.1.1"
 dependencies = [
  "anstream",
  "anyhow",
