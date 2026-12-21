@@ -36,7 +36,7 @@ cloud139 ls /
 
 ## 常用命令
 
-> 运行 `cloud139 --help` 可以查看命令列表、运行 `cloud139 <命令> --help` 查看单个命令的帮助。完整参数和示例见[命令参考](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md)。
+> 运行 `cloud139 --help` 可以查看命令列表、运行 `cloud139 <命令> --help` 查看单个命令的帮助。
 
 | 操作 | 示例 |
 | --- | --- |
@@ -50,14 +50,16 @@ cloud139 ls /
 | 移到回收站 | `cloud139 rm -y /backup/notes.txt` |
 | 从云端同步目录 | `cloud139 sync -r cloud:/backup/photos ./photos` |
 
+完整参数和示例见[命令参考](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md)。
+
 ## 全局选项
 
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
 | `-c, --config <路径>` | 自动查找 | 只读写指定配置文件 |
-| `--format <格式>` | `text` | `json` 输出一份结果，`ndjson` 逐行输出事件 |
-| `-v, --verbose <级别>` | `info` | 放在子命令前，如 `cloud139 -v debug ls /` |
-| `--log-file <路径>` | 不写文件 | 写入调试日志，文件须不存在且父目录已存在 |
+| `--format <类型>` | `text` | `text` 输出易读文本，`json` 输出一份 JSON 结果，`ndjson` 每行输出一个 JSON 事件 |
+| `-v, --verbose <级别>` | `info` | `info` 显示常规日志，`debug` 额外显示调试日志。|
+| `--log-file <路径>` | 不写文件 | 写入调试日志 |
 
 使用 `json` 或 `ndjson` 时，诊断日志写入标准错误，方便脚本读取标准输出。详见[日志与输出](https://github.com/Cnotech/cloud139/blob/main/docs/logging.md#标准输出格式)。
 
@@ -78,7 +80,7 @@ tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
 ```rust,no_run
-use cloud139::{Cloud139, Config, ThumbnailMode};
+use cloud139::{Cloud139, Config, EntryKind, ThumbnailMode};
 use std::path::Path;
 
 #[tokio::main(flavor = "current_thread")]
@@ -86,11 +88,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::load_from_path(Path::new("cloud139rc.toml"))?;
     let client = Cloud139::new(config)?;
     let cloud = client.personal();
-    
-    let mut pages = cloud.list_pages("/", 100, ThumbnailMode::Standard).await?;
-    if let Some(items) = pages.next_page().await? {
+
+    let mut pages = cloud.list_pages("/", 100, ThumbnailMode::None).await?;
+    while let Some(items) = pages.next_page().await? {
         for item in items {
-            println!("{} 有缩略图：{}", item.name, item.thumbnails.preferred().is_some());
+            if item.kind == EntryKind::File {
+                println!("{}", item.name);
+            }
         }
     }
     Ok(())
