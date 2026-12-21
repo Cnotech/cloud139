@@ -36,7 +36,10 @@ pub(crate) enum OutputFormat {
 
 #[derive(Subcommand)]
 pub(crate) enum Commands {
-    /// 登录账号
+    /// 登录账号并保存配置
+    ///
+    /// 优先更新当前目录已有的 cloud139rc.toml，否则保存到 ~/.config/cloud139/cloud139rc.toml。
+    /// 无法确定用户目录或首次创建用户配置失败时，警告并改存到当前目录。指定 --config 时只写入指定路径。
     Login(LoginArgs),
     /// 列出文件和目录
     Ls(ListArgs),

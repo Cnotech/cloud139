@@ -64,7 +64,11 @@ cloud139 ls /
 
 ## 配置文件
 
-`login` 默认将凭据保存到当前目录的 `cloud139rc.toml`。其他命令优先读取此文件，文件不存在时查找 `~/.config/cloud139/cloud139rc.toml`。指定 `--config` 后，登录和后续命令都应使用同一路径。
+首次登录时，`cloud139 login` 默认在 `~/.config/cloud139/cloud139rc.toml` 创建配置。无法确定用户目录或新建用户配置失败时，CLI 会打印警告，尝试在当前目录创建 `cloud139rc.toml`。
+
+如果当前目录已有 `cloud139rc.toml`，登录会更新它，其他命令也会优先读取它。当前目录没有配置时，CLI 使用用户目录下的配置。更新已有配置失败时会直接报错。
+
+指定 `--config` 后，CLI 只读写指定路径。例如，运行 `cloud139 login -t "<TOKEN>" -c ./cloud139rc.toml` 可为当前目录创建独立配置。
 
 CLI 会在凭据临近过期时尝试续期并写回配置。需要调整上传分片大小时，参见[配置字段](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#配置字段)。
 
@@ -78,7 +82,7 @@ cloud139 = "5"
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
-使用 `cloud139 login` 生成 `cloud139rc.toml`，或通过 `cloud139::auth::login` 在程序中验证凭据。在配置文件所在目录运行以下示例，读取个人云根目录的第一页，查看哪些文件有缩略图。
+使用 `cloud139 login` 生成配置，或通过 `cloud139::auth::login` 在程序中验证凭据。以下示例在配置文件所在目录运行，读取个人云根目录的第一页，查看哪些文件有缩略图。也可以将 `Path::new` 的参数改为登录时输出的配置路径。
 
 ```rust,no_run
 use cloud139::{Cloud139, Config, ThumbnailMode};

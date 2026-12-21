@@ -17,11 +17,11 @@ pub(crate) async fn execute(
     console: Console,
     transfers: &Transfers,
 ) -> anyhow::Result<()> {
-    let paths = config_paths(config_path);
     if let Commands::Login(args) = command {
-        return console.result(login::execute(args, &paths[0]).await?);
+        return console.result(login::execute(args, config_path).await?);
     }
 
+    let paths = config_paths(config_path);
     let loaded = Config::load_from_candidates(&paths);
     if let Ok((config, _)) = &loaded {
         config.require_personal()?;

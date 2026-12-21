@@ -4,7 +4,7 @@
 
 ## login
 
-验证凭据并保存配置。获取 Token 的步骤见[登录说明](../README.md#登录)。
+验证凭据并保存配置。默认优先更新当前目录已有的配置，否则写入用户目录。无法确定用户目录或首次创建用户配置失败时，打印警告并尝试在当前目录新建配置。详见[登录说明](../README.md#登录)和[配置文件](../README.md#配置文件)。
 
 ```bash
 cloud139 login -t <TOKEN>
@@ -15,8 +15,11 @@ cloud139 login -t <TOKEN>
 | --token | -t | 是 | 从浏览器开发者工具获取的 Base64 Token，可带 `Basic ` 前缀 |
 
 ```bash
-# 登录
+# 首次登录，默认保存到用户目录
 cloud139 login -t "Basic <TOKEN>"
+
+# 为当前目录创建独立配置
+cloud139 login -t "<TOKEN>" -c ./cloud139rc.toml
 ```
 
 ## ls

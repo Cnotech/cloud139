@@ -1,24 +1,28 @@
 use crate::cli::LoginArgs;
 use crate::presentation::operation::OperationResult;
 use cloud139::config::Config;
-use std::{future::Future, path::Path};
+use std::future::Future;
+use std::path::{Path, PathBuf};
 
-pub(super) async fn execute(args: LoginArgs, path: &Path) -> anyhow::Result<OperationResult> {
-    save_after_verification(path, cloud139::auth::login(&args.token)).await?;
+pub(super) async fn execute(
+    args: LoginArgs,
+    override_path: Option<&Path>,
+) -> anyhow::Result<OperationResult> {
+    let path = save_after_verification(override_path, cloud139::auth::login(&args.token)).await?;
     Ok(OperationResult::Saved {
         config_path: path.to_string_lossy().into_owned(),
     })
 }
 
 async fn save_after_verification(
-    path: &Path,
+    override_path: Option<&Path>,
     verification: impl Future<Output = Result<Config, cloud139::ClientError>>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<PathBuf> {
     let config = verification.await?;
-    crate::config::store::save_config(&config, path)?;
+    let path = crate::config::store::save_login_config(&config, override_path)?;
     crate::success!("Token 验证成功!");
     crate::success!("配置文件已保存到: {}", path.display());
-    Ok(())
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -38,7 +42,7 @@ mod tests {
         let rejection = "模拟服务端拒绝凭据";
         for path in [&missing, &existing] {
             let verification = future::ready(Err(ClientError::Api(rejection.into())));
-            let error = save_after_verification(path, verification)
+            let error = save_after_verification(Some(path), verification)
                 .await
                 .unwrap_err();
             assert!(matches!(error.downcast_ref::<ClientError>(),
