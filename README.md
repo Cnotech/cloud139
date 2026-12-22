@@ -65,9 +65,9 @@ cloud139 ls /
 
 ## 配置文件
 
-`cloud139 login` 会使用 `~/.config/cloud139/cloud139rc.toml` 作为默认配置。你可以通过 `--config` 参数来指定配置文件路径。
+默认情况下，CLI 优先使用当前目录下的 `cloud139rc.toml`，如果不存在则使用 `~/.config/cloud139/cloud139rc.toml`。可以通过 `-c <路径>` 或 `--config <路径>` 指定自定义配置文件路径。
 
-在凭据临近过期时，CLI 会尝试续期并写回配置。
+> 执行非登录命令前，CLI 会检查凭据的有效期并尝试自动续期，如果需要在 CI 或 docker 等场景下使用请考虑给配置文件启用读写权限。
 
 ## 以 crate 形式使用
 
