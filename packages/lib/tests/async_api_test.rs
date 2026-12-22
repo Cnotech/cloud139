@@ -16,6 +16,7 @@ fn check(
     mut pages: cloud139::ListPages<'_>,
 ) {
     let cloud = client.personal();
+    assert_send(client.quota());
     assert_send(pages.next_page());
     assert_send(cloud.open_file_by_id(&id, Default::default()));
     assert_send(cloud.list("/"));
@@ -54,6 +55,7 @@ fn thread_traits() {
     shared::<cloud139::PersonalDrive<'_>>();
     fn copy<T: Copy>() {}
     copy::<cloud139::PersonalDrive<'_>>();
+    copy::<cloud139::StorageQuota>();
 }
 
 #[test]

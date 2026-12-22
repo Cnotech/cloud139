@@ -14,7 +14,7 @@ import tempfile
 import time
 
 
-COMMANDS = {"login", "ls", "upload", "download", "rm", "mkdir", "mv", "cp", "rename", "sync"}
+COMMANDS = {"login", "quota", "ls", "upload", "download", "rm", "mkdir", "mv", "cp", "rename", "sync"}
 CASE_LABEL = re.compile(r"[a-zA-Z0-9_.-]+")
 
 

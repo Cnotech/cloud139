@@ -48,6 +48,7 @@ cloud139 login -t "<TOKEN>"
 
 | 操作 | 示例 |
 | --- | --- |
+| 查看账号云空间容量和使用率 | `cloud139 quota` |
 | 创建目录 | `cloud139 mkdir -p /backup/photos` |
 | 列出目录 | `cloud139 ls /backup` |
 | 上传文件 | `cloud139 upload ./photo.jpg /backup/photos` |
@@ -57,6 +58,8 @@ cloud139 login -t "<TOKEN>"
 | 重命名 | `cloud139 rename /backup/a.txt notes.txt` |
 | 移到回收站 | `cloud139 rm -y /backup/notes.txt` |
 | 从云端同步目录 | `cloud139 sync -r cloud:/backup/photos ./photos` |
+
+使用 `cloud139 quota --format json` 获取总容量 `totalBytes`、已用容量 `usedBytes` 和剩余容量 `freeBytes`。云端按 MiB 统计，命令将结果换算为字节。单文件上传限制由服务端另行判断。
 
 完整参数和示例见[命令参考](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md)。
 
@@ -95,6 +98,9 @@ use std::path::Path;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::load_from_path(Path::new("cloud139rc.toml"))?;
     let client = Cloud139::new(config)?;
+    let quota = client.quota().await?;
+    println!("剩余云空间 {} 字节", quota.free_bytes);
+
     let cloud = client.personal();
 
     let mut pages = cloud.list_pages("/").await?;

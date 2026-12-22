@@ -2,12 +2,14 @@ mod delete;
 mod directory;
 mod download;
 mod list;
+mod quota;
 mod sync;
 mod trash;
 mod upload;
 
 pub use delete::RemoveOptions;
 pub use directory::ConflictOptions;
+pub use quota::StorageQuota;
 pub use upload::UploadOptions;
 
 use crate::client::http::HttpClientWrapper;
@@ -16,6 +18,7 @@ use crate::error::ClientError;
 use crate::progress::{Progress, ProgressFactory, SharedProgressFactory};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::OnceCell;
 
 /// 客户端构造器。普通请求使用读取超时，上传分片单独按传输活动计时。
 #[must_use]
@@ -45,6 +48,7 @@ impl Cloud139Builder {
         Ok(Cloud139 {
             config,
             http: HttpClientWrapper::with_timeouts(self.connect, self.read)?,
+            user_domain_id: Arc::new(OnceCell::new()),
             progress: None,
         })
     }
@@ -56,6 +60,7 @@ impl Cloud139Builder {
 pub struct Cloud139 {
     config: Arc<PersonalConfig<Config>>,
     http: HttpClientWrapper,
+    user_domain_id: Arc<OnceCell<String>>,
     progress: Option<SharedProgressFactory>,
 }
 

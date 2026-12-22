@@ -41,6 +41,8 @@ pub(crate) enum Commands {
     /// 优先更新当前目录已有的 cloud139rc.toml，否则保存到 ~/.config/cloud139/cloud139rc.toml。
     /// 无法确定用户目录或首次创建用户配置失败时，警告并改存到当前目录。指定 --config 时只写入指定路径。
     Login(LoginArgs),
+    /// 查询账号云空间的总容量、已用容量和剩余容量
+    Quota,
     /// 列出文件和目录
     Ls(ListArgs),
     /// 上传文件和目录
@@ -65,6 +67,7 @@ impl Commands {
     pub(crate) fn name(&self) -> &'static str {
         match self {
             Self::Login(_) => "login",
+            Self::Quota => "quota",
             Self::Ls(_) => "ls",
             Self::Upload(_) => "upload",
             Self::Download(_) => "download",

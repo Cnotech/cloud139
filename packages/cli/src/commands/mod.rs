@@ -6,6 +6,7 @@ mod list;
 mod login;
 mod mkdir;
 mod mv;
+mod quota;
 mod rename;
 mod sync;
 mod upload;
