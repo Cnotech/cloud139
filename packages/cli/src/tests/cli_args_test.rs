@@ -1,6 +1,6 @@
 use clap::Parser;
 
-use crate::cli::{Cli, Commands, DeleteArgs, DownloadArgs, ListArgs, MkdirArgs};
+use crate::cli::{Cli, Commands, DeleteArgs, DownloadArgs, ListArgs, LoginArgs, MkdirArgs};
 
 #[test]
 fn test_list_args_parse_defaults() {
@@ -31,8 +31,7 @@ fn test_cli_parse_global_config_before_subcommand() {
         "--config",
         "/tmp/custom.toml",
         "login",
-        "--token",
-        "abc",
+        "qrcode",
     ]);
 
     assert_eq!(cli.config.unwrap().to_string_lossy(), "/tmp/custom.toml");
@@ -44,14 +43,37 @@ fn test_cli_parse_global_config_after_subcommand() {
     let cli = Cli::parse_from([
         "cloud139",
         "login",
-        "--token",
-        "abc",
+        "qrcode",
         "--config",
         "/tmp/custom.toml",
     ]);
 
     assert_eq!(cli.config.unwrap().to_string_lossy(), "/tmp/custom.toml");
     assert!(matches!(cli.command, Commands::Login(_)));
+}
+
+#[test]
+fn token_login_accepts_both_flags_and_basic_prefix() {
+    for flag in ["-t", "--token"] {
+        let cli = Cli::try_parse_from([
+            "cloud139",
+            "login",
+            flag,
+            "Basic abc",
+            "--config",
+            "profile.toml",
+        ])
+        .unwrap();
+        let Commands::Login(LoginArgs {
+            method: None,
+            token: Some(token),
+        }) = cli.command
+        else {
+            panic!("应解析为 Token 登录");
+        };
+        assert_eq!(token, "Basic abc");
+        assert_eq!(cli.config.unwrap().to_str(), Some("profile.toml"));
+    }
 }
 
 #[test]

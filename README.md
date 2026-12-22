@@ -22,14 +22,31 @@ cloud139 --version
 
 ### 登录
 
-1. 登录[移动云盘网页版](https://yun.139.com/)，按 F12  或 `在页面空白处右键-检查` 打开开发者工具。
-2. 在「应用(Application)」→「存储(Storage)」→「Cookie」中选择 `https://yun.139.com`，复制 `authorization` 的值（不包含 `Basic ` 前缀）。
-3. 将下面的 `<TOKEN>` 替换为完整值。
+任选一种方式登录。验证成功后，CLI 会保存个人云配置。已有有效配置可直接使用。
+
+#### 方式一：扫码登录
 
 ```sh
-# 验证凭据并保存配置
-cloud139 login -t "<TOKEN>"
+# 在终端显示登录二维码
+cloud139 login qrcode
+```
 
+用中国移动云盘 App 或微信扫码，在手机上确认登录。二维码有效期为 5 分钟，请勿分享二维码或终端截图。扫码时标准错误需要连接终端。
+
+#### 方式二：Token 登录
+
+1. 登录[移动云盘网页版](https://yun.139.com/)，打开浏览器开发者工具。
+2. 在「应用（Application）」→「存储（Storage）」→「Cookie」中选择 `https://yun.139.com`，复制 `authorization` 的值（不包含 `Basic ` 前缀）。
+3. 将下面的 `<TOKEN>` 替换为复制的值。
+
+```sh
+# 验证网页版 Token 并保存配置
+cloud139 login -t "<TOKEN>"
+```
+
+#### 验证登录
+
+```sh
 # 查看根目录
 cloud139 ls /
 ```

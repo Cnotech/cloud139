@@ -1,6 +1,9 @@
 //! 139 云盘接口的固定值和标识规则，供请求构造和响应解析共用。
 
 // API 地址与端点。
+pub(crate) const LOGIN_KEY_PATH: &str = "/orchestration/auth-rebuild/key/v1.0/getRsaPublicKey";
+pub(crate) const LOGIN_USER_ORIGIN: &str = "https://user-njs.yun.139.com";
+pub(crate) const LOGIN_PATH: &str = "/user/thirdlogin";
 pub(crate) const ROUTE_POLICY_URL: &str = "https://user-njs.yun.139.com/user/route/qryRoutePolicy";
 pub(crate) const AUTH_TOKEN_REFRESH_URL: &str =
     "https://aas.caiyun.feixin.10086.cn/tellin/authTokenRefresh.do";

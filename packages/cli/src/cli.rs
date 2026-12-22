@@ -36,7 +36,7 @@ pub(crate) enum OutputFormat {
 
 #[derive(Subcommand)]
 pub(crate) enum Commands {
-    /// 登录账号并保存配置
+    /// 扫码或使用 Token 登录并保存配置
     ///
     /// 优先更新当前目录已有的 cloud139rc.toml，否则保存到 ~/.config/cloud139/cloud139rc.toml。
     /// 无法确定用户目录或首次创建用户配置失败时，警告并改存到当前目录。指定 --config 时只写入指定路径。
@@ -136,15 +136,24 @@ pub(crate) struct ListArgs {
     pub(crate) output: Option<String>,
 }
 
-#[derive(Parser, Debug, Clone)]
+#[derive(Parser)]
+#[command(subcommand_negates_reqs = true, arg_required_else_help = true)]
 pub(crate) struct LoginArgs {
-    #[arg(
-        short,
-        long,
-        required = true,
-        help = "从浏览器开发者工具获取的 Base64 Token（可带 Basic 前缀）"
-    )]
-    pub(crate) token: String,
+    #[command(subcommand)]
+    pub(crate) method: Option<LoginMethod>,
+
+    /// 从网页版获取的 Base64 Token，可带 Basic 前缀
+    #[arg(short, long, required = true)]
+    pub(crate) token: Option<String>,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum LoginMethod {
+    /// 在终端显示二维码，使用中国移动云盘 App 或微信扫码确认
+    ///
+    /// 二维码有效期为 5 分钟。标准错误需要连接终端，请勿分享二维码。
+    #[command(name = "qrcode")]
+    QrCode,
 }
 
 #[derive(Parser, Debug, Clone)]

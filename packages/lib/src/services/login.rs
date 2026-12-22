@@ -14,7 +14,10 @@ pub async fn login(token: &str) -> Result<Config, ClientError> {
     login_with_route_url(token, protocol::ROUTE_POLICY_URL).await
 }
 
-async fn login_with_route_url(token: &str, route_url: &str) -> Result<Config, ClientError> {
+pub(crate) async fn login_with_route_url(
+    token: &str,
+    route_url: &str,
+) -> Result<Config, ClientError> {
     let mut config = PersonalConfig::new(crate::client::auth::token::parse_login_token(token)?)?;
     info!("正在校验 Token 可用性 (ls /) ...");
     let client = HttpClientWrapper::new()?;

@@ -16,6 +16,8 @@
 - CLI 默认将错误写入 stderr，其余日志写入 stdout。`--format json` 和 `--format ndjson` 将日志写入 stderr，stdout 用于结构化输出，终端进度条关闭。命令结果由 `presentation/` 渲染，写入 stdout 时使用 CLI 的 `print!`。颜色由 `anstream` 根据输出流处理，可用 `NO_COLOR` 关闭。
 - 库通过 [`TransferProgress`](../packages/lib/src/progress.rs)报告传输进度。进度按字节更新，重试从头开始时重置，传输结束时收尾。CLI 的进度条实现见 [`presentation/progress.rs`](../packages/cli/src/presentation/progress.rs)。
 
+扫码登录的二维码和提示直接写入终端的标准错误，不写入日志文件。二维码包含临时会话信息，请勿分享终端截图。取公钥与扫码轮询按各自的固定端点计数。
+
 ## 标准输出格式
 
 - `text` 为默认值，提供终端文本和交互式进度。

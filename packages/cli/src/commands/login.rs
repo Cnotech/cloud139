@@ -1,5 +1,8 @@
-use crate::cli::LoginArgs;
+use crate::cli::{LoginArgs, LoginMethod};
+use crate::error::CommandExit;
+use crate::presentation::login;
 use crate::presentation::operation::OperationResult;
+use cloud139::auth::{self, QrLogin};
 use cloud139::config::Config;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -8,7 +11,20 @@ pub(super) async fn execute(
     args: LoginArgs,
     override_path: Option<&Path>,
 ) -> anyhow::Result<OperationResult> {
-    let path = save_after_verification(override_path, cloud139::auth::login(&args.token)).await?;
+    let path = match (args.method, args.token) {
+        (None, Some(token)) => save_after_verification(override_path, auth::login(&token)).await?,
+        (Some(LoginMethod::QrCode), None) => {
+            let terminal = login::terminal()?;
+            let session = QrLogin::start().await?;
+            login::show_qr(&terminal, &session.url())?;
+            save_after_verification(override_path, session.wait(login::scanned)).await?
+        }
+        _ => {
+            return Err(
+                CommandExit::new(2, "请在 login qrcode 和 login -t 中选择一种登录方式").into(),
+            );
+        }
+    };
     Ok(OperationResult::Saved {
         config_path: path.to_string_lossy().into_owned(),
     })
@@ -20,7 +36,7 @@ async fn save_after_verification(
 ) -> anyhow::Result<PathBuf> {
     let config = verification.await?;
     let path = crate::config::store::save_login_config(&config, override_path)?;
-    crate::success!("Token 验证成功!");
+    crate::success!("登录成功！");
     crate::success!("配置文件已保存到: {}", path.display());
     Ok(path)
 }

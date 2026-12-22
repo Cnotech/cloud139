@@ -3,7 +3,7 @@
 use crate::client::http::insert_static_headers;
 use crate::error::ClientError;
 use crate::protocol::{BASIC_AUTH_PREFIX, SIGNATURE_HEADER, WEB_ORIGIN};
-use reqwest::header::{AUTHORIZATION, HeaderMap};
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 
 pub(crate) const MCLOUD_VERSION: &str = "7.14.0";
 pub(crate) const MCLOUD_CLIENT: &str = "10701";
@@ -43,6 +43,29 @@ const PERSONAL_HEADERS: &[(&str, &str)] = &[
     ("x-yun-svc-type", "1"),
     ("x-svctype", "1"),
 ];
+
+/// 网页登录使用本次会话的设备标识，不携带已登录账号的凭据。
+pub(crate) fn login_headers(device: &str) -> Result<HeaderMap, ClientError> {
+    let mut headers = HeaderMap::new();
+    insert_static_headers(&mut headers, WEB_HEADERS);
+    insert_static_headers(&mut headers, PERSONAL_HEADERS);
+    insert_static_headers(&mut headers, ROUTE_HEADERS);
+    let version = "7.18.3";
+    let info = format!("||9|{version}|chrome|120.0.0.0|{device}||windows 10||zh-CN|||");
+    headers.insert("mcloud-version", HeaderValue::from_static(version));
+    headers.insert("x-deviceinfo", info.parse().map_err(invalid_header)?);
+    headers.insert(
+        "x-yun-client-info",
+        format!("{info}dW5kZWZpbmVk||")
+            .parse()
+            .map_err(invalid_header)?,
+    );
+    Ok(headers)
+}
+
+fn invalid_header(error: reqwest::header::InvalidHeaderValue) -> ClientError {
+    ClientError::InvalidHeader(error.to_string())
+}
 
 pub(crate) fn build_route_headers(
     authorization: &str,
@@ -87,13 +110,13 @@ fn insert_signature(
         AUTHORIZATION,
         format!("{BASIC_AUTH_PREFIX}{authorization}")
             .parse()
-            .map_err(|e| ClientError::InvalidHeader(format!("{}", e)))?,
+            .map_err(invalid_header)?,
     );
     headers.insert(
         SIGNATURE_HEADER,
         format!("{},{},{}", ts, rand_str, sign)
             .parse()
-            .map_err(|e| ClientError::InvalidHeader(format!("{}", e)))?,
+            .map_err(invalid_header)?,
     );
     Ok(())
 }

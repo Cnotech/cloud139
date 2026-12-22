@@ -4,23 +4,30 @@
 
 ## login
 
-验证凭据并保存配置。默认优先更新当前目录已有的配置，否则写入用户目录。无法确定用户目录或首次创建用户配置失败时，打印警告并尝试在当前目录新建配置。详见[登录说明](../README.md#登录)和[配置文件](../README.md#配置文件)。
+选择扫码或 Token 登录，两种方式不能同时使用。CLI 获取个人云路由并读取根目录校验凭据，成功后才保存配置。默认优先更新当前目录已有的配置，否则写入用户目录。无法确定用户目录或首次创建用户配置失败时，打印警告并尝试在当前目录新建配置。详见[登录说明](../README.md#登录)和[配置文件](../README.md#配置文件)。
 
 ```bash
+cloud139 login qrcode
 cloud139 login -t <TOKEN>
 ```
 
 | 参数 | 简写 | 必填 | 说明 |
 |------|------|------|------|
-| --token | -t | 是 | 从浏览器开发者工具获取的 Base64 Token，可带 `Basic ` 前缀 |
+| `qrcode` | - | 二选一 | 在终端显示二维码，用中国移动云盘 App 或微信扫码并在手机上确认 |
+| `--token <TOKEN>` | `-t` | 二选一 | 使用从网页版获取的 Base64 Token，可带 `Basic ` 前缀 |
 
 ```bash
-# 首次登录，默认保存到用户目录
+# 扫码登录
+cloud139 login qrcode
+
+# 使用带 Basic 前缀的 Token 登录
 cloud139 login -t "Basic <TOKEN>"
 
 # 为当前目录创建独立配置
-cloud139 login -t "<TOKEN>" -c ./cloud139rc.toml
+cloud139 login qrcode -c ./cloud139rc.toml
 ```
+
+Token 登录无需交互式终端。扫码登录时，二维码和交互提示写入标准错误，需要连接终端。使用 `--format json` 或 `--format ndjson` 时可单独重定向标准输出。扫码等待最长 5 分钟，约每 2 秒查询一次。窗口过小时请放大后重试，二维码失效或手机端取消后需重新运行命令。取消、超时或验证失败时不改写配置。
 
 ## ls
 
@@ -264,7 +271,7 @@ cloud139 sync -r --verify --delete --format json ./backup cloud:/backup > sync-r
 
 ## 配置字段
 
-`cloud139 login` 会生成 TOML 配置。文件位置和查找顺序见[配置文件](../README.md#配置文件)。
+扫码或 Token 登录成功后会生成 TOML 配置。文件位置和查找顺序见[配置文件](../README.md#配置文件)。
 
 | 字段 | 含义 |
 | --- | --- |

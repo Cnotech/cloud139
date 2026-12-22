@@ -246,7 +246,7 @@ async fn refresh_token_if_due_recovers_expired_and_unknown_expiry() {
 
 #[tokio::test]
 async fn refreshed_authorization_can_be_parsed_by_login() {
-    // 全部为模拟凭据，结构与 login -t 接收的 token 相同。
+    // 全部为模拟凭据，结构与登录返回的凭据相同。
     let old_token = "old-id|1|RCS|1800000000000|old-signature";
     let new_token = "new-id|1|RCS|1900000000000|new-signature";
     let original_authorization =

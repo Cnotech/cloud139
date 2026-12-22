@@ -33,6 +33,7 @@
 //! - [`PersonalDrive::list_trash`] 分页查看回收站，可按条目标识还原或永久删除。
 //! - [`PersonalDrive::open_file`] 和 [`PersonalDrive::open_file_with_options`] 无需落盘即可读取文件或字节区间。
 //! - [`sync`] 提供本地与云端之间的单向同步，可先查看计划再执行。
+//! - [`auth::QrLogin`] 支持扫码登录，返回校验后的配置，由调用方保存。
 //! - [`auth::refresh_token_if_due`] 在接近过期时取得新配置，由调用方通过 [`Config::save_to`] 写回。
 //! - [`progress`] 定义调用方可实现的传输进度接口。
 

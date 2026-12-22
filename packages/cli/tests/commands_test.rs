@@ -444,10 +444,25 @@ fn invalid_login_preserves_existing_profile() {
     let temp = tempfile::tempdir().unwrap();
     let profile = temp.path().join("profile.toml");
     std::fs::write(&profile, "原有配置").unwrap();
-    let output = command(&profile, &["login", "-t", "!"]);
+    for flag in ["-t", "--token"] {
+        let output = command(&profile, &["login", flag, "!invalid-test-token!"]);
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("Token 格式错误"));
+        assert!(!stderr.contains("!invalid-test-token!"));
+        assert_eq!(std::fs::read_to_string(&profile).unwrap(), "原有配置");
+    }
+}
+
+#[test]
+fn failed_qr_login_preserves_existing_profile() {
+    let temp = tempfile::tempdir().unwrap();
+    let profile = temp.path().join("profile.toml");
+    std::fs::write(&profile, "原有配置").unwrap();
+    let output = command(&profile, &["login", "qrcode"]);
 
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Token 格式错误"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("终端"));
     assert_eq!(std::fs::read_to_string(profile).unwrap(), "原有配置");
 }
 
@@ -637,4 +652,51 @@ fn config_errors_never_print_toml_or_credentials() {
     );
     assert!(message.contains("第 1 行"), "{message}");
     assert!(!message.contains("secret-"));
+}
+
+#[test]
+fn login_requires_either_qrcode_or_token() {
+    let temp = tempfile::tempdir().unwrap();
+    let profile = temp.path().join("profile.toml");
+    let help = command(&profile, &["login", "--help"]);
+    assert_success(&help);
+    let usage = String::from_utf8(help.stdout).unwrap();
+    assert!(usage.contains("qrcode"));
+    assert!(!usage.contains("sms") && usage.contains("--token"));
+    for args in [
+        &["login"][..],
+        &["login", "qr"],
+        &["login", "sms"],
+        &["login", "-t"],
+        &["login", "--token", "secret-token", "qrcode"],
+        &["login", "qrcode", "-t", "secret-token"],
+    ] {
+        let output = command(&profile, args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("secret-token"));
+    }
+    assert!(!profile.exists());
+}
+
+#[test]
+fn qr_login_rejects_redirected_stderr_without_network_or_writes() {
+    let temp = tempfile::tempdir().unwrap();
+    let profile = temp.path().join("profile.toml");
+    let output = command(
+        &profile,
+        &[
+            "login",
+            "--format",
+            "json",
+            "qrcode",
+            "--log-file",
+            "qr.log",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("终端"));
+    assert!(output.stdout.is_empty());
+    let trace = std::fs::read_to_string(temp.path().join("qr.log")).unwrap();
+    assert!(!trace.contains("event=http_request_start"));
+    assert!(!profile.exists());
 }

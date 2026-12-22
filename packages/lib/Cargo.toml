@@ -23,6 +23,11 @@ base64 = "0.22"
 bytes = "1"
 sha2 = "0.11"
 md-5 = "0.11"
+sha1 = "0.10"
+aes = "0.8"
+cbc = { version = "0.1", features = ["std"] }
+ecb = { version = "0.1", features = ["std"] }
+rsa = { version = "0.9", default-features = false, features = ["std", "pem"] }
 tokio = { version = "1.51", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 thiserror = "2.0"
