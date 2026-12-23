@@ -68,13 +68,13 @@ pub(super) async fn execute(
             "结束同步执行 event=sync_phase_end phase=execute ok={}",
             !blocked
         );
-        return Ok(SyncOutput::Preview {
-            plan: Box::new(plan),
-            source: args.src,
-            destination: args.dest,
-            verify: args.verify,
+        return Ok(SyncOutput::preview(
+            args.src,
+            args.dest,
+            plan,
+            args.verify,
             blocked,
-        });
+        ));
     }
     let outcome = transfers.with_display(plan.execute()).await;
     crate::debug!(
@@ -85,12 +85,7 @@ pub(super) async fn execute(
     let failed = outcome.failed();
     let failure = (!args.dry_run && failed > 0)
         .then(|| CommandExit::new(1, format!("同步未完成: {failed} 个失败")));
-    Ok(SyncOutput::Outcome {
-        outcome: Box::new(outcome),
-        source: args.src,
-        destination: args.dest,
-        failure,
-    })
+    Ok(SyncOutput::outcome(args.src, args.dest, outcome, failure))
 }
 
 #[cfg(test)]

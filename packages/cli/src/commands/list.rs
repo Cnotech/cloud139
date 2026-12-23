@@ -26,14 +26,13 @@ pub(super) async fn execute(
         args.path, args.page, args.page_size
     );
     if args.recursive {
-        return Ok(ListOutput::Tree {
-            results: cloud.list_recursive(&args.path).await?,
-            output: args.output,
-        });
+        let results = cloud.list_recursive(&args.path).await?;
+        return Ok(ListOutput::tree(results, args.output));
     }
-    Ok(ListOutput::Directory {
-        result: cloud.list_with_options(&args.path, options).await?,
-        pagination: (args.page, args.page_size),
-        output: args.output,
-    })
+    let result = cloud.list_with_options(&args.path, options).await?;
+    Ok(ListOutput::directory(
+        result,
+        (args.page, args.page_size),
+        args.output,
+    ))
 }

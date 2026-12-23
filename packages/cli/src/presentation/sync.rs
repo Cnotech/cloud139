@@ -12,42 +12,79 @@ use std::io::{self, Write};
 
 const LABEL_WIDTH: usize = 12;
 
-pub(crate) enum SyncOutput {
+pub(crate) struct SyncOutput {
+    source: String,
+    destination: String,
+    details: SyncDetails,
+}
+
+enum SyncDetails {
     Preview {
         plan: Box<SyncPlan>,
-        source: String,
-        destination: String,
         verify: bool,
         blocked: bool,
     },
     Outcome {
         outcome: Box<SyncOutcome>,
-        source: String,
-        destination: String,
         failure: Option<CommandExit>,
     },
 }
 
+impl SyncOutput {
+    pub(crate) fn preview(
+        source: String,
+        destination: String,
+        plan: SyncPlan,
+        verify: bool,
+        blocked: bool,
+    ) -> Self {
+        Self {
+            source,
+            destination,
+            details: SyncDetails::Preview {
+                plan: Box::new(plan),
+                verify,
+                blocked,
+            },
+        }
+    }
+
+    pub(crate) fn outcome(
+        source: String,
+        destination: String,
+        outcome: SyncOutcome,
+        failure: Option<CommandExit>,
+    ) -> Self {
+        Self {
+            source,
+            destination,
+            details: SyncDetails::Outcome {
+                outcome: Box::new(outcome),
+                failure,
+            },
+        }
+    }
+}
+
 impl Present for SyncOutput {
     fn present(self: Box<Self>, console: Console, _transfers: &Transfers) -> anyhow::Result<()> {
-        match *self {
-            Self::Preview {
+        match self.details {
+            SyncDetails::Preview {
                 plan,
-                source,
-                destination,
                 verify,
                 blocked,
             } => {
-                print_plan(plan.actions(), &source, &destination, verify, blocked)?;
+                print_plan(
+                    plan.actions(),
+                    &self.source,
+                    &self.destination,
+                    verify,
+                    blocked,
+                )?;
             }
-            Self::Outcome {
-                outcome,
-                source,
-                destination,
-                failure,
-            } => {
+            SyncDetails::Outcome { outcome, failure } => {
                 // 即使部分操作失败，也要先交付完整报告。
-                print_outcome(*outcome, &source, &destination, console)?;
+                print_outcome(*outcome, &self.source, &self.destination, console)?;
                 if let Some(error) = failure {
                     return Err(error.into());
                 }

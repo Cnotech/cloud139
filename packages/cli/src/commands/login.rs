@@ -1,7 +1,6 @@
 use crate::cli::{LoginArgs, LoginMethod, OutputFormat};
 use crate::error::CommandExit;
-use crate::presentation::login;
-use crate::presentation::operation::OperationResult;
+use crate::presentation::login::{self, LoginOutput};
 use cloud139::auth::{self, QrLogin};
 use cloud139::config::Config;
 use std::future::Future;
@@ -11,7 +10,7 @@ pub(super) async fn execute(
     args: LoginArgs,
     format: OutputFormat,
     override_path: Option<&Path>,
-) -> anyhow::Result<OperationResult> {
+) -> anyhow::Result<LoginOutput> {
     let path = match (args.method, args.token) {
         (None, Some(token)) => {
             save_after_verification(
@@ -37,7 +36,7 @@ pub(super) async fn execute(
             );
         }
     };
-    Ok(OperationResult::Saved {
+    Ok(LoginOutput {
         config_path: path.to_string_lossy().into_owned(),
     })
 }

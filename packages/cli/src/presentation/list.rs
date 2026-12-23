@@ -11,27 +11,44 @@ use serde::Serialize;
 use serde_json::json;
 use std::fs;
 
-pub(crate) enum ListOutput {
-    Directory {
+pub(crate) struct ListOutput {
+    listing: Listing,
+    output: Option<String>,
+}
+
+enum Listing {
+    Directory(ListResult, (i32, i32)),
+    Tree(Vec<ListResult>),
+}
+
+impl ListOutput {
+    pub(crate) fn directory(
         result: ListResult,
         pagination: (i32, i32),
         output: Option<String>,
-    },
-    Tree {
-        results: Vec<ListResult>,
-        output: Option<String>,
-    },
+    ) -> Self {
+        Self {
+            listing: Listing::Directory(result, pagination),
+            output,
+        }
+    }
+
+    pub(crate) fn tree(results: Vec<ListResult>, output: Option<String>) -> Self {
+        Self {
+            listing: Listing::Tree(results),
+            output,
+        }
+    }
 }
 
 impl Present for ListOutput {
     fn present(self: Box<Self>, console: Console, _transfers: &Transfers) -> anyhow::Result<()> {
-        match *self {
-            Self::Directory {
-                result,
-                pagination,
-                output,
-            } => present_directory(&result, pagination, output.as_deref(), console),
-            Self::Tree { results, output } => present_tree(&results, output.as_deref(), console),
+        let output = self.output.as_deref();
+        match &self.listing {
+            Listing::Directory(result, pagination) => {
+                present_directory(result, *pagination, output, console)
+            }
+            Listing::Tree(results) => present_tree(results, output, console),
         }
     }
 }

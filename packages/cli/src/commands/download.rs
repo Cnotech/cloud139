@@ -1,5 +1,5 @@
 use crate::cli::DownloadArgs;
-use crate::presentation::operation::OperationResult;
+use crate::presentation::download::DownloadOutput;
 use cloud139::{DownloadOptions, PersonalDrive};
 use std::path::Path;
 
@@ -15,16 +15,16 @@ impl DownloadArgs {
 pub(super) async fn execute(
     args: DownloadArgs,
     cloud: PersonalDrive<'_>,
-) -> anyhow::Result<OperationResult> {
+) -> anyhow::Result<DownloadOutput> {
     if args.get_url {
-        return Ok(OperationResult::UrlResolved {
-            url: cloud.download_url(&args.remote_path).await?,
-        });
+        return Ok(DownloadOutput::url(
+            cloud.download_url(&args.remote_path).await?,
+        ));
     }
     let path = cloud
         .download_with_destination(&args.remote_path, args.download_options())
         .await?;
-    Ok(OperationResult::Completed {
-        path: path.to_string_lossy().into_owned(),
-    })
+    Ok(DownloadOutput::completed(
+        path.to_string_lossy().into_owned(),
+    ))
 }

@@ -1,17 +1,24 @@
 pub(crate) mod confirmation;
 pub(crate) mod console;
+pub(crate) mod cp;
+pub(crate) mod delete;
+pub(crate) mod download;
 mod frame;
 pub(crate) mod list;
 pub(crate) mod login;
+pub(crate) mod mkdir;
 mod modified_time;
-pub(crate) mod operation;
+pub(crate) mod mv;
+mod operation;
 pub(crate) mod progress;
 pub(crate) mod quota;
+pub(crate) mod rename;
 pub(crate) mod search;
 pub(crate) mod sync;
 mod table;
 mod terminal_progress;
 pub(crate) mod transfer;
+pub(crate) mod upload;
 
 use self::console::Console;
 use self::transfer::Transfers;

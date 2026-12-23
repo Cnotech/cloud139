@@ -5,7 +5,7 @@ use std::io::{self, IsTerminal, Write};
 #[derive(Clone, Copy)]
 pub(crate) struct Console {
     pub(crate) format: OutputFormat,
-    pub(super) command: &'static str,
+    command: &'static str,
 }
 
 impl Console {

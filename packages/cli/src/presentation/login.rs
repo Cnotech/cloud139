@@ -1,14 +1,33 @@
 //! 扫码登录只在终端显示二维码，不写入日志。
 
-use super::console::icon;
+use super::Present;
+use super::console::{Console, icon};
+use super::operation::success;
 use super::progress::{message_bar, use_color};
+use super::transfer::Transfers;
 use crate::cli::OutputFormat;
 use anyhow::{bail, ensure};
 use console::{Term, measure_text_width as width};
 use indicatif::{ProgressBar, ProgressStyle};
 use qrcode::{EcLevel, QrCode, render::unicode::Dense1x2};
+use serde::Serialize;
 use std::io::{self, IsTerminal};
 use std::time::Duration;
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename = "saved")]
+pub(crate) struct LoginOutput {
+    pub(crate) config_path: String,
+}
+
+impl Present for LoginOutput {
+    fn present(self: Box<Self>, console: Console, _transfers: &Transfers) -> anyhow::Result<()> {
+        if console.format != OutputFormat::Text {
+            return console.result(self);
+        }
+        success("登录成功", &format!("配置已保存到 {}", self.config_path))
+    }
+}
 
 pub(crate) fn terminal() -> anyhow::Result<Term> {
     let terminal = Term::stderr();
@@ -170,10 +189,21 @@ fn panel(qr: &str, (rows, cols): (u16, u16), text: bool, color: bool) -> String 
 
 #[cfg(test)]
 mod tests {
-    use super::{panel, render_qr, width};
+    use super::{LoginOutput, panel, render_qr, width};
     use console::strip_ansi_codes;
 
     const SAMPLE: &str = "https://yun.139.com/w/#/qrcLogin?sID=TestQrNoAuth0123&dID=abcdef0123456789abcdef0123456789&cType=9";
+
+    #[test]
+    fn login_result_reports_only_saved_status_and_config_path() {
+        let output = LoginOutput {
+            config_path: "profile.toml".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(output).unwrap(),
+            serde_json::json!({"status": "saved", "config_path": "profile.toml"})
+        );
+    }
 
     #[test]
     fn login_panel_fits_without_clipping_the_code_or_its_quiet_zone() {
