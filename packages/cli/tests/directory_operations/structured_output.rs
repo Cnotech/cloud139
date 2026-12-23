@@ -449,6 +449,13 @@ fn ndjson_distinguishes_retried_and_failed_downloads_in_sync() {
         .unwrap();
     assert!(!output.stderr.is_empty());
     let events = ndjson_events(output, "sync", 1);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["event"] == "result")
+            .count(),
+        1
+    );
 
     let retried: Vec<_> = events.iter().filter(|e| e["path"] == "retry.bin").collect();
     let names: Vec<_> = retried
@@ -502,6 +509,7 @@ fn ndjson_distinguishes_retried_and_failed_downloads_in_sync() {
         b"keep"
     );
 
+    assert_eq!(events[events.len() - 2]["event"], "result");
     let report = &events[events.len() - 2]["result"];
     assert_eq!(
         report["changes"],

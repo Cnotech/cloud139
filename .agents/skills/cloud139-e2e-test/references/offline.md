@@ -79,7 +79,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 13.18 | `cp`、`mv`、`mkdir`、`rename`、`rm` 核对 JSON 和 NDJSON 的业务状态与关键字段。`rm` 的提示只在 stderr，取消和成功回收分别返回 `cancelled`、`trashed` 和目标路径，退出码均为 0。失败的 `login` 核对退出码、配置原字节和 stdout、stderr 无虚构 Token。用 `rename_unchanged_checks_source_and_never_submits_an_update` 核对同名重命名仍检查源存在，结果为 `unchanged` 且没有更新请求。成功的 `login` 见[真实用例 1.7](real-run.md)。 |
 | 13.19 | `upload`、`download` 核对单文件 JSON 结果、落盘内容和目录 NDJSON 逐文件事件。不同文件使用不同 `transfer_id`，同一文件的事件使用相同 ID。核对服务器确认字节、秒传计数为零、未知下载大小为 `null`。 |
 | 13.19a | `log_file_test` 核对 `download --get-url /movie.bin` 默认只输出一行 CDN 直链。JSON 返回 `status=url_resolved` 和 `url`，NDJSON 只含开始、结果和结束事件。无内容请求、下载文件或日志签名。目录返回 1。用 `storage_support_test` 确认与 `-r` 或本地路径同时使用返回 2，根路径及非法名称返回 1，均在续期前拒绝。用 `open_file_test` 核对 SDK 的 `download_url` 路径规范化、普通地址回退和错误。 |
-| 13.20 | `sync` 核对预览有计划且无传输和写请求，执行有传输和实际变更，校验跳过的文件没有传输事件。下载收到半包后重试保留 `transfer_id`、递增 `attempt` 并重置计数和计时。另一文件业务失败时保留已成功的变更和待清理文件，最终退出 1。 |
+| 13.20 | `sync` 核对预览有计划且无传输和写请求，执行有传输和实际变更，校验跳过的文件没有传输事件。下载收到半包后重试保留 `transfer_id`、递增 `attempt` 并重置计数和计时。另一文件业务失败时保留已成功的变更和待清理文件。NDJSON 只输出一次 `result`，其中包含成功变更和失败明细，紧接着输出退出码为 1 的 `command_finished`。 |
 | 13.21 | `ndjson_flushes_upload_progress_before_caller_timeout` 让 mock 收完分片但暂缓响应，从尚在运行的子进程读取完整事件。核对一秒刷新、无变化时无重复快照、已处理与已确认字节、平均速度。模拟调用方终止并核对 stdout 中最后一个完整事件。 |
 | 13.22 | `ndjson_reports_upload_idle_timeout_with_last_progress` 等待 CLI 自身的 90 秒分片空闲超时。核对失败的传输快照、`command_finished.error_code=timeout`、stderr 的 `phase=awaiting_response` 与字节字段，以及文件日志的请求体交付和超时事件。单独运行约需 90 秒。 |
 

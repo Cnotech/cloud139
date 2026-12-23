@@ -3,6 +3,7 @@
 ## 代码边界
 
 - `packages/cli`（`cloud139-cli`）负责参数、配置文件选择和凭据续期写回、输出及退出码。每个子命令在 `commands/` 下保留独立适配器，别名复用同一适配器。库 `packages/lib`（`cloud139`）负责认证、协议和文件操作，通过显式配置或路径接收输入。见[项目结构](docs/structure.md)。
+- 所有子命令的结果和预览由 `commands/mod.rs` 统一调用 `result.present(console, transfers)` 输出。子命令适配器只交付结果，不直接打印或调用结果展示函数。登录、删除确认等交互和实时传输进度在执行过程中显示。
 - 库的认证、文件操作和同步公开接口使用 `Result<T, ClientError>`，常规配置读写使用 `Result<T, ConfigError>`。`anyhow::Result` 可用于库内部和 CLI，转换成公开错误时保留原始错误链。`--force`、`--recursive` 等命令行提示由 CLI 生成。
 - CLI 和库的操作入口仅支持个人云 `personal_new`。入口校验配置，内部复用已校验的配置；需要前置校验的命令在凭据续期和远端操作前检查参数。
 - 目录模块使用 `<模块名>/mod.rs`，实现按职责放在对应文件。调用方优先从定义模块导入。见[代码约定](docs/style.md)。

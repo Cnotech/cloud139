@@ -1,7 +1,6 @@
 use crate::cli::{OutputFormat, SyncArgs};
 use crate::error::{CommandExit, client_error_message};
-use crate::presentation::console::Console;
-use crate::presentation::sync::{print_outcome, print_plan};
+use crate::presentation::CommandResult;
 use crate::presentation::transfer::Transfers;
 use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
 use cloud139::{ClientError, PersonalDrive};
@@ -33,12 +32,12 @@ pub(super) async fn execute(
     args: SyncArgs,
     request: SyncRequest,
     cloud: PersonalDrive<'_>,
-    console: Console,
+    format: OutputFormat,
     transfers: &Transfers,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<CommandResult> {
     crate::debug!("开始同步扫描 event=sync_phase_start phase=scan");
     let mut options = SyncPlanOptions::default();
-    options.track_paths = console.format != OutputFormat::Text;
+    options.track_paths = format != OutputFormat::Text;
     let plan = cloud.plan_sync_with_options(request, options).await;
     crate::debug!(
         "结束同步扫描 event=sync_phase_end phase=scan ok={}",
@@ -54,18 +53,29 @@ pub(super) async fn execute(
         }
         other => other?,
     };
-    if console.format == OutputFormat::Text {
-        if args.dry_run {
-            print_plan(plan.actions(), &args.src, &args.dest, args.verify)?;
-        } else if !args.verify {
-            let mut sizes = plan.actions().iter().filter_map(|action| action.size());
-            let files = sizes.clone().count();
-            if files > 1 {
-                transfers.set_batch(files, sizes.try_fold(0u64, u64::checked_add));
-            }
+    if format == OutputFormat::Text && !args.dry_run && !args.verify {
+        let mut sizes = plan.actions().iter().filter_map(|action| action.size());
+        let files = sizes.clone().count();
+        if files > 1 {
+            transfers.set_batch(files, sizes.try_fold(0u64, u64::checked_add));
         }
     }
     crate::debug!("开始同步执行 event=sync_phase_start phase=execute");
+    // 文本预览直接交付原计划，避免复制所有路径。结构化预览仍需执行计划生成报告。
+    if format == OutputFormat::Text && args.dry_run {
+        let blocked = plan.actions().iter().any(|action| action.is_conflict());
+        crate::debug!(
+            "结束同步执行 event=sync_phase_end phase=execute ok={}",
+            !blocked
+        );
+        return Ok(CommandResult::SyncPreview {
+            plan: Box::new(plan),
+            source: args.src,
+            destination: args.dest,
+            verify: args.verify,
+            blocked,
+        });
+    }
     let outcome = transfers.with_display(plan.execute()).await;
     crate::debug!(
         "结束同步执行 event=sync_phase_end phase=execute ok={}",
@@ -73,11 +83,14 @@ pub(super) async fn execute(
     );
     let outcome = outcome?;
     let failed = outcome.failed();
-    print_outcome(outcome, &args.src, &args.dest, args.dry_run, console)?;
-    if !args.dry_run && failed > 0 {
-        return Err(CommandExit::new(1, format!("同步未完成: {failed} 个失败")).into());
-    }
-    Ok(())
+    let failure = (!args.dry_run && failed > 0)
+        .then(|| CommandExit::new(1, format!("同步未完成: {failed} 个失败")));
+    Ok(CommandResult::Sync {
+        outcome: Box::new(outcome),
+        source: args.src,
+        destination: args.dest,
+        failure,
+    })
 }
 
 #[cfg(test)]

@@ -11,9 +11,10 @@ mod search;
 mod sync;
 mod upload;
 
-use crate::cli::Commands;
+use crate::cli::{Commands, OutputFormat};
 use crate::config::paths::config_paths;
 use crate::config::store::refresh_saved_token;
+use crate::presentation::CommandResult;
 use crate::presentation::console::Console;
 use crate::presentation::transfer::Transfers;
 use cloud139::Cloud139;
@@ -29,10 +30,20 @@ pub(crate) async fn execute(
     console: Console,
     transfers: &Transfers,
 ) -> anyhow::Result<()> {
+    // 调度任务包含各子命令的 Future，放到堆上避免占用主线程的大量栈空间。
+    let result = Box::pin(dispatch(command, config_path, console.format, transfers)).await?;
+    result.present(console, transfers)
+}
+
+async fn dispatch(
+    command: Commands,
+    config_path: Option<&Path>,
+    format: OutputFormat,
+    transfers: &Transfers,
+) -> anyhow::Result<CommandResult> {
     if let Commands::Login(args) = command {
-        return login::execute(args, console.format, config_path)
-            .await?
-            .present(console, transfers);
+        let operation = login::execute(args, format, config_path).await?;
+        return Ok(CommandResult::Operation(operation));
     }
 
     let paths = config_paths(config_path);
@@ -47,15 +58,15 @@ pub(crate) async fn execute(
         let transfers = transfers.clone();
         Ok::<_, ClientError>(account.with_progress(move |path, bytes| transfers.make(path, bytes)))
     };
-    let result = match command {
-        Commands::Quota => return quota::execute(&client.await?, console).await,
+    let operation = match command {
+        Commands::Quota => return quota::execute(&client.await?).await,
         Commands::Ls(args) => {
             let options = list::preflight(&args)?;
-            return list::execute(args, options, client.await?.personal(), console).await;
+            return list::execute(args, options, client.await?.personal()).await;
         }
         Commands::Search(args) => {
             let options = search::preflight(&args)?;
-            return search::execute(args, options, client.await?.personal(), console).await;
+            return search::execute(args, options, client.await?.personal()).await;
         }
         Commands::Upload(args) => {
             transfers
@@ -72,7 +83,7 @@ pub(crate) async fn execute(
         }
         Commands::Rm(args) => {
             cloud139::PersonalDrive::validate_remove_path(&args.path)?;
-            delete::execute(args, client.await?.personal(), console.format).await?
+            delete::execute(args, client.await?.personal(), format).await?
         }
         Commands::Mkdir(args) => mkdir::execute(args, client.await?.personal()).await?,
         Commands::Mv(args) => mv::execute(args, client.await?.personal()).await?,
@@ -80,12 +91,11 @@ pub(crate) async fn execute(
         Commands::Rename(args) => rename::execute(args, client.await?.personal()).await?,
         Commands::Sync(args) => {
             let request = sync::preflight(&args)?;
-            return sync::execute(args, request, client.await?.personal(), console, transfers)
-                .await;
+            return sync::execute(args, request, client.await?.personal(), format, transfers).await;
         }
         Commands::Login(_) => unreachable!("登录已单独处理"),
     };
-    result.present(console, transfers)
+    Ok(CommandResult::Operation(operation))
 }
 
 async fn prepare_config(

@@ -45,7 +45,7 @@ pub(crate) enum OperationResult {
 }
 
 impl OperationResult {
-    pub(crate) fn present(self, console: Console, transfers: &Transfers) -> anyhow::Result<()> {
+    pub(super) fn present(self, console: Console, transfers: &Transfers) -> anyhow::Result<()> {
         if console.format != OutputFormat::Text {
             return console.result(self);
         }

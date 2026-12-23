@@ -92,7 +92,7 @@ fn item_json(directory: &str, item: &FileItem) -> JsonFileItem {
     }
 }
 
-pub(crate) fn present_directory(
+pub(super) fn present_directory(
     result: &ListResult,
     pagination: (i32, i32),
     output: Option<&str>,
@@ -105,7 +105,7 @@ pub(crate) fn present_directory(
     display_directory(result, pagination, console)
 }
 
-pub(crate) fn present_tree(
+pub(super) fn present_tree(
     results: &[ListResult],
     output: Option<&str>,
     console: Console,

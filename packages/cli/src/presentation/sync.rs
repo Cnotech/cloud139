@@ -18,11 +18,12 @@ struct PlanRow<'a> {
     reason: Option<&'a str>,
 }
 
-pub(crate) fn print_plan(
+pub(super) fn print_plan(
     actions: &[SyncAction],
     src: &str,
     dest: &str,
     verify: bool,
+    blocked: bool,
 ) -> io::Result<()> {
     stdout_text(|out, columns| {
         let title = if verify {
@@ -32,7 +33,6 @@ pub(crate) fn print_plan(
         };
         let mark = if columns.is_some() { icon("🔍 ") } else { "" };
         let heading = format!("{mark}{title}  {} → {}", visible(src), visible(dest));
-        let blocked = actions.iter().any(SyncAction::is_conflict);
         let rows = actions.iter().filter_map(|action| {
             let (idx, label, color) = match action {
                 SyncAction::Upload { change, .. } | SyncAction::Download { change, .. } => {
@@ -158,16 +158,12 @@ fn counts_text(labels: &[&str], counts: &[usize]) -> String {
     }
 }
 
-pub(crate) fn print_outcome(
+pub(super) fn print_outcome(
     outcome: SyncOutcome,
     source: &str,
     destination: &str,
-    dry_run: bool,
     console: Console,
 ) -> anyhow::Result<()> {
-    if dry_run && console.format == OutputFormat::Text {
-        return Ok(());
-    }
     let ok = outcome.failed() == 0;
     let (label, completed, stats) = match outcome {
         SyncOutcome::Summary(summary) => {

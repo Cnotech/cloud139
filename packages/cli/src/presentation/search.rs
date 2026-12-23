@@ -54,7 +54,7 @@ struct Output<'a> {
     items: Vec<Entry<'a>>,
 }
 
-pub(crate) fn present(
+pub(super) fn present(
     result: &SearchPage,
     args: &SearchArgs,
     console: Console,

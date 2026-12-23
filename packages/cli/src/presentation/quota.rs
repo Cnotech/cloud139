@@ -6,7 +6,7 @@ use serde::Serialize;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct QuotaOutput {
+pub(super) struct QuotaOutput {
     total_bytes: u64,
     used_bytes: u64,
     free_bytes: u64,
@@ -106,7 +106,7 @@ impl QuotaOutput {
         lines.join("\n")
     }
 
-    pub(crate) fn present(self, console: Console) -> anyhow::Result<()> {
+    pub(super) fn present(self, console: Console) -> anyhow::Result<()> {
         if console.format == OutputFormat::Text {
             stdout_text(|out, columns| {
                 let text = columns.map_or_else(|| self.text(), |cols| self.terminal(cols));
