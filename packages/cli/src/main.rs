@@ -23,7 +23,7 @@ use serde_json::json;
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     logger::set_format(cli.format);
-    let diagnostics = error::Diagnostics::new(&cli);
+    let config_path = cli.config.clone();
     let console = Console::new(cli.format, cli.command.name());
     console.event("command_started", json!({}))?;
     let upload = match &cli.command {
@@ -56,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
                 .downcast_ref::<CommandExit>()
                 .map_or(1, CommandExit::code);
             debug!("命令执行失败 exit_code={code}");
-            diagnostics.report(&err);
+            error::report(&err, config_path.as_deref());
             let error_code = if err.chain().any(is_timeout) {
                 "timeout"
             } else if code == 2 {

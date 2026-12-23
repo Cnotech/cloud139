@@ -36,14 +36,12 @@ async fn command_dispatch_uses_its_own_config_path() {
         first.unwrap_err().downcast_ref::<ClientError>(),
         Some(ClientError::UnsupportedStorage)
     ));
-    assert_eq!(
-        second
-            .unwrap_err()
-            .downcast_ref::<CommandExit>()
-            .unwrap()
-            .code(),
-        2
-    );
+    let error = second.unwrap_err();
+    assert_eq!(error.downcast_ref::<CommandExit>().unwrap().code(), 2);
+    assert!(matches!(
+        error.root_cause().downcast_ref::<ClientError>(),
+        Some(ClientError::VerifyRequiresUpload)
+    ));
 }
 
 async fn run_startup_refresh(

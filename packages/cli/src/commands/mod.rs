@@ -73,9 +73,7 @@ async fn dispatch(
                 .await?,
         ),
         Commands::Download(args) => {
-            if args.get_url {
-                cloud139::PersonalDrive::validate_download_url_path(&args.remote_path)?;
-            }
+            download::preflight(&args)?;
             Box::new(
                 transfers
                     .with_display(download::execute(args, client.await?.personal()))
@@ -83,7 +81,7 @@ async fn dispatch(
             )
         }
         Commands::Rm(args) => {
-            cloud139::PersonalDrive::validate_remove_path(&args.path)?;
+            delete::preflight(&args)?;
             Box::new(delete::execute(args, client.await?.personal(), format).await?)
         }
         Commands::Mkdir(args) => Box::new(mkdir::execute(args, client.await?.personal()).await?),

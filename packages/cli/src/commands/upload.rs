@@ -1,6 +1,8 @@
 use crate::cli::UploadArgs;
+use crate::error::CommandContext;
 use crate::presentation::upload::UploadOutput;
-use cloud139::{PersonalDrive, UploadOptions};
+use anyhow::Context;
+use cloud139::{ClientError, PersonalDrive, UploadOptions};
 
 pub(super) async fn execute(
     args: UploadArgs,
@@ -11,6 +13,21 @@ pub(super) async fn execute(
     options.contents_only = args.local_path.ends_with(['/', '\\']);
     let path = cloud
         .upload_with_destination(&args.local_path, &args.remote_path, options)
-        .await?;
+        .await
+        .with_context(|| {
+            CommandContext::new(format!("本地源路径 {}", args.local_path)).with_hint(hint)
+        })?;
     Ok(UploadOutput { path })
+}
+
+fn hint(error: &ClientError) -> Option<&'static str> {
+    match error {
+        ClientError::ForceRequired => {
+            Some("如需由云端为同名新文件分配名称，请使用 --force 参数确认继续")
+        }
+        ClientError::UploadDirectoryNotFound { .. } => {
+            Some("请先用 cloud139 mkdir -p 创建远程目录，或指定已有目录下的文件名")
+        }
+        _ => None,
+    }
 }

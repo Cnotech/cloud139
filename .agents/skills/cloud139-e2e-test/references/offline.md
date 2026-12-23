@@ -74,7 +74,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 | 用例 | 命令和断言 |
 | --- | --- |
-| 13.16 | `commands_test` 核对全局 `--format` 放在子命令前后。帮助和版本保持文本，非法格式和缺参返回 2，诊断走 stderr。进入 `sync` 前置检查后的参数错误用 NDJSON 返回两个生命周期事件和 `invalid_arguments`。 |
+| 13.16 | `commands_test` 核对全局 `--format` 放在子命令前后。帮助和版本保持文本，非法格式和缺参返回 2，诊断走 stderr。用 `sync_scan_and_pagination_errors_have_distinct_exit_codes` 核对分页和同步参数错误返回 2、`invalid_arguments`。用 `rejected_root_paths_keep_the_command_error_and_skip_confirmation` 核对 `rm` 与 `download --get-url` 拒绝根路径别名时返回 1、`command_failed`，stderr 指明路径且不询问。以上 NDJSON 都只含开始和结束事件。 |
 | 13.17 | `ls` 核对默认输出与显式 `text` 一致。分页 JSON 为单行对象，递归 JSON 为单行数组，NDJSON 分别为目录、条目和命令生命周期事件。JSON 与 `-o` 核对 `items[].path`，NDJSON 核对 `entry.path`，覆盖根目录下的文件和目录及子目录下带空格的 UTF-8 文件名。另核对分页字段、空目录、修改时间、缺失字段和签名地址。 |
 | 13.18 | `cp`、`mv`、`mkdir`、`rename`、`rm` 核对 JSON 和 NDJSON 的业务状态与关键字段。`rm` 的提示只在 stderr，取消和成功回收分别返回 `cancelled`、`trashed` 和目标路径，退出码均为 0。失败的 `login` 核对退出码、配置原字节和 stdout、stderr 无虚构 Token。用 `rename_unchanged_checks_source_and_never_submits_an_update` 核对同名重命名仍检查源存在，结果为 `unchanged` 且没有更新请求。成功的 `login` 见[真实用例 1.7](real-run.md)。 |
 | 13.19 | `upload`、`download` 核对单文件 JSON 结果、落盘内容和目录 NDJSON 逐文件事件。不同文件使用不同 `transfer_id`，同一文件的事件使用相同 ID。核对服务器确认字节、秒传计数为零、未知下载大小为 `null`。 |

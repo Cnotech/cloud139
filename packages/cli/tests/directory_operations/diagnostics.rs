@@ -78,7 +78,12 @@ fn directory_conflicts_never_suggest_force_even_when_already_supplied() {
             msg.contains(&format!("远程目标 {target} 已存在同名")),
             "{msg}"
         );
-        assert!(msg.contains("提示  ") && !msg.contains("--force"), "{msg}");
+        let hint = if args[0] == "rename" {
+            "请使用其他名称"
+        } else {
+            "请更换目标目录或重命名源条目"
+        };
+        assert!(msg.contains(hint) && !msg.contains("--force"), "{msg}");
     }
     let msg = diagnostic(
         s.cli(tmp.path())

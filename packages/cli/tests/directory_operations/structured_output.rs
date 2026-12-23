@@ -938,6 +938,31 @@ fn text_preview_names_deletion_target_on_both_sides() {
 }
 
 #[test]
+fn rejected_root_paths_keep_the_command_error_and_skip_confirmation() {
+    let server = Server::new();
+    let tmp = tempfile::tempdir().unwrap();
+    for (args, subject) in [
+        (&["rm", "/entry/.."][..], "远程路径"),
+        (&["download", "--get-url", "/entry/.."], "远程源路径"),
+    ] {
+        let output = server
+            .cli(tmp.path())
+            .args(args)
+            .args(["--format", "ndjson"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!("错误  {subject} /entry/..  ·  不能操作根目录\n")
+        );
+        let events = ndjson_events(output, args[0], 1);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1]["error_code"], "command_failed");
+    }
+    assert!(server.mutations().is_empty());
+}
+
+#[test]
 fn sync_scan_and_pagination_errors_have_distinct_exit_codes() {
     let server = Server::new();
     let tmp = tempfile::tempdir().unwrap();

@@ -1,15 +1,17 @@
-use crate::cli::{Cli, Commands};
 use crate::config::error::ConfigWriteError;
 use cloud139::{ClientError, ConfigError};
-use std::fmt;
 use std::io;
-use std::path::PathBuf;
+use std::path::Path;
+use thiserror::Error;
 
 /// 带自定义退出码的命令错误。
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("{message}")]
 pub(crate) struct CommandExit {
     code: i32,
     message: String,
+    #[source]
+    source: Option<ClientError>,
 }
 
 impl CommandExit {
@@ -17,6 +19,15 @@ impl CommandExit {
         Self {
             code,
             message: message.into(),
+            source: None,
+        }
+    }
+
+    pub(crate) fn invalid_arguments(error: ClientError) -> Self {
+        Self {
+            code: 2,
+            message: client_error_message(&error),
+            source: Some(error),
         }
     }
 
@@ -25,15 +36,29 @@ impl CommandExit {
     }
 }
 
-impl fmt::Display for CommandExit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.message)
+/// 只在操作失败时补充诊断所需的路径，不保存登录凭据或搜索关键词。
+#[derive(Debug, Error)]
+#[error("{subject}")]
+pub(crate) struct CommandContext {
+    subject: String,
+    hint: fn(&ClientError) -> Option<&'static str>,
+}
+
+impl CommandContext {
+    pub(crate) fn new(subject: String) -> Self {
+        Self {
+            subject,
+            hint: |_| None,
+        }
+    }
+
+    pub(crate) fn with_hint(mut self, hint: fn(&ClientError) -> Option<&'static str>) -> Self {
+        self.hint = hint;
+        self
     }
 }
 
-impl std::error::Error for CommandExit {}
-
-pub(crate) fn client_error_message(error: &ClientError) -> String {
+fn client_error_message(error: &ClientError) -> String {
     let message = match error {
         ClientError::InvalidSyncEndpoints {
             both_remote: false, ..
@@ -99,61 +124,42 @@ pub(crate) fn io_reason(error: &io::Error) -> String {
     .to_owned()
 }
 
-/// 在命令被消费前只保留诊断所需的路径，不复制登录凭据或搜索关键词。
-pub(crate) struct Diagnostics {
-    subject: Option<String>,
-    command: &'static str,
-    config: Option<PathBuf>,
+struct Diagnostics<'a> {
+    context: Option<&'a CommandContext>,
+    config: Option<&'a Path>,
 }
 
-impl Diagnostics {
-    pub(crate) fn new(cli: &Cli) -> Self {
-        let subject = match &cli.command {
-            Commands::Upload(args) => Some(format!("本地源路径 {}", args.local_path)),
-            Commands::Download(args) => Some(format!("远程源路径 {}", args.remote_path)),
-            Commands::Ls(args) => Some(format!("远程目录 {}", args.path)),
-            Commands::Search(args) => Some(format!("远程搜索目录 {}", args.path)),
-            Commands::Mkdir(args) => Some(format!("远程目录 {}", args.path)),
-            Commands::Rm(args) => Some(format!("远程路径 {}", args.path)),
-            Commands::Rename(args) => Some(format!("远程源路径 {}", args.source)),
-            Commands::Mv(args) => Some(format!("{} → {}", args.source.join("、"), args.target)),
-            Commands::Cp(args) => Some(format!("{} → {}", args.source.join("、"), args.target)),
-            Commands::Login(_) | Commands::Quota | Commands::Sync(_) => None,
-        };
-        Self {
-            subject,
-            command: cli.command.name(),
-            config: cli.config.clone(),
+pub(crate) fn report(error: &anyhow::Error, config: Option<&Path>) {
+    let diagnostics = Diagnostics {
+        context: error.downcast_ref(),
+        config,
+    };
+    if let Some(cause) = error.downcast_ref::<ClientError>() {
+        crate::error!("{}", diagnostics.message(cause));
+        if let ClientError::UploadIncomplete(result) = cause {
+            diagnostics.upload_failures(result);
+        } else if let Some(hint) = diagnostics.hint(cause) {
+            crate::logger::hint(hint);
         }
-    }
-
-    pub(crate) fn report(&self, error: &anyhow::Error) {
-        if let Some(cause) = error.downcast_ref::<ClientError>() {
-            crate::error!("{}", self.message(cause));
-            if let ClientError::UploadIncomplete(result) = cause {
-                self.upload_failures(result);
-            } else if let Some(hint) = self.hint(cause) {
-                crate::logger::hint(hint);
-            }
-        } else if let Some(ConfigWriteError::File(cause)) = error.downcast_ref::<ConfigWriteError>()
-        {
-            crate::error!(
-                "无法保存登录配置{}  ·  {}",
-                self.config_path(),
-                config_reason(cause)
-            );
-        } else if let Some(io) = error.downcast_ref::<io::Error>() {
-            // 导出和日志写入的上下文提供具体文件名。
-            if error.chain().nth(1).is_some() {
-                crate::error!("{error}  ·  {}", io_reason(io));
-            } else {
-                crate::error!("{}", io_reason(io));
-            }
+    } else if let Some(ConfigWriteError::File(cause)) = error.downcast_ref::<ConfigWriteError>() {
+        crate::error!(
+            "无法保存登录配置{}  ·  {}",
+            diagnostics.config_path(),
+            config_reason(cause)
+        );
+    } else if let Some(io) = error.downcast_ref::<io::Error>() {
+        // 导出和日志写入的上下文提供具体文件名。
+        if error.chain().nth(1).is_some() {
+            crate::error!("{error}  ·  {}", io_reason(io));
         } else {
-            crate::error!("{error}");
+            crate::error!("{}", io_reason(io));
         }
+    } else {
+        crate::error!("{error}");
     }
+}
 
+impl Diagnostics<'_> {
     fn upload_failures(&self, result: &cloud139::UploadIncomplete) {
         let mut hints = result
             .failures
@@ -182,7 +188,6 @@ impl Diagnostics {
 
     fn config_path(&self) -> String {
         self.config
-            .as_ref()
             .map(|path| format!(" {}", path.display()))
             .unwrap_or_default()
     }
@@ -210,7 +215,7 @@ impl Diagnostics {
             | ClientError::Other(_) => return client_error_message(error),
             _ => {}
         }
-        match &self.subject {
+        match self.context.map(|context| &context.subject) {
             Some(path) if matches!(error, ClientError::FileNotFound) => format!("{path} 不存在"),
             Some(path) => format!("{path}  ·  {}", client_error_message(error)),
             None => client_error_message(error),
@@ -218,10 +223,14 @@ impl Diagnostics {
     }
 
     fn hint(&self, error: &ClientError) -> Option<&'static str> {
-        let cause = match error {
-            ClientError::Context { source, .. } => source.as_ref(),
-            _ => error,
-        };
+        let mut cause = error;
+        while let ClientError::Context { source, .. } | ClientError::Retried { source, .. } = cause
+        {
+            cause = source;
+        }
+        if let Some(hint) = self.context.and_then(|context| (context.hint)(cause)) {
+            return Some(hint);
+        }
         Some(match cause {
             ClientError::Config(ConfigError::NotFound)
             | ClientError::NotLoggedIn
@@ -232,23 +241,8 @@ impl Diagnostics {
                     "运行 cloud139 login qrcode 登录"
                 }
             }
-            ClientError::FileNotFound if self.command == "mkdir" => "使用 -p 自动创建缺失的父目录",
-            ClientError::DirectoryExists { .. } => "使用 -p 可保留已有目录并成功返回",
-            ClientError::UnsupportedDownloadDirectory => "下载目录需要显式指定 -r / --recursive",
-            ClientError::RecursiveRemoveRequired => {
-                "删除目录需要显式指定 -r / --recursive，目录及其内容将移入回收站"
-            }
-            ClientError::UploadDirectoryNotFound { .. } => {
-                "请先用 cloud139 mkdir -p 创建远程目录，或指定已有目录下的文件名"
-            }
-            ClientError::DirectoryConflict { .. } if self.command == "rename" => {
-                "涉及目录的同名冲突不能强制处理，请使用其他名称"
-            }
             ClientError::DirectoryConflict { .. } => {
                 "涉及目录的同名冲突不能强制处理，请更换目标目录或重命名源条目"
-            }
-            ClientError::ForceRequired if self.command == "upload" => {
-                "如需由云端为同名新文件分配名称，请使用 --force 参数确认继续"
             }
             ClientError::ForceRequired => "如要允许同名文件冲突，请使用 --force 参数确认继续",
             _ => return None,
@@ -267,15 +261,17 @@ fn config_reason(error: &ConfigError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::Parser;
 
     #[test]
-    fn search_reports_only_the_remote_directory() {
-        let cli = Cli::parse_from(["cloud139", "search", "private-keyword", "/docs"]);
-        let diagnostics = Diagnostics::new(&cli);
-        assert_eq!(
-            diagnostics.message(&ClientError::FileNotFound),
-            "远程搜索目录 /docs 不存在"
-        );
+    fn invalid_arguments_preserve_client_error_and_exit_code() {
+        let error = anyhow::Error::new(CommandExit::invalid_arguments(
+            ClientError::InvalidPagination,
+        ));
+        assert_eq!(error.downcast_ref::<CommandExit>().unwrap().code(), 2);
+        assert_eq!(error.to_string(), "页码和每页数量必须大于 0");
+        assert!(matches!(
+            error.root_cause().downcast_ref::<ClientError>(),
+            Some(ClientError::InvalidPagination)
+        ));
     }
 }

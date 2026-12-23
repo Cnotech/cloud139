@@ -1,6 +1,8 @@
 use crate::cli::DownloadArgs;
+use crate::error::CommandContext;
 use crate::presentation::download::DownloadOutput;
-use cloud139::{DownloadOptions, PersonalDrive};
+use anyhow::Context;
+use cloud139::{ClientError, DownloadOptions, PersonalDrive};
 use std::path::Path;
 
 impl DownloadArgs {
@@ -12,18 +14,36 @@ impl DownloadArgs {
     }
 }
 
+fn context(args: &DownloadArgs) -> CommandContext {
+    CommandContext::new(format!("远程源路径 {}", args.remote_path)).with_hint(|error| match error {
+        ClientError::UnsupportedDownloadDirectory => Some("下载目录需要显式指定 -r / --recursive"),
+        _ => None,
+    })
+}
+
+pub(super) fn preflight(args: &DownloadArgs) -> anyhow::Result<()> {
+    if args.get_url {
+        PersonalDrive::validate_download_url_path(&args.remote_path)
+            .with_context(|| context(args))?;
+    }
+    Ok(())
+}
+
 pub(super) async fn execute(
     args: DownloadArgs,
     cloud: PersonalDrive<'_>,
 ) -> anyhow::Result<DownloadOutput> {
     if args.get_url {
-        return Ok(DownloadOutput::url(
-            cloud.download_url(&args.remote_path).await?,
-        ));
+        let url = cloud
+            .download_url(&args.remote_path)
+            .await
+            .with_context(|| context(&args))?;
+        return Ok(DownloadOutput::url(url));
     }
     let path = cloud
         .download_with_destination(&args.remote_path, args.download_options())
-        .await?;
+        .await
+        .with_context(|| context(&args))?;
     Ok(DownloadOutput::completed(
         path.to_string_lossy().into_owned(),
     ))

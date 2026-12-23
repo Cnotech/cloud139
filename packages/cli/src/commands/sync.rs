@@ -1,5 +1,5 @@
 use crate::cli::{OutputFormat, SyncArgs};
-use crate::error::{CommandExit, client_error_message};
+use crate::error::CommandExit;
 use crate::presentation::sync::SyncOutput;
 use crate::presentation::transfer::Transfers;
 use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
@@ -25,7 +25,7 @@ pub(super) fn preflight(args: &SyncArgs) -> Result<SyncRequest, CommandExit> {
         parse_endpoint(&args.dest),
         options,
     )
-    .map_err(|error| CommandExit::new(2, client_error_message(&error)))
+    .map_err(CommandExit::invalid_arguments)
 }
 
 pub(super) async fn execute(
@@ -49,7 +49,7 @@ pub(super) async fn execute(
             error @ (ClientError::VerifyDeleteRequiresSourceFile
             | ClientError::DeleteRequiresDirectory),
         ) => {
-            return Err(CommandExit::new(2, client_error_message(&error)).into());
+            return Err(CommandExit::invalid_arguments(error).into());
         }
         other => other?,
     };

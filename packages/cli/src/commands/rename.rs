@@ -1,6 +1,8 @@
 use crate::cli::RenameArgs;
+use crate::error::CommandContext;
 use crate::presentation::rename::RenameOutput;
-use cloud139::{ConflictOptions, PersonalDrive};
+use anyhow::Context;
+use cloud139::{ClientError, ConflictOptions, PersonalDrive};
 
 pub(super) async fn execute(
     args: RenameArgs,
@@ -10,6 +12,18 @@ pub(super) async fn execute(
     options.allow_file_conflict = args.force;
     let changed = cloud
         .rename_if_changed(&args.source, &args.target, options)
-        .await?;
+        .await
+        .with_context(|| {
+            CommandContext::new(format!("远程源路径 {}", args.source)).with_hint(hint)
+        })?;
     Ok(RenameOutput::new(args.source, args.target, changed))
+}
+
+fn hint(error: &ClientError) -> Option<&'static str> {
+    match error {
+        ClientError::DirectoryConflict { .. } => {
+            Some("涉及目录的同名冲突不能强制处理，请使用其他名称")
+        }
+        _ => None,
+    }
 }

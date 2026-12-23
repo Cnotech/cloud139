@@ -243,7 +243,7 @@ fn cli_explains_transfer_preconditions_without_mutating_remote_entries() {
         (
             &["cp", "/note.txt", "/docs"][..],
             1,
-            &["请使用 --force 参数确认继续"][..],
+            &["如要允许同名文件冲突，请使用 --force 参数确认继续"][..],
         ),
         (
             &["rm", "--yes", "/docs"][..],
@@ -261,7 +261,7 @@ fn cli_explains_transfer_preconditions_without_mutating_remote_entries() {
             &[
                 "目录上传未完成",
                 "上传 note.txt 失败",
-                "请使用 --force 参数确认继续",
+                "如需由云端为同名新文件分配名称，请使用 --force 参数确认继续",
             ][..],
         ),
         (
