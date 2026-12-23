@@ -1,4 +1,4 @@
-use super::{cp, delete, download, list, login, mkdir, mv, rename, search, sync, upload};
+use super::{cp, delete, download, list, login, mkdir, mv, quota, rename, search, sync, upload};
 use crate::cli::Commands;
 use crate::config::paths::config_paths;
 use crate::config::store::refresh_saved_token;
@@ -36,6 +36,7 @@ pub(crate) async fn execute(
         Ok::<_, ClientError>(account.with_progress(move |path, bytes| transfers.make(path, bytes)))
     };
     let result = match command {
+        Commands::Quota => return quota::execute(&client.await?, console).await,
         Commands::Ls(args) => return list::execute(args, client.await?.personal(), console).await,
         Commands::Search(args) => {
             let options = search::preflight(&args)?;

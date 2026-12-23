@@ -50,6 +50,27 @@ fn assert_success(output: &Output) {
 }
 
 #[test]
+fn quota_help_arguments_and_ndjson_failure() {
+    let temp = tempfile::tempdir().unwrap();
+    let profile = temp.path().join("missing.toml");
+    let help = command(&profile, &["quota", "--help"]);
+    assert_success(&help);
+    assert!(String::from_utf8_lossy(&help.stdout).contains("云空间"));
+    assert_eq!(command(&profile, &["quota", "/"]).status.code(), Some(2));
+    let output = command(&profile, &["quota", "--format", "ndjson"]);
+    assert_eq!(output.status.code(), Some(1));
+    let events: Vec<Value> = serde_json::Deserializer::from_slice(&output.stdout)
+        .into_iter()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["event"], "command_started");
+    assert_eq!(events[1]["event"], "command_finished");
+    assert_eq!(events[1]["command"], "quota");
+    assert_eq!(events[1]["exit_code"], 1);
+}
+
+#[test]
 fn upload_without_parts_accepts_zero_bytes_or_existing_content_only() {
     for (bytes, exists, code) in [("", false, 0), ("data", true, 0), ("data", false, 1)] {
         let server = MockServer::start();

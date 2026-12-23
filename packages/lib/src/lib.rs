@@ -26,6 +26,7 @@
 //! ## 常用接口
 //!
 //! - [`Cloud139::personal`] 返回 [`PersonalDrive`]，个人云操作复用账号的 HTTP 连接和传输进度工厂。云端路径以 `/` 分隔，根目录为 `/`。
+//! - [`Cloud139::quota`] 查询账号统一云空间的总容量、已用容量和剩余容量。
 //! - [`PersonalDrive::list_pages`] 按需翻页。用 [`PersonalDrive::list_pages_with_options`] 自定义每页条目数和缩略图规格。
 //! - 用 [`PersonalDrive::metadata`] 或列表获取文件标识后，可调用 [`PersonalDrive::open_file_by_id`]。
 //! - [`PersonalDrive::search`] 按名称搜索指定目录及子目录中的文件和目录。
@@ -56,7 +57,8 @@ pub use error::{
     ApiError, ClientError, ConfigError, ConfigParseError, UploadFailure, UploadIncomplete,
 };
 pub use instance::{
-    Cloud139, Cloud139Builder, ConflictOptions, PersonalDrive, RemoveOptions, UploadOptions,
+    Cloud139, Cloud139Builder, ConflictOptions, PersonalDrive, RemoveOptions, StorageQuota,
+    UploadOptions,
 };
 pub use models::file_item::{EntryKind, FileId, FileItem, Thumbnails};
 pub use models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};

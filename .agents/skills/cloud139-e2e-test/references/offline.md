@@ -23,6 +23,10 @@ cargo test --locked --offline -p cloud139 --lib download_dir_paging_test
 cargo test --locked --offline -p cloud139 --lib personal_pc_test
 ```
 
+## 账号容量
+
+**13.27** 运行 `cargo test --workspace --locked --offline quota` 和 `cargo test --locked --offline -p cloud139-cli --test storage_support_test`。库内 HTTP mock 检查签名、克隆共享用户域标识、逐次读取容量、业务码和失败后重查，拒绝缺失、越界及换算溢出的容量。CLI 检查二进制单位、零总量、JSON 字节数、帮助、额外路径参数返回 2、配置失败时 NDJSON 仅输出开始和失败结束事件，并在续期前拒绝非个人云。成功命令的三种格式见[真实用例 1.8](real-run.md)。
+
 ## 结构化输出
 
 `--format` 是全局参数，默认 `text`。命令执行时，`json` 将最终结果写为一行，`ndjson` 将事件逐行写入 stdout，两种格式的日志均走 stderr。参数解析、帮助和版本输出由 CLI 参数解析器处理。事件字段见[标准输出格式](../../../../docs/logging.md#标准输出格式)。
@@ -56,7 +60,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 通用 NDJSON 断言核对每行完整 JSON、换行终止、协议版本、命令名、生命周期事件唯一且顺序正确，以及事件退出码与进程一致。请求日志和 SDK 进度回调另有测试，见 13.15 及 `client_progress_test`。
 
-## 13.27 搜索
+## 13.28 搜索
 
 - `cargo test --locked --offline --workspace search` 核对库的搜索路由和顶层响应、无范围字段的全盘查询、按目录 ID 搜索、分页闭区间、同名结果、UTC 时间及越界路径拒绝。全盘搜索只查一次路由和一次 `/SearchFile`，不列目录。缺少路由或目标不是目录时不搜索。
 - `storage_support_test` 核对非个人云、纯空白关键词、非法路径、页码、每页上限和分页溢出，非法参数退出 2 且不触发续期。检查 `-o` 与 `--log-file` 冲突时退出 1，文件不创建。

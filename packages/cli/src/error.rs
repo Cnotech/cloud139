@@ -61,7 +61,7 @@ pub(crate) fn subject(command: &Commands) -> Option<String> {
         Commands::Rename(args) => Some(format!("{} → {}", args.source, args.target)),
         Commands::Mv(args) => Some(format!("{} → {}", args.source.join("、"), args.target)),
         Commands::Cp(args) => Some(format!("{} → {}", args.source.join("、"), args.target)),
-        Commands::Login(_) | Commands::Sync(_) => None,
+        Commands::Login(_) | Commands::Quota | Commands::Sync(_) => None,
     }
 }
 

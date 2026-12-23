@@ -2,7 +2,9 @@
 
 // API 地址与端点。
 pub(crate) const LOGIN_KEY_PATH: &str = "/orchestration/auth-rebuild/key/v1.0/getRsaPublicKey";
-pub(crate) const LOGIN_USER_ORIGIN: &str = "https://user-njs.yun.139.com";
+pub(crate) const USER_ORIGIN: &str = "https://user-njs.yun.139.com";
+pub(crate) const USER_STATUS: &str = "/user/status/query";
+pub(crate) const QUOTA_DETAIL: &str = "/user/disk/quota/detail";
 pub(crate) const LOGIN_PATH: &str = "/user/thirdlogin";
 pub(crate) const ROUTE_POLICY_URL: &str = "https://user-njs.yun.139.com/user/route/qryRoutePolicy";
 pub(crate) const AUTH_TOKEN_REFRESH_URL: &str =

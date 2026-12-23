@@ -38,7 +38,7 @@ fn config_errors_are_reported_consistently_across_commands() {
         if let Some(contents) = contents {
             std::fs::write(&profile, contents).unwrap();
         }
-        for args in [&["ls"][..], &["sync", "local", "cloud:/"]] {
+        for args in [&["ls"][..], &["quota"], &["sync", "local", "cloud:/"]] {
             let output = Command::new(env!("CARGO_BIN_EXE_cloud139"))
                 .current_dir(dir.path())
                 .arg("--config")
@@ -66,6 +66,7 @@ fn all_commands_reject_unsupported_profiles_before_renewal_or_io() {
         )).unwrap();
         for args in [
             &["ls"][..],
+            &["quota"],
             &["search", "合同"],
             &["mkdir", "/folder"],
             &["upload", "missing"],

@@ -24,7 +24,7 @@
 文件和目录的修改时间在文本中默认显示为北京时间（UTC+8），包括管道和重定向。JSON、NDJSON 和 `-o` 导出的 `modified` 保留 UTC。格式和示例见[修改时间规范](cli-output.md#修改时间规范)。
 
 - `text` 为默认值，提供终端文本和自动刷新的传输进度。`ls` 与 `search` 重定向时只输出制表符分隔的大小、修改时间和完整路径。
-- `json` 在命令执行结束时输出一行 JSON 结果。`sync` 使用同步报告，`ls` 和 `search` 分别使用自己的列表导出结构，其他业务命令提供操作状态。
+- `json` 在命令执行结束时输出一行 JSON 结果。`sync` 使用同步报告，`ls` 和 `search` 分别使用自己的列表导出结构。`quota` 返回以字节为单位的 `totalBytes`、`usedBytes`、`freeBytes`，其他业务命令提供操作状态。
 - `ndjson` 每行输出一个 UTF-8 JSON 事件。公共字段为 `schema_version`（当前为 `1`）、`command` 和 `event`。事件写出时立即刷新 stdout。解析参数、帮助和版本提示由 CLI 参数解析器输出。
 
 | 事件 | 内容 |

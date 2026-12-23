@@ -70,6 +70,20 @@ check_root() {
 | 1.6 | `c139 ls "$CLOUD" -o "$LOCAL/logs/empty-root.json"` 返回 0，`total=0`、`items=[]`。 |
 | 1.7 | 使用两个新的临时配置路径，分别用 `--format json` 和 `--format ndjson` 登录，将 stdout、stderr 保存到独立文件。两次均为 0。JSON 为单行 `status=saved`，NDJSON 的 `result` 携带相同状态且由开始和结束事件包围。两种格式都核对 `config_path` 和实际落盘路径，并用对应配置只读列出本轮 UUID 子树。核对 stdout、stderr 和文件日志无凭据，报告只保留脱敏证据。 |
 
+### 1.8 · 账号云空间（只读）
+
+单测容量时使用独立配置和本轮日志目录，完成 1.1、按需执行 1.2 后直接查询，无需创建或清理云端目录。核对日志并按 12.4、12.5 收尾。
+
+```bash
+export REQUEST_LIMITS="/user/status/query=1 /user/disk/quota/detail=1 /file/list=0"
+CASE_ID=1.8.text c139 quota
+CASE_ID=1.8.json c139 quota --format json
+CASE_ID=1.8.ndjson c139 --format ndjson quota
+unset REQUEST_LIMITS
+```
+
+三次均返回 0。默认文本含总容量、已使用、剩余和使用率，总容量为零时使用率为“不可用”。JSON 只有一行，三个非负整数字段满足 `totalBytes = usedBytes + freeBytes`，按 MiB 换算成字节。NDJSON 依次为 `command_started`、`result`、`command_finished`，中间事件的 `result` 使用相同结构。每次独立进程各请求一次账号状态与容量详情，不列目录。凭据续期单独统计。日志不含账号标识或凭据。
+
 ## 判断操作结果
 
 - 参数解析错误返回 2。配置或执行错误通常返回 1，sync 前置检查和计划错误返回 2。失败用例还要核对错误原因和前后状态，网络错误不能作为拒绝用例通过的证据。

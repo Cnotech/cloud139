@@ -4,6 +4,7 @@ pub(crate) mod login;
 mod modified_time;
 pub(crate) mod operation;
 pub(crate) mod progress;
+pub(crate) mod quota;
 pub(crate) mod search;
 pub(crate) mod sync;
 mod table;

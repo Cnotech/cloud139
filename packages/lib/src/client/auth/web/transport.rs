@@ -34,7 +34,7 @@ impl WebClient {
             secret: generate_rand_str(16),
             wrapped_key: String::new(),
             web_origin: protocol::WEB_ORIGIN.into(),
-            user_origin: protocol::LOGIN_USER_ORIGIN.into(),
+            user_origin: protocol::USER_ORIGIN.into(),
             route_url: protocol::ROUTE_POLICY_URL.into(),
         })
     }
