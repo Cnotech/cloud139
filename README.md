@@ -63,7 +63,7 @@ cloud139 login -t "<TOKEN>"
 | 移到回收站 | `cloud139 rm -y /backup/notes.txt` |
 | 从云端同步目录 | `cloud139 sync -r cloud:/backup/photos ./photos` |
 
-使用 `cloud139 quota --format json` 获取总容量 `totalBytes`、已用容量 `usedBytes` 和剩余容量 `freeBytes`。云端按 MiB 统计，命令将结果换算为字节。单文件上传限制由服务端另行判断。
+`cloud139 quota` 在终端用进度条显示已用容量占比，下方以 GB 显示已使用容量和总量。重定向时输出纯文本。使用 `cloud139 quota --format json` 获取总容量 `totalBytes`、已用容量 `usedBytes` 和剩余容量 `freeBytes`。云端按 MiB 统计，命令将结果换算为字节。单文件上传限制由服务端另行判断。
 
 完整参数和示例见[命令参考](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md)。
 

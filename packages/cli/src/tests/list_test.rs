@@ -50,13 +50,13 @@ fn test_format_size_zero() {
 
 #[test]
 fn test_format_size_very_large() {
-    assert_eq!(format_size(10737418240), "10 GiB");
-    assert_eq!(format_size(107374182400), "100 GiB");
+    assert_eq!(format_size(10737418240), "10 GB");
+    assert_eq!(format_size(107374182400), "100 GB");
 }
 
 #[test]
 fn test_format_size_large_values() {
-    assert_eq!(format_size(1073741824 * 5), "5 GiB");
-    assert_eq!(format_size(1073741824 * 10), "10 GiB");
-    assert_eq!(format_size(1073741824 * 100), "100 GiB");
+    assert_eq!(format_size(1073741824 * 5), "5 GB");
+    assert_eq!(format_size(1073741824 * 10), "10 GB");
+    assert_eq!(format_size(1073741824 * 100), "100 GB");
 }

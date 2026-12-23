@@ -249,7 +249,7 @@ mod tests {
         assert!(!frame.render(48, false, false, 0).contains("等待确认"));
         frame.total = None;
         let unknown = frame.render(48, false, false, 0);
-        assert!(unknown.contains("1 KiB") && unknown.contains("2 秒") && !unknown.contains('%'));
+        assert!(unknown.contains("1 KB") && unknown.contains("2 秒") && !unknown.contains('%'));
         let mut calls = 0;
         suspend(|| calls += 1);
         assert_eq!(calls, 1);

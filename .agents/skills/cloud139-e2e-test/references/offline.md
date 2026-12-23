@@ -25,7 +25,9 @@ cargo test --locked --offline -p cloud139 --lib personal_pc_test
 
 ## 账号容量
 
-**13.27** 运行 `cargo test --workspace --locked --offline quota` 和 `cargo test --locked --offline -p cloud139-cli --test storage_support_test`。库内 HTTP mock 检查签名、克隆共享用户域标识、逐次读取容量、业务码和失败后重查，拒绝缺失、越界及换算溢出的容量。CLI 检查二进制单位、零总量、JSON 字节数、帮助、额外路径参数返回 2、配置失败时 NDJSON 仅输出开始和失败结束事件，并在续期前拒绝非个人云。成功命令的三种格式见[真实用例 1.8](real-run.md)。
+终端布局测试覆盖 20、28、48、80、120 列。核对进度条实心部分为 37.50%，下方左侧为 `已使用768GB`，右侧为 `总量2048GB`，窄屏分行。标签、数值和单位之间没有空格。核对空闲、已满、接近两端及总容量为零的情况。重定向时依次输出已使用、总量和使用率三行纯文本。JSON、NDJSON 保留三个字节字段和相应事件。
+
+**13.27** 运行 `cargo test --workspace --locked --offline quota` 和 `cargo test --locked --offline -p cloud139-cli --test storage_support_test`。库内 HTTP mock 检查签名、克隆共享用户域标识、逐次读取容量、业务码和失败后重查，拒绝缺失、越界及换算溢出的容量。CLI 检查GB 换算、小数精度、零总量、JSON 字节数、帮助、额外路径参数返回 2、配置失败时 NDJSON 仅输出开始和失败结束事件，并在续期前拒绝非个人云。成功命令的三种格式见[真实用例 1.8](real-run.md)。
 
 ## 结构化输出
 

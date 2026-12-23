@@ -99,11 +99,11 @@ pub(crate) fn icon(value: &'static str) -> &'static str {
 
 pub(crate) fn format_size(size: u64) -> String {
     let mut value = size as f64;
-    for unit in ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
+    for unit in ["B", "KB", "MB", "GB", "TB", "PB", "EB"] {
         if value < 1024.0 {
             return format!("{} {unit}", format!("{value:.1}").trim_end_matches(".0"));
         }
         value /= 1024.0;
     }
-    unreachable!("u64 字节数不超过 16 EiB")
+    unreachable!("u64 字节数不超过 16 EB")
 }

@@ -1,7 +1,7 @@
-use super::console::{Console, stdout_text};
+use super::console::{Console, icon, stdout_text};
 use crate::cli::OutputFormat;
 use cloud139::StorageQuota;
-use indicatif::BinaryBytes;
+use console::measure_text_width as width;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -23,26 +23,94 @@ impl From<StorageQuota> for QuotaOutput {
 }
 
 impl QuotaOutput {
-    fn text(&self) -> String {
-        let usage = if self.total_bytes == 0 {
-            "不可用".to_owned()
-        } else {
-            format!(
-                "{:.2}%",
-                self.used_bytes as f64 / self.total_bytes as f64 * 100.0
-            )
-        };
-        format!(
-            "总容量  {}\n已使用  {}\n剩余    {}\n使用率  {usage}",
-            BinaryBytes(self.total_bytes),
-            BinaryBytes(self.used_bytes),
-            BinaryBytes(self.free_bytes),
+    fn capacity(bytes: u64) -> String {
+        let gb = bytes as f64 / (1_u64 << 30) as f64;
+        if bytes > 0 && gb < 0.005 {
+            return "<0.01GB".into();
+        }
+        let value = format!("{gb:.2}");
+        format!("{}GB", value.trim_end_matches('0').trim_end_matches('.'))
+    }
+
+    fn labels(&self) -> (String, String) {
+        (
+            format!("已使用{}", Self::capacity(self.used_bytes)),
+            format!("总量{}", Self::capacity(self.total_bytes)),
         )
+    }
+
+    fn usage(&self) -> String {
+        if self.total_bytes == 0 {
+            return "不可用".into();
+        }
+        let usage = format!(
+            "{:.2}%",
+            self.used_bytes as f64 / self.total_bytes as f64 * 100.0
+        );
+        if self.used_bytes > 0 && usage == "0.00%" {
+            "<0.01%".into()
+        } else if self.free_bytes > 0 && usage == "100.00%" {
+            ">99.99%".into()
+        } else {
+            usage
+        }
+    }
+
+    fn text(&self) -> String {
+        let (used, total) = self.labels();
+        format!("{used}\n{total}\n使用率  {}", self.usage())
+    }
+
+    fn meter(&self, columns: usize) -> String {
+        if self.total_bytes == 0 {
+            return "使用率  不可用".into();
+        }
+        let usage = self.usage();
+        let length = columns.saturating_sub(usage.len() + 2);
+        // 以八分之一格表示不足一格的用量，大容量乘以列数时避免溢出。
+        let units = (u128::from(self.used_bytes) * length as u128 * 8
+            / u128::from(self.total_bytes)) as usize;
+        let units = units.max(usize::from(self.used_bytes > 0 && length > 0));
+        let fraction = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][units % 8];
+        let used = "█".repeat(units / 8) + fraction;
+        let free = "░".repeat(length - units.div_ceil(8));
+        let color = if self.free_bytes == 0 { "31" } else { "36" };
+        format!("\x1b[{color}m{used}\x1b[90m{free}\x1b[0m  \x1b[1;{color}m{usage}\x1b[0m")
+    }
+
+    fn terminal(&self, columns: usize) -> String {
+        let frame = columns.min(72);
+        let heading = format!("{}云空间", icon("☁️ "));
+        let (used, total) = self.labels();
+        let inner = frame.saturating_sub(4);
+        if inner < width(&used).max(width(&total)).max(14) {
+            return format!("{used}\n{total}\n{}", self.meter(frame));
+        }
+        let mut rows = vec![self.meter(inner)];
+        if width(&used) + width(&total) + 2 <= inner {
+            let gap = " ".repeat(inner - width(&used) - width(&total));
+            rows.push(format!("{used}{gap}{total}"));
+        } else {
+            rows.extend([used, total]);
+        }
+        let rule = "─".repeat(frame - width(&heading) - 5);
+        let mut lines = vec![format!(
+            "\x1b[90m╭─\x1b[0m \x1b[1m{heading}\x1b[0m \x1b[90m{rule}╮\x1b[0m"
+        )];
+        for row in rows {
+            let padding = " ".repeat(inner - width(&row));
+            lines.push(format!("\x1b[90m│\x1b[0m {row}{padding} \x1b[90m│\x1b[0m"));
+        }
+        lines.push(format!("\x1b[90m╰{}╯\x1b[0m", "─".repeat(frame - 2)));
+        lines.join("\n")
     }
 
     pub(crate) fn present(self, console: Console) -> anyhow::Result<()> {
         if console.format == OutputFormat::Text {
-            stdout_text(|out, _| writeln!(out, "{}", self.text()))?;
+            stdout_text(|out, columns| {
+                let text = columns.map_or_else(|| self.text(), |cols| self.terminal(cols));
+                writeln!(out, "{text}")
+            })?;
         }
         console.result(self)
     }
@@ -51,18 +119,88 @@ impl QuotaOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use console::strip_ansi_codes;
 
     #[test]
-    fn quota_formats_binary_units_and_exact_json_bytes() {
+    fn quota_terminal_scales_the_used_bar_and_aligns_compact_labels() {
         let quota = QuotaOutput {
             total_bytes: 2 << 40,
             used_bytes: 768 << 30,
             free_bytes: 1280 << 30,
         };
-        assert_eq!(
-            quota.text(),
-            "总容量  2.00 TiB\n已使用  768.00 GiB\n剩余    1.25 TiB\n使用率  37.50%"
-        );
+        for columns in [20, 28, 48, 80, 120] {
+            let view = quota.terminal(columns);
+            let plain = strip_ansi_codes(&view);
+            assert!(!plain.contains("剩余"), "{plain}");
+            for value in ["已使用768GB", "总量2048GB", "37.50%"] {
+                assert_eq!(plain.matches(value).count(), 1, "{plain}");
+            }
+            if columns >= 48 {
+                assert!(
+                    plain
+                        .lines()
+                        .any(|line| line.starts_with("│ 已使用768GB")
+                            && line.ends_with("总量2048GB │")),
+                    "{plain}"
+                );
+            }
+            assert!(
+                plain.lines().all(|line| width(line) <= columns.min(72)),
+                "{plain}"
+            );
+            if columns >= 28 {
+                assert!(plain.starts_with('╭') && plain.ends_with('╯'));
+                assert!(
+                    plain.lines().all(|line| width(line) == columns.min(72)),
+                    "{plain}"
+                );
+            }
+        }
+        let meter = quota.meter(24);
+        assert_eq!(strip_ansi_codes(&meter), "██████░░░░░░░░░░  37.50%");
+        let meter = quota.meter(28);
+        assert_eq!(strip_ansi_codes(&meter), "███████▌░░░░░░░░░░░░  37.50%");
+    }
+
+    #[test]
+    fn quota_distinguishes_empty_full_and_nearly_full() {
+        for (used, rate) in [
+            (0, "0.00%"),
+            (1, "<0.01%"),
+            (u64::MAX - 1, ">99.99%"),
+            (u64::MAX, "100.00%"),
+        ] {
+            let quota = QuotaOutput {
+                total_bytes: u64::MAX,
+                used_bytes: used,
+                free_bytes: u64::MAX - used,
+            };
+            let meter = quota.meter(40);
+            let plain = strip_ansi_codes(&meter);
+            assert!(plain.ends_with(rate), "{plain}");
+            assert_eq!(width(&plain), 40);
+            let bar = plain.split_whitespace().next().unwrap();
+            match used {
+                0 => assert!(bar.chars().all(|c| c == '░')),
+                1 => assert!(bar.starts_with('▏')),
+                u64::MAX => assert!(bar.chars().all(|c| c == '█')),
+                _ => assert!(bar.ends_with('▉')),
+            }
+        }
+    }
+
+    #[test]
+    fn quota_formats_compact_gb_and_exact_json_bytes() {
+        assert_eq!(QuotaOutput::capacity(0), "0GB");
+        assert_eq!(QuotaOutput::capacity(1 << 20), "<0.01GB");
+        assert_eq!(QuotaOutput::capacity(1536 << 20), "1.5GB");
+        assert_eq!(QuotaOutput::capacity(1600 << 20), "1.56GB");
+        let quota = QuotaOutput {
+            total_bytes: 2 << 40,
+            used_bytes: 768 << 30,
+            free_bytes: 1280 << 30,
+        };
+        assert_eq!(quota.text(), "已使用768GB\n总量2048GB\n使用率  37.50%");
         assert_eq!(
             serde_json::to_value(quota).unwrap(),
             serde_json::json!({
@@ -79,5 +217,10 @@ mod tests {
             free_bytes: 0,
         };
         assert!(quota.text().ends_with("使用率  不可用"));
+        for columns in 1..=80 {
+            let view = quota.terminal(columns);
+            assert!(view.contains("使用率  不可用"));
+            assert!(!view.contains(['%', '█', '░']));
+        }
     }
 }

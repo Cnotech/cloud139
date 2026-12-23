@@ -56,6 +56,7 @@ fn quota_help_arguments_and_ndjson_failure() {
     let help = command(&profile, &["quota", "--help"]);
     assert_success(&help);
     assert!(String::from_utf8_lossy(&help.stdout).contains("云空间"));
+    assert!(String::from_utf8_lossy(&help.stdout).contains("进度条"));
     assert_eq!(command(&profile, &["quota", "/"]).status.code(), Some(2));
     let output = command(&profile, &["quota", "--format", "ndjson"]);
     assert_eq!(output.status.code(), Some(1));
@@ -329,7 +330,7 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert_eq!(
         stdout,
-        "-\t\t/docs/\n2 KiB\t2026-01-10 11:00:00\t/note.txt\n?\t2026-01-10 11:00:00\t/legacy.txt\n"
+        "-\t\t/docs/\n2 KB\t2026-01-10 11:00:00\t/note.txt\n?\t2026-01-10 11:00:00\t/legacy.txt\n"
     );
     let page: Value =
         serde_json::from_slice(&std::fs::read(temp.path().join("page.json")).unwrap()).unwrap();

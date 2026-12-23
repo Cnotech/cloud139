@@ -173,7 +173,7 @@ mod tests {
         let data = sample();
         assert_eq!(
             render(&data, None),
-            "-\t\t/项目/合同/\n8 KiB\t2026-11-18 00:19:40\t/项目/甲方/合同 A.PDF\n"
+            "-\t\t/项目/合同/\n8 KB\t2026-11-18 00:19:40\t/项目/甲方/合同 A.PDF\n"
         );
         let result = serde_json::to_value(&data).unwrap();
         assert_eq!(result["page_size"], 2);
