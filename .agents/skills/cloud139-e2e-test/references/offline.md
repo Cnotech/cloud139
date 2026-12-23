@@ -23,11 +23,24 @@ cargo test --locked --offline -p cloud139 --lib download_dir_paging_test
 cargo test --locked --offline -p cloud139 --lib personal_pc_test
 ```
 
+## 控制台输出分流
+
+先跑 `cargo test --locked --offline -p cloud139-cli --bin cloud139 presentation::` 核对渲染，再用回环 mock 验证两个流独立判定终端的行为。给伪终端明确设置行列数，运行时持续读取，避免缓冲区写满。不要合并两个流。先检查原始控制序列，再去除样式核对可见文字和列宽。搜索路由、扫码等固定端点须替换为本地端点，无法替换时只跑对应的离线测试，命令级场景记为未运行。
+
+| stdout | stderr | 核对要点 |
+| --- | --- | --- |
+| 终端 | 终端 | 按 13.23 核对传输框在 stderr 原位刷新，清除后 stdout 保留实际落点和统计。 |
+| 终端 | 管道 | `ls` 显示目录和名称列，`search` 显示完整云端路径。宽度足够时有框。诊断无颜色和图标，无传输框或原生进度。 |
+| 管道 | 终端 | `ls`、`search` 只写数据行，操作摘要无装饰。慢命令仍可在 stderr 显示进度，错误和提示保留终端样式。 |
+| 管道 | 管道 | 无 ANSI、装饰图标、边框和进度。默认不显示一般过程日志。将 `-v debug` 放在子命令前，仅 stderr 和文件日志出现调试信息。 |
+
+分别设置 `NO_COLOR=1`、`NO_EMOJI=1`，前者关闭配色，后者移除装饰图标及相邻空格，保留方向箭头和目录尾部的 `/`。JSON、NDJSON 即使连接终端也不显示传输框或原生进度。`rm` 的询问和 `login qrcode` 的扫码指引仍走 stderr。
+
 ## 业务错误和提示
 
 执行 `cargo test --offline --locked -p cloud139-cli --test directory_operations_test diagnostics::`，检查缺失的源、目标和首个父目录，多源操作只点明失败项。文件与目录冲突时核对具体阻塞路径，已加 `--force` 和涉及目录的冲突均不提示该选项。检查下载落点和列表导出失败时的本地路径及原因。
 
-在本地 mock 的伪终端执行 `mkdir /missing/child`。stderr 依次显示 `❌ 错误  远程父目录 /missing 不存在` 与 `💡 提示  使用 -p 自动创建缺失的父目录`。去除 ANSI 后按显示列宽检查两行正文都从第 10 列开始。`NO_COLOR=1` 保留图标。`NO_EMOJI=1`、stderr 重定向或结构化模式下正文从第 7 列开始。JSON 失败时 stdout 为空，NDJSON 仅保留命令生命周期事件，退出码为 1。核对文件日志不包含诊断正文和凭据。
+在本地 mock 的伪终端执行 `mkdir /missing/child`。stderr 依次显示 `❌ 错误  远程父目录 /missing 不存在` 与 `💡 提示  使用 -p 自动创建缺失的父目录`。去除 ANSI 后按显示列宽检查两行正文都从第 10 列开始。`NO_COLOR=1` 保留图标。`NO_EMOJI=1`、stderr 重定向或结构化模式下正文从第 7 列开始。此例 JSON 的 stdout 为空，NDJSON 仅保留命令生命周期事件，退出码为 1。用 `diagnostic_labels_and_body_columns_align` 一并核对“⚠️ 警告”的对齐。文件日志将错误、提示和警告正文替换为通用说明，不含凭据。
 
 ## 删除确认
 
@@ -35,13 +48,13 @@ cargo test --locked --offline -p cloud139 --lib personal_pc_test
 
 在本地 mock 中用伪终端连接 stdin、stderr，设置 28、48、80 列。看到 `[y/N]` 就发送 `y` 或 `Y`，不发回车。检查目录路径后以灰色显示“· 包含全部子目录和文件”，空间不足时整段提示换行并与路径左对齐。核对长路径换行、确认框全部擦除后才打印成功、仅一次回收请求。单发 `n`、回车均取消，Ctrl+C 退出码 130，三者均不请求回收。取消时检查终端显示“🚫 已取消删除”，重定向 stderr 后取消行只显示“已取消删除”。检查终端恢复正常输入和回显。`NO_EMOJI=1` 隐藏图标，`NO_COLOR=1` 关闭配色。
 
-用管道向 `rm -r /资料` 输入 `n`，保持 stderr 连接终端，检查单行提示 `🗑️ 确认将 /资料 及其全部内容 移入回收站？ [y/N]`。文件提示省略“及其全部内容”。再用 24 列终端检查单键取消。两种布局下 `NO_COLOR=1` 保留图标，`NO_EMOJI=1` 隐藏图标且行首不留空格。重定向 stderr 或使用 JSON、NDJSON 时确认提示均从“确认将”开始。
+用管道向 `rm -r /资料` 输入 `n`，保持 stderr 连接终端，检查单行提示 `🗑️ 确认将 /资料 及其全部内容 移入回收站？ [y/N]`。文件提示省略“及其全部内容”。再用 24 列终端检查单键取消。两种布局下 `NO_COLOR=1` 保留图标，`NO_EMOJI=1` 隐藏图标且行首不留空格。重定向 stderr 或使用 JSON、NDJSON 时确认提示均从“确认将”开始。结构化模式取消时只在 stdout 的结果中报告 `cancelled`，stderr 不追加“已取消删除”。
 
 ## 账号容量
 
-终端布局测试覆盖 12、15、20、28、48、80、120 列。无框时用已使用 768 GB 的样例核对 15 列显示“☁️ 已使用768GB”，12 列只显示“已使用768GB”。核对进度条实心部分为 37.50%，下方左侧为 `已使用768GB`，右侧为 `总量2048GB`，窄屏分行。标签、数值和单位之间没有空格。核对空闲、已满、接近两端及总容量为零的情况。重定向时依次输出已使用、总量和使用率三行纯文本。JSON、NDJSON 保留三个字节字段和相应事件。
+终端布局测试覆盖 12、15、20、28、48、80、120 列。无框时用已使用 768 GB 的样例核对 15 列首行显示“☁️ 已使用768GB”，12 列首行只显示“已使用768GB”。核对进度条实心部分为 37.50%，下方左侧为 `已使用768GB`，右侧为 `总量2048GB`，窄屏分行。重定向时依次输出 `已使用768GB`、`总量2048GB`、`使用率  37.50%` 三行纯文本。非零容量舍入为零时显示 `<0.01GB`。接近空闲或满额时核对 `<0.01%`、`>99.99%`，与实际空闲的 `0.00%`、已满的 `100.00%` 区分。总容量为零时显示“使用率  不可用”，无百分比和容量条。JSON、NDJSON 保留三个字节字段和相应事件。
 
-**13.27** 运行 `cargo test --workspace --locked --offline quota` 和 `cargo test --locked --offline -p cloud139-cli --test storage_support_test`。库内 HTTP mock 检查签名、克隆共享用户域标识、逐次读取容量、业务码和失败后重查，拒绝缺失、越界及换算溢出的容量。CLI 检查GB 换算、小数精度、零总量、JSON 字节数、帮助、额外路径参数返回 2、配置失败时 NDJSON 仅输出开始和失败结束事件，并在续期前拒绝非个人云。成功命令的三种格式见[真实用例 1.8](real-run.md)。
+**13.27** 运行 `cargo test --workspace --locked --offline quota` 和 `cargo test --locked --offline -p cloud139-cli --test storage_support_test`。库内 HTTP mock 检查签名、克隆共享用户域标识、逐次读取容量、业务码和失败后重查，拒绝缺失、越界及换算溢出的容量。CLI 检查 GB 换算、小数精度、零总量、JSON 字节数、帮助、额外路径参数返回 2、配置失败时 NDJSON 仅输出开始和失败结束事件，并在续期前拒绝非个人云。成功命令的三种格式见[真实用例 1.8](real-run.md)。
 
 ## 结构化输出
 
@@ -70,7 +83,9 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 用 `ls_renders_entries_and_writes_json_for_both_listing_modes` 核对 13.17 的文本和导出结果。普通和递归列表收到 `2026-01-10T11:00:00+08:00` 与无偏移的 139 旧格式 `2026-01-10 11:00:00` 时，文本均显示北京时间 `2026-01-10 11:00:00`，导出均为 UTC 的 `2026-01-10 03:00:00`。普通列表还要核对缺失的 `modified` 和 `size` 分别输出空字符串和 `0`，服务端返回的缩略图签名地址不出现在导出文件中。
 
-普通和递归 `ls` 在管道中每行用制表符分隔大小、修改时间和完整路径。目录标记为末尾的 `/`，空目录无数据行。导出失败应在 stderr 标明文件名，stdout 无列表。终端布局用 `presentation::table::tests` 核对分页、空目录、控制字符和窄屏。
+普通和递归 `ls` 在管道中每行用制表符分隔大小、修改时间和完整路径。目录大小为 `-`，路径以 `/` 结尾。大小未知为 `?`，空文件为 `0 B`，缺失时间保留空字段。空目录无数据行。终端布局用 `presentation::table::tests` 核对分页、空目录、控制字符和窄屏。
+
+`ls` 与 `search` 先写 `-o` 文件，再输出结果。用不存在的父目录模拟写入失败，核对退出 1，stderr 标明导出文件路径和原因。文本和 JSON 的 stdout 为空，NDJSON 只有开始和失败结束事件，无目录、搜索页或条目事件。成功时按解析后的 JSON 比对导出文件与 `--format json`，只有 stdout 要求单行。
 
 核对 `text_transfers_report_actual_destinations_and_no_terminal_markup` 的自动改名、下载落点、文件数、字节数和错误去重。用 `text_preview_names_deletion_target_on_both_sides` 确认双向预览中删除目标和未执行提示。普通操作的成功结果只占一行，包含操作对象，复制和移动标记为已提交。
 
@@ -79,7 +94,8 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 ## 13.28 搜索
 
 - `cargo test --locked --offline --workspace search` 核对库的搜索路由和顶层响应、无范围字段的全盘查询、按目录 ID 搜索、分页闭区间、同名结果、UTC 时间及越界路径拒绝。全盘搜索只查一次路由和一次 `/SearchFile`，不列目录。缺少路由或目标不是目录时不搜索。
-- `storage_support_test` 核对非个人云、纯空白关键词、非法路径、页码、每页上限和分页溢出，非法参数退出 2 且不触发续期。检查 `-o` 与 `--log-file` 冲突时退出 1，文件不创建。
+- `storage_support_test` 核对非个人云、纯空白关键词、非法路径、页码、每页上限和分页溢出，非法参数退出 2 且不触发续期。用 `commands_test` 的 `search_preflight_keeps_credentials_and_output_untouched` 核对无效页码的 NDJSON 结束事件，以及 `-o` 与 `--log-file` 冲突时退出 1，文件不创建。
+- 用 `empty_search_distinguishes_out_of_range_page` 区分零命中和越过末页。总数大于零时显示“第 N 页为空，共 M 项”，管道仍无数据行。NDJSON 空页在生命周期事件之间只发 `search_page`，保留页码和总数。用 `search_reports_only_the_remote_directory` 核对缺失的远程搜索目录，诊断不回显关键词。
 - 文本终端分别以 48、80、120 列检查边框、图标、完整路径及时间列收缩。时间表头为 `修改时间 (UTC+8)`，终端和管道均将 UTC 的 `2026-11-17 16:19:40` 显示为 `2026-11-18 00:19:40`，JSON 保留 UTC。零命中时终端显示“🔎 未找到匹配项”，设置 `NO_EMOJI=1` 后只显示“未找到匹配项”。管道不含表头、ANSI 或图标，零命中无数据行。JSON 和 NDJSON 的命令级成功输出见 2.11–2.13。
 
 ## 命令参数和存储类型
@@ -126,7 +142,9 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 用 `presentation::sync::tests` 检查 48、72、74、80、120 列的预览框。确认长统计按整项换行，长路径和冲突原因放不下时去掉边框并保留全文。使用 `NO_EMOJI=1` 或 `NO_COLOR=1` 时仍保留边框。用 `sync_preview_displays_text_summary_in_both_modes_without_uploading` 检查管道输出和零上传请求。
 
-用 `sync_scan_and_pagination_errors_have_distinct_exit_codes` 核对列表分页和同步参数错误为 2、`invalid_arguments`，同步源缺失为 1、`command_failed`。用 `conflicts_in_verify_preview_are_reported_without_execution_errors` 核对校验预览保留冲突记录且不输出执行错误。用 `sync_distinguishes_failed_and_partially_completed_transfers` 和 `verified_sync_counts_created_directories_alongside_conflicts` 核对全部失败和部分完成的汇总。
+用 `sync_scan_and_pagination_errors_have_distinct_exit_codes` 核对分页和同步参数错误为 2、`invalid_arguments`。同步源缺失为 1、`command_failed`，扫描超时为 1、`timeout`。这些错误的 NDJSON 只有开始和结束事件。另用 `sync_uploads_single_file_and_rejects_a_prune_of_the_entire_target` 和 `verified_sync_dry_run_has_no_content_reads_and_refuses_to_prune_an_empty_scope` 检查单文件 `--delete` 和排除后没有源文件的 `--verify --delete`，两者在扫描本地源后返回 2。
+
+用 `conflicts_in_verify_preview_are_reported_without_execution_errors` 核对校验预览保留冲突记录且不输出执行错误。用 `sync_distinguishes_failed_and_partially_completed_transfers` 和 `verified_sync_counts_created_directories_alongside_conflicts` 核对全部失败和部分完成的汇总。执行部分失败时按 13.20 核对 NDJSON 仍有 `result`，随后 `command_finished.exit_code=1`。
 
 用 `sync_identifies_missing_remote_directory_before_transfer` 核对普通上传、下载预览和校验同步的远程目录缺失提示、退出码 1 和零写请求。已有文件占用目录路径时仍提示路径不是目录。用 `sync_reports_missing_remote_directory_and_preserves_source` 核对规范化路径、原始错误和 `is_not_found()`。
 
@@ -147,12 +165,12 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 ### 终端原生进度
 
-使用 13.23 的回环 mock 和独立配置，设置 `TERM=xterm-ghostty`、`TERM_PROGRAM=ghostty`，用伪终端捕获 stderr。以下用例的请求延迟至少 300 毫秒。分开检查 stderr、stdout 和日志文件，只有 stderr 可含 `OSC 9;4`。
+使用 13.23 的回环 mock 和独立配置，在测试子进程中清除 `TMUX`、`STY`，设置 `TERM=xterm-ghostty`、`TERM_PROGRAM=ghostty`，用伪终端捕获 stderr。慢请求延迟至少 300 毫秒，短命令用单测覆盖。分开检查 stderr、stdout 和日志文件，只有 stderr 可含 `OSC 9;4`。
 
 | 场景 | 预期 |
 | --- | --- |
 | 登录、`ls`、`quota`、`search`、`mkdir`、`cp`、`mv`、`rename`、`rm`、同步预览和校验同步 | 等待时发状态 3，成功后发 0。容量占比不作为命令进度。涉及固定地址的请求使用本地替代端点 |
-| 上传、下载和普通同步 | 已知总量后发状态 1，百分比与进度框一致，目录按整批计算。未知总量显示忙碌。最后一批秒传成功时补齐 100 再发 0 |
+| 上传、下载和普通同步 | 已知非零总量时发状态 1，百分比与进度框一致，目录按整批计算。未知或零总量显示忙碌。最后一次上报为未满 100 的百分比时，成功补齐 100 再发 0。只上报过忙碌时直接发 0 |
 | 失败和中断 | 模拟服务端拒绝后发 2 再发 0。忙碌期间向测试进程发送 SIGINT，退出码为 130，最后一条状态为 0 |
 | 短命令、旧版 iTerm2、tmux、未知终端、重定向 stderr、JSON、NDJSON | 不发送任何原生进度序列。用单测验证相同状态在 10 秒后重发 |
 

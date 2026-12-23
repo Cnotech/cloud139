@@ -8,15 +8,15 @@
 
 | 用例 | 操作 | 预期 |
 | --- | --- | --- |
-| 2.1 | `c139 ls "$PAGE" -p 1 -s 50 -o "$LOCAL/logs/ls-page1.json"` | 0。JSON 是含 `path/page/page_size/total/items` 的对象，`total=123`，50 项。 |
+| 2.1 | `c139 ls "$PAGE" -p 1 -s 50 -o "$LOCAL/logs/ls-page1.json"` | 0。stdout 仍为文本，终端标题含“123 项”和“第 1/3 页”，末列为名称。导出 JSON 是含 `path/page/page_size/total/items` 的对象，`total=123`，50 项。 |
 | 2.2 | 用不同输出文件查询第 2、3 页，仍用 `-s 50`。 | 0。分别 50、23 项。列表稳定时，三页无重复，并集等于夹具根清单。按集合比较，避免假定某个文件必定在某页。 |
 | 2.3 | `c139 ls -R "$PAGE" -o "$LOCAL/logs/ls-tree.json"` | 0。终端按目录分组。重定向文本按制表符分隔大小、北京时间和完整路径，目录路径以 `/` 结尾。JSON 为含 `path/total/items` 的目录对象数组，包括 `empty`。242 个文件各出现一次。 |
 | 2.4 | 在 2.3 的命令加 `-p 2 -s 1`，写到另一文件。 | 0。递归模式忽略两个分页选项，结果与 2.3 相同，`child` 的 121 个文件齐全。 |
-| 2.5 | 普通 `ls -o` 查询 `"$PAGE/empty"`。 | 0。JSON 为对象，`total=0`、`items=[]`。 |
+| 2.5 | 普通 `ls -o` 查询 `"$PAGE/empty"`。 | 0。终端显示目录路径和“目录为空”，重定向时 stdout 为空。导出 JSON 为对象，`total=0`、`items=[]`。 |
 | 2.6 | `c139 ls "$CLOUD/s02/not-created"` | 1。报告远程目录不存在并显示完整路径。搜索范围缺失时也要标明远程搜索目录。 |
 | 2.7 | `c139 -v debug ls "$PAGE"`。 | 0。终端和文件均有调试日志，输出省略 Token 和签名链接。 |
 | 2.8 | 在列表稳定时对同一页分别运行 `--format json` 和 `--format ndjson`，另运行递归 NDJSON。每次用独立 stdout、stderr 文件及 `-o` 路径。 | 均为 0。分页 JSON 单行且与导出对象相等。分页 NDJSON 逐行解析，条目与分页导出一致。递归 NDJSON 的目录和条目集合与递归导出一致，包含空目录。 |
-| 2.9 | `c139 ls --format json -p 4 -s 50 "$PAGE"` | 0。越过末页仍有 `total=123`，`items=[]`。 |
+| 2.9 | `c139 ls --format json -p 4 -s 50 "$PAGE"`，去掉 `--format json` 在终端重查。 | 均为 0。越过末页仍有 `total=123`，`items=[]`。终端显示“第 4 页为空，共 123 项”。 |
 | 2.10 | 记录建目录和上传前后的 UTC 时刻。在本轮子树中新建一个测试目录并上传一个小文件，分别在各自的父目录用 `ls --format json` 查询。 | 两个条目的 `modified` 按 UTC 解读均落在对应操作窗口内，允许服务端时钟与秒精度误差；若窗口外，核对该条目的原始 `updatedAt`，不保存其他条目、凭据或签名链接。 |
 
 普通列表、递归列表和搜索的文本按北京时间（UTC+8）显示修改时间，JSON、NDJSON 和导出文件按 UTC 输出，均精确到秒。核对所有格式中均无缩略图签名地址。带时区偏移、无偏移的北京时间旧格式和缺失字段的断言见[离线用例 13.17](offline.md#结构化输出)。分页参数、递归上限与导出失败见离线用例 13.2。
@@ -25,13 +25,13 @@
 
 ### 目录内搜索
 
-只在本轮子树内运行。新上传内容可能延迟进入搜索索引，先按真实测试环境的轮询规则只读核对，未收敛时记录实测数量，不重复上传。每次命令预期有一次路由查询和一次 `/SearchFile` 请求，目录解析另计。
+只在本轮子树内运行。新上传内容可能延迟进入搜索索引，先按真实测试环境的轮询规则只读核对，未收敛时记录实测数量，不重复上传。每次成功搜索预期有一次路由查询和一次 `/SearchFile` 请求，目录解析另计。搜索范围缺失时仍查路由，目录解析失败后不发 `/SearchFile`。
 
 | 用例 | 操作 | 预期 |
 | --- | --- | --- |
-| 2.11 | `c139 search --format json -o "$LOCAL/logs/search.json" page-047.txt "$PAGE"` | 0。单行 JSON 与导出相等，`path` 是起点，`page=1`、`page_size=100`、`total=2`，两个文件分别在根和 child 下，完整路径可用于下载。 |
+| 2.11 | `c139 search --format json -o "$LOCAL/logs/search.json" page-047.txt "$PAGE"` | 0。单行 JSON 与导出相等，`path` 是起点，`page=1`、`page_size=100`、`total=2`。按 `items[].path` 检查唯一性，保留根和 `child` 下的两个同名文件。分别用完整路径下载并核对哈希。 |
 | 2.12 | `c139 search --format ndjson -p 2 -s 1 page-047.txt "$PAGE"` | 0。生命周期之间为一个 `search_page`（总数 2）和一个 `search_entry`，`entry.path` 属于 2.11 的结果。 |
-| 2.13 | `c139 search --format json page-047.txt "$PAGE/empty"` | 0。总数 0，`items=[]`。去掉 `--format json` 在文本终端重查，显示“🔎 未找到匹配项”。对 `"$PAGE/not-created"` 执行同一搜索时为 1，不发搜索请求。 |
+| 2.13 | `c139 search --format json page-047.txt "$PAGE/empty"`，再分别用文本和 NDJSON 重查。 | 均为 0。总数 0，`items=[]`。文本终端显示“🔎 未找到匹配项”。NDJSON 在开始和结束之间只有一个 `search_page`，`total=0`。对 `"$PAGE/not-created"` 搜索时为 1，stderr 标出远程搜索目录，不回显关键词，不发搜索请求。 |
 
 ## 阶段 3 · 单文件目标路径、上传目录、空目录和重名
 
@@ -51,7 +51,7 @@
 | 3.10 | 尝试上传不存在的本地文件。再分别将 `"$FIX/files/a.txt"` 上传到 `"$UP/absent/"` 和 `"$UP/absent/b.txt"`。 | 均为 1。前者标出本地路径，后两次标出缺失的云端目录并提示 `cloud139 mkdir -p`。不创建云端条目。 |
 | 3.10a | 先执行 `c139 mkdir -p "$UP/named"`，再执行 `c139 upload "$FIX/same-v1/same.bin" "$UP/named/test.img.gz"`。 | 0。直接创建 `named/test.img.gz`，未改名或回收，下载内容为 AAAA。 |
 | 3.10b | 向 3.10a 的同一路径上传 `"$FIX/same-v2/same.bin"`，再加 `-f` 重做。 | 默认返回 1，未写入。加 `-f` 返回 0，原文件保留，新文件名与成功回执一致，下载内容为 BBBB。 |
-| 3.11 | 先上传 `"$FIX/same-v1/"` 到 `"$UP/same-directory"`，再上传 `"$FIX/same-v2/"` 到同一处。 | 首次 0，第二次 1。目录内仍只有 AAAA。 |
+| 3.11 | 先上传 `"$FIX/same-v1/"` 到 `"$UP/same-directory"`，再上传 `"$FIX/same-v2/"` 到同一处。 | 首次 0，第二次 1。第二次 stdout 为空，stderr 先汇总“目录上传未完成，成功 0 个，失败 1 个”，再列“上传 same.bin 失败”和冲突路径，只提示一次 `--force`。目录内仍只有 AAAA。 |
 | 3.12 | 用 `--force` 重做 3.11 的第二次上传。 | 0。按 3.7 核对两个名称和 SHA-256。 |
 | 3.13 | 将本轮生成的同一个非空文件依次上传到两个已建好的独立空目录。 | 两次均返回 0。分别下载文件，SHA-256 均与本地原件一致。用日志确认第二次是否发出 `cdn_upload_part` 请求。服务端仍要求上传分片时，记录结果，秒传行为由离线用例 13.12、13.19 验证。 |
 | 3.14 | 在新目标用 `--format ndjson` 上传本轮独有的非空文件，再以该格式下载。每次分别保存 stdout 和 stderr。 | 均为 0。核对逐文件开始、结束及 `result.status=completed`。有分片请求时，上传成功快照的已确认字节等于文件大小。下载后核对 SHA-256。刷新节奏和超时见离线用例 13.21、13.22。 |
@@ -80,7 +80,7 @@
 | 5.4 | 建好空目录 `"$DL/existing"` 后下载目录到该路径。 | 0。结果在 `existing/tree`，清单一致。 |
 | 5.5 | 下载目录到尚不存在的 `"$DL/trailing/"`。 | 0。结果在 `trailing/tree`，清单一致。 |
 | 5.6 | 下载不存在的远端文件到 `"$DL/missing.bin"`。 | 1。标明缺失的远程源路径，目标文件未创建。 |
-| 5.7 | 尝试下载 `"$DLSRC"` 到新路径，另用 `-r` 下载到另一个新路径。 | 前者 1 且不创建目标，后者 0 且完整清单一致。 |
+| 5.7 | 尝试下载 `"$DLSRC"` 到新路径，另用 `-r` 下载到另一个新路径。 | 前者 1，stderr 标明远程源路径并提示 `-r / --recursive`，不创建目标。后者 0 且完整清单一致。 |
 | 5.8 | `c139 download -r "$DLSRC/empty" "$DL/empty-new"` | 0。目标是空目录。 |
 | 5.9 | 分别用普通文件占住目标 `"$DL/conflict-new"` 和递归目标中的 `"$DL/conflict-parent/tree/empty"`，再下载到 `conflict-new` 和已存在的 `conflict-parent`。 | 均为 1。写入前拒绝冲突，原文件和全部清单不变。 |
 | 5.10 | 将 `root.txt` 分别下载到缺少父目录的 `"$DL/new-parent/renamed.txt"` 和以斜杠结尾的 `"$DL/new-output/"`。 | 0。创建各自父目录，结果分别是 `renamed.txt` 与 `new-output/root.txt`，SHA-256 一致。 |
