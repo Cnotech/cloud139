@@ -1,4 +1,4 @@
-use crate::cli::{LoginArgs, LoginMethod};
+use crate::cli::{LoginArgs, LoginMethod, OutputFormat};
 use crate::error::CommandExit;
 use crate::presentation::login;
 use crate::presentation::operation::OperationResult;
@@ -9,15 +9,27 @@ use std::path::{Path, PathBuf};
 
 pub(super) async fn execute(
     args: LoginArgs,
+    format: OutputFormat,
     override_path: Option<&Path>,
 ) -> anyhow::Result<OperationResult> {
     let path = match (args.method, args.token) {
-        (None, Some(token)) => save_after_verification(override_path, auth::login(&token)).await?,
+        (None, Some(token)) => {
+            save_after_verification(
+                override_path,
+                login::waiting(format, "正在验证 Token", auth::login(&token)),
+            )
+            .await?
+        }
         (Some(LoginMethod::QrCode), None) => {
             let terminal = login::terminal()?;
-            let session = QrLogin::start().await?;
-            login::show_qr(&terminal, &session.url())?;
-            save_after_verification(override_path, session.wait(login::scanned)).await?
+            let session = login::waiting(format, "正在获取登录二维码", QrLogin::start()).await?;
+            let prompt = login::QrPrompt::show(&terminal, &session.url(), format)?;
+            save_after_verification(override_path, async {
+                let result = session.wait(|| prompt.scanned()).await;
+                drop(prompt);
+                result
+            })
+            .await?
         }
         _ => {
             return Err(
@@ -35,10 +47,10 @@ async fn save_after_verification(
     verification: impl Future<Output = Result<Config, cloud139::ClientError>>,
 ) -> anyhow::Result<PathBuf> {
     let config = verification.await?;
-    let path = crate::config::store::save_login_config(&config, override_path)?;
-    crate::success!("登录成功！");
-    crate::success!("配置文件已保存到: {}", path.display());
-    Ok(path)
+    Ok(crate::config::store::save_login_config(
+        &config,
+        override_path,
+    )?)
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
+use crate::presentation::console::{icon, visible};
 use std::fs::File;
+use std::io::IsTerminal;
 use std::io::{self, BufWriter, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -48,23 +49,23 @@ macro_rules! debug {
     };
 }
 
-#[macro_export]
-macro_rules! print {
-    ($($arg:tt)*) => {
-        println!("{}", format!($($arg)*))
-    };
+static STRUCTURED: OnceLock<bool> = OnceLock::new();
+
+pub(crate) fn set_format(format: crate::cli::OutputFormat) {
+    STRUCTURED
+        .set(format != crate::cli::OutputFormat::Text)
+        .ok();
+}
+
+pub(crate) fn hint(text: &str) {
+    let _ = writeln!(io::stderr().lock(), "  提示  {text}");
 }
 
 static VERBOSE_DEBUG: OnceLock<bool> = OnceLock::new();
-static STATUS_TO_STDERR: AtomicBool = AtomicBool::new(false);
 static LOG_FILE: OnceLock<Mutex<Option<BufWriter<File>>>> = OnceLock::new();
 
 pub(crate) fn init_file(file: File) {
     LOG_FILE.set(Mutex::new(Some(BufWriter::new(file)))).ok();
-}
-
-pub(crate) fn route_status_to_stderr() {
-    STATUS_TO_STDERR.store(true, Ordering::Relaxed);
 }
 
 #[doc(hidden)]
@@ -82,14 +83,26 @@ pub(crate) fn status(color: &str, level: &str, message: std::fmt::Arguments<'_>)
         };
         writeln!(file, "ts_ms={timestamp} {level} {message}")
     });
-    if level == "debug" && !is_debug() {
-        return;
-    }
+    let (label, emoji) = match level {
+        "error" => ("错误", "❌ "),
+        "warn" => ("警告", "⚠️  "),
+        _ if is_debug() => (level, ""),
+        _ => return,
+    };
     crate::presentation::progress::suspend(|| {
-        if level == "error" || STATUS_TO_STDERR.load(Ordering::Relaxed) {
-            anstream::eprintln!("\x1b[{color}m{level}\x1b[0m {message}");
+        let stderr = io::stderr();
+        let terminal = stderr.is_terminal() && !STRUCTURED.get().copied().unwrap_or(false);
+        let mut writer = anstream::AutoStream::auto(stderr.lock());
+        let message = message.to_string();
+        let message = visible(&message);
+        if terminal {
+            let _ = writeln!(
+                writer,
+                "{}\x1b[{color}m{label}\x1b[0m  {message}",
+                icon(emoji)
+            );
         } else {
-            anstream::println!("\x1b[{color}m{level}\x1b[0m {message}");
+            let _ = writeln!(writer, "{label}  {message}");
         }
     });
 }

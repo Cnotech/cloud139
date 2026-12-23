@@ -362,7 +362,7 @@ fn json_transfer_commands_emit_one_result_and_preserve_contents() {
         ])
         .output()
         .unwrap();
-    assert!(!download.stderr.is_empty());
+    assert!(download.stderr.is_empty());
     assert_eq!(json_result(download), json!({"status": "completed"}));
     assert_eq!(
         std::fs::read(temp.path().join("downloaded.txt")).unwrap(),
@@ -739,4 +739,88 @@ fn ndjson_reports_upload_idle_timeout_with_last_progress() {
             .any(|line| line.contains("endpoint=cdn_upload_part")
                 && line.contains("outcome=timeout"))
     );
+}
+
+#[test]
+fn text_transfers_report_actual_destinations_and_no_terminal_markup() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    server.state.lock().unwrap().assigned_upload_name = Some(("note.txt", "note (1).txt"));
+    std::fs::write(root.join("note.txt"), b"data").unwrap();
+    let upload = server
+        .cli(root)
+        .args(["upload", "note.txt"])
+        .output()
+        .unwrap();
+    assert!(upload.status.success(), "{upload:?}");
+    let text = String::from_utf8(upload.stdout).unwrap();
+    assert!(
+        text.starts_with("上传完成  /note (1).txt  ·  4 B  ·  "),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 1);
+    assert!(upload.stderr.is_empty());
+    server.set("/", vec![folder("id", "目录")]);
+    server.set("id", vec![file("first", "a"), file("second", "b")]);
+    std::fs::create_dir(root.join("out")).unwrap();
+    let download = server
+        .cli(root)
+        .args(["download", "-r", "/目录", "out"])
+        .output()
+        .unwrap();
+    assert!(download.status.success(), "{download:?}");
+    let text = String::from_utf8(download.stdout).unwrap();
+    let destination = std::path::Path::new("out").join("目录");
+    assert!(
+        text.starts_with(&format!(
+            "下载完成  {}  ·  2 个文件  ·  8 B",
+            destination.display()
+        )),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 1);
+    assert!(download.stderr.is_empty());
+    let missing = server
+        .cli(root)
+        .args(["upload", "missing.txt"])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("missing.txt"));
+    assert_eq!(
+        String::from_utf8_lossy(&missing.stderr)
+            .matches("文件不存在")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn text_preview_names_deletion_target_on_both_sides() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    std::fs::create_dir(root.join("here")).unwrap();
+    std::fs::write(root.join("here/local.txt"), b"data").unwrap();
+    server.set("/", vec![file("first", "remote.txt")]);
+    for (src, dest, expected) in [
+        ("here", "cloud:/", "删除云端  remote.txt"),
+        ("cloud:/", "here", "删除本地  local.txt"),
+    ] {
+        let output = server
+            .cli(root)
+            .args(["sync", "-n", "--delete", src, dest])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            text.contains(expected) && text.contains("未执行更改"),
+            "{text}"
+        );
+        assert!(!text.contains('\x1b') && output.stderr.is_empty());
+    }
+    assert!(root.join("here/local.txt").exists());
 }

@@ -13,16 +13,17 @@
 
 - 自有消息用简体中文说明动作或结果。调试字段用稳定的英文 `key=value`，例如 `status=403`。日志宏自带级别前缀。
 - 各级日志都应排除凭据和带签名的 URL。记录请求或响应时按需提取安全字段，例如 HTTP 方法和状态码。
-- CLI 默认将错误写入 stderr，其余日志写入 stdout。`search` 的所有日志写入 stderr。`--format json` 和 `--format ndjson` 将日志写入 stderr，stdout 用于结构化输出，终端进度条关闭。命令结果由 `presentation/` 渲染。颜色由 `anstream` 根据输出流处理，可用 `NO_COLOR` 关闭。
+- CLI 的 stdout 只承载结果和预览。警告、错误和调试信息统一写入 stderr。正常运行时隐藏一般过程日志，`-v debug` 在子命令前开启详细日志。JSON 和 NDJSON 关闭终端进度条。
+- 终端布局和配色遵循[控制台输出规范](cli-output.md)。非空的 `NO_COLOR` 关闭颜色，非空的 `NO_EMOJI` 关闭装饰性图标。
 - 库通过 [`TransferProgress`](../packages/lib/src/progress.rs)报告传输进度。进度按字节更新，重试从头开始时重置，传输结束时收尾。CLI 的进度条实现见 [`presentation/progress.rs`](../packages/cli/src/presentation/progress.rs)。
 
-扫码登录的二维码和提示直接写入终端的标准错误，不写入日志文件。二维码包含临时会话信息，请勿分享终端截图。取公钥与扫码轮询按各自的固定端点计数。
+扫码登录的二维码和提示只显示在终端的标准错误中，不写入日志文件。登录和传输共用临时状态的绘制与清除机制。二维码包含临时会话信息，请勿分享终端截图。取公钥与扫码轮询按各自的固定端点计数。排版见[登录输出规范](cli-output.md#登录)。
 
 ## 标准输出格式
 
 文件和目录的修改时间在文本中默认显示为北京时间（UTC+8），包括管道和重定向。JSON、NDJSON 和 `-o` 导出的 `modified` 保留 UTC。格式和示例见[修改时间规范](cli-output.md#修改时间规范)。
 
-- `text` 为默认值，提供终端文本和交互式进度。
+- `text` 为默认值，提供终端文本和自动刷新的传输进度。`ls` 与 `search` 重定向时只输出制表符分隔的大小、修改时间和完整路径。
 - `json` 在命令执行结束时输出一行 JSON 结果。`sync` 使用同步报告，`ls` 和 `search` 分别使用自己的列表导出结构，其他业务命令提供操作状态。
 - `ndjson` 每行输出一个 UTF-8 JSON 事件。公共字段为 `schema_version`（当前为 `1`）、`command` 和 `event`。事件写出时立即刷新 stdout。解析参数、帮助和版本提示由 CLI 参数解析器输出。
 

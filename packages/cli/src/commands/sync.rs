@@ -1,7 +1,8 @@
 use crate::cli::{OutputFormat, SyncArgs};
 use crate::error::{CommandExit, client_error_message};
 use crate::presentation::console::Console;
-use crate::presentation::sync::{print_action, print_outcome, print_plan};
+use crate::presentation::sync::{print_outcome, print_plan};
+use crate::presentation::transfer::Transfers;
 use cloud139::PersonalDrive;
 use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
 
@@ -12,19 +13,12 @@ fn parse_endpoint(value: &str) -> SyncEndpoint {
     }
 }
 
-pub(super) fn preflight(
-    args: &SyncArgs,
-    format: OutputFormat,
-    show_terminal: bool,
-) -> Result<SyncRequest, CommandExit> {
+pub(super) fn preflight(args: &SyncArgs) -> Result<SyncRequest, CommandExit> {
     let mut options = SyncOptions::default();
     options.recursive = args.recursive;
     options.exclude = args.exclude.clone();
     options.dry_run = args.dry_run;
     options.jobs = args.jobs;
-    if format != OutputFormat::Ndjson && !show_terminal && !args.dry_run {
-        options = options.with_action_callback(print_action);
-    }
     options.delete = args.delete;
     options.verify = args.verify;
     SyncRequest::new(
@@ -40,6 +34,7 @@ pub(super) async fn execute(
     request: SyncRequest,
     cloud: PersonalDrive<'_>,
     console: Console,
+    transfers: &Transfers,
 ) -> anyhow::Result<()> {
     crate::debug!("开始同步扫描 event=sync_phase_start phase=scan");
     let mut options = SyncPlanOptions::default();
@@ -50,8 +45,16 @@ pub(super) async fn execute(
         plan.is_ok()
     );
     let plan = plan.map_err(|error| CommandExit::new(2, client_error_message(&error)))?;
-    if args.dry_run && console.format != OutputFormat::Ndjson {
-        print_plan(plan.actions());
+    if console.format == OutputFormat::Text {
+        if args.dry_run {
+            print_plan(plan.actions(), &args.src, &args.dest, args.verify)?;
+        } else if !args.verify {
+            let mut sizes = plan.actions().iter().filter_map(|action| action.size());
+            let files = sizes.clone().count();
+            if files > 1 {
+                transfers.set_batch(files, sizes.try_fold(0u64, u64::checked_add));
+            }
+        }
     }
     crate::debug!("开始同步执行 event=sync_phase_start phase=execute");
     let outcome = plan.execute().await;

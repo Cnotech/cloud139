@@ -1,50 +1,33 @@
 use super::console::Console;
 use super::modified_time;
+use super::table::{Row, Table};
 use crate::cli::OutputFormat;
-use crate::print;
+use anyhow::Context;
 use chrono::{DateTime, Utc};
 use cloud139::{EntryKind, FileItem, ListResult};
 use serde::Serialize;
 use serde_json::json;
 use std::fs;
 
-pub(crate) fn format_size(size: u64) -> String {
-    if size < 1024 {
-        format!("{} B", size)
-    } else if size < 1024 * 1024 {
-        format!("{:.2} KB", size as f64 / 1024.0)
-    } else if size < 1024 * 1024 * 1024 {
-        format!("{:.2} MB", size as f64 / 1024.0 / 1024.0)
-    } else {
-        format!("{:.2} GB", size as f64 / 1024.0 / 1024.0 / 1024.0)
+fn render_list(result: &ListResult, pagination: Option<(i32, i32)>) -> std::io::Result<()> {
+    Table {
+        directory: Some(&result.path),
+        keyword: "",
+        total: result.total as u64,
+        pagination,
+        items: result
+            .items
+            .iter()
+            .map(|item| Row {
+                name: &item.name,
+                path: &item.name,
+                folder: item.kind == EntryKind::Folder,
+                size: item.size,
+                modified: item.modified,
+            })
+            .collect(),
     }
-}
-
-fn render_list(result: &ListResult) {
-    print!("\n文件列表 ({}):", result.path);
-    print!(
-        "{:<40} {:>15} {:<20}",
-        "名称",
-        "大小",
-        modified_time::HEADER
-    );
-    print!("{}", "-".repeat(80));
-
-    for item in &result.items {
-        let marker = match item.kind {
-            EntryKind::Folder => "d",
-            EntryKind::File => "-",
-            _ => "?",
-        };
-
-        print!(
-            "{} {:<38} {:>15} {:<20}",
-            marker,
-            item.name,
-            format_size(item.size.unwrap_or_default()),
-            modified_time::text(item.modified)
-        );
-    }
+    .print()
 }
 
 #[derive(Serialize)]
@@ -110,11 +93,10 @@ pub(crate) fn present_directory(
     console: Console,
 ) -> anyhow::Result<()> {
     let pagination = Some(pagination);
-    display_directory(result, pagination, console)?;
     if let Some(output) = output {
         export_json(output, &list_json(result, pagination))?;
     }
-    Ok(())
+    display_directory(result, pagination, console)
 }
 
 pub(crate) fn present_tree(
@@ -122,23 +104,20 @@ pub(crate) fn present_tree(
     output: Option<&str>,
     console: Console,
 ) -> anyhow::Result<()> {
-    let json_stdout = console.format == OutputFormat::Json;
-    if !json_stdout {
-        for result in results {
-            display_directory(result, None, console)?;
-        }
-    }
-    if json_stdout || output.is_some() {
+    if console.format == OutputFormat::Json || output.is_some() {
         let values: Vec<_> = results
             .iter()
             .map(|result| list_json(result, None))
             .collect();
-        if json_stdout {
-            console.result(&values)?;
-        }
         if let Some(output) = output {
             export_json(output, &values)?;
         }
+        if console.format == OutputFormat::Json {
+            return console.result(&values);
+        }
+    }
+    for result in results {
+        display_directory(result, None, console)?;
     }
     Ok(())
 }
@@ -149,7 +128,7 @@ fn display_directory(
     console: Console,
 ) -> anyhow::Result<()> {
     match console.format {
-        OutputFormat::Text => render_list(result),
+        OutputFormat::Text => render_list(result, pagination)?,
         OutputFormat::Json => console.result(list_json(result, pagination))?,
         OutputFormat::Ndjson => {
             console.event(
@@ -176,6 +155,7 @@ fn display_directory(
 }
 
 fn export_json(path: &str, value: &impl Serialize) -> anyhow::Result<()> {
-    fs::write(path, serde_json::to_string_pretty(value)?)?;
+    fs::write(path, serde_json::to_string_pretty(value)?)
+        .with_context(|| format!("无法写入列表文件 {path}"))?;
     Ok(())
 }

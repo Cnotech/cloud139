@@ -1,13 +1,93 @@
+use super::console::{Console, icon, stdout_text, visible};
+use super::transfer::Transfers;
+use crate::cli::OutputFormat;
 use serde::Serialize;
 
 /// 各命令共享的结构化操作结果。
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(crate) enum OperationResult {
-    Saved { config_path: String },
-    Completed,
-    Trashed { path: String },
-    DirectoryReady { path: String },
-    Accepted { target: String },
-    Renamed { name: String },
+    Saved {
+        config_path: String,
+    },
+    Completed {
+        #[serde(skip)]
+        path: String,
+    },
+    Trashed {
+        path: String,
+    },
+    DirectoryReady {
+        path: String,
+    },
+    Accepted {
+        target: String,
+        #[serde(skip)]
+        sources: Vec<String>,
+    },
+    Renamed {
+        name: String,
+        #[serde(skip)]
+        source: String,
+    },
+}
+
+impl OperationResult {
+    pub(crate) fn present(self, console: Console, transfers: &Transfers) -> anyhow::Result<()> {
+        if console.format != OutputFormat::Text {
+            return console.result(self);
+        }
+        let directory = |path: &str| format!("{}/", path.trim_end_matches('/'));
+        let (label, details) = match self {
+            Self::Saved { config_path } => ("登录成功", format!("配置已保存到 {config_path}")),
+            Self::Completed { path } => (
+                if console.command == "upload" {
+                    "上传完成"
+                } else {
+                    "下载完成"
+                },
+                format!("{path}  ·  {}", transfers.summary()),
+            ),
+            Self::Trashed { path } => ("已移入回收站", path),
+            Self::DirectoryReady { path } => ("目录已就绪", directory(&path)),
+            Self::Accepted { target, sources } => {
+                let source = if sources.len() == 1 {
+                    sources[0].clone()
+                } else {
+                    format!("{} 项", sources.len())
+                };
+                (
+                    if console.command == "cp" {
+                        "已提交复制"
+                    } else {
+                        "已提交移动"
+                    },
+                    format!("{source} → {}", directory(&target)),
+                )
+            }
+            Self::Renamed { name, source } => ("已重命名", format!("{source} → {name}")),
+        };
+        result_line(label, &details, true)?;
+        Ok(())
+    }
+}
+
+pub(super) fn result_line(label: &str, details: &str, ok: bool) -> std::io::Result<()> {
+    stdout_text(|out, cols| {
+        let details = visible(details);
+        if cols.is_some() {
+            let (mark, color) = if ok {
+                ("✅ ", "32")
+            } else {
+                ("⚠️  ", "33")
+            };
+            writeln!(
+                out,
+                "{}\x1b[1;{color}m{label}\x1b[0m  {details}",
+                icon(mark)
+            )
+        } else {
+            writeln!(out, "{label}  {details}")
+        }
+    })
 }

@@ -27,7 +27,7 @@ async fn command_dispatch_uses_its_own_config_path() {
     };
     let console =
         crate::presentation::console::Console::new(crate::cli::OutputFormat::Text, "sync");
-    let transfers = crate::presentation::transfer::Transfers::new(console);
+    let transfers = crate::presentation::transfer::Transfers::new(console, false);
     let (first, second) = tokio::join!(
         crate::commands::dispatch::execute(command(), Some(&first), console, &transfers),
         crate::commands::dispatch::execute(command(), Some(&second), console, &transfers),

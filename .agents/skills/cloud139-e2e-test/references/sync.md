@@ -1,5 +1,7 @@
 # 同步、内容校验和 JSON 报告
 
+文本预览核对源到目标方向、逐项中文动词、删除本地或删除云端、计数和未执行提示。执行时 stdout 只保留汇总，失败明细和传输进度在 stderr。部分失败仍核对已完成项和退出码。
+
 使用[真实测试环境](real-run.md)。在 `"$LOCAL/sync-source"` 复制 `"$FIX/sync-source"`，令 `SYNCSRC` 指向该副本，`SYNCDST="$LOCAL/sync-download"`，`REMOTE="$CLOUD/s11/target"`。先建好 `REMOTE`。每个独立场景使用 s11 下的新目标。
 
 普通本地到云端同步按文件大小判断是否需要上传。同大小内容变更用 `--verify` 检测。它只支持本地到云端，并发固定为 1。普通模式并发默认 4，范围 1–32。同步预演会扫描目录，CLI 仍可能续期凭据。报告字段见 [JSON 同步报告](../../../../docs/directory-operations.md#json-同步报告)。

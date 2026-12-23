@@ -1,11 +1,11 @@
 use crate::cli::OutputFormat;
 use serde::Serialize;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Console {
     pub(crate) format: OutputFormat,
-    command: &'static str,
+    pub(super) command: &'static str,
 }
 
 impl Console {
@@ -52,7 +52,58 @@ fn write_line(value: &impl Serialize) -> anyhow::Result<()> {
     let mut line = serde_json::to_vec(value)?;
     line.push(b'\n');
     let mut stdout = io::stdout().lock();
-    stdout.write_all(&line)?;
-    stdout.flush()?;
+    ignore_closed_pipe(stdout.write_all(&line).and_then(|_| stdout.flush()))?;
     Ok(())
+}
+
+fn ignore_closed_pipe(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        other => other,
+    }
+}
+
+pub(super) fn stdout_text(
+    write: impl FnOnce(&mut dyn Write, Option<usize>) -> io::Result<()>,
+) -> io::Result<()> {
+    let stdout = io::stdout();
+    let columns = stdout
+        .is_terminal()
+        .then(|| usize::from(console::Term::stdout().size().1));
+    let mut writer = anstream::AutoStream::auto(stdout.lock());
+    ignore_closed_pipe(write(&mut writer, columns).and_then(|_| writer.flush()))
+}
+
+pub(crate) fn visible(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.chars().any(char::is_control) {
+        return text.into();
+    }
+    let mut out = String::new();
+    for c in text.chars() {
+        if c.is_control() {
+            out.extend(c.escape_default())
+        } else {
+            out.push(c)
+        }
+    }
+    out.into()
+}
+
+pub(crate) fn icon(value: &'static str) -> &'static str {
+    if std::env::var_os("NO_EMOJI").is_some_and(|v| !v.is_empty()) {
+        ""
+    } else {
+        value
+    }
+}
+
+pub(crate) fn format_size(size: u64) -> String {
+    let mut value = size as f64;
+    for unit in ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
+        if value < 1024.0 {
+            return format!("{} {unit}", format!("{value:.1}").trim_end_matches(".0"));
+        }
+        value /= 1024.0;
+    }
+    unreachable!("u64 字节数不超过 16 EiB")
 }

@@ -54,7 +54,7 @@ async fn download_personal(
     local_path: &Path,
     pb: Option<Progress>,
     listed_size: Option<i64>,
-) -> Result<(), ClientError> {
+) -> Result<PathBuf, ClientError> {
     let mut link = personal.download_link(file_id).await?;
 
     if tokio::fs::metadata(local_path)
@@ -72,11 +72,12 @@ async fn download_personal(
         remote_path::validate_name(&file_name)?;
         let file_path = local_path.join(&file_name);
         write_download(link, &file_path, pb, listed_size).await?;
+        return Ok(file_path);
     } else {
         write_download(link, local_path, pb, listed_size).await?;
     }
 
-    Ok(())
+    Ok(local_path.to_owned())
 }
 
 pub(super) async fn download_scanned_personal(
@@ -298,7 +299,7 @@ pub(crate) async fn download_path(
     remote: &str,
     options: DownloadOptions<'_>,
     progress: Option<&ProgressFactory<'_>>,
-) -> Result<(), ClientError> {
+) -> Result<PathBuf, ClientError> {
     let remote = remote_path::normalize(remote)?;
     let destination = options.local_path.map(Path::to_owned);
     let (local, remote) = tokio::task::spawn_blocking(move || {
@@ -313,7 +314,6 @@ pub(crate) async fn download_path(
     .await
     .map_err(ClientError::background)?;
     crate::debug!("准备下载文件 remote={} local={}", remote, local.display());
-    crate::step!("开始下载到: {:?}", local);
     download_normalized(
         config,
         client,
@@ -345,6 +345,7 @@ pub(super) async fn download_remote_path(
         DownloadProgress::CallerManaged(pb),
     )
     .await
+    .map(|_| ())
 }
 
 enum DownloadProgress<'a> {
@@ -360,7 +361,7 @@ async fn download_normalized(
     recursive: bool,
     exact_destination: bool,
     progress: DownloadProgress<'_>,
-) -> Result<(), ClientError> {
+) -> Result<PathBuf, ClientError> {
     use super::directory as dirs;
     crate::utils::path::check_local_path(local).await?;
     if remote == "/" && !recursive {
@@ -377,7 +378,9 @@ async fn download_normalized(
             ),
         };
         let result = if exact_destination {
-            download_to_path(&personal, &entry.id, local, pb.clone(), size).await
+            download_to_path(&personal, &entry.id, local, pb.clone(), size)
+                .await
+                .map(|_| local.to_owned())
         } else {
             download_personal(&personal, &remote, &entry.id, local, pb.clone(), size).await
         };
@@ -396,6 +399,11 @@ async fn download_normalized(
             .await
             .map_err(ClientError::background)??;
     tokio::fs::create_dir_all(local).await?;
+    let mut files = plan.iter().filter(|(entry, _, _)| !entry.folder);
+    let count = files.clone().count();
+    let total = files.try_fold(0u64, |sum, (entry, _, _)| {
+        sum.checked_add(u64::try_from(entry.size?).ok()?)
+    });
     for (entry, id, relative) in plan {
         let dest = local.join(relative);
         crate::utils::path::check_local_path(&dest).await?;
@@ -408,6 +416,9 @@ async fn download_normalized(
                 }
                 _ => None,
             };
+            if let Some(pb) = &pb {
+                pb.set_batch(count, total);
+            }
             let result = download_to_path(&personal, &id, &dest, pb.clone(), entry.size).await;
             complete_progress(pb.as_ref(), result.is_ok());
             result.map_err(|error| {
@@ -415,7 +426,7 @@ async fn download_normalized(
             })?;
         }
     }
-    Ok(())
+    Ok(local.to_owned())
 }
 
 fn plan_directory_download(

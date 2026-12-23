@@ -8,6 +8,8 @@ pub trait TransferProgress: Send + Sync {
     fn reset(&self);
     /// 设置预期传输的总字节数。
     fn set_length(&self, bytes: u64);
+    /// 目录传输的文件总数和预计总字节数。大小不全时只提供文件数。
+    fn set_batch(&self, _files: usize, _bytes: Option<u64>) {}
     /// 开始传输本次尝试的数据。
     fn start(&self) {}
 

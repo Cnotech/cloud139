@@ -67,6 +67,17 @@ impl PersonalDrive<'_> {
         remote: &str,
         options: DownloadOptions<'_>,
     ) -> Result<(), ClientError> {
+        self.download_with_destination(remote, options)
+            .await
+            .map(|_| ())
+    }
+
+    /// 下载并返回实际保存的文件路径或目录路径。
+    pub async fn download_with_destination(
+        self,
+        remote: &str,
+        options: DownloadOptions<'_>,
+    ) -> Result<std::path::PathBuf, ClientError> {
         download::download_path(
             self.client.config(),
             &self.client.http,

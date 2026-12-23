@@ -306,13 +306,9 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     let output = command(&profile, &["ls", "/", "-s", "10", "-o", "page.json"]);
     assert_success(&output);
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.lines().any(|line| line.starts_with("d docs")));
-    assert!(stdout.contains("修改时间 (UTC+8)"));
-    assert_eq!(stdout.matches("2026-01-10 11:00:00").count(), 2);
-    assert!(
-        stdout
-            .lines()
-            .any(|line| line.starts_with("- note.txt") && line.contains("2.00 KB"))
+    assert_eq!(
+        stdout,
+        "-\t\t/docs/\n2 KiB\t2026-01-10 11:00:00\t/note.txt\n?\t2026-01-10 11:00:00\t/legacy.txt\n"
     );
     let page: Value =
         serde_json::from_slice(&std::fs::read(temp.path().join("page.json")).unwrap()).unwrap();
@@ -332,7 +328,7 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     let output = command(&profile, &["ls", "-R", "/", "-o", "tree.json"]);
     assert_success(&output);
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("文件列表 (/docs)"));
+    assert!(stdout.contains("-\t\t/docs/\n"));
     assert_eq!(stdout.matches("2026-01-10 11:00:00").count(), 2);
     let tree: Value =
         serde_json::from_slice(&std::fs::read(temp.path().join("tree.json")).unwrap()).unwrap();
@@ -364,7 +360,12 @@ fn mkdir_parents_accepts_existing_directory_and_single_mode_rejects_it() {
         then.status(500);
     });
 
-    assert_success(&command(&profile, &["mkdir", "-p", "/docs"]));
+    let ready = command(&profile, &["mkdir", "-p", "/docs"]);
+    assert_success(&ready);
+    assert_eq!(
+        String::from_utf8(ready.stdout).unwrap(),
+        "目录已就绪  /docs/\n"
+    );
     let output = command(&profile, &["mkdir", "/docs"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("目录已存在"));
@@ -391,11 +392,22 @@ fn rm_requires_confirmation_before_resolving_and_trashing_a_file() {
 
     let output = command(&profile, &["rm", "/note.txt"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stdout).contains("--yes"));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr)
+            .matches("--yes")
+            .count(),
+        1
+    );
     root.assert_calls(0);
     trash.assert_calls(0);
 
-    assert_success(&command(&profile, &["rm", "--yes", "/note.txt"]));
+    let trashed = command(&profile, &["rm", "--yes", "/note.txt"]);
+    assert_success(&trashed);
+    assert_eq!(
+        String::from_utf8(trashed.stdout).unwrap(),
+        "已移入回收站  /note.txt\n"
+    );
     root.assert_calls(1);
     trash.assert_calls(1);
 }
@@ -437,7 +449,23 @@ fn copy_move_and_rename_send_the_expected_file_id() {
                 .json_body_includes(body.to_string());
             then.json_body(json!({"success": true}));
         });
-        assert_success(&command(&profile, &args));
+        let result = command(&profile, &args);
+        assert_success(&result);
+        let label = match args[0] {
+            "cp" => "已提交复制",
+            "mv" => "已提交移动",
+            _ => "已重命名",
+        };
+        let target = if args[0] == "rename" {
+            "new.txt"
+        } else {
+            "/docs/"
+        };
+        assert_eq!(
+            String::from_utf8(result.stdout).unwrap(),
+            format!("{label}  /note.txt → {target}\n")
+        );
+        assert!(result.stderr.is_empty());
         request.assert_calls(1);
     }
 }
@@ -486,14 +514,14 @@ fn sync_preview_displays_text_summary_in_both_modes_without_uploading() {
     let summary = command(&profile, &["sync", "-n", "source", "cloud:/"]);
     assert_success(&summary);
     let stdout = String::from_utf8(summary.stdout).unwrap();
-    assert!(stdout.contains("(DRY RUN)"));
+    assert!(stdout.contains("同步预览  source → cloud:/"));
     assert!(stdout.contains("note.txt"));
-    assert!(stdout.contains("同步计划: 1 个文件传输"));
+    assert!(stdout.contains("新增 1 项  ·  未执行更改"));
 
     let verify = command(&profile, &["sync", "-n", "--verify", "source", "cloud:/"]);
     assert_success(&verify);
     let stdout = String::from_utf8(verify.stdout).unwrap();
-    assert!(stdout.contains("校验计划: 1 个源文件，1 个上传"));
+    assert!(stdout.contains("校验预览  source → cloud:/"));
     root.assert_calls(2);
     create.assert_calls(0);
 }
@@ -696,7 +724,9 @@ fn login_requires_either_qrcode_or_token() {
     let help = command(&profile, &["login", "--help"]);
     assert_success(&help);
     let usage = String::from_utf8(help.stdout).unwrap();
-    assert!(usage.contains("qrcode"));
+    assert!(usage.contains("cloud139 login qrcode [OPTIONS]"));
+    assert!(usage.contains("cloud139 login -t <TOKEN> [OPTIONS]"));
+    assert!(usage.contains("请勿分享二维码"));
     assert!(!usage.contains("sms") && usage.contains("--token"));
     for args in [
         &["login"][..],

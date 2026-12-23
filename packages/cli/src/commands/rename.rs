@@ -11,5 +11,8 @@ pub(super) async fn execute(
     cloud
         .rename_with_options(&args.source, &args.target, options)
         .await?;
-    Ok(OperationResult::Renamed { name: args.target })
+    Ok(OperationResult::Renamed {
+        name: args.target,
+        source: args.source,
+    })
 }

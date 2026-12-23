@@ -67,7 +67,8 @@ fn listing_validates_pagination_and_export_errors() {
     assert_eq!(tree[0]["items"][0]["name"], "note");
     let output = ls(&["-o", "missing/list.json"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(!output.stderr.is_empty());
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("missing/list.json"));
     assert!(!temp.path().join("missing").exists());
 }
 

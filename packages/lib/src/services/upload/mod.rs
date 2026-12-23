@@ -24,10 +24,9 @@ pub(crate) async fn upload_path(
     remote: &str,
     options: UploadOptions,
     progress: Option<&ProgressFactory<'_>>,
-) -> Result<(), ClientError> {
+) -> Result<String, ClientError> {
     let metadata = match tokio::fs::metadata(local).await {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            crate::error!("文件不存在: {}", local.display());
             return Err(ClientError::FileNotFound);
         }
         result => result?,
@@ -111,6 +110,7 @@ pub(crate) async fn upload_file_for_test(
         pb,
     )
     .await
+    .map(|_| ())
 }
 
 async fn upload_personal_file(
@@ -121,14 +121,16 @@ async fn upload_personal_file(
     file_name: &str,
     force: bool,
     pb: Option<Progress>,
-) -> Result<(), ClientError> {
+) -> Result<String, ClientError> {
     let result = async {
         remote_path::validate_name(file_name)?;
         upload_size(local_path).await?;
         let remote_path = remote_path::normalize(remote_path)?;
         let listing = PersonalClient::connect(config, client, ListingRetry::DIRECTORY).await?;
         let parent = dirs::directory_with_listing(&listing, &remote_path).await?;
-        upload_file(&listing, local_path, &parent, file_name, force, pb.clone()).await
+        let saved =
+            upload_file(&listing, local_path, &parent, file_name, force, pb.clone()).await?;
+        Ok(remote_path::cloud_child_path(&remote_path, &saved))
     }
     .await;
     complete_progress(pb.as_ref(), result.is_ok());
@@ -142,7 +144,7 @@ async fn upload_file(
     name: &str,
     force: bool,
     pb: Option<Progress>,
-) -> Result<(), ClientError> {
+) -> Result<String, ClientError> {
     let size = upload_size(path).await?;
     let items = listing.list_files(parent_id).await?;
     check_upload_conflicts(
@@ -154,7 +156,7 @@ async fn upload_file(
     )?;
     let saved_name = upload_to_parent(listing, path, parent_id, name, size, pb.clone()).await?;
     log_uploaded(&saved_name);
-    Ok(())
+    Ok(saved_name)
 }
 
 fn check_upload_conflicts(

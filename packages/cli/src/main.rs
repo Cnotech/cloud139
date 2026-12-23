@@ -12,7 +12,7 @@ mod presentation;
 mod tests;
 
 use clap::Parser;
-use cli::{Cli, OutputFormat};
+use cli::{Cli, Commands};
 use cloud139::error::ClientError;
 use error::CommandExit;
 use presentation::console::Console;
@@ -22,13 +22,17 @@ use serde_json::json;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    logger::set_format(cli.format);
+    let subject = error::subject(&cli.command);
     let console = Console::new(cli.format, cli.command.name());
-    if cli.format != OutputFormat::Text || matches!(cli.command, cli::Commands::Search(_)) {
-        logger::route_status_to_stderr();
-    }
     console.event("command_started", json!({}))?;
-    let transfers = Transfers::new(console);
-    let ticker = (cli.format == OutputFormat::Ndjson).then(|| transfers.start_ticker());
+    let upload = match &cli.command {
+        Commands::Upload(_) => true,
+        Commands::Sync(args) => args.dest.starts_with("cloud:"),
+        _ => false,
+    };
+    let transfers = Transfers::new(console, upload);
+    let ticker = transfers.start_ticker();
     let result = execute(cli, console, &transfers).await;
     if let Some(ticker) = ticker {
         ticker.abort();
@@ -44,11 +48,7 @@ async fn main() -> anyhow::Result<()> {
                 .downcast_ref::<CommandExit>()
                 .map_or(1, CommandExit::code);
             debug!("命令执行失败 exit_code={code}");
-            if let Some(client_error) = err.downcast_ref::<ClientError>() {
-                error!("{}", error::client_error_message(client_error));
-            } else {
-                error!("{err}");
-            }
+            error::report(&err, subject.as_deref());
             let error_code = if err.chain().any(is_timeout) {
                 "timeout"
             } else if code == 2 {

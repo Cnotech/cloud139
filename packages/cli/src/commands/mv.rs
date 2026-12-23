@@ -13,5 +13,6 @@ pub(super) async fn execute(
         .await?;
     Ok(OperationResult::Accepted {
         target: args.target,
+        sources: args.source,
     })
 }

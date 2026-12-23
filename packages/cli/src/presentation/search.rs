@@ -2,13 +2,12 @@
 
 use super::console::Console;
 use super::modified_time;
+use super::table::{Row, Table};
 use crate::cli::{OutputFormat, SearchArgs};
 use anyhow::Context;
 use chrono::{DateTime, Utc};
 use cloud139::{EntryKind, SearchItem, SearchPage};
-use console::{Term, measure_text_width as width};
 use serde::Serialize;
-use std::io::{self, IsTerminal, Write};
 
 #[derive(Serialize)]
 struct Page<'a> {
@@ -81,208 +80,37 @@ pub(crate) fn present(
                 console.event("search_entry", serde_json::json!({"entry":entry}))?;
             }
         }
-        OutputFormat::Text => {
-            let stdout = io::stdout();
-            let columns = stdout
-                .is_terminal()
-                .then(|| usize::from(Term::stdout().size().1));
-            let mut writer = anstream::AutoStream::auto(stdout.lock());
-            if let Err(err) = output.write_text(&mut writer, columns, &args.keyword)
-                && err.kind() != io::ErrorKind::BrokenPipe
-            {
-                return Err(err.into());
-            }
-        }
+        OutputFormat::Text => output.table(&args.keyword).print()?,
     }
     Ok(())
 }
 
-impl Entry<'_> {
-    fn icon(&self) -> &'static str {
-        if self.kind == "folder" {
-            return "📁";
-        }
-        match self
-            .name
-            .rsplit_once('.')
-            .map(|(_, ext)| ext.to_ascii_lowercase())
-            .as_deref()
-        {
-            Some("zip" | "rar" | "7z" | "gz" | "tar") => "📦",
-            Some("doc" | "docx" | "txt" | "md") => "📝",
-            Some("mp4" | "mov" | "mkv" | "avi") => "🎬",
-            Some("jpg" | "jpeg" | "png" | "gif" | "webp") => "📷",
-            Some("mp3" | "wav" | "flac") => "🎵",
-            _ => "📄",
-        }
-    }
-
-    fn size_text(&self) -> String {
-        if self.kind == "folder" {
-            return "-".into();
-        }
-        if !self.known_size {
-            return "?".into();
-        }
-        let mut value = self.size as f64;
-        for unit in ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] {
-            if value < 1024.0 {
-                return format!("{} {unit}", format!("{value:.1}").trim_end_matches(".0"));
-            }
-            value /= 1024.0;
-        }
-        format!("{value:.1} EiB")
-    }
-
-    fn suffix(&self) -> &'static str {
-        if self.kind == "folder" { "/" } else { "" }
-    }
-
-    fn styled_path(&self, keyword: &str) -> String {
-        let parent = self.path.strip_suffix(self.name).unwrap_or_default();
-        let color = if self.kind == "folder" {
-            "\x1b[34m"
-        } else {
-            ""
-        };
-        let mut text = format!("\x1b[90m{parent}\x1b[0m{color}");
-        // ASCII 大小写转换不改变 UTF-8 字节位置，切片仍使用原始名称。
-        let mut start = 0;
-        for (offset, matched) in self
-            .name
-            .to_ascii_lowercase()
-            .match_indices(&keyword.to_ascii_lowercase())
-        {
-            text.push_str(&self.name[start..offset]);
-            text.push_str("\x1b[1;33m");
-            start = offset + matched.len();
-            text.push_str(&self.name[offset..start]);
-            text.push_str("\x1b[0m");
-            text.push_str(color);
-        }
-        text.push_str(&self.name[start..]);
-        text.push_str(self.suffix());
-        text.push_str("\x1b[0m");
-        text
-    }
-}
-
 impl Output<'_> {
-    fn write_text(
-        &self,
-        out: &mut impl Write,
-        columns: Option<usize>,
-        keyword: &str,
-    ) -> io::Result<()> {
-        let Some(columns) = columns else {
-            for entry in &self.items {
-                writeln!(
-                    out,
-                    "{}\t{}\t{}{}",
-                    entry.size_text(),
-                    modified_time::text(entry.modified),
-                    entry.path,
-                    entry.suffix()
-                )?;
-            }
-            return Ok(());
-        };
-        let page = &self.page;
-        if self.items.is_empty() {
-            return if page.total == 0 {
-                writeln!(out, "未找到匹配项")
-            } else {
-                writeln!(out, "第 {} 页为空，共 {} 项", page.page, page.total)
-            };
+    fn table<'a>(&'a self, keyword: &'a str) -> Table<'a> {
+        Table {
+            directory: None,
+            keyword,
+            total: self.page.total,
+            pagination: Some((self.page.page, self.page.page_size)),
+            items: self
+                .items
+                .iter()
+                .map(|entry| Row {
+                    name: entry.name,
+                    path: entry.path,
+                    folder: entry.kind == "folder",
+                    size: entry.known_size.then_some(entry.size),
+                    modified: entry.modified,
+                })
+                .collect(),
         }
-        let mut title = format!("🔎 搜索结果 · {} 项", page.total);
-        let pages = page.total.div_ceil(page.page_size as u64);
-        if pages > 1 {
-            title.push_str(&format!(" · 第 {}/{pages} 页", page.page));
-        }
-        // 整页共用列宽。先收起次要列，超长路径交给终端自然换行。
-        let sizes: Vec<_> = self.items.iter().map(Entry::size_text).collect();
-        let size_width = sizes
-            .iter()
-            .map(String::len)
-            .max()
-            .unwrap_or(0)
-            .max(width("大小"));
-        let path_width = self
-            .items
-            .iter()
-            .map(|e| width(e.path) + e.suffix().len())
-            .max()
-            .unwrap_or(0)
-            .max(width("云端路径"));
-        let min_width = 4 + 3 + path_width;
-        let with_size = min_width + size_width + 3;
-        let with_time = with_size + 19 + 3;
-        let show_size = columns >= with_size;
-        let show_time = columns >= with_time;
-        let frame = with_time.max(72).min(columns);
-        let boxed = frame >= min_width && frame >= width(&title) + 5;
-        if boxed {
-            writeln!(
-                out,
-                "\x1b[90m╭─\x1b[0m \x1b[1m{title}\x1b[0m \x1b[90m{}╮\x1b[0m",
-                "─".repeat(frame - width(&title) - 5)
-            )?;
-        } else {
-            writeln!(out, "{title}")?;
-        }
-        let row = |size: &str, time: &str, icon: &str, path: &str| -> String {
-            let mut line = String::new();
-            if show_size {
-                line.push_str(&" ".repeat(size_width - width(size)));
-                line.push_str(size);
-                line.push_str("   ");
-            }
-            if show_time {
-                line.push_str(&format!(
-                    "\x1b[90m{time}\x1b[0m{}",
-                    " ".repeat(22 - width(time))
-                ));
-            }
-            line.push_str(&format!("{icon} {path}"));
-            if boxed {
-                let padding = " ".repeat((frame - 4).saturating_sub(width(&line)));
-                format!("\x1b[90m│\x1b[0m {line}{padding} \x1b[90m│\x1b[0m")
-            } else {
-                line
-            }
-        };
-        writeln!(
-            out,
-            "{}",
-            row("大小", modified_time::HEADER, "  ", "云端路径")
-        )?;
-        if boxed {
-            writeln!(out, "\x1b[90m├{}┤\x1b[0m", "─".repeat(frame - 2))?;
-        }
-        for (item, size) in self.items.iter().zip(sizes) {
-            writeln!(
-                out,
-                "{}",
-                row(
-                    &size,
-                    &modified_time::text(item.modified),
-                    item.icon(),
-                    &item.styled_path(keyword)
-                )
-            )?;
-        }
-        if boxed {
-            writeln!(out, "\x1b[90m╰{}╯\x1b[0m", "─".repeat(frame - 2))?;
-        }
-        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use console::strip_ansi_codes;
+    use console::{measure_text_width as width, strip_ansi_codes};
 
     fn sample() -> Output<'static> {
         Output {
@@ -315,7 +143,7 @@ mod tests {
 
     fn render(data: &Output<'_>, columns: Option<usize>) -> String {
         let mut bytes = Vec::new();
-        data.write_text(&mut bytes, columns, "a.pdf").unwrap();
+        data.table("a.pdf").write_text(&mut bytes, columns).unwrap();
         String::from_utf8(bytes).unwrap()
     }
 
@@ -325,8 +153,8 @@ mod tests {
             let text = render(&sample(), Some(columns));
             assert!(text.contains("\x1b[1;33mA.PDF"));
             let plain = strip_ansi_codes(&text);
-            assert!(plain.contains("📁 /项目/合同/"));
-            assert!(plain.contains("📄 /项目/甲方/合同 A.PDF"));
+            assert!(plain.contains("/项目/合同/"));
+            assert!(plain.contains("/项目/甲方/合同 A.PDF"));
             assert!(plain.contains("第 2/3 页"));
             assert_eq!(plain.contains("修改时间 (UTC+8)"), columns >= 80);
             assert_eq!(plain.contains("2026-11-18 00:19:40"), columns >= 80);
@@ -362,7 +190,7 @@ mod tests {
         let mut data = sample();
         data.items.clear();
         data.page.page = 5;
-        assert_eq!(render(&data, Some(80)), "第 5 页为空，共 5 项\n");
+        assert!(render(&data, Some(80)).ends_with("第 5 页为空，共 5 项\n"));
         data.page.total = 0;
         assert_eq!(render(&data, Some(80)), "未找到匹配项\n");
         assert!(render(&data, None).is_empty());

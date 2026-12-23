@@ -6,10 +6,14 @@ use std::path::PathBuf;
 #[command(name = "cloud139")]
 #[command(about = "中国移动云盘命令行工具", long_about = None)]
 #[command(version)]
+#[command(
+    after_help = "示例\n  cloud139 login qrcode\n  cloud139 ls /\n  cloud139 search 合同\n  cloud139 -v debug ls /"
+)]
 pub(crate) struct Cli {
     #[command(subcommand)]
     pub(crate) command: Commands,
 
+    /// 日志级别，放在子命令前。默认 info，使用 debug 查看请求诊断
     #[arg(short, long, default_value = "info")]
     pub(crate) verbose: String,
 
@@ -83,7 +87,7 @@ impl Commands {
 
 #[derive(Parser)]
 #[command(
-    after_help = "示例：\n  cloud139 search 合同\n  cloud139 search -p 2 -s 50 .pdf /项目\n  cloud139 download '/项目/采购合同.pdf' ./\n  cloud139 download -r '/项目/合同' ./"
+    after_help = "示例\n  cloud139 search 合同\n  cloud139 search -p 2 -s 50 .pdf /项目\n  cloud139 download '/项目/采购合同.pdf' ./\n  cloud139 download -r '/项目/合同' ./"
 )]
 pub(crate) struct SearchArgs {
     /// 名称关键词，包含空格时请加引号
@@ -107,6 +111,7 @@ pub(crate) struct SearchArgs {
 }
 
 #[derive(Parser, Debug, Clone)]
+#[command(after_help = "示例\n  cloud139 cp /项目/说明.txt /归档")]
 pub(crate) struct CpArgs {
     #[arg(required = true, help = "源文件或目录路径（支持多个，用空格分隔）")]
     pub(crate) source: Vec<String>,
@@ -123,6 +128,9 @@ pub(crate) struct CpArgs {
 }
 
 #[derive(Parser, Debug)]
+#[command(
+    after_help = "示例\n  cloud139 rm --yes /归档/草稿.txt\n  cloud139 rm -r --yes /归档/旧资料"
+)]
 pub(crate) struct DeleteArgs {
     #[arg(short = 'r', long, help = "确认递归删除目录（仍需 --yes）")]
     pub(crate) recursive: bool,
@@ -135,6 +143,9 @@ pub(crate) struct DeleteArgs {
 }
 
 #[derive(Parser, Debug)]
+#[command(
+    after_help = "示例\n  cloud139 download '/项目/合同 终稿.pdf' ./下载/\n  cloud139 download -r /项目 ./下载/"
+)]
 pub(crate) struct DownloadArgs {
     #[arg(short = 'r', long, help = "递归下载目录，保留空目录")]
     pub(crate) recursive: bool,
@@ -147,6 +158,9 @@ pub(crate) struct DownloadArgs {
 }
 
 #[derive(Parser, Debug, Clone)]
+#[command(
+    after_help = "示例\n  cloud139 ls /项目\n  cloud139 ls -p 2 -s 50 /项目\n  cloud139 ls -R -o files.json /项目"
+)]
 pub(crate) struct ListArgs {
     #[arg(short = 'R', long, help = "递归列出所有目录及全部分页")]
     pub(crate) recursive: bool,
@@ -160,12 +174,16 @@ pub(crate) struct ListArgs {
     #[arg(short = 's', long, default_value = "100", help = "每页数量")]
     pub(crate) page_size: i32,
 
-    #[arg(short, long, help = "将JSON输出到指定文件")]
+    #[arg(short, long, help = "将列表另存为 JSON 文件")]
     pub(crate) output: Option<String>,
 }
 
 #[derive(Parser)]
 #[command(subcommand_negates_reqs = true, arg_required_else_help = true)]
+#[command(
+    override_usage = "cloud139 login qrcode [OPTIONS]\n       cloud139 login -t <TOKEN> [OPTIONS]",
+    after_help = "示例\n  cloud139 login qrcode\n  cloud139 login -t <TOKEN>\n\n请勿分享二维码、Token 或配置文件。"
+)]
 pub(crate) struct LoginArgs {
     #[command(subcommand)]
     pub(crate) method: Option<LoginMethod>,
@@ -179,12 +197,13 @@ pub(crate) struct LoginArgs {
 pub(crate) enum LoginMethod {
     /// 在终端显示二维码，使用中国移动云盘 App 或微信扫码确认
     ///
-    /// 二维码有效期为 5 分钟。标准错误需要连接终端，请勿分享二维码。
+    /// 二维码有效期为 5 分钟。标准错误需要连接终端。扫码后二维码收起，请在手机上确认登录。
     #[command(name = "qrcode")]
     QrCode,
 }
 
 #[derive(Parser, Debug, Clone)]
+#[command(after_help = "示例\n  cloud139 mkdir -p /项目/归档")]
 pub(crate) struct MkdirArgs {
     #[arg(short = 'p', long, help = "递归创建父目录；已有目录成功，同名文件报错")]
     pub(crate) parents: bool,
@@ -194,6 +213,7 @@ pub(crate) struct MkdirArgs {
 }
 
 #[derive(Parser, Debug, Clone)]
+#[command(after_help = "示例\n  cloud139 mv /项目/说明.txt /归档")]
 pub(crate) struct MvArgs {
     #[arg(required = true, help = "源文件或目录路径（支持多个，用空格分隔）")]
     pub(crate) source: Vec<String>,
@@ -210,6 +230,7 @@ pub(crate) struct MvArgs {
 }
 
 #[derive(Parser, Debug, Clone)]
+#[command(after_help = "示例\n  cloud139 rename /草稿.txt 定稿.txt")]
 pub(crate) struct RenameArgs {
     #[arg(help = "源文件或目录路径")]
     pub(crate) source: String,
@@ -236,6 +257,9 @@ fn parse_jobs(value: &str) -> Result<usize, String> {
 }
 
 #[derive(Parser, Debug, Clone)]
+#[command(
+    after_help = "示例\n  cloud139 sync -rn ./资料 cloud:/备份\n  cloud139 sync -r cloud:/备份 ./资料"
+)]
 pub(crate) struct SyncArgs {
     #[arg(help = "源路径，本地路径或 cloud:/remote/path")]
     pub(crate) src: String,
@@ -265,7 +289,7 @@ pub(crate) struct SyncArgs {
 
 #[derive(Parser, Debug, Clone)]
 #[command(
-    after_help = "单个文件的上传大小上限因账号而异。上传目录时，单个文件失败后仍会处理其余文件。有文件上传失败时，退出码为 1。"
+    after_help = "单个文件的上传大小上限因账号而异。上传目录时，单个文件失败后仍会处理其余文件。有文件上传失败时，退出码为 1。\n\n示例\n  cloud139 upload 旅行.mp4 /影像\n  cloud139 upload ./照片/ /归档"
 )]
 pub(crate) struct UploadArgs {
     #[arg(help = "本地文件或目录；目录末尾 / 表示仅上传内容，否则包含目录本身")]

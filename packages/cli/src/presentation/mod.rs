@@ -6,4 +6,5 @@ pub(crate) mod operation;
 pub(crate) mod progress;
 pub(crate) mod search;
 pub(crate) mod sync;
+mod table;
 pub(crate) mod transfer;

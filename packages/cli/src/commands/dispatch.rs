@@ -2,8 +2,8 @@ use super::{cp, delete, download, list, login, mkdir, mv, rename, search, sync, 
 use crate::cli::Commands;
 use crate::config::paths::config_paths;
 use crate::config::store::refresh_saved_token;
+use crate::presentation::console::Console;
 use crate::presentation::transfer::Transfers;
-use crate::presentation::{console::Console, progress};
 use cloud139::Cloud139;
 use cloud139::auth::RefreshOptions;
 use cloud139::config::Config;
@@ -18,7 +18,9 @@ pub(crate) async fn execute(
     transfers: &Transfers,
 ) -> anyhow::Result<()> {
     if let Commands::Login(args) = command {
-        return console.result(login::execute(args, config_path).await?);
+        return login::execute(args, console.format, config_path)
+            .await?
+            .present(console, transfers);
     }
 
     let paths = config_paths(config_path);
@@ -27,16 +29,11 @@ pub(crate) async fn execute(
         config.require_personal()?;
     }
 
-    let show_terminal =
-        progress::terminal_enabled(console.format) && super::supports_terminal_progress(&command);
-    let make_progress = progress::factory(console.format, transfers, show_terminal);
     // Future 在命令参数通过前置检查后才会开始续期。
     let client = async {
         let account = Cloud139::new(prepare_config(loaded).await?)?;
-        Ok::<_, ClientError>(match make_progress {
-            Some(make) => account.with_progress(make),
-            None => account,
-        })
+        let transfers = transfers.clone();
+        Ok::<_, ClientError>(account.with_progress(move |path, bytes| transfers.make(path, bytes)))
     };
     let result = match command {
         Commands::Ls(args) => return list::execute(args, client.await?.personal(), console).await,
@@ -55,12 +52,13 @@ pub(crate) async fn execute(
         Commands::Cp(args) => cp::execute(args, client.await?.personal()).await?,
         Commands::Rename(args) => rename::execute(args, client.await?.personal()).await?,
         Commands::Sync(args) => {
-            let request = sync::preflight(&args, console.format, show_terminal)?;
-            return sync::execute(args, request, client.await?.personal(), console).await;
+            let request = sync::preflight(&args)?;
+            return sync::execute(args, request, client.await?.personal(), console, transfers)
+                .await;
         }
         Commands::Login(_) => unreachable!("登录已单独处理"),
     };
-    console.result(result)
+    result.present(console, transfers)
 }
 
 async fn prepare_config(

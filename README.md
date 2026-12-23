@@ -29,7 +29,7 @@ cloud139 --version
 cloud139 login qrcode
 ```
 
-用中国移动云盘 App 或微信扫码，在手机上确认登录。二维码有效期为 5 分钟。
+用中国移动云盘 App 或微信扫码，二维码有效期为 5 分钟。终端会根据窗口大小排版，检测到扫码后收起二维码，提示在手机上确认。请勿分享二维码或终端截图。
 
 #### 方式二：Token 登录
 
@@ -41,6 +41,8 @@ cloud139 login qrcode
 # 验证网页版 Token 并保存配置
 cloud139 login -t "<TOKEN>"
 ```
+
+两种方式都在校验通过并保存配置后显示配置文件路径。验证 Token 耗时较长时，终端会显示临时等待提示。
 
 ## 常用命令
 
@@ -66,16 +68,18 @@ cloud139 login -t "<TOKEN>"
 
 `ls` 和 `search` 的文本输出默认按北京时间（UTC+8）显示修改时间。JSON、NDJSON 和 `-o` 导出的 `modified` 使用 UTC。
 
+在终端中，列表按窗口宽度排版，传输进度在标准错误中原地刷新。重定向 `ls` 或 `search` 时，每行用制表符分隔大小、修改时间和完整云端路径，目录以 `/` 结尾。旧脚本若依赖固定列宽或 `d` 前缀，请改用 `--format json`。详见[控制台输出规范](https://github.com/Cnotech/cloud139/blob/main/docs/cli-output.md)。
+
 ## 全局选项
 
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
 | `-c, --config <路径>` | 自动查找 | 只读写指定配置文件 |
 | `--format <类型>` | `text` | `text` 输出易读文本，`json` 输出一份 JSON 结果，`ndjson` 每行输出一个 JSON 事件 |
-| `-v, --verbose <级别>` | `info` | `info` 显示常规日志，`debug` 额外显示调试日志。|
+| `-v, --verbose <级别>` | `info` | `info` 显示结果和必要诊断，`debug` 额外显示调试日志。此选项放在子命令前。|
 | `--log-file <路径>` | 不写文件 | 写入调试日志 |
 
-使用 `json` 或 `ndjson` 时，诊断日志写入标准错误，方便脚本读取标准输出。详见[日志与输出](https://github.com/Cnotech/cloud139/blob/main/docs/logging.md#标准输出格式)。
+所有格式都将诊断信息写入标准错误。设置 `NO_COLOR=1` 关闭颜色，`NO_EMOJI=1` 关闭装饰性图标。详见[日志与输出](https://github.com/Cnotech/cloud139/blob/main/docs/logging.md#标准输出格式)。
 
 ## 配置文件
 

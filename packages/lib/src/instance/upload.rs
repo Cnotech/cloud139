@@ -30,6 +30,18 @@ impl PersonalDrive<'_> {
         remote: &str,
         options: UploadOptions,
     ) -> Result<(), ClientError> {
+        self.upload_with_destination(local, remote, options)
+            .await
+            .map(|_| ())
+    }
+
+    /// 上传并返回云端确认的文件路径或本次上传的目标根目录。
+    pub async fn upload_with_destination(
+        self,
+        local: impl AsRef<Path>,
+        remote: &str,
+        options: UploadOptions,
+    ) -> Result<String, ClientError> {
         upload::upload_path(
             self.client.config(),
             &self.client.http,

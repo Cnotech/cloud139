@@ -20,7 +20,7 @@ pub(super) async fn upload_personal_tree(
     remote: &str,
     options: UploadOptions,
     progress: Option<&ProgressFactory<'_>>,
-) -> Result<(), ClientError> {
+) -> Result<String, ClientError> {
     let remote = remote_path::normalize(remote)?;
     let source = local.to_owned();
     let entries = tokio::task::spawn_blocking(move || scan_upload_directory(&source))
@@ -46,7 +46,8 @@ pub(super) async fn upload_personal_tree(
         options.force,
         progress,
     )
-    .await
+    .await?;
+    Ok(root)
 }
 
 fn scan_upload_directory(local: &Path) -> anyhow::Result<Vec<FileEntry>> {
@@ -83,6 +84,9 @@ async fn upload_directory_entries(
     let mut names_by_parent = HashMap::<String, HashMap<String, bool>>::new();
     let mut uploaded = 0;
     let mut failures = Vec::new();
+    let files = entries.iter().filter(|e| e.kind == SyncEntryKind::File);
+    let count = files.clone().count();
+    let total = files.map(|e| e.size).try_fold(0u64, u64::checked_add);
     for entry in &entries {
         let (parent, name) = entry
             .rel_path
@@ -123,6 +127,9 @@ async fn upload_directory_entries(
             .as_ref()
             .ok()
             .and_then(|&size| progress?(&entry.rel_path, size as u64));
+        if let Some(pb) = &pb {
+            pb.set_batch(count, total);
+        }
         let result = async {
             let size = size?;
             let names = match names_by_parent.entry(parent_id.clone()) {
@@ -164,7 +171,6 @@ async fn upload_directory_entries(
                     path: entry.rel_path.clone(),
                     error,
                 };
-                crate::error!("{failure}");
                 failures.push(failure);
             }
         }

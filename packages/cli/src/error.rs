@@ -1,3 +1,5 @@
+use crate::cli::Commands;
+use cloud139::ClientError;
 use std::fmt;
 
 /// 带自定义退出码的命令错误。
@@ -29,12 +31,7 @@ impl fmt::Display for CommandExit {
 impl std::error::Error for CommandExit {}
 
 pub(crate) fn client_error_message(error: &cloud139::ClientError) -> String {
-    use cloud139::ClientError;
-
     let message = match error {
-        ClientError::ForceRequired => "请使用 --force 参数确认继续",
-        ClientError::UnsupportedDownloadDirectory => "下载目录需要显式指定 -r / --recursive",
-        ClientError::RecursiveRemoveRequired => "删除目录需要显式指定 -r / --recursive",
         ClientError::InvalidSyncEndpoints {
             both_remote: false, ..
         } => "SRC 和 DEST 都是本地路径，请使用 cp/mv 或系统工具",
@@ -47,15 +44,63 @@ pub(crate) fn client_error_message(error: &cloud139::ClientError) -> String {
             "--verify --delete 要求同步范围内至少有一个源文件"
         }
         ClientError::DeleteRequiresDirectory => "单文件同步不支持 --delete",
+        _ => return error.to_string(),
+    };
+    message.to_owned()
+}
+
+/// 仅携带操作对象，排除登录参数和搜索关键词。
+pub(crate) fn subject(command: &Commands) -> Option<String> {
+    match command {
+        Commands::Upload(args) => Some(args.local_path.clone()),
+        Commands::Download(args) => Some(args.remote_path.clone()),
+        Commands::Ls(args) => Some(args.path.clone()),
+        Commands::Search(args) => Some(args.path.clone()),
+        Commands::Mkdir(args) => Some(args.path.clone()),
+        Commands::Rm(args) => Some(args.path.clone()),
+        Commands::Rename(args) => Some(format!("{} → {}", args.source, args.target)),
+        Commands::Mv(args) => Some(format!("{} → {}", args.source.join("、"), args.target)),
+        Commands::Cp(args) => Some(format!("{} → {}", args.source.join("、"), args.target)),
+        Commands::Login(_) | Commands::Sync(_) => None,
+    }
+}
+
+pub(crate) fn report(error: &anyhow::Error, subject: Option<&str>) {
+    let Some(cause) = error.downcast_ref::<ClientError>() else {
+        crate::error!("{error}");
+        return;
+    };
+    let message = client_error_message(cause);
+    match subject {
+        Some(path)
+            if !path.is_empty()
+                && !matches!(
+                    cause,
+                    ClientError::Config(_) | ClientError::UnsupportedStorage
+                ) =>
+        {
+            crate::error!("{path}  ·  {message}")
+        }
+        _ => crate::error!("{message}"),
+    }
+    let hint = match cause {
+        ClientError::NotLoggedIn | ClientError::TokenExpired => {
+            "运行 cloud139 login qrcode 重新登录"
+        }
+        ClientError::UnsupportedDownloadDirectory => "下载目录需要显式指定 -r / --recursive",
+        ClientError::RecursiveRemoveRequired => {
+            "删除目录需要显式指定 -r / --recursive，目录及其内容将移入回收站"
+        }
+        ClientError::ForceRequired => "如要允许同名文件冲突，请使用 --force 参数确认继续",
         ClientError::UploadIncomplete(result)
             if result
                 .failures
                 .iter()
                 .any(|failure| matches!(failure.error, ClientError::ForceRequired)) =>
         {
-            return format!("{error}；请使用 --force 参数确认继续");
+            "如要让云端为同名文件分配新名称，请使用 --force 参数确认继续"
         }
-        _ => return error.to_string(),
+        _ => return,
     };
-    message.to_owned()
+    crate::logger::hint(hint);
 }

@@ -50,6 +50,10 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 用 `ls_renders_entries_and_writes_json_for_both_listing_modes` 核对 13.17 的文本和导出结果。普通和递归列表收到 `2026-01-10T11:00:00+08:00` 与无偏移的 139 旧格式 `2026-01-10 11:00:00` 时，文本均显示北京时间 `2026-01-10 11:00:00`，导出均为 UTC 的 `2026-01-10 03:00:00`。普通列表还要核对缺失的 `modified` 和 `size` 分别输出空字符串和 `0`，服务端返回的缩略图签名地址不出现在导出文件中。
 
+普通和递归 `ls` 在管道中每行用制表符分隔大小、修改时间和完整路径。目录标记为末尾的 `/`，空目录无数据行。导出失败应在 stderr 标明文件名，stdout 无列表。终端布局用 `presentation::table::tests` 核对分页、空目录、控制字符和窄屏。
+
+核对 `text_transfers_report_actual_destinations_and_no_terminal_markup` 的自动改名、下载落点、文件数、字节数和错误去重。用 `text_preview_names_deletion_target_on_both_sides` 确认双向预览中删除目标和未执行提示。普通操作的成功结果只占一行，包含操作对象，复制和移动标记为已提交。
+
 通用 NDJSON 断言核对每行完整 JSON、换行终止、协议版本、命令名、生命周期事件唯一且顺序正确，以及事件退出码与进程一致。请求日志和 SDK 进度回调另有测试，见 13.15 及 `client_progress_test`。
 
 ## 13.27 搜索
@@ -66,6 +70,9 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 13.6 | [storage_support_test](../../../../packages/cli/tests/storage_support_test.rs) 核对配置错误和续期前校验。CLI 缺少必需参数为 2。配置隔离、失败登录和并发写回见下节。 |
 
 ## 配置和认证
+
+- 运行 `cargo test --locked --offline -p cloud139-cli --bin cloud139 presentation::login`，用虚构会话核对 90×32 整框、80×24 左右并排、45×24 紧凑布局及更小窗口报错。核对每行宽度、二维码四周留白、无颜色模式和结构化模式下的简洁提示。
+- 用伪终端模拟扫码、确认和取消。扫码后原地收起二维码，等待手机确认。成功时只输出一次配置路径，取消时保留原配置。耗时超过 180 毫秒的 Token 验证只在文本终端显示等待提示。检查文件日志中没有二维码、会话参数或凭据。用 `qr_login_rejects_redirected_stderr_without_network_or_writes` 验证 stderr 重定向时在发请求前失败。
 
 用 `config_errors_never_print_toml_or_credentials` 验证损坏的配置仅输出定位信息和通用说明，标准输出和错误输出均不含原始凭据。库的 `parse_errors_omit_credentials_from_every_cause` 还会逐层检查错误链。
 
@@ -104,9 +111,10 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 ## 终端进度
 
-**13.23** 运行 `cargo test --locked --offline -p cloud139-cli --bin cloud139 presentation::progress::tests` 验证进度重置、结束与日志输出。终端呈现另做人工核对，使用临时个人云配置指向回环 mock，提供足够慢的成功分片 PUT 和一次失败响应。
+**13.23** 运行 `cargo test --locked --offline -p cloud139-cli --bin cloud139 presentation::` 验证进度框宽度、未知总量、等待确认、重试重置与完成统计。终端呈现另做人工核对，使用临时个人云配置指向回环 mock，提供足够慢的成功分片 PUT 和一次失败响应。
 
-- 让 stderr 连接交互终端，以默认文本格式分别运行单文件上传和有实际传输的 `sync`。检查文件名、字节数、速率及预计剩余时间可刷新，成功和失败后均清除进度条。目录上传与独立 `download` 不显示终端进度条。
+- 让 stderr 连接终端，以默认文本格式分别运行单文件及目录的上传、下载和有实际传输的 `sync`。检查“☁️ ↑ 上传到云端”和“💻 ↓ 下载到本地”、字节、速率、剩余时间及批量计数。延迟上传响应时显示等待确认。成功或失败后清除临时框，成功摘要在 stdout，失败明细在 stderr。
+- 分别设置 `NO_COLOR=1` 和 `NO_EMOJI=1`，检查颜色和图标独立关闭，方向文字仍保留。检查 48、80、120 列的列表边框与完整路径，提前关闭管道应无 panic。
 - 用新目标重做并重定向 stderr，再分别用 `--format json`、`--format ndjson` 运行。确认没有终端进度条控制序列，结构化 stdout 按 13.19、13.20 解析。无交互终端或未观察到刷新时，注明未验证。
 
 ## Rust SDK 专项
