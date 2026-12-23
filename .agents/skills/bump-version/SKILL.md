@@ -60,12 +60,11 @@ git log -1 --format=%B
 
 ## 4. 创建并推送标签
 
-确认用户已授权发布后，推送分支和本次标签。推送标签会触发 GitHub Release 和 crates.io 发布。
+确认用户已授权发布后，原子推送当前分支和本次标签，确保分支 CI 检查时能看到标签。推送标签会触发 GitHub Release 和 crates.io 发布。
 
 ```bash
 git tag "$tag"
-git push
-git push origin "refs/tags/$tag"
+git push --atomic origin HEAD "refs/tags/$tag"
 ```
 
 任一步失败即停止，检查本地和远端状态后再处理。完成后报告新版本号、提交哈希、标签、比较范围和发布工作流状态。

@@ -17,7 +17,30 @@ on:
       - '.github/workflows/ut.yml'
 
 jobs:
+  check-tag:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tagged: ${{ steps.tags.outputs.tagged }}
+    steps:
+      - name: Check tags on the pushed commit
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 同时匹配轻量标签和附注标签解引用后的提交。
+          tags=$(git -c credential.helper='!gh auth git-credential' ls-remote --tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git")
+          if grep -q "^$GITHUB_SHA[[:space:]]" <<< "$tags"; then
+            echo "tagged=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tagged=false" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: check-tag
+    if: &run-tests ${{ !cancelled() && (github.event_name == 'pull_request' || needs.check-tag.outputs.tagged == 'false') }}
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +73,8 @@ jobs:
         run: cargo test --workspace --locked --no-fail-fast
 
   msrv:
+    needs: check-tag
+    if: *run-tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -63,6 +88,8 @@ jobs:
       - run: cargo check --locked -p cloud139-cli
 
   crate:
+    needs: check-tag
+    if: *run-tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
