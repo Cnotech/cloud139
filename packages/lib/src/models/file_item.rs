@@ -107,3 +107,29 @@ impl fmt::Debug for Thumbnails {
             .finish()
     }
 }
+
+/// 构造测试条目（vendored 补丁）。
+///
+/// `FileItem` 是 `#[non_exhaustive]`，宿主 crate 无法用字面量构造；脱网单测
+/// 需要假条目时调用这里。仅测试用途，不出现在文档里。
+#[doc(hidden)]
+impl FileItem {
+    pub fn for_test(
+        name: &str,
+        kind: EntryKind,
+        size: Option<u64>,
+        modified: Option<DateTime<Utc>>,
+        content_hash: Option<&str>,
+    ) -> Self {
+        Self {
+            id: None,
+            name: name.to_owned(),
+            kind,
+            size,
+            modified,
+            thumbnails: Thumbnails::default(),
+            content_hash: content_hash.map(str::to_owned),
+            content_hash_algorithm: None,
+        }
+    }
+}
