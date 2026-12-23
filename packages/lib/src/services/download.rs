@@ -440,18 +440,13 @@ async fn download_normalized(
     let total = files.try_fold(0u64, |sum, (entry, _, _)| {
         sum.checked_add(u64::try_from(entry.size?).ok()?)
     });
-    for (entry, id, relative) in plan {
+    let pbs = plan_progress(&plan, progress);
+    for ((entry, id, relative), pb) in plan.into_iter().zip(pbs) {
         let dest = local.join(relative);
         crate::utils::path::check_local_path(&dest).await?;
         if entry.folder {
             create_local_directory(&dest).await?;
         } else {
-            let pb = match progress {
-                DownloadProgress::PerFile(Some(make)) => {
-                    make(&entry.path, progress_size(entry.size))
-                }
-                _ => None,
-            };
             if let Some(pb) = &pb {
                 pb.set_batch(count, total);
             }
@@ -463,6 +458,29 @@ async fn download_normalized(
         }
     }
     Ok(local.to_owned())
+}
+
+/// 为计划里的每个文件创建进度对象（目录项为 `None`），与计划逐项对齐。
+///
+/// 必须在下载第一个文件之前整体创建：逐个创建时任务总量只在该文件开始时才长一截，
+/// 每下完一个文件「已传」都恰好追平「总量」，进度条会反复跳到 100% 再回落；
+/// 整体创建后总量一开始就是整个目录的大小，进度单调递增。
+fn plan_progress(
+    plan: &[(super::directory::TreeEntry, String, PathBuf)],
+    progress: DownloadProgress<'_>,
+) -> Vec<Option<Progress>> {
+    let make = match progress {
+        DownloadProgress::PerFile(make) => make,
+        DownloadProgress::CallerManaged(_) => None,
+    };
+    plan.iter()
+        .map(|(entry, _, _)| {
+            if entry.folder {
+                return None;
+            }
+            make.and_then(|make| make(&entry.path, progress_size(entry.size)))
+        })
+        .collect()
 }
 
 fn plan_directory_download(
@@ -678,6 +696,67 @@ mod tests {
         );
         assert!(!missing.exists(), "HTTP error must not create destination");
         error_page.assert_calls(2);
+    }
+
+    /// 目录下载的进度对象必须按整份计划一次性创建：逐个创建时每下完一个文件，
+    /// 「已传」都会恰好追平「总量」，进度条反复跳到 100% 再回落。
+    #[test]
+    fn directory_progress_is_created_for_the_whole_plan_up_front() {
+        let entry =
+            |path: &str, folder: bool, size: Option<i64>| super::super::directory::TreeEntry {
+                path: path.to_string(),
+                folder,
+                size,
+                modified: None,
+            };
+        let plan = vec![
+            (
+                entry("/d/a", true, None),
+                "1".to_string(),
+                PathBuf::from("a"),
+            ),
+            (
+                entry("/d/a/x.txt", false, Some(10)),
+                "2".to_string(),
+                PathBuf::from("a/x.txt"),
+            ),
+            (
+                entry("/d/y.txt", false, Some(5)),
+                "3".to_string(),
+                PathBuf::from("y.txt"),
+            ),
+        ];
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = Arc::clone(&calls);
+        let make = move |path: &str, size: u64| -> Option<Progress> {
+            log.lock().unwrap().push((path.to_string(), size));
+            Some(Arc::new(ProgressCounter::default()))
+        };
+        let pbs: Vec<bool> = plan_progress(&plan, DownloadProgress::PerFile(Some(&make)))
+            .iter()
+            .map(Option::is_some)
+            .collect();
+        assert_eq!(
+            pbs,
+            vec![false, true, true],
+            "目录项没有进度对象，文件各一个"
+        );
+        // 两次工厂调用都在任何下载之前发生，大小取自目录列表。
+        assert_eq!(
+            *calls.lock().unwrap(),
+            vec![("/d/a/x.txt".to_string(), 10), ("/d/y.txt".to_string(), 5)]
+        );
+        // 没有工厂 / 调用方自管进度：整体为 None。
+        assert!(
+            plan_progress(&plan, DownloadProgress::PerFile(None))
+                .iter()
+                .all(Option::is_none)
+        );
+        assert!(
+            plan_progress(&plan, DownloadProgress::CallerManaged(None))
+                .iter()
+                .all(Option::is_none)
+        );
     }
 }
 #[cfg(test)]
