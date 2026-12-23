@@ -85,6 +85,22 @@ pub(crate) fn build_personal_headers(
     build_signed_headers(PERSONAL_HEADERS, authorization, ts, rand_str, sign)
 }
 
+pub(super) fn build_search_headers(
+    authorization: &str,
+    ts: &str,
+    nonce: &str,
+    sign: &str,
+) -> Result<HeaderMap, ClientError> {
+    let mut headers = build_personal_headers(authorization, ts, nonce, sign)?;
+    headers.remove("x-svctype");
+    headers.remove("x-yun-svc-type");
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("application/json;charset=UTF-8"),
+    );
+    Ok(headers)
+}
+
 fn build_signed_headers(
     extra: &[(&'static str, &'static str)],
     authorization: &str,

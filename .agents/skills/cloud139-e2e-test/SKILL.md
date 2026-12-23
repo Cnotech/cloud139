@@ -13,7 +13,7 @@ description: 维护或执行 cloud139 CLI 端到端回归，核对命令行为�
 | 阶段 | 读取范围 |
 | --- | --- |
 | 1、12 | [登录、隔离、验证和清理](references/real-run.md) |
-| 2–5 | [列表、上传和下载](references/transfers.md) |
+| 2–5 | [列表、搜索、上传和下载](references/transfers.md) |
 | 6–10 | [复制、重命名、移动、建目录和回收](references/mutations.md) |
 | 11 | [普通同步、校验和 JSON 报告](references/sync.md) |
 | 13 | [离线故障、安全边界、结构化输出和 Rust SDK](references/offline.md) |

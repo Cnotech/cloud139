@@ -1,6 +1,8 @@
 use super::console::Console;
+use super::modified_time;
 use crate::cli::OutputFormat;
 use crate::print;
+use chrono::{DateTime, Utc};
 use cloud139::{EntryKind, FileItem, ListResult};
 use serde::Serialize;
 use serde_json::json;
@@ -18,15 +20,14 @@ pub(crate) fn format_size(size: u64) -> String {
     }
 }
 
-fn modified_time(item: &FileItem) -> String {
-    item.modified
-        .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
-        .unwrap_or_default()
-}
-
 fn render_list(result: &ListResult) {
     print!("\n文件列表 ({}):", result.path);
-    print!("{:<40} {:>15} {:<20}", "名称", "大小", "修改时间");
+    print!(
+        "{:<40} {:>15} {:<20}",
+        "名称",
+        "大小",
+        modified_time::HEADER
+    );
     print!("{}", "-".repeat(80));
 
     for item in &result.items {
@@ -41,7 +42,7 @@ fn render_list(result: &ListResult) {
             marker,
             item.name,
             format_size(item.size.unwrap_or_default()),
-            modified_time(item)
+            modified_time::text(item.modified)
         );
     }
 }
@@ -63,7 +64,8 @@ struct JsonFileItem {
     #[serde(rename = "type")]
     file_type: String,
     size: u64,
-    modified: String,
+    #[serde(serialize_with = "modified_time::serialize_utc")]
+    modified: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     content_hash: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -95,7 +97,7 @@ fn item_json(item: &FileItem) -> JsonFileItem {
             _ => "unknown".to_string(),
         },
         size: item.size.unwrap_or_default(),
-        modified: modified_time(item),
+        modified: item.modified,
         content_hash: item.content_hash.clone(),
         content_hash_algorithm: item.content_hash_algorithm.clone(),
     }

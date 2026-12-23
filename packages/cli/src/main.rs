@@ -23,7 +23,7 @@ use serde_json::json;
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let console = Console::new(cli.format, cli.command.name());
-    if cli.format != OutputFormat::Text {
+    if cli.format != OutputFormat::Text || matches!(cli.command, cli::Commands::Search(_)) {
         logger::route_status_to_stderr();
     }
     console.event("command_started", json!({}))?;

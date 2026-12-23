@@ -28,6 +28,7 @@
 //! - [`Cloud139::personal`] 返回 [`PersonalDrive`]，个人云操作复用账号的 HTTP 连接和传输进度工厂。云端路径以 `/` 分隔，根目录为 `/`。
 //! - [`PersonalDrive::list_pages`] 按需翻页。用 [`PersonalDrive::list_pages_with_options`] 自定义每页条目数和缩略图规格。
 //! - 用 [`PersonalDrive::metadata`] 或列表获取文件标识后，可调用 [`PersonalDrive::open_file_by_id`]。
+//! - [`PersonalDrive::search`] 按名称搜索指定目录及子目录中的文件和目录。
 //! - [`PersonalDrive::upload_stream`] 可上传已知长度和摘要的异步字节流。
 //! - [`PersonalDrive::list_with_options`] 可通过 [`ThumbnailMode`] 请求临时缩略图地址。
 //! - [`PersonalDrive::list_trash`] 分页查看回收站，可按条目标识还原或永久删除。
@@ -61,6 +62,7 @@ pub use models::file_item::{EntryKind, FileId, FileItem, Thumbnails};
 pub use models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
 pub use services::download::DownloadOptions;
 pub use services::list::{ListOptions, ListPages, ListPagesOptions, ListResult, ThumbnailMode};
+pub use services::search::{SearchItem, SearchOptions, SearchPage};
 pub use services::sync;
 pub use services::trash::{TrashItem, TrashListOptions, TrashPage};
 

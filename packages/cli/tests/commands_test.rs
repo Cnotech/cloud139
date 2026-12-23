@@ -307,6 +307,8 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     assert_success(&output);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.lines().any(|line| line.starts_with("d docs")));
+    assert!(stdout.contains("修改时间 (UTC+8)"));
+    assert_eq!(stdout.matches("2026-01-10 11:00:00").count(), 2);
     assert!(
         stdout
             .lines()
@@ -331,6 +333,7 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     assert_success(&output);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("文件列表 (/docs)"));
+    assert_eq!(stdout.matches("2026-01-10 11:00:00").count(), 2);
     let tree: Value =
         serde_json::from_slice(&std::fs::read(temp.path().join("tree.json")).unwrap()).unwrap();
     assert_eq!(tree[0]["path"], "/");
@@ -585,6 +588,38 @@ fn listing_formats_use_the_expected_stdout_and_keep_json_file_export() {
     assert_eq!(tree[1]["items"], json!([]));
     root.assert_calls(5);
     empty.assert_calls(1);
+}
+
+#[test]
+fn search_preflight_keeps_credentials_and_output_untouched() {
+    let tmp = tempfile::tempdir().unwrap();
+    let profile = tmp.path().join("none.toml");
+    let help = command(&profile, &["search", "--help"]);
+    assert_success(&help);
+    assert!(String::from_utf8_lossy(&help.stdout).contains("cloud139 download -r"));
+    assert_eq!(command(&profile, &["search"]).status.code(), Some(2));
+    let invalid = command(
+        &profile,
+        &[
+            "search", "--format", "ndjson", "-p", "0", "合同", "-o", "out.json",
+        ],
+    );
+    assert_eq!(invalid.status.code(), Some(2));
+    let events: Vec<Value> = std::str::from_utf8(&invalid.stdout)
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["command"], "search");
+    assert_eq!(events[1]["error_code"], "invalid_arguments");
+    let conflict = command(
+        &profile,
+        &["search", "-o", "out.json", "--log-file", "out.json", "合同"],
+    );
+    assert_eq!(conflict.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("搜索输出文件冲突"));
+    assert!(!tmp.path().join("out.json").exists());
 }
 
 #[test]

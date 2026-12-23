@@ -69,14 +69,18 @@ pub(crate) fn parse_personal_time(raw: &str) -> Option<DateTime<Utc>> {
         .map(|dt| dt.to_utc())
         .ok()
         .or_else(|| {
-            ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f"]
-                .into_iter()
-                .find_map(|fmt| NaiveDateTime::parse_from_str(raw, fmt).ok())
-                .and_then(|dt| {
-                    dt.and_local_timezone(FixedOffset::east_opt(8 * 3600)?)
-                        .single()
-                })
-                .map(|dt| dt.to_utc())
+            [
+                "%Y-%m-%dT%H:%M:%S%.f",
+                "%Y-%m-%d %H:%M:%S%.f",
+                "%Y%m%d%H%M%S",
+            ]
+            .into_iter()
+            .find_map(|fmt| NaiveDateTime::parse_from_str(raw, fmt).ok())
+            .and_then(|dt| {
+                dt.and_local_timezone(FixedOffset::east_opt(8 * 3600)?)
+                    .single()
+            })
+            .map(|dt| dt.to_utc())
         })
 }
 

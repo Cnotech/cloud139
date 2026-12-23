@@ -50,6 +50,8 @@ cloud139 login -t "<TOKEN>"
 | --- | --- |
 | 创建目录 | `cloud139 mkdir -p /backup/photos` |
 | 列出目录 | `cloud139 ls /backup` |
+| 搜索整个个人云 | `cloud139 search 合同` |
+| 搜索指定目录及子目录 | `cloud139 search -p 1 -s 50 .pdf /backup` |
 | 上传文件 | `cloud139 upload ./photo.jpg /backup/photos` |
 | 下载文件 | `cloud139 download /backup/photos/photo.jpg` |
 | 复制多个文件 | `cloud139 cp /b.txt /c.txt /backup` |
@@ -59,6 +61,10 @@ cloud139 login -t "<TOKEN>"
 | 从云端同步目录 | `cloud139 sync -r cloud:/backup/photos ./photos` |
 
 完整参数和示例见[命令参考](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md)。
+
+`search` 按名称搜索文件和目录，默认返回第一页，每页 100 项。结果包含完整云端路径，可复制给 `cloud139 download`。下载目录时加 `-r`。详见[搜索与下载](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#search)。
+
+`ls` 和 `search` 的文本输出默认按北京时间（UTC+8）显示修改时间。JSON、NDJSON 和 `-o` 导出的 `modified` 使用 UTC。
 
 ## 全局选项
 

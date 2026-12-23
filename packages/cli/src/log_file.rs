@@ -72,6 +72,11 @@ fn protected_paths(cli: &Cli) -> Vec<(PathBuf, bool, &'static str)> {
                 paths.push((PathBuf::from(output), false, "列表输出文件"));
             }
         }
+        Commands::Search(args) => {
+            if let Some(output) = &args.output {
+                paths.push((output.clone(), false, "搜索输出文件"));
+            }
+        }
         Commands::Upload(args) => {
             let source = Path::new(&args.local_path);
             paths.push((source.to_owned(), source.is_dir(), "上传源"));

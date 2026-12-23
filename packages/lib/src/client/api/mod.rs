@@ -6,4 +6,5 @@ pub(crate) mod headers;
 pub(crate) mod personal;
 mod response;
 mod route;
+pub(crate) mod search;
 pub(crate) mod upload;

@@ -14,6 +14,7 @@ rust-version = "1.88"
 cloud139 = { workspace = true, features = ["cli-support"] }
 clap = { version = "4.6", features = ["derive"] }
 anstream = "1"
+chrono = { version = "0.4", default-features = false, features = ["now"] }
 anyhow = "1"
 thiserror = "2.0"
 tokio = { version = "1.51", features = ["macros", "rt-multi-thread", "time"] }
@@ -36,7 +37,6 @@ windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_Th
 [dev-dependencies]
 toml = "1.1"
 base64 = "0.22"
-chrono = { version = "0.4", default-features = false, features = ["now"] }
 filetime = "0.2"
 hex = "0.4"
 httpmock = "0.8"

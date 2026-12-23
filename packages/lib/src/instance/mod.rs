@@ -2,6 +2,7 @@ mod delete;
 mod directory;
 mod download;
 mod list;
+mod search;
 mod sync;
 mod trash;
 mod upload;

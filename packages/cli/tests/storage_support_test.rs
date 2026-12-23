@@ -66,6 +66,7 @@ fn all_commands_reject_unsupported_profiles_before_renewal_or_io() {
         )).unwrap();
         for args in [
             &["ls"][..],
+            &["search", "合同"],
             &["mkdir", "/folder"],
             &["upload", "missing"],
             &["download", "/file"],
@@ -131,6 +132,11 @@ fn invalid_command_arguments_are_rejected_before_token_refresh() {
             "非法或不安全的名称",
         ),
         (&["rm", "/file"], 1, "请使用 --yes 参数确认删除"),
+        (&["search", "  "], 2, "关键词不能为空"),
+        (&["search", "abc", "-s", "101"], 2, "不能超过 100"),
+        (&["search", "abc", "-p", "0"], 2, "必须大于 0"),
+        (&["search", "abc", "-p", "2147483647"], 2, "分页范围过大"),
+        (&["search", "abc", "/bad?"], 2, "非法或不安全的名称"),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_cloud139"))
             .current_dir(dir.path())

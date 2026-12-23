@@ -8,6 +8,7 @@ pub(crate) const ROUTE_POLICY_URL: &str = "https://user-njs.yun.139.com/user/rou
 pub(crate) const AUTH_TOKEN_REFRESH_URL: &str =
     "https://aas.caiyun.feixin.10086.cn/tellin/authTokenRefresh.do";
 pub(crate) const LIST_FILES: &str = "/file/list";
+pub(crate) const SEARCH_FILE: &str = "/SearchFile";
 pub(crate) const CREATE_FILE: &str = "/file/create";
 pub(crate) const UPDATE_FILE: &str = "/file/update";
 pub(crate) const BATCH_MOVE: &str = "/file/batchMove";
@@ -37,6 +38,7 @@ pub(crate) fn is_retryable_code(code: &str) -> bool {
 
 // 路由、签名与续期标识。
 pub(crate) const PERSONAL_MODULE: &str = "personal";
+pub(crate) const SEARCH_MODULE: &str = "search";
 pub(crate) const ROUTE_USER_TYPE: i32 = 1;
 pub(crate) const ROUTE_ADDRESS_TYPE: i32 = 1;
 pub(crate) const PERSONAL_ACCOUNT_TYPE: i32 = 1;

@@ -19,6 +19,7 @@ mod models_test;
 mod pagination_cursor_guard_test;
 mod personal_pc_test;
 mod remote_path_test;
+mod search_test;
 mod sync_action_test;
 mod sync_cloud_scan_test;
 mod sync_diff_test;

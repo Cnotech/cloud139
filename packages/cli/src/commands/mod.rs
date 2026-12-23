@@ -7,6 +7,7 @@ mod login;
 mod mkdir;
 mod mv;
 mod rename;
+mod search;
 mod sync;
 mod upload;
 

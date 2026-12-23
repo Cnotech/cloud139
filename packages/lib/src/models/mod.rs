@@ -5,6 +5,7 @@ pub(crate) mod download;
 pub(crate) mod file_item;
 pub(crate) mod list;
 pub(crate) mod route;
+pub(crate) mod search;
 pub(crate) mod stream;
 pub(crate) mod sync_item;
 pub(crate) mod trash;

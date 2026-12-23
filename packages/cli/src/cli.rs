@@ -43,6 +43,8 @@ pub(crate) enum Commands {
     Login(LoginArgs),
     /// 列出文件和目录
     Ls(ListArgs),
+    /// 按名称搜索个人云中的文件和目录
+    Search(SearchArgs),
     /// 上传文件和目录
     Upload(UploadArgs),
     /// 下载文件和目录
@@ -66,6 +68,7 @@ impl Commands {
         match self {
             Self::Login(_) => "login",
             Self::Ls(_) => "ls",
+            Self::Search(_) => "search",
             Self::Upload(_) => "upload",
             Self::Download(_) => "download",
             Self::Rm(_) => "rm",
@@ -76,6 +79,31 @@ impl Commands {
             Self::Sync(_) => "sync",
         }
     }
+}
+
+#[derive(Parser)]
+#[command(
+    after_help = "示例：\n  cloud139 search 合同\n  cloud139 search -p 2 -s 50 .pdf /项目\n  cloud139 download '/项目/采购合同.pdf' ./\n  cloud139 download -r '/项目/合同' ./"
+)]
+pub(crate) struct SearchArgs {
+    /// 名称关键词，包含空格时请加引号
+    pub(crate) keyword: String,
+
+    /// 搜索目录，包含所有子目录
+    #[arg(default_value = "/")]
+    pub(crate) path: String,
+
+    /// 页码，从 1 开始
+    #[arg(short, long, default_value_t = 1)]
+    pub(crate) page: i32,
+
+    /// 每页数量，范围 1 到 100
+    #[arg(short = 's', long, default_value_t = 100)]
+    pub(crate) page_size: i32,
+
+    /// 将本页结果另存为 JSON 文件
+    #[arg(short, long)]
+    pub(crate) output: Option<PathBuf>,
 }
 
 #[derive(Parser, Debug, Clone)]

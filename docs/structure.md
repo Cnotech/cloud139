@@ -25,6 +25,6 @@ CLI 使用显式的 `--config` 路径，省略时先查找当前目录，配置�
 | [`src/progress.rs`](../packages/lib/src/progress.rs) | 库与宿主之间的传输进度接口 |
 
 - 调用方用 crate 根的 `Cloud139` 管理账号配置、HTTP 连接池和进度工厂，通过 `client.personal()` 取得借用客户端的 `PersonalDrive` 访问个人云文件和同步操作，通过 `auth` 和 `sync` 使用认证和同步类型。传输进度类型位于 `progress`。协议、请求模型和路径工具的实现位于内部模块。
-- 文件查找、列表和下载链接位于 `client::api::personal`，上传请求位于 `client::api::upload`。客户端及其同步计划共享普通请求和上传分片的两个连接池，分片使用独立的传输活动超时。
+- 文件查找、列表和下载链接位于 `client::api::personal`，上传请求位于 `client::api::upload`。`client::api::search` 通过独立的搜索路由查询名称，指定目录时复用个人云路径解析。客户端及其同步计划共享普通请求和上传分片的两个连接池，分片使用独立的传输活动超时。
 - 文件和目录上传在 `services::upload` 协调。目录上传和同步共用本地扫描，普通上传和同步共用分片传输。
 - 同步由 `services::sync::plan` 校验方向、并发和排除规则，生成计划后交给执行器或校验流程。文件替换与清理的行为见[目录操作实现与验证](directory-operations.md)。
