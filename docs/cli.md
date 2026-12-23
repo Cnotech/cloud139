@@ -333,6 +333,9 @@ cloud139 sync [选项] <源路径> <目标路径>
 | --verify | - | 否 | 仅支持本地到云端，使用 SHA-256 校验内容并修复不一致的文件 |
 
 ```bash
+# 首次同步前创建云端目标目录
+cloud139 mkdir -p /backup
+
 # 递归同步到云端
 cloud139 sync -r ./backup cloud:/backup
 

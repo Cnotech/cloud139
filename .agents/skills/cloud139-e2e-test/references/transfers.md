@@ -13,7 +13,7 @@
 | 2.3 | `c139 ls -R "$PAGE" -o "$LOCAL/logs/ls-tree.json"` | 0。终端按目录分组。重定向文本按制表符分隔大小、北京时间和完整路径，目录路径以 `/` 结尾。JSON 为含 `path/total/items` 的目录对象数组，包括 `empty`。242 个文件各出现一次。 |
 | 2.4 | 在 2.3 的命令加 `-p 2 -s 1`，写到另一文件。 | 0。递归模式忽略两个分页选项，结果与 2.3 相同，`child` 的 121 个文件齐全。 |
 | 2.5 | 普通 `ls -o` 查询 `"$PAGE/empty"`。 | 0。JSON 为对象，`total=0`、`items=[]`。 |
-| 2.6 | `c139 ls "$CLOUD/s02/not-created"` | 1。报告目录不存在。 |
+| 2.6 | `c139 ls "$CLOUD/s02/not-created"` | 1。报告远程目录不存在并显示完整路径。搜索范围缺失时也要标明远程搜索目录。 |
 | 2.7 | `c139 -v debug ls "$PAGE"`。 | 0。终端和文件均有调试日志，输出省略 Token 和签名链接。 |
 | 2.8 | 在列表稳定时对同一页分别运行 `--format json` 和 `--format ndjson`，另运行递归 NDJSON。每次用独立 stdout、stderr 文件及 `-o` 路径。 | 均为 0。分页 JSON 单行且与导出对象相等。分页 NDJSON 逐行解析，条目与分页导出一致。递归 NDJSON 的目录和条目集合与递归导出一致，包含空目录。 |
 | 2.9 | `c139 ls --format json -p 4 -s 50 "$PAGE"` | 0。越过末页仍有 `total=123`，`items=[]`。 |
@@ -44,7 +44,7 @@
 | 3.3 | 分别上传 `"$FIX/empty"` 到 `"$UP/empty-container"`，`"$FIX/empty/"` 到 `"$UP/empty-contents"`。 | 0。结果分别是空的 `empty-container/empty` 和 `empty-contents`。 |
 | 3.4 | `c139 upload "$FIX/tree" "$UP/missing/parents/dest"` | 0。创建缺失的目录，`dest/tree` 与夹具清单一致。 |
 | 3.5 | 建好 `"$UP/same"` 后上传 `"$FIX/same-v1/same.bin"`。 | 0。下载内容为 AAAA，记录 SHA-256。 |
-| 3.6 | 向同一目标上传 `"$FIX/same-v2/same.bin"`。 | 1。原名仍为 AAAA，清单不变。 |
+| 3.6 | 向同一目标上传 `"$FIX/same-v2/same.bin"`。 | 1。报告冲突的远程目标文件并提示 `--force` 会由云端分配名称。原名仍为 AAAA，清单不变。 |
 | 3.7 | 重做 3.6，增加 `--force`。 | 0。原名为 AAAA，新名称为 BBBB。下载分别核对 SHA-256，登记新名称。 |
 | 3.8 | 建好 `"$UP/file-conflict"`，将 `"$FIX/tree-as-file/tree"` 上传到其中。再上传 `"$FIX/tree"` 到同一目录，各试一次默认和 `--force`。 | 首次 0，两个目录上传均为 1。普通文件 `tree` 及目录清单不变。 |
 | 3.9 | `c139 mkdir -p "$UP/dir-conflict/same.bin"` 后用 `--force` 上传 `"$FIX/same-v2/same.bin"` 到 `"$UP/dir-conflict"`。 | 1。目标的同名目录与清单不变。 |
@@ -79,7 +79,7 @@
 | 5.3 | `c139 download -r "$DLSRC" "$DL/new-tree"`，目标尚不存在。 | 0。内容直接写入 `new-tree`，清单一致。 |
 | 5.4 | 建好空目录 `"$DL/existing"` 后下载目录到该路径。 | 0。结果在 `existing/tree`，清单一致。 |
 | 5.5 | 下载目录到尚不存在的 `"$DL/trailing/"`。 | 0。结果在 `trailing/tree`，清单一致。 |
-| 5.6 | 下载不存在的远端文件到 `"$DL/missing.bin"`。 | 1。目标文件未创建。 |
+| 5.6 | 下载不存在的远端文件到 `"$DL/missing.bin"`。 | 1。标明缺失的远程源路径，目标文件未创建。 |
 | 5.7 | 尝试下载 `"$DLSRC"` 到新路径，另用 `-r` 下载到另一个新路径。 | 前者 1 且不创建目标，后者 0 且完整清单一致。 |
 | 5.8 | `c139 download -r "$DLSRC/empty" "$DL/empty-new"` | 0。目标是空目录。 |
 | 5.9 | 分别用普通文件占住目标 `"$DL/conflict-new"` 和递归目标中的 `"$DL/conflict-parent/tree/empty"`，再下载到 `conflict-new` 和已存在的 `conflict-parent`。 | 均为 1。写入前拒绝冲突，原文件和全部清单不变。 |

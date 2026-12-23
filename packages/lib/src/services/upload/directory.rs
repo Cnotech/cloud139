@@ -1,4 +1,4 @@
-use super::{check_upload_conflicts, log_uploaded, upload_size, upload_to_parent};
+use super::{log_uploaded, upload_size, upload_to_parent};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
@@ -97,7 +97,8 @@ async fn upload_directory_entries(
             .ok_or_else(|| invalid("上传计划缺少父目录"))?;
         if entry.kind == SyncEntryKind::Directory {
             // 本地扫描按相对路径排序，父目录在子条目之前处理。
-            let id = dirs::ensure_personal_child_dir(&listing, parent_id, name, true, false)
+            let remote = remote_path::cloud_child_path(root, &entry.rel_path);
+            let id = dirs::ensure_personal_child_dir(&listing, parent_id, &remote, true, false)
                 .await
                 .and_then(|id| {
                     if root_ancestors.contains(&id)
@@ -148,7 +149,10 @@ async fn upload_directory_entries(
                     entry.insert(names)
                 }
             };
-            check_upload_conflicts(names.get(name).copied(), force)?;
+            if let Some(&folder) = names.get(name) {
+                let remote = remote_path::cloud_child_path(root, parent);
+                dirs::check_conflict(&remote, name, false, folder, force)?;
+            }
             match upload_to_parent(&listing, &path, parent_id, name, size, pb.clone()).await {
                 Ok(saved_name) => {
                     log_uploaded(&saved_name);

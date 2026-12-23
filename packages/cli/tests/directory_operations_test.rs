@@ -1,6 +1,8 @@
 //! 使用本机回环接口的有状态回归测试，仅使用模拟凭据和接口。
 #[path = "directory_operations/boundaries.rs"]
 mod boundaries;
+#[path = "directory_operations/diagnostics.rs"]
+mod diagnostics;
 #[path = "directory_operations/structured_output.rs"]
 mod structured_output;
 
@@ -2257,7 +2259,10 @@ async fn recursive_upload_retries_the_failed_page_without_replaying_writes() {
         .unwrap_err();
     let message = error.to_string();
     assert!(message.contains("上传 z.txt 失败"), "{message}");
-    assert!(message.contains("云端同名目录阻止上传文件"), "{message}");
+    assert!(
+        message.contains("远程目标 /outer/target/z.txt 已存在同名目录"),
+        "{message}"
+    );
 
     let state = server.state.lock().unwrap();
     let mut target_cursors = Vec::new();
@@ -2307,7 +2312,10 @@ async fn recursive_upload_checks_names_assigned_by_the_server() {
         panic!("仅一个文件应上传失败");
     };
     assert_eq!(failure.path, "b.txt");
-    assert!(matches!(failure.error, ClientError::ForceRequired));
+    assert!(
+        matches!(&failure.error, ClientError::Context { message, source, .. }
+        if message == "远程目标文件 /b.txt" && matches!(**source, ClientError::ForceRequired))
+    );
     let state = server.state.lock().unwrap();
     assert_eq!(state.children["/"].len(), 1);
     assert_eq!(state.children["/"][0]["name"], "b.txt");
@@ -2532,7 +2540,10 @@ async fn rename_reads_each_parent_page_once_and_checks_later_conflicts() {
         .rename_with_options("/a/b/c/source.txt", "taken", conflict_options(true))
         .await
         .unwrap_err();
-    assert!(matches!(error, ClientError::ForceRequired));
+    assert!(
+        matches!(error, ClientError::DirectoryConflict { path, existing_is_dir: true, .. }
+        if path == "/a/b/c/taken")
+    );
     assert!(server.mutations().is_empty());
     {
         let mut state = server.state.lock().unwrap();
@@ -3517,6 +3528,42 @@ fn verified_sync_refuses_to_replace_a_target_changed_after_scan() {
     assert_eq!(report["skipped"], 0);
     assert_eq!(report["failures"][0]["path"], "movie.bin");
     assert!(server.mutations().is_empty());
+}
+
+#[test]
+fn sync_identifies_missing_remote_directory_before_transfer() {
+    let server = Server::new();
+    server.set("/", vec![file("note", "note.txt")]);
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("GoodSleep-Lab")).unwrap();
+    for args in [
+        &["sync", "GoodSleep-Lab", "cloud:/lab"][..],
+        &["sync", "-n", "cloud:/lab/", "download"],
+        &[
+            "sync",
+            "--verify",
+            "--format",
+            "json",
+            "GoodSleep-Lab",
+            "cloud:/lab",
+        ],
+    ] {
+        let output = server.cli(tmp.path()).args(args).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(output.stdout.is_empty());
+        assert!(stderr.contains("远程目录 /lab 不存在"), "{stderr}");
+        assert!(!stderr.contains("文件不存在"), "{stderr}");
+    }
+    let output = server
+        .cli(tmp.path())
+        .args(["sync", "GoodSleep-Lab", "cloud:/note.txt"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("远程路径 /note.txt 是文件"));
+    assert!(server.mutations().is_empty());
+    assert!(!tmp.path().join("download").exists());
 }
 
 #[test]

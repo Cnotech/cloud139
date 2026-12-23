@@ -1,7 +1,7 @@
 use cloud139::{ClientError, Cloud139, Config};
 use std::process::Command;
 
-const EXPECTED: &str = "未实现：当前仅支持个人云";
+const EXPECTED: &str = "当前仅支持个人云";
 
 #[test]
 fn non_personal_configs_are_rejected_at_client_construction() {
@@ -32,8 +32,8 @@ fn config_errors_are_reported_consistently_across_commands() {
     let dir = tempfile::tempdir().unwrap();
     let profile = dir.path().join("profile.toml");
     for (contents, expected) in [
-        (None, "配置文件未找到"),
-        (Some("invalid TOML ["), "TOML 解析错误"),
+        (None, "未找到登录配置"),
+        (Some("invalid TOML ["), "无法读取登录配置"),
     ] {
         if let Some(contents) = contents {
             std::fs::write(&profile, contents).unwrap();
@@ -49,9 +49,19 @@ fn config_errors_are_reported_consistently_across_commands() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert_eq!(output.status.code(), Some(1), "{args:?}: {stderr}");
             assert!(
-                stderr.contains(&format!("配置错误: {expected}")),
+                stderr.contains(expected) && stderr.contains(&*profile.to_string_lossy()),
                 "{stderr}"
             );
+            if contents.is_none() {
+                assert!(
+                    stderr.contains("提示  请检查 --config")
+                        && stderr.contains("cloud139 login qrcode"),
+                    "{stderr}"
+                );
+            } else {
+                assert!(stderr.contains("请检查配置语法"), "{stderr}");
+                assert!(!stderr.contains("login qrcode"), "{stderr}");
+            }
         }
     }
 }

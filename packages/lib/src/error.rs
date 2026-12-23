@@ -83,6 +83,29 @@ pub enum ClientError {
     /// 存在同名文件，需显式允许冲突。
     #[error("云端同名条目冲突")]
     ForceRequired,
+    /// 远程目录路径被普通文件占用。
+    #[error("远程路径 {path} 是文件，需要指定目录")]
+    #[non_exhaustive]
+    RemoteNotDirectory {
+        /// 指向文件的路径，可能只是请求路径的前缀。
+        path: String,
+    },
+    /// 创建目录时目标目录已存在。
+    #[error("远程目录 {path} 已存在")]
+    #[non_exhaustive]
+    DirectoryExists {
+        /// 已存在的目录路径。
+        path: String,
+    },
+    /// 同名冲突涉及目录，允许同名文件也不能继续。
+    #[error("远程目标 {path} 已存在同名{kind}", kind = if *.existing_is_dir { "目录" } else { "文件" })]
+    #[non_exhaustive]
+    DirectoryConflict {
+        /// 发生冲突的完整目标路径。
+        path: String,
+        /// 已有条目是否为目录。
+        existing_is_dir: bool,
+    },
     /// 源路径无效。
     #[error("无效的源文件路径")]
     InvalidSourcePath,
@@ -172,6 +195,16 @@ pub enum ClientError {
         /// 为真时两个端点都是云端路径。
         both_remote: bool,
     },
+    /// 找不到同步所需的远程根目录。
+    #[error("远程目录 {path} 不存在")]
+    #[non_exhaustive]
+    SyncDirectoryNotFound {
+        /// 规范化后的远程目录路径。
+        path: String,
+        /// 解析目录时的原始错误。
+        #[source]
+        source: Box<ClientError>,
+    },
     /// 内容校验只适用于上传。
     #[error("内容校验仅支持从本地同步到云端")]
     VerifyRequiresUpload,
@@ -239,7 +272,11 @@ impl error::Error for UploadIncomplete {
 impl ClientError {
     fn causes(&self) -> impl Iterator<Item = &(dyn error::Error + 'static)> {
         std::iter::successors(Some(self as &(dyn error::Error + 'static)), |err| {
-            err.source()
+            // 展开上下文中的装箱错误，保留对具体客户端错误类型的判断。
+            match err.downcast_ref::<Self>() {
+                Some(Self::Context { source, .. }) => Some(source.as_ref()),
+                _ => err.source(),
+            }
         })
     }
 
@@ -266,7 +303,11 @@ impl ClientError {
         self.causes().any(|cause| {
             matches!(
                 cause.downcast_ref::<Self>(),
-                Some(Self::FileNotFound | Self::UploadDirectoryNotFound { .. })
+                Some(
+                    Self::FileNotFound
+                        | Self::UploadDirectoryNotFound { .. }
+                        | Self::SyncDirectoryNotFound { .. }
+                )
             ) || matches!(
                 cause.downcast_ref::<ConfigError>(),
                 Some(ConfigError::NotFound)
@@ -298,6 +339,17 @@ impl ClientError {
 
     pub(crate) fn api(message: String) -> Self {
         Self::Api(message.into())
+    }
+
+    pub(crate) fn local_io(label: &str, path: &std::path::Path, error: std::io::Error) -> Self {
+        Self::Io(error).context(format!("{label} {}", path.display()))
+    }
+
+    pub(crate) fn with_remote_path(self, label: &str, path: &str) -> Self {
+        match self {
+            Self::RemoteNotDirectory { .. } => self,
+            _ => self.context(format!("{label} {path}")),
+        }
     }
 
     pub(crate) fn context(self, message: impl Into<String>) -> Self {

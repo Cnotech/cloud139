@@ -151,6 +151,7 @@ async fn write_download(
     pb: Option<Progress>,
     listed_size: Option<i64>,
 ) -> Result<(), ClientError> {
+    let local_error = |error| ClientError::local_io("本地目标文件", local_path, error);
     let destination = local_path.to_owned();
     let existing = tokio::task::spawn_blocking(move || {
         safe_local(&destination)?;
@@ -167,7 +168,7 @@ async fn write_download(
     let mut response = link.open(None, None).await?;
 
     let parent = local_parent_directory(local_path);
-    tokio::fs::create_dir_all(parent).await?;
+    create_local_directory(parent).await?;
 
     let expected_size = listed_size
         .and_then(|size| u64::try_from(size).ok())
@@ -193,18 +194,19 @@ async fn write_download(
             .map(tempfile::NamedTempFile::into_parts)
     })
     .await
-    .map_err(ClientError::background)??;
+    .map_err(ClientError::background)?
+    .map_err(local_error)?;
     let mut file = tokio::fs::File::from_std(file);
     while let Some(chunk) = response.try_next().await? {
         let chunk = chunk.as_ref();
-        file.write_all(chunk).await?;
+        file.write_all(chunk).await.map_err(local_error)?;
         if let Some(pb) = &pb {
             pb.inc(chunk.len() as u64);
         }
     }
-    file.flush().await?;
+    file.flush().await.map_err(local_error)?;
     if let Some(expected) = expected_size {
-        let actual = file.metadata().await?.len();
+        let actual = file.metadata().await.map_err(local_error)?.len();
         if actual != expected {
             return Err(ClientError::api(format!(
                 "下载大小不匹配：预期 {expected} 字节，实际 {actual} 字节"
@@ -223,6 +225,16 @@ async fn write_download(
     })
     .await
     .map_err(ClientError::background)?
+    .map_err(|err| match err {
+        ClientError::Io(inner) => local_error(inner),
+        _ => err,
+    })
+}
+
+async fn create_local_directory(path: &Path) -> Result<(), ClientError> {
+    tokio::fs::create_dir_all(path)
+        .await
+        .map_err(|err| ClientError::local_io("本地目标目录", path, err))
 }
 
 fn local_file_metadata(path: &Path) -> Result<Option<std::fs::Metadata>, ClientError> {
@@ -235,7 +247,7 @@ fn local_file_metadata(path: &Path) -> Result<Option<std::fs::Metadata>, ClientE
             path.display()
         ))),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(ClientError::local_io("本地目标文件", path, error)),
     }
 }
 
@@ -392,13 +404,22 @@ async fn download_normalized(
     if !recursive {
         return Err(ClientError::UnsupportedDownloadDirectory);
     }
+    if tokio::fs::metadata(local)
+        .await
+        .is_ok_and(|meta| meta.is_file())
+    {
+        return Err(invalid(format!(
+            "本地目标 {} 已存在且为文件",
+            local.display()
+        )));
+    }
     let entries = dirs::tree_with_listing(&personal, remote.clone(), entry.id).await?;
     let root = local.to_owned();
     let plan =
         tokio::task::spawn_blocking(move || plan_directory_download(entries, &remote, &root))
             .await
             .map_err(ClientError::background)??;
-    tokio::fs::create_dir_all(local).await?;
+    create_local_directory(local).await?;
     let mut files = plan.iter().filter(|(entry, _, _)| !entry.folder);
     let count = files.clone().count();
     let total = files.try_fold(0u64, |sum, (entry, _, _)| {
@@ -408,7 +429,7 @@ async fn download_normalized(
         let dest = local.join(relative);
         crate::utils::path::check_local_path(&dest).await?;
         if entry.folder {
-            tokio::fs::create_dir_all(&dest).await?;
+            create_local_directory(&dest).await?;
         } else {
             let pb = match progress {
                 DownloadProgress::PerFile(Some(make)) => {
@@ -447,7 +468,11 @@ fn plan_directory_download(
         safe_local(&dest)?;
         if dest.exists() {
             if dest.is_dir() != entry.folder {
-                return Err(invalid("本地文件与目录冲突"));
+                let kind = if entry.folder { "文件" } else { "目录" };
+                return Err(invalid(format!(
+                    "本地路径 {} 已存在同名{kind}",
+                    dest.display()
+                )));
             }
             if !entry.folder {
                 local_file_metadata(&dest)?;

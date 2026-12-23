@@ -226,7 +226,16 @@ pub(super) async fn scan_personal_cloud(
     direction: SyncDirection,
 ) -> Result<CloudSyncScan> {
     let listing = PersonalClient::connect(config, client, SYNC_LIST_RETRY).await?;
-    let root_id = directory_with_listing(&listing, cloud_root).await?;
+    let root_id =
+        directory_with_listing(&listing, cloud_root)
+            .await
+            .map_err(|error| match error {
+                ClientError::FileNotFound => ClientError::SyncDirectoryNotFound {
+                    path: cloud_root.to_owned(),
+                    source: Box::new(error),
+                },
+                _ => error,
+            })?;
     let mut scanner = CloudScanner {
         scan: CloudSyncScan {
             directories: BTreeMap::from([(String::new(), root_id.clone())]),

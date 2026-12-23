@@ -1,0 +1,130 @@
+//! 诊断必须指出具体的失败对象，不受其他操作参数干扰。
+use super::{Server, file, folder};
+use std::fs;
+use std::process::Output;
+
+fn diagnostic(output: Output, code: i32) -> String {
+    assert_eq!(output.status.code(), Some(code), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.starts_with("错误  "), "{text}");
+    assert!(!text.contains(['\x1b', '❌', '💡']), "{text}");
+    assert!(
+        !text.contains("其他错误") && !text.contains("IO 错误"),
+        "{text}"
+    );
+    text
+}
+
+#[test]
+fn missing_paths_distinguish_source_target_and_first_missing_parent() {
+    let s = Server::new();
+    s.set("/", vec![file("src", "ok"), folder("dir", "docs")]);
+    let tmp = tempfile::tempdir().unwrap();
+    for (args, expected) in [
+        (&["ls", "/gone"][..], "远程目录 /gone 不存在"),
+        (&["ls", "-R", "/gone"], "远程目录 /gone 不存在"),
+        (&["rm", "/gone"], "远程路径 /gone 不存在"),
+        (&["rename", "/gone", "new"], "远程源路径 /gone 不存在"),
+        (&["download", "/gone", "out"], "远程源路径 /gone 不存在"),
+        (&["cp", "/ok", "/gone"], "远程目标目录 /gone 不存在"),
+        (&["mv", "/ok", "/gone"], "远程目标目录 /gone 不存在"),
+        (&["cp", "/ok", "/gone", "/docs"], "远程源路径 /gone 不存在"),
+        (&["mv", "/ok", "/gone", "/docs"], "远程源路径 /gone 不存在"),
+        (
+            &["mkdir", "/docs/gone/a/b"],
+            "远程父目录 /docs/gone 不存在\n提示  使用 -p 自动创建缺失的父目录",
+        ),
+    ] {
+        let msg = diagnostic(s.cli(tmp.path()).args(args).output().unwrap(), 1);
+        assert_eq!(msg, format!("错误  {expected}\n"), "{args:?}");
+    }
+    let msg = diagnostic(
+        s.cli(tmp.path())
+            .args(["sync", "absent", "cloud:/docs"])
+            .output()
+            .unwrap(),
+        2,
+    );
+    assert_eq!(msg, "错误  本地源路径 absent 不存在\n");
+    assert!(!tmp.path().join("out").exists());
+    assert!(s.mutations().is_empty());
+}
+
+#[test]
+fn directory_conflicts_never_suggest_force_even_when_already_supplied() {
+    let s = Server::new();
+    s.set(
+        "/",
+        vec![
+            file("one", "a"),
+            folder("two", "b"),
+            folder("three", "docs"),
+        ],
+    );
+    s.set("three", vec![folder("dir", "a"), file("file", "b")]);
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("a"), b"test").unwrap();
+    for (args, target) in [
+        (&["cp", "/a", "/docs"][..], "/docs/a"),
+        (&["cp", "--force", "/b", "/docs"], "/docs/b"),
+        (&["mv", "--force", "/a", "/docs"], "/docs/a"),
+        (&["rename", "--force", "/a", "b"], "/b"),
+        (&["rename", "/b", "a"], "/a"),
+        (&["upload", "-f", "a", "/docs/"], "/docs/a"),
+    ] {
+        let msg = diagnostic(s.cli(tmp.path()).args(args).output().unwrap(), 1);
+        assert!(
+            msg.contains(&format!("远程目标 {target} 已存在同名")),
+            "{msg}"
+        );
+        assert!(msg.contains("提示  ") && !msg.contains("--force"), "{msg}");
+    }
+    let msg = diagnostic(
+        s.cli(tmp.path())
+            .args(["upload", "a", "/docs/b"])
+            .output()
+            .unwrap(),
+        1,
+    );
+    assert!(msg.contains("远程目标文件 /docs/b 已存在"), "{msg}");
+    assert_eq!(msg.matches("--force").count(), 1);
+    assert!(s.mutations().is_empty());
+}
+
+#[test]
+fn local_write_failures_identify_the_actual_destination() {
+    let s = Server::new();
+    s.set("/", vec![folder("d", "docs")]);
+    s.set("d", vec![file("id", "note.txt")]);
+    let tmp = tempfile::tempdir().unwrap();
+    fs::create_dir_all(tmp.path().join("out/docs/note.txt")).unwrap();
+    fs::write(tmp.path().join("occupied"), b"original").unwrap();
+    for (args, expected) in [
+        (&["download", "-r", "/docs", "out"][..], "已存在同名目录"),
+        (
+            &["download", "-r", "/docs", "occupied"],
+            "本地目标 occupied 已存在且为文件",
+        ),
+        (
+            &["ls", "-o", "absent/list.json", "/"],
+            "无法写入列表文件 absent/list.json  ·  路径不存在",
+        ),
+    ] {
+        let msg = diagnostic(s.cli(tmp.path()).args(args).output().unwrap(), 1);
+        assert!(msg.contains(expected), "{msg}");
+        if args.last() == Some(&"out") {
+            assert!(
+                msg.contains(
+                    &*std::path::Path::new("out")
+                        .join("docs")
+                        .join("note.txt")
+                        .to_string_lossy()
+                ),
+                "{msg}"
+            );
+        }
+    }
+    assert_eq!(fs::read(tmp.path().join("occupied")).unwrap(), b"original");
+    assert!(s.mutations().is_empty());
+}

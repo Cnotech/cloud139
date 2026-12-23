@@ -7,7 +7,7 @@ use crate::error::ClientError;
 use crate::models::list::{PersonalFileItem, parse_personal_time};
 use crate::protocol::{self, is_non_root_file_id};
 use crate::utils::remote_path;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// 路径解析得到的云端条目 ID 和类型。
 #[derive(Debug, Clone)]
@@ -62,9 +62,11 @@ fn resolved_entry(
     }
 }
 
-fn require_directory(entry: RemoteEntry) -> Result<String, ClientError> {
+fn require_directory(entry: RemoteEntry, path: &str) -> Result<String, ClientError> {
     if !entry.folder {
-        return Err(crate::error::invalid("目标路径不是目录"));
+        return Err(ClientError::RemoteNotDirectory {
+            path: path.to_owned(),
+        });
     }
     Ok(entry.id)
 }
@@ -75,7 +77,7 @@ pub(crate) async fn resolve_directory_for_test(
     config: &Config,
     path: &str,
 ) -> Result<String, ClientError> {
-    require_directory(resolve_entry_for_test(config, path).await?)
+    require_directory(resolve_entry_for_test(config, path).await?, path)
 }
 
 pub(super) async fn directory_with_listing(
@@ -83,7 +85,7 @@ pub(super) async fn directory_with_listing(
     path: &str,
 ) -> Result<String, ClientError> {
     let (entry, _) = resolve_entry(listing, path).await?;
-    require_directory(entry)
+    require_directory(entry, path)
 }
 
 pub(super) async fn confirm_directory(
@@ -106,10 +108,13 @@ pub(super) async fn ensure_personal_dir(
 ) -> Result<(String, HashSet<String>), ClientError> {
     let mut parent_id = protocol::ROOT_FILE_ID.to_owned();
     let mut parts = remote_path::components(path).peekable();
+    let mut current = String::new();
     let mut seen_ids = HashSet::from([parent_id.clone()]);
     while let Some(name) = parts.next() {
         let last = parts.peek().is_none();
-        let id = ensure_personal_child_dir(listing, &parent_id, name, parents, last).await?;
+        current.push('/');
+        current.push_str(name);
+        let id = ensure_personal_child_dir(listing, &parent_id, &current, parents, last).await?;
         if !seen_ids.insert(id.clone()) {
             return Err(crate::error::invalid("路径解析返回根目录别名或目录循环"));
         }
@@ -121,23 +126,26 @@ pub(super) async fn ensure_personal_dir(
 pub(super) async fn ensure_personal_child_dir(
     listing: &PersonalClient<'_>,
     parent_id: &str,
-    name: &str,
+    path: &str,
     parents: bool,
     last: bool,
 ) -> Result<String, ClientError> {
+    let name = path.rsplit('/').next().unwrap_or_default();
     let item = if let Some(item) = listing.find_child(parent_id, name).await? {
         if !item.is_folder() {
-            return Err(crate::error::invalid(format!("已有同名文件: {name}")));
+            return Err(ClientError::RemoteNotDirectory {
+                path: path.to_owned(),
+            });
         }
         if last && !parents {
-            return Err(crate::error::invalid(
-                "目录已存在；如需已有目录成功，请使用 -p",
-            ));
+            return Err(ClientError::DirectoryExists {
+                path: path.to_owned(),
+            });
         }
         item
     } else {
         if !parents && !last {
-            return Err(ClientError::FileNotFound);
+            return Err(ClientError::FileNotFound.context(format!("远程父目录 {path}")));
         }
         listing.create_directory(parent_id, name).await?;
         // 重新解析实际目录，防止后续操作误用自动改名后创建的同级目录。
@@ -153,6 +161,27 @@ pub(super) async fn ensure_personal_child_dir(
     item.file_id
         .filter(|id| is_non_root_file_id(id))
         .ok_or(ClientError::InvalidFilePath)
+}
+
+/// 仅两个普通文件之间的同名冲突可通过允许冲突来继续。
+pub(super) fn check_conflict(
+    parent: &str,
+    name: &str,
+    source_is_dir: bool,
+    existing_is_dir: bool,
+    allow_file_conflict: bool,
+) -> Result<(), ClientError> {
+    if source_is_dir || existing_is_dir {
+        return Err(ClientError::DirectoryConflict {
+            path: remote_path::cloud_child_path(parent, name),
+            existing_is_dir,
+        });
+    }
+    if !allow_file_conflict {
+        let path = remote_path::cloud_child_path(parent, name);
+        return Err(ClientError::ForceRequired.context(format!("远程目标文件 {path}")));
+    }
+    Ok(())
 }
 
 /// 递归目录树中的一个条目。
@@ -302,34 +331,50 @@ pub(crate) async fn transfer(
         .collect::<Result<Vec<_>, _>>()?;
     for source in &sources {
         if target == *source || target.starts_with(&format!("{source}/")) {
-            return Err(crate::error::invalid("不能复制或移动到自身或子目录"));
+            return Err(crate::error::invalid(format!(
+                "不能将远程源路径 {source} 复制或移动到自身或子目录 {target}"
+            )));
         }
     }
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
     let mut cache = PathLookupCache::default();
     let mut paths = cache.lookup(&listing);
-    let target_id = require_directory(resolved_entry(paths.resolve_path(&target).await?)?.0)?;
-    let mut names = HashSet::new();
+    let target_entry = paths
+        .resolve_path(&target)
+        .await
+        .map_err(|err| err.with_remote_path("远程目标目录", &target))?;
+    let target_id = require_directory(resolved_entry(target_entry)?.0, &target)?;
+    let mut names = HashMap::new();
     let mut ids = Vec::new();
     for source in &sources {
-        let (entry, _) = resolved_entry(paths.resolve_path(source).await?)?;
+        let item = paths
+            .resolve_path(source)
+            .await
+            .map_err(|err| err.with_remote_path("远程源路径", source))?;
+        let (entry, _) = resolved_entry(item)?;
         let (parent, name) = source
             .rsplit_once('/')
             .ok_or(ClientError::InvalidSourcePath)?;
-        if !names.insert(name.to_owned()) {
-            return Err(crate::error::invalid("多个源条目同名"));
+        if let Some(first) = names.insert(name, source) {
+            return Err(crate::error::invalid(format!(
+                "多个源条目同名  ·  {first} 和 {source}"
+            )));
         }
         if target_id == entry.id {
             return Err(crate::error::invalid("目标是源目录自身"));
         }
         let parent = if parent.is_empty() { "/" } else { parent };
         if moving && parent == target {
-            return Err(crate::error::invalid("源目录和目标目录相同"));
+            return Err(crate::error::invalid(format!(
+                "远程源路径 {source} 已在目标目录 {target} 中"
+            )));
         }
-        if let Some(conflict) = paths.find_child(&target_id, name).await?
-            && (entry.folder || conflict.is_folder() || !force)
+        if let Some(conflict) = paths
+            .find_child(&target_id, name)
+            .await
+            .map_err(|err| err.with_remote_path("远程目标目录", &target))?
         {
-            return Err(ClientError::ForceRequired);
+            check_conflict(&target, name, entry.folder, conflict.is_folder(), force)?;
         }
         ids.push(entry.id);
     }

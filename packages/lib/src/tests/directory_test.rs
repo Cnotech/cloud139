@@ -48,7 +48,7 @@ async fn directory_apis_resolve_and_list_the_same_tree() {
     let error = resolve_directory_for_test(&config, "/top.bin")
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("目标路径不是目录"));
+    assert!(matches!(error, ClientError::RemoteNotDirectory { path, .. } if path == "/top.bin"));
 
     let items = list_children_for_test(&config, "/docs").await.unwrap();
     assert_eq!(items.len(), 1);
@@ -95,15 +95,16 @@ async fn single_mkdir_rejects_existing_or_missing_parents_without_creating() {
         .mkdir("/keep")
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("目录已存在"));
-    assert!(matches!(
-        Cloud139::new(config.clone())
-            .unwrap()
-            .personal()
-            .mkdir("/missing/child")
-            .await,
-        Err(ClientError::FileNotFound)
-    ));
+    assert!(matches!(error, ClientError::DirectoryExists { path, .. } if path == "/keep"));
+    let err = Cloud139::new(config.clone())
+        .unwrap()
+        .personal()
+        .mkdir("/missing/child")
+        .await
+        .unwrap_err();
+    assert!(err.is_not_found());
+    assert!(matches!(err, ClientError::Context { message, source, .. }
+            if message == "远程父目录 /missing" && matches!(*source, ClientError::FileNotFound)));
     root.assert_calls(2);
     create.assert_calls(0);
 }
@@ -182,7 +183,9 @@ async fn transfer_rejects_duplicate_names_and_moves_into_the_source_parent() {
         .await
         .unwrap_err();
     assert!(
-        error.to_string().contains("源目录和目标目录相同"),
+        error
+            .to_string()
+            .contains("远程源路径 /left/note.txt 已在目标目录 /left 中"),
         "{error}"
     );
 

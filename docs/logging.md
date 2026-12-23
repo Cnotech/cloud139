@@ -13,7 +13,7 @@
 
 - 自有消息用简体中文说明动作或结果。调试字段用稳定的英文 `key=value`，例如 `status=403`。日志宏自带级别前缀。
 - 各级日志都应排除凭据和带签名的 URL。记录请求或响应时按需提取安全字段，例如 HTTP 方法和状态码。
-- CLI 的 stdout 只承载结果和预览。警告、错误和调试信息统一写入 stderr。正常运行时隐藏一般过程日志，`-v debug` 在子命令前开启详细日志。JSON 和 NDJSON 关闭终端进度条。
+- CLI 的 stdout 只承载结果和预览。警告、错误、修复提示和调试信息统一写入 stderr。终端错误行与提示行分别以 `❌ 错误` 和 `💡 提示` 开头，排版与降级规则见[错误和提示](cli-output.md#错误和提示)。正常运行时隐藏一般过程日志，`-v debug` 在子命令前开启详细日志。JSON 和 NDJSON 关闭终端进度条。
 - 终端布局和配色遵循[控制台输出规范](cli-output.md)。非空的 `NO_COLOR` 关闭颜色，非空的 `NO_EMOJI` 关闭装饰性图标。
 - 库通过 [`TransferProgress`](../packages/lib/src/progress.rs)报告传输进度。进度按字节更新，重试从头开始时重置，传输结束时收尾。CLI 的进度条实现见 [`presentation/progress.rs`](../packages/cli/src/presentation/progress.rs)。
 

@@ -1,5 +1,5 @@
 use crate::cli::SearchArgs;
-use crate::error::CommandExit;
+use crate::error::{CommandExit, client_error_message};
 use crate::presentation::{console::Console, search::present};
 use cloud139::{PersonalDrive, SearchOptions};
 
@@ -9,7 +9,7 @@ pub(super) fn preflight(args: &SearchArgs) -> Result<SearchOptions, CommandExit>
     options.page_size = args.page_size;
     options
         .validate(&args.keyword, &args.path)
-        .map_err(|error| CommandExit::new(2, error.to_string()))?;
+        .map_err(|error| CommandExit::new(2, client_error_message(&error)))?;
     Ok(options)
 }
 

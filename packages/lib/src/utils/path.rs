@@ -28,7 +28,8 @@ pub(crate) fn safe_local(path: &Path) -> Result<(), ClientError> {
         resolved
     };
     let mut current = PathBuf::new();
-    for component in absolute.components() {
+    let mut components = absolute.components().peekable();
+    while let Some(component) = components.next() {
         if component == std::path::Component::ParentDir {
             return Err(invalid("本地路径不允许 .."));
         }
@@ -37,9 +38,15 @@ pub(crate) fn safe_local(path: &Path) -> Result<(), ClientError> {
             Ok(meta) if meta.file_type().is_symlink() => {
                 return Err(invalid(format!("拒绝符号链接: {}", current.display())));
             }
+            Ok(meta) if !meta.is_dir() && components.peek().is_some() => {
+                return Err(invalid(format!(
+                    "本地父路径 {} 不是目录",
+                    current.display()
+                )));
+            }
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(ClientError::local_io("本地路径", &current, e)),
         }
     }
     Ok(())
@@ -63,7 +70,11 @@ pub(crate) fn check_destination_collisions<'a>(
     loop {
         match std::fs::metadata(parent) {
             Ok(metadata) if metadata.is_dir() => break,
-            Ok(_) => return Err(invalid("本地文件与目录冲突").into()),
+            Ok(_) => {
+                return Err(
+                    invalid(format!("本地目标 {} 已存在且为文件", parent.display())).into(),
+                );
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 parent = local_parent_directory(parent)
             }

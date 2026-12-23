@@ -792,12 +792,9 @@ fn text_transfers_report_actual_destinations_and_no_terminal_markup() {
         .unwrap();
     assert_eq!(missing.status.code(), Some(1));
     assert!(missing.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("本地路径 missing.txt"));
     assert_eq!(
-        String::from_utf8_lossy(&missing.stderr)
-            .matches("文件不存在")
-            .count(),
-        1
+        String::from_utf8_lossy(&missing.stderr),
+        "错误  本地源路径 missing.txt 不存在\n"
     );
 }
 
@@ -849,10 +846,13 @@ fn upload_named_file_respects_conflicts_and_reports_actual_receipt() {
     std::fs::write(root.join("source.txt"), b"data").unwrap();
     for (dest, reason) in [
         ("/backup/target.txt", "--force"),
-        ("/backup/target.txt/", "目标路径不是目录"),
-        ("/backup/target.txt/sub", "父路径不是目录"),
-        ("/missing/target.txt", "云端目标目录不存在：/missing"),
-        ("/missing/.", "云端目标目录不存在：/missing"),
+        ("/backup/target.txt/", "远程路径 /backup/target.txt 是文件"),
+        (
+            "/backup/target.txt/sub",
+            "远程路径 /backup/target.txt 是文件",
+        ),
+        ("/missing/target.txt", "远程目标目录 /missing 不存在"),
+        ("/missing/.", "远程目标目录 /missing 不存在"),
     ] {
         let output = server
             .cli(root)
@@ -894,7 +894,7 @@ fn upload_missing_remote_directory_identifies_destination_without_writing() {
     assert!(output.stdout.is_empty());
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(
-        error.contains("云端目标目录不存在：/test.img.gz"),
+        error.contains("远程目标目录 /test.img.gz 不存在"),
         "{error}"
     );
     assert!(error.contains("cloud139 mkdir -p") && !error.contains("local.img.gz"));

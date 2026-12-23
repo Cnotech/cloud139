@@ -18,7 +18,7 @@ pub(crate) async fn rename(
     force: bool,
 ) -> Result<(), ClientError> {
     let source = remote_path::non_root(source)?;
-    remote_path::validate_name(target)?;
+    remote_path::validate_name(target).map_err(|error| error.context("远程新名称无效"))?;
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
     if source.rsplit('/').next() == Some(target) {
         dirs::resolve_entry(&personal, &source).await?;
@@ -29,9 +29,17 @@ pub(crate) async fn rename(
     if let Some(conflict) = siblings
         .iter()
         .find(|item| item.name.as_deref() == Some(target))
-        && (entry.is_folder() || conflict.is_folder() || !force)
     {
-        return Err(ClientError::ForceRequired);
+        let (parent, _) = source
+            .rsplit_once('/')
+            .ok_or(ClientError::InvalidSourcePath)?;
+        dirs::check_conflict(
+            parent,
+            target,
+            entry.is_folder(),
+            conflict.is_folder(),
+            force,
+        )?;
     }
     let id = entry.file_id.ok_or(ClientError::InvalidFilePath)?;
     personal.rename(&id, target).await

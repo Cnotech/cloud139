@@ -29,7 +29,7 @@ pub(crate) async fn upload_path(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(ClientError::FileNotFound);
         }
-        result => result?,
+        result => result.map_err(|err| ClientError::local_io("本地源路径", local, err))?,
     };
     crate::utils::path::check_local_path(local).await?;
     if metadata.is_dir() {
@@ -171,7 +171,9 @@ async fn resolve_file_target<'a>(
             }
             existing => {
                 // 已经查过目标名称，直接用父目录 ID 创建文件，无需再列目录或改名。
-                check_upload_conflicts(existing.iter().map(|entry| entry.is_folder()), force)?;
+                if let Some(item) = existing {
+                    dirs::check_conflict(directory, name, false, item.is_folder(), force)?;
+                }
                 return Ok(FileTarget {
                     parent_id,
                     directory,
@@ -183,6 +185,8 @@ async fn resolve_file_target<'a>(
 
     let items = listing.list_files(&parent_id).await?;
     check_upload_conflicts(
+        remote,
+        local_name,
         items
             .iter()
             .filter(|item| item.name.as_deref() == Some(local_name))
@@ -197,16 +201,13 @@ async fn resolve_file_target<'a>(
 }
 
 fn check_upload_conflicts(
+    directory: &str,
+    name: &str,
     same_name_entries: impl IntoIterator<Item = bool>,
     force: bool,
 ) -> Result<(), ClientError> {
     for folder in same_name_entries {
-        if folder {
-            return Err(invalid("云端同名目录阻止上传文件"));
-        }
-        if !force {
-            return Err(ClientError::ForceRequired);
-        }
+        dirs::check_conflict(directory, name, false, folder, force)?;
     }
     Ok(())
 }

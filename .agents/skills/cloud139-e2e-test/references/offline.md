@@ -23,6 +23,12 @@ cargo test --locked --offline -p cloud139 --lib download_dir_paging_test
 cargo test --locked --offline -p cloud139 --lib personal_pc_test
 ```
 
+## 业务错误和提示
+
+执行 `cargo test --offline --locked -p cloud139-cli --test directory_operations_test diagnostics::`，检查缺失的源、目标和首个父目录，多源操作只点明失败项。文件与目录冲突时核对具体阻塞路径，已加 `--force` 和涉及目录的冲突均不提示该选项。检查下载落点和列表导出失败时的本地路径及原因。
+
+在本地 mock 的伪终端执行 `mkdir /missing/child`。stderr 依次显示 `❌ 错误  远程父目录 /missing 不存在` 与 `💡 提示  使用 -p 自动创建缺失的父目录`。去除 ANSI 后按显示列宽检查两行正文都从第 10 列开始。`NO_COLOR=1` 保留图标。`NO_EMOJI=1`、stderr 重定向或结构化模式下正文从第 7 列开始。JSON 失败时 stdout 为空，NDJSON 仅保留命令生命周期事件，退出码为 1。核对文件日志不包含诊断正文和凭据。
+
 ## 删除确认
 
 用 `rm_resolves_once_before_confirmation_and_only_trashes_on_approval` 检查每次只解析一次路径，管道按整行匹配，`-y` 与 `--yes` 跳过询问。用 `cli_delete_checks_directory_before_confirmation_and_cancels_on_eof` 验证缺少 `-r` 的目录和不存在的目标在询问前报错，EOF 取消不回收。用 `prepared_removal_keeps_the_confirmed_id_when_the_path_is_reused` 验证同名替换后只提交原 ID。用 `invalid_command_arguments_are_rejected_before_token_refresh` 检查根别名在续期和询问前被拒绝。
@@ -79,7 +85,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 用例 | 覆盖与定位 |
 | --- | --- |
 | 非个人云（1.3） | [storage_support_test](../../../../packages/cli/tests/storage_support_test.rs) 验证 CLI 和库操作拒绝非 `personal_new`，在续期、传输和进度初始化之前失败。 |
-| 13.6 | [storage_support_test](../../../../packages/cli/tests/storage_support_test.rs) 核对配置错误和续期前校验。CLI 缺少必需参数为 2。配置隔离、失败登录和并发写回见下节。 |
+| 13.6 | [storage_support_test](../../../../packages/cli/tests/storage_support_test.rs) 核对配置错误和续期前校验。缺少配置给出登录提示，手动指定的配置路径可见。语法错误只给出路径和安全的位置说明，不提示重新登录。CLI 缺少必需参数为 2。配置隔离、失败登录和并发写回见下节。 |
 
 ## 配置和认证
 
@@ -115,6 +121,8 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 13.15 | `log_file_test` 核对全局参数在子命令前后生效、日志路径冲突在请求前报错、同步 JSON 仍为单行、分页和 HTTP 429 的事件数匹配实际请求，以及签名下载链接未写入日志。`sync_retries_list_request_and_succeeds` 核对断连重试分别记录。 |
 
 ## 同步和清理
+
+用 `sync_identifies_missing_remote_directory_before_transfer` 核对普通上传、下载预览和校验同步的远程目录缺失提示、退出码 2 和零写请求。已有文件占用目录路径时仍提示路径不是目录。用 `sync_reports_missing_remote_directory_and_preserves_source` 核对规范化路径、原始错误和 `is_not_found()`。
 
 | 用例 | 覆盖与定位 |
 | --- | --- |

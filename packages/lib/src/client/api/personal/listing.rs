@@ -144,14 +144,24 @@ async fn resolve_path_with(
     }
     let mut current: Option<PersonalFileItem> = None;
     let mut seen = HashSet::from([protocol::ROOT_FILE_ID.to_owned()]);
-    let mut parts = crate::utils::remote_path::components(path).peekable();
-    while let Some(part) = parts.next() {
+    let mut parts = crate::utils::remote_path::components(path)
+        .enumerate()
+        .peekable();
+    while let Some((depth, part)) = parts.next() {
         let parent = match &current {
             Some(item) if item.is_folder() => item
                 .file_id
                 .as_deref()
                 .ok_or(ClientError::InvalidFilePath)?,
-            Some(_) => return Err(invalid("父路径不是目录")),
+            Some(_) => {
+                let parent = crate::utils::remote_path::components(path)
+                    .take(depth)
+                    .collect::<Vec<_>>()
+                    .join("/");
+                return Err(ClientError::RemoteNotDirectory {
+                    path: format!("/{parent}"),
+                });
+            }
             None => protocol::ROOT_FILE_ID,
         };
         let item = match &mut lookup {

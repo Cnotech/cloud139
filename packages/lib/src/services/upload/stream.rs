@@ -58,6 +58,8 @@ pub(crate) async fn upload_stream(
         dirs::directory_with_listing(&personal, if dir.is_empty() { "/" } else { dir }).await?;
     let entries = personal.list_files(&parent).await?;
     check_upload_conflicts(
+        dir,
+        name,
         entries
             .iter()
             .filter(|item| item.name.as_deref() == Some(name))

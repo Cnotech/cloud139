@@ -126,7 +126,8 @@ async fn default_move_rejects_a_conflict_and_recursive_remove_requires_opt_in() 
 
     assert!(matches!(
         cloud.move_entries(&["/note.txt".into()], "/docs").await,
-        Err(ClientError::ForceRequired)
+        Err(ClientError::Context { message, source, .. })
+            if message == "远程目标文件 /docs/note.txt" && matches!(*source, ClientError::ForceRequired)
     ));
     assert!(matches!(
         cloud.remove("/docs").await,
@@ -142,6 +143,26 @@ async fn default_move_rejects_a_conflict_and_recursive_remove_requires_opt_in() 
     root.assert_calls(3);
     target.assert_calls(1);
     trash.assert_calls(1);
+}
+
+#[tokio::test]
+async fn sync_reports_missing_remote_directory_and_preserves_source() {
+    let server = MockServer::start();
+    let root = listing(&server, "/", json!([]));
+    let local = tempfile::tempdir().unwrap();
+    let request = SyncRequest::new(
+        SyncEndpoint::Cloud("archive/../lab/".into()),
+        SyncEndpoint::Local(local.path().to_owned()),
+        SyncOptions::default(),
+    )
+    .unwrap();
+    let err = client(&server).personal().sync(request).await.unwrap_err();
+    assert!(err.is_not_found(), "{err:?}");
+    assert!(
+        matches!(err, ClientError::SyncDirectoryNotFound { path, source, .. }
+        if path == "/lab" && matches!(*source, ClientError::FileNotFound))
+    );
+    root.assert_calls(1);
 }
 
 #[tokio::test]

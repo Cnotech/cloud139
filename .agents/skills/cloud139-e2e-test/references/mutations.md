@@ -4,6 +4,8 @@
 
 文本成功时 stdout 只有一行。复制和移动显示已提交、源路径或数量以及目标目录。重命名显示原路径和新名称，建目录显示目录已就绪，回收显示已移入回收站。检查失败时 stdout 无成功提示。
 
+失败时对照[错误和提示](../../../../docs/cli-output.md#错误和提示)检查 stderr。普通文件之间的同名冲突才提示 `--force`。涉及目录时必须明确冲突路径、已有条目类型和可行的改名或换目标建议。多源缺失时只指出实际缺失项，目标缺失时明确标出远程目标目录。
+
 ## 阶段 6 · 复制
 
 令 `CP="$CLOUD/s06"`。上传 `tree` 到 `$CP/source`，将 `files/` 和 `duplicates/` 分别上传到 `$CP/files`、`$CP/dup`。目录源为 `"$CP/source/tree"`。
@@ -66,7 +68,7 @@
 | 9.2 | `c139 mkdir -p "$MK/missing/a/b/empty"` | 0，缺失的父目录齐全，叶目录为空。 |
 | 9.3 | 重复 9.2，再以等价路径 `"$MK/missing//a/./b/empty/"` 执行。 | 均为 0，清单不变。 |
 | 9.4 | 重复创建 `"$MK/single"`，不带 `-p`。 | 1，目录已存在，清单不变。 |
-| 9.5 | 不带 `-p` 创建 `"$MK/not-created/child"`。 | 1，缺失的父目录未创建。 |
+| 9.5 | 不带 `-p` 创建 `"$MK/not-created/child"`。 | 1，指出缺失的远程父目录 `$MK/not-created` 并提示 `-p`，未创建目录。 |
 | 9.6 | 上传 `blocker.bin` 到 `$MK` 后执行 `c139 mkdir -p "$MK/blocker.bin/child"`。 | 1，父路径是文件，哈希不变。 |
 | 9.7 | `c139 mkdir -p "$MK/blocker.bin"` | 1，叶路径是文件，清单不变。 |
 

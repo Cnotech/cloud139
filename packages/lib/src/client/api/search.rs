@@ -6,7 +6,7 @@ use super::response::require_success;
 use super::route::query_route_policy;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
-use crate::error::{ClientError, invalid};
+use crate::error::ClientError;
 use crate::models::search::{SearchResponse, SearchRow};
 use crate::protocol;
 use serde_json::json;
@@ -50,7 +50,9 @@ pub(crate) async fn search_page(
             .await?
             .ok_or(ClientError::FileNotFound)?;
         if !folder.is_folder() {
-            return Err(invalid("搜索范围必须是目录"));
+            return Err(ClientError::RemoteNotDirectory {
+                path: path.to_owned(),
+            });
         }
         // 网页在多级目录中也只传递目标目录的单个 ID。
         let id = folder

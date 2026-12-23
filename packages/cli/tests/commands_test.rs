@@ -65,6 +65,10 @@ fn quota_help_arguments_and_ndjson_failure() {
     assert_eq!(command(&profile, &["quota", "/"]).status.code(), Some(2));
     let output = command(&profile, &["quota", "--format", "ndjson"]);
     assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.starts_with("错误  未找到登录配置"));
+    assert!(stderr.contains("\n提示  ") && stderr.contains("cloud139 login qrcode"));
+    assert!(!stderr.contains(['❌', '💡', '\x1b']));
     let events: Vec<Value> = serde_json::Deserializer::from_slice(&output.stdout)
         .into_iter()
         .collect::<Result<_, _>>()
@@ -398,7 +402,7 @@ fn mkdir_parents_accepts_existing_directory_and_single_mode_rejects_it() {
     );
     let output = command(&profile, &["mkdir", "/docs"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("目录已存在"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("远程目录 /docs 已存在"));
     root.assert_calls(2);
     create.assert_calls(0);
 }
@@ -538,7 +542,7 @@ fn invalid_login_preserves_existing_profile() {
         let output = command(&profile, &["login", flag, "!invalid-test-token!"]);
         assert_eq!(output.status.code(), Some(1));
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains("Token 格式错误"));
+        assert!(stderr.starts_with("错误  Token 格式错误"));
         assert!(!stderr.contains("!invalid-test-token!"));
         assert_eq!(std::fs::read_to_string(&profile).unwrap(), "原有配置");
     }

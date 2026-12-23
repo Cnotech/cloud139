@@ -68,6 +68,10 @@ cloud139 login -t "<TOKEN>"
 
 `rm` 先检查云端目标。删除目录必须加 `-r`，否则直接提示缺少参数。终端显示 `[y/N]` 后，按 `y` 或 `Y` 立即确认，按 `n` 或回车取消。脚本可用 `-y` 或 `--yes` 跳过询问。
 
+`sync` 要求远程目录已存在。向 `cloud:/backup` 同步时，若提示“远程目录 /backup 不存在”，可先运行 `cloud139 mkdir -p /backup`。
+
+出错时，终端用 `❌ 错误` 标明操作对象和失败原因，有对应操作建议时在下一行显示 `💡 提示`。错误和提示均写入标准错误。设置 `NO_EMOJI=1` 可隐藏图标，`NO_COLOR=1` 可关闭颜色。详见[错误和提示](docs/cli-output.md#错误和提示)。
+
 完整参数和示例见[命令参考](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md)。
 
 `search` 按名称搜索文件和目录，默认返回第一页，每页 100 项。结果包含完整云端路径，可复制给 `cloud139 download`。下载目录时加 `-r`。详见[搜索与下载](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#search)。
@@ -98,6 +102,8 @@ cloud139 login -t "<TOKEN>"
 > 执行非登录命令前，CLI 会检查凭据的有效期并尝试自动续期，如果需要在 CI 或 docker 等场景下使用请考虑给配置文件启用读写权限。
 
 ## 以 crate 形式使用
+
+文件操作遇到多条路径时，`ClientError::Context` 会在 `message` 中指出出错的路径，在 `source` 中保留原始错误。判断路径是否缺失可用 `error.is_not_found()`。处理同名冲突时，普通文件的 `ForceRequired` 可能位于 `Context` 内，涉及目录的冲突则返回 `DirectoryConflict`，允许同名文件也无法继续。
 
 需要 Rust 1.88 或更高版本及 Tokio 运行时。在 `Cargo.toml` 中添加 [`cloud139`](https://crates.io/crates/cloud139) 和 Tokio 依赖。
 

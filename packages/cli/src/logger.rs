@@ -58,7 +58,7 @@ pub(crate) fn set_format(format: crate::cli::OutputFormat) {
 }
 
 pub(crate) fn hint(text: &str) {
-    let _ = writeln!(io::stderr().lock(), "  提示  {text}");
+    status("36", "hint", format_args!("{text}"));
 }
 
 static VERBOSE_DEBUG: OnceLock<bool> = OnceLock::new();
@@ -79,15 +79,27 @@ pub(crate) fn status(color: &str, level: &str, message: std::fmt::Arguments<'_>)
         let message = match level {
             "error" => "操作失败，详情见终端".to_owned(),
             "warn" => "操作警告，详情见终端".to_owned(),
+            "hint" => "操作提示，详情见终端".to_owned(),
             _ => message.to_string().replace(['\r', '\n', '\x1b'], " "),
         };
         writeln!(file, "ts_ms={timestamp} {level} {message}")
     });
-    let (label, emoji) = match level {
+    write_status(color, level, message);
+}
+
+fn prefix(level: &str) -> Option<(&str, &'static str)> {
+    Some(match level {
         "error" => ("错误", "❌ "),
-        "warn" => ("警告", "⚠️  "),
+        "warn" => ("警告", "⚠️ "),
+        "hint" => ("提示", "💡 "),
         _ if is_debug() => (level, ""),
-        _ => return,
+        _ => return None,
+    })
+}
+
+fn write_status(color: &str, level: &str, message: std::fmt::Arguments<'_>) {
+    let Some((label, emoji)) = prefix(level) else {
+        return;
     };
     crate::presentation::progress::suspend(|| {
         let stderr = io::stderr();
@@ -114,7 +126,11 @@ fn write_file(write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>) {
         && let Err(error) = write(file)
     {
         *sink = None;
-        anstream::eprintln!("无法写入日志文件: {error}");
+        write_status(
+            "33",
+            "warn",
+            format_args!("无法写入日志文件  ·  {}", crate::error::io_reason(&error)),
+        );
     }
 }
 
@@ -174,6 +190,20 @@ impl log::Log for CoreLogger {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_labels_and_body_columns_align() {
+        for (level, expected) in [
+            ("error", "❌ 错误"),
+            ("hint", "💡 提示"),
+            ("warn", "⚠️ 警告"),
+        ] {
+            let (label, icon) = prefix(level).unwrap();
+            assert_eq!(format!("{icon}{label}"), expected);
+            assert_eq!(console::measure_text_width(&format!("{icon}{label}  ")), 9);
+            assert_eq!(console::measure_text_width(&format!("{label}  ")), 6);
+        }
+    }
 
     #[test]
     fn test_is_debug_does_not_panic() {

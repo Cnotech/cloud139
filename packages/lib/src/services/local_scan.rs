@@ -1,4 +1,5 @@
 use super::path_filter::{is_excluded, path_and_ancestors};
+use crate::error::ClientError;
 use crate::models::sync_item::{FileEntry, SyncEntryKind};
 use crate::utils::path::{check_destination_collisions, safe_local};
 use anyhow::{Result, anyhow};
@@ -100,7 +101,7 @@ pub(super) fn scan_local_target(
         Ok(metadata) if metadata.is_dir() => scan_local_snapshot(root, recursive, patterns),
         Ok(_) => Err(anyhow!("本地同步目标必须是目录: {}", root.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(LocalSyncScan::default()),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(ClientError::local_io("本地目标路径", root, error).into()),
     }
 }
 
@@ -111,7 +112,8 @@ pub(super) fn scan_local_snapshot(
 ) -> Result<LocalSyncScan> {
     safe_local(root)?;
     let mut scan = LocalSyncScan::default();
-    let metadata = fs::symlink_metadata(root)?;
+    let metadata =
+        fs::symlink_metadata(root).map_err(|err| ClientError::local_io("本地源路径", root, err))?;
     if metadata.is_file() {
         scan.single_file = true;
         let name = root
@@ -138,9 +140,10 @@ fn scan_local_dir(
     scan: &mut LocalSyncScan,
 ) -> Result<bool> {
     let mut empty = true;
-    for entry in fs::read_dir(dir)? {
+    let scan_error = |err| ClientError::local_io("本地目录", dir, err);
+    for entry in fs::read_dir(dir).map_err(scan_error)? {
         empty = false;
-        let path = entry?.path();
+        let path = entry.map_err(scan_error)?.path();
         let rel_path = path
             .strip_prefix(root)?
             .components()
@@ -148,7 +151,8 @@ fn scan_local_dir(
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| anyhow!("无法读取文件名: {}", path.display()))?
             .join("/");
-        let metadata = fs::symlink_metadata(&path)?;
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|err| ClientError::local_io("本地路径", &path, err))?;
         if is_excluded(&rel_path, patterns) || (metadata.is_dir() && !recursive) {
             scan.protected
                 .extend(path_and_ancestors(&rel_path).map(str::to_owned));
