@@ -1,69 +1,147 @@
 use super::console::{Console, format_size, icon, stdout_text, visible};
+use super::frame::Frame;
 use super::operation::result_line;
 use crate::cli::OutputFormat;
 use cloud139::sync::{ChangeKind, SyncAction, SyncOutcome, SyncReport, SyncTarget};
+use console::measure_text_width as width;
 use serde::Serialize;
+use std::io::{self, Write};
+
+const LABEL_WIDTH: usize = 12;
+
+#[derive(Clone, Copy)]
+struct PlanRow<'a> {
+    index: usize,
+    label: &'static str,
+    color: &'static str,
+    path: &'a str,
+    reason: Option<&'a str>,
+}
 
 pub(crate) fn print_plan(
     actions: &[SyncAction],
     src: &str,
     dest: &str,
     verify: bool,
-) -> std::io::Result<()> {
+) -> io::Result<()> {
     stdout_text(|out, columns| {
-        let terminal = columns.is_some();
         let title = if verify {
             "校验预览"
         } else {
             "同步预览"
         };
-        let mark = if terminal { icon("🔍 ") } else { "" };
-        writeln!(out, "{mark}{title}  {} → {}", visible(src), visible(dest))?;
-        let mut counts = [0usize; 7];
+        let mark = if columns.is_some() { icon("🔍 ") } else { "" };
+        let heading = format!("{mark}{title}  {} → {}", visible(src), visible(dest));
         let blocked = actions.iter().any(SyncAction::is_conflict);
-        for action in actions {
-            let (idx, sign, verb, color) = match action {
+        let rows = actions.iter().filter_map(|action| {
+            let (idx, label, color) = match action {
                 SyncAction::Upload { change, .. } | SyncAction::Download { change, .. } => {
                     match change {
-                        ChangeKind::New => (0, "+", "新增", "32"),
-                        ChangeKind::Verify => (2, "?", "校验", "36"),
-                        _ => (1, "~", "更新", "33"),
+                        ChangeKind::New => (0, "+ 新增", "32"),
+                        ChangeKind::Verify => (2, "? 校验", "36"),
+                        _ => (1, "~ 更新", "33"),
                     }
                 }
-                SyncAction::CreateDir { .. } => (3, "+", "建目录", "34"),
-                SyncAction::Delete { .. } if blocked => continue,
+                SyncAction::CreateDir { .. } => (3, "+ 建目录", "34"),
+                SyncAction::Delete { .. } if blocked => return None,
                 SyncAction::Delete {
                     target: SyncTarget::Cloud,
                     ..
-                } => (4, "-", "删除云端", "31"),
-                SyncAction::Delete { .. } => (4, "-", "删除本地", "31"),
-                SyncAction::Conflict { .. } => (5, "!", "冲突", "31"),
-                SyncAction::Skip { .. } => {
-                    counts[6] += 1;
-                    continue;
-                }
-                _ => continue,
+                } => (4, "- 删除云端", "31"),
+                SyncAction::Delete { .. } => (4, "- 删除本地", "31"),
+                SyncAction::Conflict { .. } => (5, "! 冲突", "31"),
+                SyncAction::Skip { .. } => (6, "", ""),
+                _ => return None,
             };
-            counts[idx] += 1;
-            let detail = match action {
-                SyncAction::Conflict { reason, .. } => format!("  ·  {}", visible(reason)),
-                _ => String::new(),
-            };
-            let label = format!("{sign} {verb}");
-            let path = visible(action.relative_path());
-            if terminal {
-                let pad = " ".repeat(12 - console::measure_text_width(&label));
-                writeln!(out, "\x1b[{color}m{label}\x1b[0m{pad}{path}{detail}")?;
-            } else {
-                writeln!(out, "{label}  {path}{detail}")?;
-            }
-        }
-        let summary = counts_text(
-            &["新增", "更新", "校验", "建目录", "删除", "冲突", "跳过"],
-            &counts,
-        );
-        writeln!(out, "{summary}  ·  未执行更改")
+            Some(PlanRow {
+                index: idx,
+                label,
+                color,
+                path: action.relative_path(),
+                reason: match action {
+                    SyncAction::Conflict { reason, .. } => Some(reason),
+                    _ => None,
+                },
+            })
+        });
+
+        write_preview(out, columns, &heading, rows)
     })
+}
+
+fn write_preview<'a>(
+    out: &mut dyn Write,
+    columns: Option<usize>,
+    heading: &str,
+    rows: impl Iterator<Item = PlanRow<'a>> + Clone,
+) -> io::Result<()> {
+    // 先统计并测量，再逐行写出，避免为大型计划缓存全部路径。
+    let mut counts = [0usize; 7];
+    let mut body = 0;
+    for row in rows.clone() {
+        counts[row.index] += 1;
+        if columns.is_some() && !row.label.is_empty() {
+            let detail = row
+                .reason
+                .map_or(0, |reason| width("  ·  ") + width(&visible(reason)));
+            body = body.max(LABEL_WIDTH + width(&visible(row.path)) + detail);
+        }
+    }
+    let summary = counts_text(
+        &["新增", "更新", "校验", "建目录", "删除", "冲突", "跳过"],
+        &counts,
+    );
+    let available = columns.unwrap_or(0);
+    let footer = preview_footer(&summary, available, heading, body);
+    let needed = footer.lines().map(width).fold(body, usize::max) + 4;
+    let frame = Frame::start(out, heading, available, needed, 72)?;
+    for row in rows.filter(|row| !row.label.is_empty()) {
+        let detail = row
+            .reason
+            .map(|reason| format!("  ·  {}", visible(reason)))
+            .unwrap_or_default();
+        let path = visible(row.path);
+        let label = row.label;
+        if columns.is_some() {
+            let color = row.color;
+            let pad = " ".repeat(LABEL_WIDTH - width(label));
+            frame.row(
+                out,
+                &format!("\x1b[{color}m{label}\x1b[0m{pad}{path}{detail}"),
+            )?;
+        } else {
+            writeln!(out, "{label}  {path}{detail}")?;
+        }
+    }
+    if body > 0 {
+        frame.separator(out)?;
+    }
+    for line in footer.lines() {
+        frame.row(out, line)?;
+    }
+    frame.finish(out)
+}
+
+fn preview_footer(summary: &str, columns: usize, title: &str, body: usize) -> String {
+    let footer = format!("{summary}  ·  未执行更改");
+    // 统计按整项换行，不拆路径。标题或明细放不下时保持原有无框布局。
+    if width(title) + 5 > columns || body + 4 > columns || width(&footer) + 4 <= columns {
+        return footer;
+    }
+    let mut lines = vec![String::new()];
+    for item in summary.split('，') {
+        let line = lines.last_mut().unwrap();
+        if line.is_empty() {
+            line.push_str(item);
+        } else if width(line) + width("，") + width(item) + 4 <= columns {
+            line.push('，');
+            line.push_str(item);
+        } else {
+            lines.push(item.to_owned());
+        }
+    }
+    lines.push("未执行更改".into());
+    lines.join("\n")
 }
 
 fn counts_text(labels: &[&str], counts: &[usize]) -> String {
@@ -161,4 +239,78 @@ fn emit_report(
         report,
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn preview(columns: Option<usize>, title: &str, rows: &[PlanRow<'_>]) -> String {
+        let mut out = Vec::new();
+        write_preview(&mut out, columns, title, rows.iter().copied()).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn preview_frames_changes_and_wraps_counts_at_item_boundaries() {
+        let title = "🔍 同步预览  资料 → cloud:/备份";
+        let rows = [
+            (3, "+ 建目录", "子目录"),
+            (0, "+ 新增", "计划.txt"),
+            (1, "~ 更新", "说明.txt"),
+            (4, "- 删除云端", "旧版.txt"),
+            (6, "", "相同.txt"),
+        ]
+        .map(|(index, label, path)| PlanRow {
+            index,
+            label,
+            color: "32",
+            path,
+            reason: None,
+        });
+        for columns in [48, 72, 74, 80, 120] {
+            let text = preview(Some(columns), title, &rows);
+            let plain = console::strip_ansi_codes(&text);
+            let frame = width(plain.lines().next().unwrap());
+            assert!(
+                frame <= columns && text.lines().all(|line| width(line) == frame),
+                "{text}"
+            );
+            assert!(plain.starts_with(&format!("╭─ {title} ")));
+            assert!(plain.contains("│ - 删除云端  旧版.txt") && !plain.contains("相同.txt"));
+            assert!(plain.contains("├─") && plain.ends_with("╯\n"));
+            assert!(plain.contains("跳过 1 项") && plain.contains("未执行更改"));
+            assert_eq!(plain.contains("跳过 1 项  ·  未执行更改"), columns >= 74);
+        }
+    }
+
+    #[test]
+    fn preview_keeps_empty_plans_compact_and_long_conflicts_complete() {
+        let title = "校验预览  资料 → cloud:/备份";
+        let empty = preview(Some(80), title, &[]);
+        assert!(empty.contains("╭─") && empty.contains("无变化  ·  未执行更改"));
+        assert_eq!(empty.lines().count(), 3);
+        let rows = [PlanRow {
+            index: 5,
+            label: "! 冲突",
+            color: "31",
+            path: "子目录/说明\n.txt",
+            reason: Some("存在同名的不同类型条目，无法安全替换"),
+        }];
+        let wide = preview(Some(80), title, &rows);
+        let frame = width(wide.lines().next().unwrap());
+        assert!(
+            wide.contains("╭─")
+                && (73..=80).contains(&frame)
+                && wide.lines().all(|line| width(line) == frame),
+            "{wide}"
+        );
+        let narrow = preview(Some(48), title, &rows);
+        assert!(!narrow.contains('│') && !narrow.contains('╭'));
+        assert!(narrow.contains(r"子目录/说明\n.txt  ·  存在同名的不同类型条目，无法安全替换"));
+        assert_eq!(
+            preview(None, title, &[]),
+            format!("{title}\n无变化  ·  未执行更改\n")
+        );
+    }
 }

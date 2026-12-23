@@ -1,5 +1,6 @@
 //! 目录列表和搜索共用的文本布局。管道输出完整路径，终端优先保留名称。
 use super::console::{format_size, icon, stdout_text, visible};
+use super::frame::Frame;
 use super::modified_time;
 use chrono::{DateTime, Utc};
 use console::measure_text_width as width;
@@ -148,17 +149,7 @@ impl Table<'_> {
         let with_time = with_size + 19 + 3;
         let show_size = columns >= with_size;
         let show_time = columns >= with_time;
-        let frame = with_time.max(72).max(width(&title) + 5).min(columns);
-        let boxed = frame >= min_width && frame >= width(&title) + 5;
-        if boxed {
-            writeln!(
-                out,
-                "\x1b[90m╭─\x1b[0m \x1b[1m{title}\x1b[0m \x1b[90m{}╮\x1b[0m",
-                "─".repeat(frame - width(&title) - 5)
-            )?;
-        } else {
-            writeln!(out, "{title}")?;
-        }
+        let frame = Frame::start(out, &title, columns, min_width, with_time.max(72))?;
         let row = |size: &str, time: &str, icon: &str, path: &str| -> String {
             let mut line = String::new();
             if show_size {
@@ -177,37 +168,25 @@ impl Table<'_> {
                 line.push(' ');
             }
             line.push_str(path);
-            if boxed {
-                let padding = " ".repeat((frame - 4).saturating_sub(width(&line)));
-                format!("\x1b[90m│\x1b[0m {line}{padding} \x1b[90m│\x1b[0m")
-            } else {
-                line
-            }
+            line
         };
-        writeln!(
+        frame.row(
             out,
-            "{}",
-            row("大小", modified_time::HEADER, icon("  "), heading)
+            &row("大小", modified_time::HEADER, icon("  "), heading),
         )?;
-        if boxed {
-            writeln!(out, "\x1b[90m├{}┤\x1b[0m", "─".repeat(frame - 2))?;
-        }
+        frame.separator(out)?;
         for (item, size) in self.items.iter().zip(sizes) {
-            writeln!(
+            frame.row(
                 out,
-                "{}",
-                row(
+                &row(
                     &size,
                     &modified_time::text(item.modified),
                     icon(item.icon()),
-                    &item.styled_path(self.keyword)
-                )
+                    &item.styled_path(self.keyword),
+                ),
             )?;
         }
-        if boxed {
-            writeln!(out, "\x1b[90m╰{}╯\x1b[0m", "─".repeat(frame - 2))?;
-        }
-        Ok(())
+        frame.finish(out)
     }
 }
 

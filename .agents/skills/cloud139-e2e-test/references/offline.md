@@ -124,6 +124,8 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 ## 同步和清理
 
+用 `presentation::sync::tests` 检查 48、72、74、80、120 列的预览框。确认长统计按整项换行，长路径和冲突原因放不下时去掉边框并保留全文。使用 `NO_EMOJI=1` 或 `NO_COLOR=1` 时仍保留边框。用 `sync_preview_displays_text_summary_in_both_modes_without_uploading` 检查管道输出和零上传请求。
+
 用 `sync_identifies_missing_remote_directory_before_transfer` 核对普通上传、下载预览和校验同步的远程目录缺失提示、退出码 2 和零写请求。已有文件占用目录路径时仍提示路径不是目录。用 `sync_reports_missing_remote_directory_and_preserves_source` 核对规范化路径、原始错误和 `is_not_found()`。
 
 | 用例 | 覆盖与定位 |

@@ -580,9 +580,10 @@ fn sync_preview_displays_text_summary_in_both_modes_without_uploading() {
     let summary = command(&profile, &["sync", "-n", "source", "cloud:/"]);
     assert_success(&summary);
     let stdout = String::from_utf8(summary.stdout).unwrap();
-    assert!(stdout.contains("同步预览  source → cloud:/"));
-    assert!(stdout.contains("note.txt"));
-    assert!(stdout.contains("新增 1 项  ·  未执行更改"));
+    assert_eq!(
+        stdout,
+        "同步预览  source → cloud:/\n+ 新增  note.txt\n新增 1 项  ·  未执行更改\n"
+    );
 
     let verify = command(&profile, &["sync", "-n", "--verify", "source", "cloud:/"]);
     assert_success(&verify);

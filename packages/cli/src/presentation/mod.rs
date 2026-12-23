@@ -1,5 +1,6 @@
 pub(crate) mod confirmation;
 pub(crate) mod console;
+mod frame;
 pub(crate) mod list;
 pub(crate) mod login;
 mod modified_time;
