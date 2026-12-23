@@ -46,7 +46,7 @@ async fn save_after_verification(
     verification: impl Future<Output = Result<Config, cloud139::ClientError>>,
 ) -> anyhow::Result<PathBuf> {
     let config = verification.await?;
-    Ok(crate::config::store::save_login_config(
+    Ok(crate::config::write::save_login_config(
         &config,
         override_path,
     )?)

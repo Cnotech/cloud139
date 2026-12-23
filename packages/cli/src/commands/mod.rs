@@ -13,7 +13,7 @@ mod upload;
 
 use crate::cli::{Commands, OutputFormat};
 use crate::config::paths::config_paths;
-use crate::config::store::refresh_saved_token;
+use crate::config::write::refresh_saved_token;
 use crate::presentation::Present;
 use crate::presentation::console::Console;
 use crate::presentation::transfer::Transfers;

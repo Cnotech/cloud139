@@ -68,7 +68,7 @@ impl ConfigLock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::store::save_config;
+    use crate::config::write::save_config;
     use cloud139::config::Config;
 
     #[test]
