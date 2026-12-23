@@ -75,6 +75,7 @@ impl Server {
         let stop = Arc::new(AtomicBool::new(false));
         let (shared, stopped, base) = (state.clone(), stop.clone(), host.clone());
         let worker = thread::spawn(move || {
+            let mut tasks = HashMap::new();
             while !stopped.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
@@ -317,7 +318,23 @@ impl Server {
                                 continue;
                             }
                             "/file/batchCopy" | "/file/batchMove" => {
-                                json!({"success":!state.fail_batch,"message":"injected batch failure"})
+                                let task = state.requests.len().to_string();
+                                tasks.insert(
+                                    task.clone(),
+                                    (body["fileIds"].clone(), state.fail_batch),
+                                );
+                                json!({"success":true,"data":{"taskId":task}})
+                            }
+                            "/task/get" => {
+                                let task = body["taskId"].as_str().unwrap();
+                                let (ids, failed) = &tasks[task];
+                                let items: Vec<_> = ids.as_array().unwrap().iter().map(|id|
+                                    json!({"fileId":id,"errCode":if *failed {"04000002"} else {"0000"}})
+                                ).collect();
+                                json!({"success":true,"data":{
+                                    "taskInfo":{"taskId":task,"status":if *failed {"Failed"} else {"Succeed"}},
+                                    "batchFileResults":items
+                                }})
                             }
                             "/file/update" => {
                                 if state.fail_rename_to.as_deref() == body["name"].as_str() {
@@ -361,7 +378,12 @@ impl Server {
                                         item["fileId"] = json!("different-extra");
                                     }
                                 }
-                                json!({"success":true,"data":{"results":[{"success":!state.fail_trash_item}]}})
+                                let task = state.requests.len().to_string();
+                                tasks.insert(
+                                    task.clone(),
+                                    (body["fileIds"].clone(), state.fail_trash_item),
+                                );
+                                json!({"success":true,"data":{"taskId":task}})
                             }
                             _ => json!({"success":false,"message":"unknown mock endpoint"}),
                         };
@@ -413,7 +435,7 @@ impl Server {
             .filter(|(path, _)| {
                 !matches!(
                     path.as_str(),
-                    "/file/list" | "/file/getDownloadUrl" | "/payload"
+                    "/file/list" | "/file/getDownloadUrl" | "/payload" | "/task/get"
                 ) && !path.starts_with("/payload/")
             })
             .cloned()
@@ -1447,7 +1469,8 @@ async fn personal_trash_reports_item_failure_even_if_batch_succeeded() {
         .remove_with_options("/report.txt", remove_options(false))
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("删除失败"));
+    assert!(error.to_string().contains("移入回收站失败"));
+    assert_eq!(error.api_code(), Some("04000002"));
     assert_eq!(server.mutations().len(), 1);
 }
 
@@ -1784,7 +1807,7 @@ async fn pc_sync_preserves_old_directory_on_rejection_and_replaces_after_upload(
             let writes: Vec<_> = state
                 .requests
                 .iter()
-                .filter(|(p, _)| p != "/file/list")
+                .filter(|(p, _)| p != "/file/list" && p != "/task/get")
                 .collect();
             assert_eq!(writes.len(), 4);
             assert_eq!(writes[0].0, "/file/create");
@@ -2492,11 +2515,20 @@ async fn batch_copy_and_move_reuse_source_directory_pages() {
             "/file/batchCopy"
         };
         let state = server.state.lock().unwrap();
-        let (write_path, write_body) = state.requests.last().unwrap();
+        let [
+            pages @ ..,
+            (write_path, write_body),
+            (query_path, query_body),
+        ] = state.requests.as_slice()
+        else {
+            panic!("缺少批量写入或任务查询");
+        };
+        assert_eq!(query_path, "/task/get");
+        assert!(query_body["taskId"].is_string());
         assert_eq!(write_path, endpoint);
         assert_eq!(write_body["fileIds"], json!(names));
         assert_eq!(write_body["toParentFileId"], "dest");
-        let pages: Vec<_> = state.requests[..state.requests.len() - 1]
+        let pages: Vec<_> = pages
             .iter()
             .map(|(path, body)| {
                 assert_eq!(path, "/file/list");

@@ -79,8 +79,8 @@ async fn upload_directory_entries(
         return Ok(());
     }
     let listing = PersonalClient::connect(config, client, ListingRetry::DIRECTORY).await?;
-    let (root_id, root_ancestors) = dirs::ensure_personal_dir(&listing, root, true).await?;
-    let mut directories = HashMap::from([("", root_id)]);
+    let (root_dir, root_ancestors) = dirs::ensure_personal_dir(&listing, root, true).await?;
+    let mut directories = HashMap::from([("", root_dir.id)]);
     let mut names_by_parent = HashMap::<String, HashMap<String, bool>>::new();
     let mut uploaded = 0;
     let mut failures = Vec::new();
@@ -100,7 +100,8 @@ async fn upload_directory_entries(
             let remote = remote_path::cloud_child_path(root, &entry.rel_path);
             let id = dirs::ensure_personal_child_dir(&listing, parent_id, &remote, true, false)
                 .await
-                .and_then(|id| {
+                .and_then(|dir| {
+                    let id = dir.id;
                     if root_ancestors.contains(&id)
                         || path_and_ancestors(parent)
                             .filter_map(|ancestor| directories.get(ancestor))

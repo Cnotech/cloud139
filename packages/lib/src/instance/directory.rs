@@ -33,10 +33,18 @@ impl PersonalDrive<'_> {
             MkdirMode::Single,
         )
         .await
+        .map(|_| ())
     }
 
     /// 创建云端目录及缺失的父目录。目标目录已存在时也视为成功。
+    /// 如需判断本次是否创建了目标目录，请使用 [`Self::mkdir_all_with_status`]。
     pub async fn mkdir_all(self, path: &str) -> Result<(), ClientError> {
+        self.mkdir_all_with_status(path).await.map(|_| ())
+    }
+
+    /// 创建云端目录及缺失的父目录，返回本次是否创建了目标目录。
+    /// 目标目录已存在时返回 `false`，包括根目录。路径中遇到同名文件时返回错误。
+    pub async fn mkdir_all_with_status(self, path: &str) -> Result<bool, ClientError> {
         mkdir::mkdir(
             self.client.config(),
             &self.client.http,
@@ -46,13 +54,14 @@ impl PersonalDrive<'_> {
         .await
     }
 
-    /// 提交云端批量复制任务，遇到同名条目时返回错误。
+    /// 批量复制并等待全部条目完成。遇到同名条目时返回错误。
     pub async fn copy(self, sources: &[String], target: &str) -> Result<(), ClientError> {
         self.copy_with_options(sources, target, ConflictOptions::default())
             .await
     }
 
-    /// 提交云端批量复制任务。成功表示服务端已接受任务。
+    /// 批量复制并等待云端确认全部条目成功。部分成功也会返回错误。
+    /// 等待最多 120 秒。超时后任务可能仍在执行，请先核对云端状态再决定是否重试。
     pub async fn copy_with_options(
         self,
         sources: &[String],
@@ -70,13 +79,14 @@ impl PersonalDrive<'_> {
         .await
     }
 
-    /// 提交云端批量移动任务，遇到同名条目时返回错误。
+    /// 批量移动并等待全部条目完成。遇到同名条目时返回错误。
     pub async fn move_entries(self, sources: &[String], target: &str) -> Result<(), ClientError> {
         self.move_entries_with_options(sources, target, ConflictOptions::default())
             .await
     }
 
-    /// 提交云端批量移动任务。成功表示服务端已接受任务。
+    /// 批量移动并等待云端确认全部条目成功。部分成功也会返回错误。
+    /// 等待最多 120 秒。超时后任务可能仍在执行，请先核对云端状态再决定是否重试。
     pub async fn move_entries_with_options(
         self,
         sources: &[String],

@@ -16,23 +16,23 @@ pub(crate) enum MkdirMode {
     Parents,
 }
 
-/// 按指定模式创建云端目录。同名文件会导致创建失败。
+/// 返回本次是否创建了目标目录。同名文件会导致创建失败。
 pub(crate) async fn mkdir(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
     path: &str,
     mode: MkdirMode,
-) -> Result<(), ClientError> {
+) -> Result<bool, ClientError> {
     let parents = mode == MkdirMode::Parents;
     let path = remote_path::normalize(path)?;
     if path == "/" {
         return if parents {
-            Ok(())
+            Ok(false)
         } else {
             Err(ClientError::CannotOperateOnRoot)
         };
     }
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
-    dirs::ensure_personal_dir(&listing, &path, parents).await?;
-    Ok(())
+    let (directory, _) = dirs::ensure_personal_dir(&listing, &path, parents).await?;
+    Ok(directory.created)
 }

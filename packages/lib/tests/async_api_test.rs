@@ -30,6 +30,7 @@ fn check(
     assert_send(cloud.upload("a", "/"));
     assert_send(cloud.mkdir("/a"));
     assert_send(cloud.mkdir_all("/a"));
+    assert_send(cloud.mkdir_all_with_status("/a"));
     assert_send(cloud.remove("/a"));
     assert_send(cloud.list_trash());
     assert_send(cloud.list_trash_with_options(Default::default()));

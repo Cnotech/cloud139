@@ -45,7 +45,7 @@ cargo test --locked --offline -p cloud139 --lib personal_pc_test
 
 ## 删除确认
 
-用 `rm_resolves_once_before_confirmation_and_only_trashes_on_approval` 检查每次只解析一次路径，管道按整行匹配，`-y` 与 `--yes` 跳过询问。用 `cli_delete_checks_directory_before_confirmation_and_cancels_on_eof` 验证缺少 `-r` 的目录和不存在的目标在询问前报错，EOF 取消不回收。用 `prepared_removal_keeps_the_confirmed_id_when_the_path_is_reused` 验证同名替换后只提交原 ID。用 `invalid_command_arguments_are_rejected_before_token_refresh` 检查根别名在续期和询问前被拒绝。
+用 `client_operations_test` 中的 `copy_` 用例核对任务提交一次、查询瞬时失败重试、进度满仍等待终态、缺少任务 ID 和超时返回错误。用 `trash_test` 核对还原和永久删除都等待全批成功。用 `rm_resolves_once_before_confirmation_and_only_trashes_on_approval` 检查每次只解析一次路径，管道按整行匹配，`-y` 与 `--yes` 跳过询问。用 `cli_delete_checks_directory_before_confirmation_and_cancels_on_eof` 验证缺少 `-r` 的目录和不存在的目标在询问前报错，EOF 取消不回收。用 `prepared_removal_keeps_the_confirmed_id_when_the_path_is_reused` 验证同名替换后只提交原 ID。用 `invalid_command_arguments_are_rejected_before_token_refresh` 检查根别名在续期和询问前被拒绝。
 
 在本地 mock 中用伪终端连接 stdin、stderr，设置 28、48、80 列。看到 `[y/N]` 就发送 `y` 或 `Y`，不发回车。检查目录路径后以灰色显示“· 包含全部子目录和文件”，空间不足时整段提示换行并与路径左对齐。核对长路径换行、确认框全部擦除后才打印成功、仅一次回收请求。单发 `n`、回车均取消，Ctrl+C 退出码 130，三者均不请求回收。取消时检查终端显示“🚫 已取消删除”，重定向 stderr 后取消行只显示“已取消删除”。检查终端恢复正常输入和回显。`NO_EMOJI=1` 隐藏图标，`NO_COLOR=1` 关闭配色。
 
@@ -76,7 +76,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | --- | --- |
 | 13.16 | `commands_test` 核对全局 `--format` 放在子命令前后。帮助和版本保持文本，非法格式和缺参返回 2，诊断走 stderr。用 `sync_scan_and_pagination_errors_have_distinct_exit_codes` 核对分页和同步参数错误返回 2、`invalid_arguments`。用 `rejected_root_paths_keep_the_command_error_and_skip_confirmation` 核对 `rm` 与 `download --get-url` 拒绝根路径别名时返回 1、`command_failed`，stderr 指明路径且不询问。以上 NDJSON 都只含开始和结束事件。 |
 | 13.17 | `ls` 核对默认输出与显式 `text` 一致。分页 JSON 为单行对象，递归 JSON 为单行数组，NDJSON 分别为目录、条目和命令生命周期事件。JSON 与 `-o` 核对 `items[].path`，NDJSON 核对 `entry.path`，覆盖根目录下的文件和目录及子目录下带空格的 UTF-8 文件名。另核对分页字段、空目录、修改时间、缺失字段和签名地址。 |
-| 13.18 | `cp`、`mv`、`mkdir`、`rename`、`rm` 核对 JSON 和 NDJSON 的业务状态与关键字段。`rm` 的提示只在 stderr，取消和成功回收分别返回 `cancelled`、`trashed` 和目标路径，退出码均为 0。失败的 `login` 核对退出码、配置原字节和 stdout、stderr 无虚构 Token。用 `rename_unchanged_checks_source_and_never_submits_an_update` 核对同名重命名仍检查源存在，结果为 `unchanged` 且没有更新请求。成功的 `login` 见[真实用例 1.7](real-run.md)。 |
+| 13.18 | `cp`、`mv`、`mkdir`、`rename`、`rm` 核对 JSON 和 NDJSON 的业务状态与关键字段。`mkdir` 成功时无论是否新建都返回 `directory_ready` 和 `path`。`rm` 的提示只在 stderr，取消和成功回收分别返回 `cancelled`、`trashed` 和目标路径，退出码均为 0。失败的 `login` 核对退出码、配置原字节和 stdout、stderr 无虚构 Token。用 `rename_unchanged_checks_source_and_never_submits_an_update` 核对同名重命名仍检查源存在，结果为 `unchanged` 且没有更新请求。成功的 `login` 见[真实用例 1.7](real-run.md)。 |
 | 13.19 | `upload`、`download` 核对单文件 JSON 结果、落盘内容和目录 NDJSON 逐文件事件。不同文件使用不同 `transfer_id`，同一文件的事件使用相同 ID。核对服务器确认字节、秒传计数为零、未知下载大小为 `null`。 |
 | 13.19a | `log_file_test` 核对 `download --get-url /movie.bin` 默认只输出一行 CDN 直链。JSON 返回 `status=url_resolved` 和 `url`，NDJSON 只含开始、结果和结束事件。无内容请求、下载文件或日志签名。目录返回 1。用 `storage_support_test` 确认与 `-r` 或本地路径同时使用返回 2，根路径及非法名称返回 1，均在续期前拒绝。用 `open_file_test` 核对 SDK 的 `download_url` 路径规范化、普通地址回退和错误。 |
 | 13.20 | `sync` 核对预览有计划且无传输和写请求，执行有传输和实际变更，校验跳过的文件没有传输事件。下载收到半包后重试保留 `transfer_id`、递增 `attempt` 并重置计数和计时。另一文件业务失败时保留已成功的变更和待清理文件。NDJSON 只输出一次 `result`，其中包含成功变更和失败明细，紧接着输出退出码为 1 的 `command_finished`。 |
@@ -89,7 +89,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 `ls` 与 `search` 先写 `-o` 文件，再输出结果。用不存在的父目录模拟写入失败，核对退出 1，stderr 标明导出文件路径和原因。文本和 JSON 的 stdout 为空，NDJSON 只有开始和失败结束事件，无目录、搜索页或条目事件。成功时按解析后的 JSON 比对导出文件与 `--format json`，只有 stdout 要求单行。
 
-核对 `text_transfers_report_actual_destinations_and_no_terminal_markup` 的自动改名、下载落点、文件数、字节数和错误去重。用 `text_preview_names_deletion_target_on_both_sides` 确认双向预览中删除目标和未执行提示。普通操作的成功结果只占一行，包含操作对象，复制和移动标记为已提交。
+核对 `text_transfers_report_actual_destinations_and_no_terminal_markup` 的自动改名、下载落点、文件数、字节数和错误去重。用 `text_preview_names_deletion_target_on_both_sides` 确认双向预览中删除目标和未执行提示。普通操作的成功结果只占一行，包含操作对象，复制和移动分别显示“复制完成”和“移动完成”，结构化结果为 `status: completed`。用 `mkdir_reports_created_and_existing_directories` 核对“已创建目录”和“目录已存在”，包括多级目录、重复执行和根目录。改名成功显示“重命名完成”，同名时显示“名称相同，无需重命名”。用 `copy_partial_success_is_an_error_without_a_success_line` 核对部分成功时退出 1、stdout 为空且 stderr 带条目错误码。
 
 通用 NDJSON 断言核对每行完整 JSON、换行终止、协议版本、命令名、生命周期事件唯一且顺序正确，以及事件退出码与进程一致。请求日志和 SDK 进度回调另有测试，见 13.15 及 `client_progress_test`。
 

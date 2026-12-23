@@ -1,5 +1,5 @@
 use super::client::PersonalClient;
-use crate::client::api::response::{is_mutation_successful, require_success};
+use crate::client::api::response::require_success;
 use crate::error::ClientError;
 use crate::protocol;
 
@@ -31,23 +31,13 @@ impl PersonalClient<'_> {
     }
 
     pub(crate) async fn trash(&self, file_id: &str) -> Result<(), ClientError> {
-        let response: serde_json::Value = self
-            .request(
-                protocol::BATCH_TRASH,
-                &serde_json::json!({ "fileIds": [file_id] }),
-            )
-            .await?;
-        if !is_mutation_successful(&response) {
-            return Err(ClientError::Api(crate::ApiError::new(
-                response["message"]
-                    .as_str()
-                    .filter(|message| !message.is_empty())
-                    .unwrap_or("删除失败：服务端未确认全部条目已移到回收站")
-                    .to_owned(),
-                response["code"].as_str(),
-            )));
-        }
-        Ok(())
+        self.run_batch(
+            protocol::BATCH_TRASH,
+            &[file_id.to_owned()],
+            None,
+            "移入回收站",
+        )
+        .await
     }
 
     pub(crate) async fn move_files(
@@ -55,7 +45,7 @@ impl PersonalClient<'_> {
         file_ids: &[String],
         target_id: &str,
     ) -> Result<(), ClientError> {
-        self.transfer_files(protocol::BATCH_MOVE, file_ids, target_id)
+        self.run_batch(protocol::BATCH_MOVE, file_ids, Some(target_id), "移动")
             .await
     }
 
@@ -64,28 +54,7 @@ impl PersonalClient<'_> {
         file_ids: &[String],
         target_id: &str,
     ) -> Result<(), ClientError> {
-        self.transfer_files(protocol::BATCH_COPY, file_ids, target_id)
+        self.run_batch(protocol::BATCH_COPY, file_ids, Some(target_id), "复制")
             .await
-    }
-
-    async fn transfer_files(
-        &self,
-        endpoint: &'static str,
-        file_ids: &[String],
-        target_id: &str,
-    ) -> Result<(), ClientError> {
-        let response: serde_json::Value = self
-            .request(
-                endpoint,
-                &serde_json::json!({ "fileIds": file_ids, "toParentFileId": target_id }),
-            )
-            .await?;
-        if !is_mutation_successful(&response) {
-            return Err(ClientError::Api(crate::ApiError::new(
-                "批量操作失败（可能部分完成），请检查云端状态".into(),
-                response["code"].as_str(),
-            )));
-        }
-        Ok(())
     }
 }

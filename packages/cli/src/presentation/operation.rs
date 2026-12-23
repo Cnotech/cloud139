@@ -7,14 +7,14 @@ pub(super) fn directory(path: &str) -> String {
     format!("{}/", path.trim_end_matches('/'))
 }
 
-pub(super) fn accepted(
+pub(super) fn batch_transfer(
     console: Console,
     label: &str,
     sources: &[String],
     target: &str,
 ) -> anyhow::Result<()> {
     if console.format != OutputFormat::Text {
-        return console.result(json!({"status": "accepted", "target": target}));
+        return console.result(json!({"status": "completed", "target": target}));
     }
     let source = match sources {
         [source] => source.clone(),

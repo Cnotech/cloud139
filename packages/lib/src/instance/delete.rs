@@ -24,13 +24,13 @@ impl<'a> PersonalDrive<'a> {
         remote_path::non_root(path).map(|_| ())
     }
 
-    /// 将云端文件移入回收站。
+    /// 将云端文件移入回收站，等待云端确认完成。
     pub async fn remove(self, path: &str) -> Result<(), ClientError> {
         self.remove_with_options(path, RemoveOptions::default())
             .await
     }
 
-    /// 将文件或目录移入回收站。移除目录要求显式启用递归。
+    /// 将文件或目录移入回收站，等待云端确认完成。移除目录要求显式启用递归。
     pub async fn remove_with_options(
         self,
         path: &str,

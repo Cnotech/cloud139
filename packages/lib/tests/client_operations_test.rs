@@ -25,6 +25,162 @@ fn listing<'a>(server: &'a MockServer, parent: &str, items: Value) -> Mock<'a> {
     })
 }
 
+fn copy_request(server: &MockServer, response: Value) -> Mock<'_> {
+    listing(
+        server,
+        "/",
+        json!([
+            {"fileId":"a","name":"a","type":"file"},
+            {"fileId":"dir","name":"dir","type":"folder"}
+        ]),
+    );
+    listing(server, "dir", json!([]));
+    server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/batchCopy")
+            .json_body(json!({"fileIds":["a"],"toParentFileId":"dir"}));
+        then.json_body(response);
+    })
+}
+
+#[tokio::test]
+async fn copy_retries_only_the_query_and_waits_past_full_progress() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    let submit = copy_request(&server, json!({"success":true,"data":{"taskId":"t"}}));
+    let query = server.mock(|when, then| {
+        when.method(POST).path("/task/get").json_body(json!({"taskId":"t"}));
+        let count = AtomicUsize::new(0);
+        then.respond_with(move |_| {
+            let n = count.fetch_add(1, Ordering::Relaxed);
+            let response = if n == 0 {
+                json!({"success":false,"code":"04000015"})
+            } else {
+                json!({"success":true,"data":{
+                    "taskInfo":{"taskId":"t","progress":100,"status":if n==1 {"Running"} else {"Succeed"}},
+                    "batchFileResults":[{"fileId":"a","errCode":"0000"}]
+                }})
+            };
+            httpmock::HttpMockResponse::builder().status(200).body(response.to_string()).build()
+        });
+    });
+    client(&server)
+        .personal()
+        .copy(&["/a".into()], "/dir")
+        .await
+        .unwrap();
+    submit.assert_calls(1);
+    query.assert_calls(3);
+}
+
+#[tokio::test]
+async fn copy_does_not_replay_an_unconfirmed_submission() {
+    for response in [
+        json!({"success":true}),
+        json!({"success":true,"data":{"taskId":" "}}),
+        json!({"success":false,"code":"04000015"}),
+        json!({"success":true,"data":{"taskId":"t","results":[{"success":false}]}}),
+    ] {
+        let server = MockServer::start();
+        let submit = copy_request(&server, response);
+        let query = server.mock(|when, then| {
+            when.path("/task/get");
+            then.status(500);
+        });
+        assert!(
+            client(&server)
+                .personal()
+                .copy(&["/a".into()], "/dir")
+                .await
+                .is_err()
+        );
+        submit.assert_calls(1);
+        query.assert_calls(0);
+    }
+}
+
+#[tokio::test]
+async fn copy_reports_an_unknown_task_without_resubmitting() {
+    let server = MockServer::start();
+    let submit = copy_request(&server, json!({"success":true,"data":{"taskId":"t"}}));
+    let query = server.mock(|when, then| {
+        when.method(POST)
+            .path("/task/get")
+            .json_body(json!({"taskId":"t"}));
+        then.json_body(json!({"success":false,"code":"04000002","message":"请求参数不合法"}));
+    });
+    let error = client(&server)
+        .personal()
+        .copy(&["/a".into()], "/dir")
+        .await
+        .unwrap_err();
+    assert_eq!(error.api_code(), Some("04000002"));
+    assert!(error.to_string().contains("无法确认复制结果"));
+    submit.assert_calls(1);
+    query.assert_calls(1);
+}
+
+#[tokio::test]
+async fn copy_timeout_keeps_the_submitted_task_pending() {
+    use std::time::Duration;
+    let server = MockServer::start();
+    let submit = copy_request(&server, json!({"success":true,"data":{"taskId":"t"}}));
+    let query = server.mock(|when, then| {
+        when.method(POST).path("/task/get");
+        then.json_body(
+            json!({"success":true,"data":{"taskInfo":{"taskId":"t","status":"Running"}}}),
+        );
+    });
+    let account = client(&server);
+    let copy = tokio::spawn(async move { account.personal().copy(&["/a".into()], "/dir").await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while query.calls_async().await == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(121)).await;
+    let err = copy.await.unwrap().unwrap_err();
+    assert!(err.is_timeout(), "{err}");
+    assert!(err.to_string().contains("避免重复提交"), "{err}");
+    submit.assert_calls(1);
+}
+
+#[tokio::test]
+async fn mkdir_status_uses_the_existing_lookup_and_creation_check() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    let root = server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        let calls = AtomicUsize::new(0);
+        then.respond_with(move |_| {
+            let items = if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                json!([])
+            } else {
+                json!([{"fileId":"dir","name":"docs","type":"folder"}])
+            };
+            httpmock::HttpMockResponse::builder()
+                .status(200)
+                .body(json!({"success":true,"data":{"items":items}}).to_string())
+                .build()
+        });
+    });
+    let create = server.mock(|when, then| {
+        when.method(POST).path("/file/create");
+        then.json_body(json!({"success":true}));
+    });
+    let account = client(&server);
+    let drive = account.personal();
+    assert!(drive.mkdir_all_with_status("/docs").await.unwrap());
+    root.assert_calls(2);
+    assert!(!drive.mkdir_all_with_status("/docs/").await.unwrap());
+    assert!(!drive.mkdir_all_with_status("/").await.unwrap());
+    root.assert_calls(3);
+    create.assert_calls(1);
+}
+
 #[tokio::test]
 async fn malformed_credentials_are_rejected_before_sending_request() {
     let server = MockServer::start();
@@ -120,7 +276,16 @@ async fn default_move_rejects_a_conflict_and_recursive_remove_requires_opt_in() 
         when.method(POST)
             .path("/recyclebin/batchTrash")
             .json_body(json!({"fileIds":["dest"]}));
-        then.json_body(json!({"success":true,"data":{"results":[{"success":true}]}}));
+        then.json_body(json!({"success":true,"data":{"taskId":"task"}}));
+    });
+    let task = server.mock(|when, then| {
+        when.method(POST)
+            .path("/task/get")
+            .json_body(json!({"taskId":"task"}));
+        then.json_body(json!({"success":true,"data":{
+            "taskInfo":{"taskId":"task","status":"Succeed"},
+            "batchFileResults":[{"fileId":"dest","errCode":"0000"}]
+        }}));
     });
     let account = client(&server);
     let cloud = account.personal();
@@ -144,6 +309,7 @@ async fn default_move_rejects_a_conflict_and_recursive_remove_requires_opt_in() 
     root.assert_calls(3);
     target.assert_calls(1);
     trash.assert_calls(1);
+    task.assert_calls(1);
 }
 
 #[tokio::test]

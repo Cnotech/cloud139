@@ -8,13 +8,16 @@ pub(super) async fn execute(
     args: MkdirArgs,
     cloud: PersonalDrive<'_>,
 ) -> anyhow::Result<MkdirOutput> {
-    if args.parents {
-        cloud.mkdir_all(&args.path).await
+    let created = if args.parents {
+        cloud.mkdir_all_with_status(&args.path).await
     } else {
-        cloud.mkdir(&args.path).await
+        cloud.mkdir(&args.path).await.map(|()| true)
     }
     .with_context(|| CommandContext::new(format!("远程目录 {}", args.path)).with_hint(hint))?;
-    Ok(MkdirOutput { path: args.path })
+    Ok(MkdirOutput {
+        path: args.path,
+        created,
+    })
 }
 
 fn hint(error: &ClientError) -> Option<&'static str> {

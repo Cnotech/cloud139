@@ -402,7 +402,7 @@ fn mkdir_parents_accepts_existing_directory_and_single_mode_rejects_it() {
     assert_success(&ready);
     assert_eq!(
         String::from_utf8(ready.stdout).unwrap(),
-        "目录已就绪  /docs/\n"
+        "目录已存在  /docs/\n"
     );
     let output = command(&profile, &["mkdir", "/docs"]);
     assert_eq!(output.status.code(), Some(1));
@@ -425,8 +425,9 @@ fn rm_resolves_once_before_confirmation_and_only_trashes_on_approval() {
         when.method(POST)
             .path("/recyclebin/batchTrash")
             .json_body(json!({"fileIds":["file"]}));
-        then.json_body(json!({"success": true}));
+        then.json_body(json!({"success":true,"data":{"taskId":"task"}}));
     });
+    let task = mock_file_task(&server);
 
     let answer = |input: &str| {
         let mut child = cli(&profile, &["rm", "/note.txt"])
@@ -480,6 +481,19 @@ fn rm_resolves_once_before_confirmation_and_only_trashes_on_approval() {
     }
     root.assert_calls(8);
     trash.assert_calls(5);
+    task.assert_calls(5);
+}
+
+fn mock_file_task(server: &MockServer) -> httpmock::Mock<'_> {
+    server.mock(|when, then| {
+        when.method(POST)
+            .path("/task/get")
+            .json_body(json!({"taskId":"task"}));
+        then.json_body(json!({"success":true,"data":{
+            "taskInfo":{"taskId":"task","status":"Succeed"},
+            "batchFileResults":[{"fileId":"file","errCode":"0000"}]
+        }}));
+    })
 }
 
 #[test]
@@ -496,6 +510,7 @@ fn copy_move_and_rename_send_the_expected_file_id() {
         ]),
     );
     let _docs = mock_list(&server, "docs", json!([]));
+    let task = mock_file_task(&server);
     for (args, endpoint, body) in [
         (
             ["cp", "/note.txt", "/docs"],
@@ -517,14 +532,18 @@ fn copy_move_and_rename_send_the_expected_file_id() {
             when.method(POST)
                 .path(endpoint)
                 .json_body_includes(body.to_string());
-            then.json_body(json!({"success": true}));
+            if args[0] == "rename" {
+                then.json_body(json!({"success":true}));
+            } else {
+                then.json_body(json!({"success":true,"data":{"taskId":"task"}}));
+            }
         });
         let result = command(&profile, &args);
         assert_success(&result);
         let label = match args[0] {
-            "cp" => "已提交复制",
-            "mv" => "已提交移动",
-            _ => "已重命名",
+            "cp" => "复制完成",
+            "mv" => "移动完成",
+            _ => "重命名完成",
         };
         let target = if args[0] == "rename" {
             "new.txt"
@@ -538,6 +557,45 @@ fn copy_move_and_rename_send_the_expected_file_id() {
         assert!(result.stderr.is_empty());
         request.assert_calls(1);
     }
+    task.assert_calls(2);
+}
+
+#[test]
+fn copy_partial_success_is_an_error_without_a_success_line() {
+    let server = MockServer::start();
+    let temp = tempfile::tempdir().unwrap();
+    let profile = write_profile(temp.path(), &server);
+    let _root = mock_list(
+        &server,
+        "/",
+        json!([
+            {"fileId":"a","name":"a","type":"file"},
+            {"fileId":"b","name":"b","type":"file"},
+            {"fileId":"dir","name":"dir","type":"folder"}
+        ]),
+    );
+    let _dir = mock_list(&server, "dir", json!([]));
+    let submit = server.mock(|when, then| {
+        when.method(POST).path("/file/batchCopy");
+        then.json_body(json!({"success":true,"data":{"taskId":"t"}}));
+    });
+    let query = server.mock(|when,then|{
+        when.method(POST).path("/task/get").json_body(json!({"taskId":"t"}));
+        then.json_body(json!({"success":true,"code":"0000","data":{
+            "taskInfo":{"taskId":"t","status":"PartialSucceed","progress":100,"code":null},
+            "batchFileResults":[{"fileId":"a","errCode":"0000"},{"fileId":"b","errCode":"04000002","message":"请求参数不合法"}]
+        }}));
+    });
+    let output = command(&profile, &["cp", "/a", "/b", "/dir"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("复制部分成功") && stderr.contains("04000002"),
+        "{stderr}"
+    );
+    submit.assert_calls(1);
+    query.assert_calls(1);
 }
 
 #[test]

@@ -41,9 +41,9 @@ impl Present for RenameOutput {
             return console.result(self);
         }
         match self.status {
-            RenameStatus::Unchanged => success("名称未变", &self.source),
+            RenameStatus::Unchanged => success("名称相同，无需重命名", &self.source),
             RenameStatus::Renamed => {
-                success("已重命名", &format!("{} → {}", self.source, self.name))
+                success("重命名完成", &format!("{} → {}", self.source, self.name))
             }
         }
     }

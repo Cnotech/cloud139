@@ -1,0 +1,215 @@
+//! 批量写入只提交一次。任务查询可以重试，任务结束后还要核对每个源条目。
+use super::client::PersonalClient;
+use crate::client::api::response::{
+    format_api_error, is_mutation_successful, is_response_successful, json_api_error,
+};
+use crate::error::{ApiError, ClientError};
+use crate::protocol;
+use crate::utils::retry::with_client_retries;
+use serde_json::{Value, json};
+use std::{collections::HashSet, io, time::Duration};
+use tokio::time::{sleep, timeout};
+
+const TASK_TIMEOUT: Duration = Duration::from_secs(120);
+const SUCCESS_CODE: &str = "0000";
+
+impl PersonalClient<'_> {
+    pub(super) async fn run_batch(
+        &self,
+        endpoint: &'static str,
+        ids: &[String],
+        target: Option<&str>,
+        operation: &str,
+    ) -> Result<(), ClientError> {
+        let mut body = json!({"fileIds": ids});
+        if let Some(target) = target {
+            body["toParentFileId"] = json!(target);
+        }
+        let response: Value = self.request(endpoint, &body).await?;
+        if !is_response_successful(&response) {
+            return Err(json_api_error(
+                &format!("{operation}失败"),
+                &response,
+                "可能部分完成，请检查云端状态",
+            ));
+        }
+        if !is_mutation_successful(&response) {
+            return Err(ClientError::api(format!(
+                "{operation}存在失败条目，请检查云端状态"
+            )));
+        }
+        let task_id = response["data"]["taskId"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                ClientError::api(format!(
+                    "{operation}响应缺少任务 ID，无法确认结果，请检查云端状态"
+                ))
+            })?;
+
+        timeout(TASK_TIMEOUT, self.wait_for_batch(task_id, ids, operation))
+            .await
+            .map_err(|error| {
+                ClientError::Io(io::Error::new(io::ErrorKind::TimedOut, error)).context(format!(
+                    "等待{operation}任务超时，请检查云端状态，避免重复提交"
+                ))
+            })?
+    }
+
+    async fn wait_for_batch(
+        &self,
+        task_id: &str,
+        ids: &[String],
+        operation: &str,
+    ) -> Result<(), ClientError> {
+        let query = json!({"taskId": task_id});
+        let mut delay = Duration::from_millis(100);
+        loop {
+            sleep(delay).await;
+            let response = with_client_retries(2, 1, || async {
+                let response: Value = self.request(protocol::GET_TASK, &query).await?;
+                if !is_response_successful(&response) {
+                    return Err(json_api_error(
+                        "查询任务失败",
+                        &response,
+                        "服务端未返回任务状态",
+                    ));
+                }
+                Ok(response)
+            })
+            .await
+            .map_err(|err| {
+                err.context(format!(
+                    "无法确认{operation}结果，请检查云端状态，避免重复提交"
+                ))
+            })?;
+            if batch_finished(&response["data"], task_id, ids, operation)? {
+                return Ok(());
+            }
+            delay = (delay * 2).min(Duration::from_secs(2));
+        }
+    }
+}
+
+fn batch_finished(
+    data: &Value,
+    task_id: &str,
+    ids: &[String],
+    operation: &str,
+) -> Result<bool, ClientError> {
+    let info = &data["taskInfo"];
+    if info["taskId"] != task_id {
+        return Err(ClientError::api(format!(
+            "{operation}任务 ID 不匹配，无法确认结果"
+        )));
+    }
+    // Running 时进度可能已到 100%，条目也可能暂时都显示 0000。
+    let failure = match info["status"].as_str() {
+        Some("Running") => return Ok(false),
+        Some("Succeed") => None,
+        Some("Failed") => Some("失败"),
+        Some("PartialSucceed") => Some("部分成功"),
+        _ => {
+            return Err(ClientError::api(format!(
+                "{operation}任务状态未知，请检查云端状态"
+            )));
+        }
+    };
+    let items = data["batchFileResults"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let failed_item = items.iter().find(|item| {
+        item["errCode"]
+            .as_str()
+            .is_some_and(|code| code != SUCCESS_CODE)
+            || item["success"] == false
+    });
+    let task_code = info["code"].as_str().filter(|code| *code != SUCCESS_CODE);
+    if failure.is_some() || failed_item.is_some() || task_code.is_some() {
+        let code = failed_item
+            .and_then(|item| item["errCode"].as_str())
+            .filter(|code| *code != SUCCESS_CODE)
+            .or(task_code);
+        let message = failed_item
+            .and_then(|item| item["message"].as_str())
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| info["message"].as_str().filter(|s| !s.trim().is_empty()))
+            .unwrap_or("请检查云端条目");
+        let label = format!("{operation}{}", failure.unwrap_or("未全部成功"));
+        let mut detail = format_api_error(&label, message, code);
+        if info["status"] == "PartialSucceed" {
+            detail.push_str("。请核对已完成的条目，避免重复提交");
+        }
+        return Err(ClientError::Api(ApiError::new(detail, code)));
+    }
+
+    // 移动和回收等操作没有 rstFile，按源 ID 核对，不能依赖返回顺序。
+    let mut pending: HashSet<_> = ids.iter().map(String::as_str).collect();
+    if items.len() != ids.len()
+        || !items.iter().all(|item| {
+            item["errCode"] == SUCCESS_CODE
+                && item["fileId"].as_str().is_some_and(|id| pending.remove(id))
+        })
+    {
+        return Err(ClientError::api(format!(
+            "{operation}任务返回的条目结果不完整或不匹配，请检查云端状态"
+        )));
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_matching_complete_task_results_confirm_success() {
+        let ids = ["a".to_owned(), "b".to_owned()];
+        let a = json!({"fileId":"a","errCode":"0000"});
+        let b = json!({"fileId":"b","errCode":"0000"});
+        let mut data = json!({
+            "taskInfo":{"taskId":"t","status":"Succeed"},
+            "batchFileResults":[b,a]
+        });
+        let check = |data: &Value| batch_finished(data, "t", &ids, "复制");
+        assert!(check(&data).unwrap());
+        for results in [
+            Value::Null,
+            json!([a]),
+            json!([a, a]),
+            json!([a, b, b]),
+            json!([a,{"fileId":"z","errCode":"0000"}]),
+            json!([a,{"fileId":"b"}]),
+            json!([a,{"fileId":"b","errCode":"0000","success":false}]),
+            json!([a,{"fileId":"b","errCode":"04000002"}]),
+        ] {
+            data["batchFileResults"] = results;
+            assert!(check(&data).is_err(), "{data}");
+        }
+        data["batchFileResults"] = json!([a, b]);
+        for info in [
+            json!({"taskId":"other","status":"Succeed"}),
+            json!({"taskId":"t","status":"Unknown"}),
+            json!({"taskId":"t","status":"Failed"}),
+            json!({"taskId":"t","status":"PartialSucceed"}),
+            json!({"taskId":"t","status":"Succeed","code":"00010002"}),
+        ] {
+            data["taskInfo"] = info;
+            assert!(check(&data).is_err(), "{data}");
+        }
+    }
+
+    #[test]
+    fn failure_prefers_the_specific_item_error_and_falls_back_to_task_code() {
+        let mut data = json!({
+            "taskInfo":{"taskId":"t","status":"Failed","code":"00010002"},
+            "batchFileResults":[{"fileId":"a","errCode":"04000002","message":"请求参数不合法"}]
+        });
+        let failure = |data: &Value| batch_finished(data, "t", &["a".into()], "移动").unwrap_err();
+        let err = failure(&data);
+        assert_eq!(err.api_code(), Some("04000002"));
+        assert!(err.to_string().contains("请求参数不合法"));
+        data["batchFileResults"] = Value::Null;
+        assert_eq!(failure(&data).api_code(), Some("00010002"));
+    }
+}

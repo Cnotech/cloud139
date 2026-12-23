@@ -103,8 +103,25 @@ async fn invalid_arguments_never_send_a_request() {
     requests.assert_calls(0);
 }
 
+fn completed_task<'a>(server: &'a MockServer, ids: &[String]) -> httpmock::Mock<'a> {
+    let items: Vec<_> = ids
+        .iter()
+        .rev()
+        .map(|id| json!({"fileId": id,"errCode":"0000"}))
+        .collect();
+    server.mock(|when, then| {
+        when.method(POST)
+            .path("/task/get")
+            .json_body(json!({"taskId":"task"}));
+        then.json_body(json!({"success":true,"data":{
+            "taskInfo":{"taskId":"task","status":"Succeed"},
+            "batchFileResults":items
+        }}));
+    })
+}
+
 #[tokio::test]
-async fn restore_submits_one_explicit_batch_without_polling() {
+async fn restore_waits_for_the_whole_batch_in_any_result_order() {
     let server = MockServer::start();
     let ids: Vec<_> = (0..100).map(|id| id.to_string()).collect();
     let restore = server.mock(|when, then| {
@@ -113,12 +130,14 @@ async fn restore_submits_one_explicit_batch_without_polling() {
             .json_body(json!({"fileIds":ids}));
         then.json_body(json!({"success":true,"data":{"taskId":"task"}}));
     });
+    let task = completed_task(&server, &ids);
     client(&server)
         .personal()
         .restore_from_trash(&ids)
         .await
         .unwrap();
     restore.assert_calls(1);
+    task.assert_calls(1);
 }
 
 #[tokio::test]
@@ -142,11 +161,12 @@ async fn purge_checks_all_ids_across_pages_and_submits_only_selected_entries() {
         json!([{"fileId":"b","type":"folder","name":"b"}]),
         None,
     );
+    let task = completed_task(&server, &["b".into(), "a".into()]);
     let purge = server.mock(|when, then| {
         when.method(POST)
             .path("/file/batchDelete")
             .json_body(json!({"fileIds":["b","a"]}));
-        then.json_body(json!({"success":true}));
+        then.json_body(json!({"success":true,"data":{"taskId":"task"}}));
     });
     client(&server)
         .personal()
@@ -154,6 +174,7 @@ async fn purge_checks_all_ids_across_pages_and_submits_only_selected_entries() {
         .await
         .unwrap();
     purge.assert_calls(1);
+    task.assert_calls(1);
 }
 
 #[tokio::test]

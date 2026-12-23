@@ -154,7 +154,9 @@ impl<'a> SyncCloud<'a> {
                     }
                     self.confirm_directory(&parent_path, &id).await?;
                     Ok::<_, anyhow::Error>(
-                        dirs::ensure_personal_child_dir(&listing, &id, &path, true, false).await?,
+                        dirs::ensure_personal_child_dir(&listing, &id, &path, true, false)
+                            .await?
+                            .id,
                     )
                 })
                 .await?;

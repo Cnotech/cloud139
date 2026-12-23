@@ -274,15 +274,19 @@ fn structured_formats_cover_mutation_results_and_login_failure() {
         for (args, expected) in [
             (
                 &["cp", "/source", "/target"][..],
-                json!({"status": "accepted", "target": "/target"}),
+                json!({"status": "completed", "target": "/target"}),
             ),
             (
                 &["mv", "/source", "/target"],
-                json!({"status": "accepted", "target": "/target"}),
+                json!({"status": "completed", "target": "/target"}),
             ),
             (
                 &["mkdir", "/new"],
                 json!({"status": "directory_ready", "path": "/new"}),
+            ),
+            (
+                &["mkdir", "-p", "/target"],
+                json!({"status": "directory_ready", "path": "/target"}),
             ),
             (
                 &["rename", "/source", "renamed"],
@@ -1030,6 +1034,29 @@ fn conflicts_in_verify_preview_are_reported_without_execution_errors() {
 }
 
 #[test]
+fn mkdir_reports_created_and_existing_directories() {
+    let server = Server::new();
+    let tmp = tempfile::tempdir().unwrap();
+    for (args, expected, writes) in [
+        (&["mkdir", "/docs"][..], "已创建目录  /docs/", 1),
+        (&["mkdir", "-p", "/docs/a/b"], "已创建目录  /docs/a/b/", 3),
+        (&["mkdir", "-p", "/docs/a/b/"], "目录已存在  /docs/a/b/", 3),
+        (&["mkdir", "-p", "/"], "目录已存在  /", 3),
+    ] {
+        let output = server.cli(tmp.path()).args(args).output().unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!("{expected}\n")
+        );
+        assert_eq!(server.mutations().len(), writes);
+    }
+}
+
+#[test]
 fn rename_unchanged_checks_source_and_never_submits_an_update() {
     let server = Server::new();
     let tmp = tempfile::tempdir().unwrap();
@@ -1049,7 +1076,7 @@ fn rename_unchanged_checks_source_and_never_submits_an_update() {
                 "text" => {
                     assert_eq!(
                         String::from_utf8_lossy(&output.stdout),
-                        format!("名称未变  {path}\n")
+                        format!("名称相同，无需重命名  {path}\n")
                     );
                     continue;
                 }

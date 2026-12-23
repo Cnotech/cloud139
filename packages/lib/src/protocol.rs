@@ -13,6 +13,7 @@ pub(crate) const LIST_FILES: &str = "/file/list";
 pub(crate) const SEARCH_FILE: &str = "/SearchFile";
 pub(crate) const CREATE_FILE: &str = "/file/create";
 pub(crate) const UPDATE_FILE: &str = "/file/update";
+pub(crate) const GET_TASK: &str = "/task/get";
 pub(crate) const BATCH_MOVE: &str = "/file/batchMove";
 pub(crate) const BATCH_COPY: &str = "/file/batchCopy";
 pub(crate) const BATCH_TRASH: &str = "/recyclebin/batchTrash";

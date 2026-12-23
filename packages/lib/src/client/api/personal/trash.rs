@@ -1,9 +1,9 @@
 use super::client::PersonalClient;
-use crate::client::api::response::{is_mutation_successful, json_api_error, require_success};
+use crate::client::api::response::require_success;
 use crate::error::ClientError;
 use crate::models::trash::{TrashListData, TrashListResp};
 use crate::protocol;
-use serde_json::{Value, json};
+use serde_json::json;
 
 impl PersonalClient<'_> {
     pub(crate) async fn trash_page(
@@ -29,29 +29,12 @@ impl PersonalClient<'_> {
     }
 
     pub(crate) async fn restore_from_trash(&self, ids: &[String]) -> Result<(), ClientError> {
-        self.mutate_trash(protocol::BATCH_RESTORE, ids, "还原回收站条目失败")
+        self.run_batch(protocol::BATCH_RESTORE, ids, None, "还原回收站条目")
             .await
     }
 
     pub(crate) async fn purge_from_trash(&self, ids: &[String]) -> Result<(), ClientError> {
-        self.mutate_trash(protocol::BATCH_DELETE, ids, "永久删除回收站条目失败")
+        self.run_batch(protocol::BATCH_DELETE, ids, None, "永久删除回收站条目")
             .await
-    }
-
-    async fn mutate_trash(
-        &self,
-        endpoint: &'static str,
-        ids: &[String],
-        operation: &str,
-    ) -> Result<(), ClientError> {
-        let response: Value = self.request(endpoint, &json!({"fileIds": ids})).await?;
-        if !is_mutation_successful(&response) {
-            return Err(json_api_error(
-                operation,
-                &response,
-                "可能部分完成，请检查云端状态",
-            ));
-        }
-        Ok(())
     }
 }

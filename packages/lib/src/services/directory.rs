@@ -76,26 +76,34 @@ pub(super) async fn confirm_directory(
     Ok(())
 }
 
+pub(super) struct EnsuredDirectory {
+    pub(super) id: String,
+    pub(super) created: bool,
+}
+
 pub(super) async fn ensure_personal_dir(
     listing: &PersonalClient<'_>,
     path: &str,
     parents: bool,
-) -> Result<(String, HashSet<String>), ClientError> {
-    let mut parent_id = protocol::ROOT_FILE_ID.to_owned();
+) -> Result<(EnsuredDirectory, HashSet<String>), ClientError> {
+    let mut directory = EnsuredDirectory {
+        id: protocol::ROOT_FILE_ID.to_owned(),
+        created: false,
+    };
     let mut parts = remote_path::components(path).peekable();
     let mut current = String::new();
-    let mut seen_ids = HashSet::from([parent_id.clone()]);
+    let mut seen_ids = HashSet::from([directory.id.clone()]);
     while let Some(name) = parts.next() {
         let last = parts.peek().is_none();
         current.push('/');
         current.push_str(name);
-        let id = ensure_personal_child_dir(listing, &parent_id, &current, parents, last).await?;
-        if !seen_ids.insert(id.clone()) {
+        directory =
+            ensure_personal_child_dir(listing, &directory.id, &current, parents, last).await?;
+        if !seen_ids.insert(directory.id.clone()) {
             return Err(crate::error::invalid("路径解析返回根目录别名或目录循环"));
         }
-        parent_id = id;
     }
-    Ok((parent_id, seen_ids))
+    Ok((directory, seen_ids))
 }
 
 pub(super) async fn ensure_personal_child_dir(
@@ -104,9 +112,9 @@ pub(super) async fn ensure_personal_child_dir(
     path: &str,
     parents: bool,
     last: bool,
-) -> Result<String, ClientError> {
+) -> Result<EnsuredDirectory, ClientError> {
     let name = path.rsplit('/').next().unwrap_or_default();
-    let item = if let Some(item) = listing.find_child(parent_id, name).await? {
+    let (item, created) = if let Some(item) = listing.find_child(parent_id, name).await? {
         if !item.is_folder() {
             return Err(ClientError::RemoteNotDirectory {
                 path: path.to_owned(),
@@ -117,7 +125,7 @@ pub(super) async fn ensure_personal_child_dir(
                 path: path.to_owned(),
             });
         }
-        item
+        (item, false)
     } else {
         if !parents && !last {
             return Err(ClientError::FileNotFound.context(format!("远程父目录 {path}")));
@@ -131,11 +139,13 @@ pub(super) async fn ensure_personal_child_dir(
         if !item.is_folder() {
             return Err(crate::error::invalid("创建后目录类型冲突"));
         }
-        item
+        (item, true)
     };
-    item.file_id
+    let id = item
+        .file_id
         .filter(|id| is_non_root_file_id(id))
-        .ok_or(ClientError::InvalidFilePath)
+        .ok_or(ClientError::InvalidFilePath)?;
+    Ok(EnsuredDirectory { id, created })
 }
 
 /// 仅两个普通文件之间的同名冲突可通过允许冲突来继续。
@@ -255,7 +265,7 @@ pub(super) async fn tree_with_listing(
 /// 向云端提交批量复制或移动任务。`moving` 为 `true` 时移动，否则复制。
 ///
 /// `force` 允许在源和目标的同名条目都是文件时提交任务，涉及目录的同名冲突会报错。
-/// 成功返回表示服务端已接受任务。
+/// 所有源条目均由云端确认完成后才返回成功。
 pub(crate) async fn transfer(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
@@ -326,7 +336,7 @@ pub(crate) async fn transfer(
     } else {
         listing.copy_files(&ids, &target_id).await?;
     }
-    crate::success!("{}任务已接受", if moving { "移动" } else { "复制" });
+    crate::success!("{}完成", if moving { "移动" } else { "复制" });
 
     Ok(())
 }

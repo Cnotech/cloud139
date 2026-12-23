@@ -9,6 +9,8 @@ use serde::Serialize;
 #[serde(tag = "status", rename = "directory_ready")]
 pub(crate) struct MkdirOutput {
     pub(crate) path: String,
+    #[serde(skip)]
+    pub(crate) created: bool,
 }
 
 impl Present for MkdirOutput {
@@ -16,6 +18,11 @@ impl Present for MkdirOutput {
         if console.format != OutputFormat::Text {
             return console.result(self);
         }
-        success("目录已就绪", &directory(&self.path))
+        let label = if self.created {
+            "已创建目录"
+        } else {
+            "目录已存在"
+        };
+        success(label, &directory(&self.path))
     }
 }

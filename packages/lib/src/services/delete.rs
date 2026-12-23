@@ -26,7 +26,7 @@ impl PendingRemoval<'_> {
         self.entry.folder
     }
 
-    /// 按准备时查到的条目 ID 移入回收站，不重新按路径查找。
+    /// 按准备时查到的条目 ID 移入回收站并等待云端确认完成，不重新按路径查找。
     pub async fn execute(self) -> Result<(), ClientError> {
         self.personal.trash(&self.entry.id).await
     }
