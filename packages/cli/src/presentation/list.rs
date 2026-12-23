@@ -44,6 +44,7 @@ struct JsonListOutput {
 #[derive(Serialize)]
 struct JsonFileItem {
     name: String,
+    path: String,
     #[serde(rename = "type")]
     file_type: String,
     size: u64,
@@ -60,7 +61,11 @@ fn list_json(result: &ListResult, pagination: Option<(i32, i32)>) -> impl Serial
         Some((page, page_size)) => (Some(page), Some(page_size)),
         None => (None, None),
     };
-    let items = result.items.iter().map(item_json).collect();
+    let items = result
+        .items
+        .iter()
+        .map(|item| item_json(&result.path, item))
+        .collect();
 
     JsonListOutput {
         path: result.path.clone(),
@@ -71,9 +76,10 @@ fn list_json(result: &ListResult, pagination: Option<(i32, i32)>) -> impl Serial
     }
 }
 
-fn item_json(item: &FileItem) -> JsonFileItem {
+fn item_json(directory: &str, item: &FileItem) -> JsonFileItem {
     JsonFileItem {
         name: item.name.clone(),
+        path: format!("{}/{}", directory.trim_end_matches('/'), item.name),
         file_type: match item.kind {
             EntryKind::Folder => "folder".to_string(),
             EntryKind::File => "file".to_string(),
@@ -145,7 +151,7 @@ fn display_directory(
                     "list_entry",
                     json!({
                         "directory": result.path,
-                        "entry": item_json(item)
+                        "entry": item_json(&result.path, item)
                     }),
                 )?;
             }

@@ -31,7 +31,7 @@
 | --- | --- |
 | `command_started`、`command_finished` | 命令开始与结束，结束时包括 `exit_code`，失败时额外提供 `error_code` |
 | `result` | `result` 字段中的业务结果。云端接受复制或移动任务时返回 `status: accepted` |
-| `list_directory`、`list_entry` | 目录元数据和目录中的条目 |
+| `list_directory`、`list_entry` | 目录元数据和目录中的条目，`entry.path` 为条目的完整云端路径 |
 | `search_page`、`search_entry` | 搜索起点、页码、每页数量、匹配总数，以及每项的 `entry` 对象（含完整云端路径）。空页只发页信息和命令生命周期事件 |
 | `sync_plan` | 预览中的文件变更，包括路径和操作 |
 | `transfer_started`、`transfer_restarted`、`transfer_progress`、`transfer_finished` | 每个文件的传输进度与结束状态 |

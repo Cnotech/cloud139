@@ -166,7 +166,7 @@ pub(crate) struct DownloadArgs {
 
 #[derive(Parser, Debug, Clone)]
 #[command(
-    after_help = "示例\n  cloud139 ls /项目\n  cloud139 ls -p 2 -s 50 /项目\n  cloud139 ls -R -o files.json /项目"
+    after_help = "示例\n  cloud139 ls /项目\n  cloud139 ls -p 2 -s 50 /项目\n  cloud139 ls --format json /项目\n  cloud139 ls -R -o files.json /项目"
 )]
 pub(crate) struct ListArgs {
     #[arg(short = 'R', long, help = "递归列出所有目录及全部分页")]

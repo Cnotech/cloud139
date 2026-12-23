@@ -86,6 +86,8 @@ cloud139 login -t "<TOKEN>"
 
 普通 `ls` 和 `search` 的页码、每页数量必须大于 0，否则返回 2。`ls -R` 忽略分页参数。
 
+`cloud139 ls --format json /backup` 的 `items[].path` 是每个文件或目录的完整云端路径。递归列表、`-o` 导出和 NDJSON 的 `list_entry.entry.path` 也提供此字段。
+
 `ls` 和 `search` 的文本输出默认按北京时间（UTC+8）显示修改时间。JSON、NDJSON 和 `-o` 导出的 `modified` 使用 UTC。
 
 在终端中，列表按窗口宽度排版，`sync -n` 用圆角边框展示同步方向、变更和统计。宽度不足时优先保留完整路径。传输进度在标准错误中原地刷新。上传和下载的剩余时间固定在进度框右侧。目录传输和同步在文件切换时保留进度框。重定向 `ls` 或 `search` 时，每行用制表符分隔大小、修改时间和完整云端路径，目录以 `/` 结尾。旧脚本若依赖固定列宽或 `d` 前缀，请改用 `--format json`。详见[控制台输出规范](https://github.com/Cnotech/cloud139/blob/main/docs/cli-output.md)。

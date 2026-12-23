@@ -335,7 +335,11 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
              "updatedAt": "2026-01-10 11:00:00"},
         ]),
     );
-    let docs = mock_list(&server, "docs", json!([]));
+    let docs = mock_list(
+        &server,
+        "docs",
+        json!([{"fileId": "child", "name": "项目 计划.txt", "type": "file"}]),
+    );
 
     let output = command(&profile, &["ls", "/", "-s", "10", "-o", "page.json"]);
     assert_success(&output);
@@ -374,7 +378,7 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     );
     assert!(tree[0].get("page").is_none());
     assert_eq!(tree[1]["path"], "/docs");
-    assert_eq!(tree[1]["items"], json!([]));
+    assert_eq!(tree[1]["items"][0]["path"], "/docs/项目 计划.txt");
     root.assert_calls(2);
     docs.assert_calls(1);
 }
@@ -629,7 +633,10 @@ fn listing_formats_use_the_expected_stdout_and_keep_json_file_export() {
             .collect();
         let file: Value =
             serde_json::from_slice(&std::fs::read(temp.path().join(export_name)).unwrap()).unwrap();
+        assert_eq!(file["path"], "/");
+        assert_eq!(file["items"][0]["path"], "/empty");
         assert_eq!(file["items"][1]["name"], "文件.txt");
+        assert_eq!(file["items"][1]["path"], "/文件.txt");
         assert_eq!(file["total"], 2);
         assert_eq!(file["page"], 1);
         assert_eq!(file["page_size"], 10);
