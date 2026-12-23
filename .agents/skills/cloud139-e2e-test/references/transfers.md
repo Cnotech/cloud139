@@ -31,7 +31,7 @@
 | --- | --- | --- |
 | 2.11 | `c139 search --format json -o "$LOCAL/logs/search.json" page-047.txt "$PAGE"` | 0。单行 JSON 与导出相等，`path` 是起点，`page=1`、`page_size=100`、`total=2`，两个文件分别在根和 child 下，完整路径可用于下载。 |
 | 2.12 | `c139 search --format ndjson -p 2 -s 1 page-047.txt "$PAGE"` | 0。生命周期之间为一个 `search_page`（总数 2）和一个 `search_entry`，`entry.path` 属于 2.11 的结果。 |
-| 2.13 | `c139 search --format json page-047.txt "$PAGE/empty"` | 0。总数 0，`items=[]`。对 `"$PAGE/not-created"` 执行同一搜索时为 1，不发搜索请求。 |
+| 2.13 | `c139 search --format json page-047.txt "$PAGE/empty"` | 0。总数 0，`items=[]`。去掉 `--format json` 在文本终端重查，显示“🔎 未找到匹配项”。对 `"$PAGE/not-created"` 执行同一搜索时为 1，不发搜索请求。 |
 
 ## 阶段 3 · 单文件目标路径、上传目录、空目录和重名
 

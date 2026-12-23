@@ -105,13 +105,14 @@ impl Table<'_> {
             }
             return Ok(());
         };
+        let search_icon = icon("🔎 ");
         let (label, heading) = match self.directory {
             Some(dir) => (format!("{}{}", icon("📂 "), visible(dir)), "名称"),
-            None => (format!("{}搜索结果", icon("🔎 ")), "云端路径"),
+            None => (format!("{search_icon}搜索结果"), "云端路径"),
         };
         if self.items.is_empty() {
             return match (self.total, self.directory) {
-                (0, None) => writeln!(out, "未找到匹配项"),
+                (0, None) => writeln!(out, "{search_icon}未找到匹配项"),
                 (0, Some(_)) => writeln!(out, "{label} · 目录为空"),
                 (total, _) => writeln!(
                     out,

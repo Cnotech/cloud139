@@ -64,17 +64,19 @@ cloud139 login -t "<TOKEN>"
 | 移到回收站 | `cloud139 rm /backup/notes.txt` |
 | 从云端同步目录 | `cloud139 sync -r cloud:/backup/photos ./photos` |
 
-`cloud139 quota` 在终端用进度条显示已用容量占比，下方以 GB 显示已使用容量和总量。重定向时输出纯文本。使用 `cloud139 quota --format json` 获取总容量 `totalBytes`、已用容量 `usedBytes` 和剩余容量 `freeBytes`。云端按 MiB 统计，命令将结果换算为字节。单文件上传限制由服务端另行判断。
+`cloud139 quota` 在终端用进度条显示已用容量占比，下方以 GB 显示已使用容量和总量。窄屏无框时，宽度足够会在已使用容量前保留 ☁️。重定向时输出纯文本。使用 `cloud139 quota --format json` 获取总容量 `totalBytes`、已用容量 `usedBytes` 和剩余容量 `freeBytes`。云端按 MiB 统计，命令将结果换算为字节。单文件上传限制由服务端另行判断。
 
-`rm` 先检查云端目标。删除目录必须加 `-r`，否则直接提示缺少参数。终端显示 `[y/N]` 后，按 `y` 或 `Y` 立即确认，按 `n` 或回车取消。脚本可用 `-y` 或 `--yes` 跳过询问。
+`rm` 先检查云端目标。删除目录必须加 `-r`，否则直接提示缺少参数。文本终端用 🗑️ 标记确认框或单行询问。看到 `[y/N]` 后，按 `y` 或 `Y` 立即确认，按 `n` 或回车取消。脚本可用 `-y` 或 `--yes` 跳过询问。
 
 `sync` 要求远程目录已存在。向 `cloud:/backup` 同步时，若提示“远程目录 /backup 不存在”，可先运行 `cloud139 mkdir -p /backup`。
+
+上传和下载的单行进度在宽度允许时保留 ☁️ 和 💻，空间不足时优先显示方向和进度。
 
 出错时，终端用 `❌ 错误` 标明操作对象和失败原因，有对应操作建议时在下一行显示 `💡 提示`。错误和提示均写入标准错误。设置 `NO_EMOJI=1` 可隐藏图标，`NO_COLOR=1` 可关闭颜色。详见[错误和提示](docs/cli-output.md#错误和提示)。
 
 完整参数和示例见[命令参考](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md)。
 
-`search` 按名称搜索文件和目录，默认返回第一页，每页 100 项。结果包含完整云端路径，可复制给 `cloud139 download`。下载目录时加 `-r`。详见[搜索与下载](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#search)。
+`search` 按名称搜索文件和目录，默认返回第一页，每页 100 项。文本终端没有匹配时显示“🔎 未找到匹配项”。结果包含完整云端路径，可复制给 `cloud139 download`。下载目录时加 `-r`。详见[搜索与下载](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#search)。
 
 上传单个文件时，`upload` 的第二个参数可以是云端目录或文件路径。已有目录会保留本地文件名。目标不存在时，不带尾部 `/` 的路径会用作新文件名，父目录须已存在。只想上传到目录时，请在末尾加 `/`，避免目录名拼错时创建同名文件。上传本地目录时，目标始终按目录处理。
 

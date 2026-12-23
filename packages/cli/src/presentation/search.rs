@@ -110,6 +110,7 @@ impl Output<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presentation::console::icon;
     use console::{measure_text_width as width, strip_ansi_codes};
 
     fn sample() -> Output<'static> {
@@ -192,7 +193,10 @@ mod tests {
         data.page.page = 5;
         assert!(render(&data, Some(80)).ends_with("第 5 页为空，共 5 项\n"));
         data.page.total = 0;
-        assert_eq!(render(&data, Some(80)), "未找到匹配项\n");
+        assert_eq!(
+            render(&data, Some(80)),
+            format!("{}未找到匹配项\n", icon("🔎 "))
+        );
         assert!(render(&data, None).is_empty());
     }
 }

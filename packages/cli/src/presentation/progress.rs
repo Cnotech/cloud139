@@ -1,5 +1,5 @@
 //! 终端只刷新一个传输框。并发任务共用统计，日志输出时暂停重绘。
-use super::console::{format_size, icon, visible};
+use super::console::{compact_icon, format_size, icon, visible};
 use crate::cli::OutputFormat;
 use console::{Term, measure_text_width as width};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
@@ -148,7 +148,9 @@ impl Frame<'_> {
             } else {
                 percent.as_deref().unwrap_or(spin)
             };
-            return clipped(&format!("{direction} {state}"), size);
+            let text = format!("{direction} {state}");
+            let mark = compact_icon(emoji, &text, size);
+            return clipped(&format!("{mark}{text}"), size);
         }
         let batch = match self.batch {
             Some((done, count)) if self.current_only => {
@@ -299,6 +301,18 @@ mod tests {
             }
         }
         assert!(frame.render(72, false, false, 0).contains("剩余 2 秒"));
+        for (upload, mark, direction) in [
+            (true, "☁️ ", "↑ 上传到云端"),
+            (false, "💻 ", "↓ 下载到本地"),
+        ] {
+            let text = format!("{direction}  50%");
+            let columns = width(mark) + width(&text);
+            assert_eq!(
+                frame.render(columns, upload, false, 0),
+                format!("{}{text}", icon(mark))
+            );
+            assert_eq!(frame.render(columns - 1, upload, false, 0), text);
+        }
         frame.waiting = true;
         frame.position = 1024;
         let waiting = frame.render(48, true, false, 0);

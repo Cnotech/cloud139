@@ -44,9 +44,10 @@ pub(crate) async fn remove(
     let _keyboard = keyboard.then(Keyboard::enable).transpose()?;
 
     let (rows, cols) = term.size();
+    let terminal = format == OutputFormat::Text && io::stderr().is_terminal();
     let bar = if keyboard
+        && terminal
         && term.is_term()
-        && format == OutputFormat::Text
         && std::env::var("TERM").as_deref() != Ok("dumb")
         && let Some(frame) = panel(&path, directory, rows.into(), cols.into(), use_color())
     {
@@ -54,8 +55,7 @@ pub(crate) async fn remove(
         bar.set_message(frame);
         Some(bar)
     } else {
-        let contents = if directory { " 及其全部内容" } else { "" };
-        term.write_str(&format!("确认将 {path}{contents} 移入回收站？ [y/N] "))?;
+        term.write_str(&prompt(&path, directory, terminal))?;
         None
     };
 
@@ -76,6 +76,12 @@ pub(crate) async fn remove(
         term.write_line("")?;
     }
     answer?
+}
+
+fn prompt(path: &str, directory: bool, terminal: bool) -> String {
+    let mark = if terminal { icon("🗑️ ") } else { "" };
+    let contents = if directory { " 及其全部内容" } else { "" };
+    format!("{mark}确认将 {path}{contents} 移入回收站？ [y/N] ")
 }
 
 #[cfg(unix)]
@@ -164,6 +170,20 @@ fn panel(path: &str, directory: bool, rows: usize, columns: usize, color: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_line_prompt_only_decorates_terminal_text() {
+        for (directory, expected) in [
+            (false, "确认将 /资料 移入回收站？ [y/N] "),
+            (true, "确认将 /资料 及其全部内容 移入回收站？ [y/N] "),
+        ] {
+            assert_eq!(prompt("/资料", directory, false), expected);
+            assert_eq!(
+                prompt("/资料", directory, true),
+                format!("{}{expected}", icon("🗑️ "))
+            );
+        }
+    }
 
     #[test]
     fn directory_hint_follows_the_path_in_secondary_color() {

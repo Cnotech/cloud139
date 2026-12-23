@@ -441,7 +441,10 @@ fn rm_resolves_once_before_confirmation_and_only_trashes_on_approval() {
         assert_success(&output);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(stderr.matches("[y/N]").count(), 1, "{stderr}");
-        assert!(stderr.contains("/note.txt"), "{stderr}");
+        assert_eq!(
+            stderr.lines().next(),
+            Some("确认将 /note.txt 移入回收站？ [y/N] ")
+        );
         output
     };
     for input in ["\n", "N\n", "yesterday\ny\n"] {

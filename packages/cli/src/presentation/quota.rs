@@ -1,4 +1,4 @@
-use super::console::{Console, icon, stdout_text};
+use super::console::{Console, compact_icon, icon, stdout_text};
 use crate::cli::OutputFormat;
 use cloud139::StorageQuota;
 use console::measure_text_width as width;
@@ -80,12 +80,13 @@ impl QuotaOutput {
 
     fn terminal(&self, columns: usize) -> String {
         let frame = columns.min(72);
-        let heading = format!("{}云空间", icon("☁️ "));
         let (used, total) = self.labels();
         let inner = frame.saturating_sub(4);
         if inner < width(&used).max(width(&total)).max(14) {
-            return format!("{used}\n{total}\n{}", self.meter(frame));
+            let mark = compact_icon("☁️ ", &used, frame);
+            return format!("{mark}{used}\n{total}\n{}", self.meter(frame));
         }
+        let heading = format!("{}云空间", icon("☁️ "));
         let mut rows = vec![self.meter(inner)];
         if width(&used) + width(&total) + 2 <= inner {
             let gap = " ".repeat(inner - width(&used) - width(&total));
@@ -128,7 +129,13 @@ mod tests {
             used_bytes: 768 << 30,
             free_bytes: 1280 << 30,
         };
-        for columns in [20, 28, 48, 80, 120] {
+        assert!(
+            quota
+                .terminal(15)
+                .starts_with(&format!("{}已使用768GB\n", icon("☁️ ")))
+        );
+        assert!(quota.terminal(12).starts_with("已使用768GB\n"));
+        for columns in [15, 20, 28, 48, 80, 120] {
             let view = quota.terminal(columns);
             let plain = strip_ansi_codes(&view);
             assert!(!plain.contains("剩余"), "{plain}");

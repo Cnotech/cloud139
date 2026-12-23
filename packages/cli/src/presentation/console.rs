@@ -97,6 +97,16 @@ pub(crate) fn icon(value: &'static str) -> &'static str {
     }
 }
 
+/// 紧凑布局先保留完整正文，剩余列宽足够时再显示图标。
+pub(super) fn compact_icon(value: &'static str, text: &str, columns: usize) -> &'static str {
+    use console::measure_text_width as width;
+    if width(value) + width(text) <= columns {
+        icon(value)
+    } else {
+        ""
+    }
+}
+
 pub(crate) fn format_size(size: u64) -> String {
     let mut value = size as f64;
     for unit in ["B", "KB", "MB", "GB", "TB", "PB", "EB"] {
