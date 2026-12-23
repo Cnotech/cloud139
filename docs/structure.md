@@ -6,7 +6,8 @@
 
 | 位置 | 职责 |
 | --- | --- |
-| [`src/main.rs`](../packages/cli/src/main.rs) 和 [`src/cli.rs`](../packages/cli/src/cli.rs) | 进程入口、clap 参数声明、日志初始化、退出码 |
+| [`src/main.rs`](../packages/cli/src/main.rs) 和 [`src/cli.rs`](../packages/cli/src/cli.rs) | 进程入口、clap 参数声明、退出码 |
+| [`src/logger/`](../packages/cli/src/logger/) | 日志初始化、库日志接入、终端诊断和文件写入。[`file.rs`](../packages/cli/src/logger/file.rs) 负责创建日志文件并检查路径冲突 |
 | [`src/commands/`](../packages/cli/src/commands/) | `mod.rs` 负责分发和共用配置准备。各子命令适配参数、提供命令专属诊断、调用公开客户端并交付结果 |
 | [`src/error.rs`](../packages/cli/src/error.rs) | 命令退出码、原始错误链和诊断上下文 |
 | [`src/config/`](../packages/cli/src/config/) | 配置路径选择、持锁保存与续期写回 |

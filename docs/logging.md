@@ -1,6 +1,6 @@
 # 日志与输出
 
-业务代码统一通过所在包的宏记录日志。CLI 日志器渲染终端输出并协调 `MultiProgress` 重绘，库日志通过 `log` 交给宿主。实现见 [CLI 日志器](../packages/cli/src/logger.rs)和[库日志器](../packages/lib/src/utils/logger.rs)。
+业务代码统一通过所在包的宏记录日志。CLI 日志器渲染终端输出并协调 `MultiProgress` 重绘，库日志通过 `log` 交给宿主。实现见 [CLI 日志器](../packages/cli/src/logger/mod.rs)和[库日志器](../packages/lib/src/utils/logger.rs)。
 
 | 宏 | 用途 |
 | --- | --- |

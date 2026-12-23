@@ -4,7 +4,6 @@ mod cli;
 mod commands;
 mod config;
 mod error;
-mod log_file;
 mod logger;
 mod presentation;
 
@@ -76,12 +75,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn execute(cli: Cli, console: Console, transfers: &Transfers) -> anyhow::Result<()> {
-    if let Some(path) = &cli.log_file {
-        let file = log_file::create(path, &cli)?;
-        logger::init_file(file);
-    }
-    logger::init_verbose(&cli.verbose);
-    logger::init_core_logger();
+    logger::init(&cli)?;
     commands::execute(cli.command, cli.config.as_deref(), console, transfers).await
 }
 

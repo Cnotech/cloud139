@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[command(about = "中国移动云盘命令行工具", long_about = None)]
 #[command(version)]
 #[command(
-    after_help = "示例\n  cloud139 login qrcode\n  cloud139 ls /\n  cloud139 search 合同\n  cloud139 -v debug ls /"
+    after_help = "示例\n  cloud139 login qrcode\n  cloud139 ls /\n  cloud139 search foo\n  cloud139 -v debug ls /"
 )]
 pub(crate) struct Cli {
     #[command(subcommand)]
@@ -94,7 +94,7 @@ impl Commands {
 
 #[derive(Parser)]
 #[command(
-    after_help = "示例\n  cloud139 search 合同\n  cloud139 search -p 2 -s 50 .pdf /项目\n  cloud139 download '/项目/采购合同.pdf' ./\n  cloud139 download -r '/项目/合同' ./"
+    after_help = "示例\n  cloud139 search foo\n  cloud139 search -p 2 -s 50 .txt /dir\n  cloud139 download '/dir/foo bar.txt' ./\n  cloud139 download -r /dir/subdir ./"
 )]
 pub(crate) struct SearchArgs {
     /// 名称关键词，包含空格时请加引号
@@ -118,7 +118,7 @@ pub(crate) struct SearchArgs {
 }
 
 #[derive(Parser, Debug, Clone)]
-#[command(after_help = "示例\n  cloud139 cp /项目/说明.txt /归档")]
+#[command(after_help = "示例\n  cloud139 cp /dir/foo.txt /dir2")]
 pub(crate) struct CpArgs {
     #[arg(required = true, help = "源文件或目录路径（支持多个，用空格分隔）")]
     pub(crate) source: Vec<String>,
@@ -136,7 +136,7 @@ pub(crate) struct CpArgs {
 
 #[derive(Parser, Debug)]
 #[command(
-    after_help = "示例\n  cloud139 rm /归档/草稿.txt\n  cloud139 rm -r /归档/旧资料\n  cloud139 rm --yes /归档/草稿.txt"
+    after_help = "示例\n  cloud139 rm /dir/foo.txt\n  cloud139 rm -r /dir/subdir\n  cloud139 rm --yes /dir/foo.txt"
 )]
 pub(crate) struct DeleteArgs {
     #[arg(short = 'r', long, help = "允许将目录及其内容一并移入回收站")]
@@ -151,7 +151,7 @@ pub(crate) struct DeleteArgs {
 
 #[derive(Parser, Debug)]
 #[command(
-    after_help = "示例\n  cloud139 download '/项目/合同 终稿.pdf' ./下载/\n  cloud139 download -r /项目 ./下载/\n  cloud139 download --get-url '/项目/合同 终稿.pdf'"
+    after_help = "示例\n  cloud139 download '/dir/foo bar.txt' ./\n  cloud139 download -r /dir/subdir ./\n  cloud139 download --get-url '/dir/foo bar.txt'"
 )]
 pub(crate) struct DownloadArgs {
     #[arg(short = 'r', long, help = "递归下载目录，保留空目录")]
@@ -173,7 +173,7 @@ pub(crate) struct DownloadArgs {
 
 #[derive(Parser, Debug, Clone)]
 #[command(
-    after_help = "示例\n  cloud139 ls /项目\n  cloud139 ls -p 2 -s 50 /项目\n  cloud139 ls --format json /项目\n  cloud139 ls -R -o files.json /项目"
+    after_help = "示例\n  cloud139 ls /dir\n  cloud139 ls -p 2 -s 50 /dir\n  cloud139 ls --format json /dir\n  cloud139 ls -R -o files.json /dir"
 )]
 pub(crate) struct ListArgs {
     #[arg(short = 'R', long, help = "递归列出所有目录及全部分页")]
@@ -217,7 +217,7 @@ pub(crate) enum LoginMethod {
 }
 
 #[derive(Parser, Debug, Clone)]
-#[command(after_help = "示例\n  cloud139 mkdir -p /项目/归档")]
+#[command(after_help = "示例\n  cloud139 mkdir -p /dir/subdir")]
 pub(crate) struct MkdirArgs {
     #[arg(short = 'p', long, help = "递归创建父目录；已有目录成功，同名文件报错")]
     pub(crate) parents: bool,
@@ -227,7 +227,7 @@ pub(crate) struct MkdirArgs {
 }
 
 #[derive(Parser, Debug, Clone)]
-#[command(after_help = "示例\n  cloud139 mv /项目/说明.txt /归档")]
+#[command(after_help = "示例\n  cloud139 mv /dir/foo.txt /dir2")]
 pub(crate) struct MvArgs {
     #[arg(required = true, help = "源文件或目录路径（支持多个，用空格分隔）")]
     pub(crate) source: Vec<String>,
@@ -244,7 +244,7 @@ pub(crate) struct MvArgs {
 }
 
 #[derive(Parser, Debug, Clone)]
-#[command(after_help = "示例\n  cloud139 rename /草稿.txt 定稿.txt")]
+#[command(after_help = "示例\n  cloud139 rename /dir/foo.txt bar.txt")]
 pub(crate) struct RenameArgs {
     #[arg(help = "源文件或目录路径")]
     pub(crate) source: String,
@@ -272,7 +272,7 @@ fn parse_jobs(value: &str) -> Result<usize, String> {
 
 #[derive(Parser, Debug, Clone)]
 #[command(
-    after_help = "示例\n  cloud139 sync -rn ./资料 cloud:/备份\n  cloud139 sync -r cloud:/备份 ./资料"
+    after_help = "示例\n  cloud139 sync -rn ./local cloud:/remote\n  cloud139 sync -r cloud:/remote ./local"
 )]
 pub(crate) struct SyncArgs {
     #[arg(help = "源路径，本地路径或 cloud:/remote/path")]
@@ -303,7 +303,7 @@ pub(crate) struct SyncArgs {
 
 #[derive(Parser, Debug, Clone)]
 #[command(
-    after_help = "单文件上传到已有目录时沿用本地文件名。目标以 / 结尾时目录必须存在，否则可指定文件名，父目录必须存在。\n上传目录时，目标始终按目录处理，自动创建缺失目录。单个文件失败后仍会处理其余文件，有文件上传失败时退出码为 1。单文件大小上限因账号而异。\n\n示例\n  cloud139 upload 旅行.mp4 /影像/\n  cloud139 upload 旅行.mp4 /影像/假期.mp4\n  cloud139 upload ./照片/ /归档"
+    after_help = "单文件上传到已有目录时沿用本地文件名。目标以 / 结尾时目录必须存在，否则可指定文件名，父目录必须存在。\n上传目录时，目标始终按目录处理，自动创建缺失目录。单个文件失败后仍会处理其余文件，有文件上传失败时退出码为 1。单文件大小上限因账号而异。\n\n示例\n  cloud139 upload foo.txt /dir/\n  cloud139 upload foo.txt /dir/bar.txt\n  cloud139 upload ./local/ /dir"
 )]
 pub(crate) struct UploadArgs {
     #[arg(help = "本地文件或目录；目录末尾 / 表示仅上传内容，否则包含目录本身")]

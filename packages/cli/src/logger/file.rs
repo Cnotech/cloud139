@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 
-pub(crate) fn create(path: &Path, cli: &Cli) -> Result<File> {
+pub(super) fn create(path: &Path, cli: &Cli) -> Result<File> {
     let log_path = resolve_path(path)?;
     let protected = protected_paths(cli);
     for (path, include_children, label) in &protected {

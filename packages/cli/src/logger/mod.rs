@@ -1,3 +1,6 @@
+mod file;
+
+use crate::cli::Cli;
 use crate::presentation::console::{icon, visible};
 use crate::presentation::error::io_reason;
 use std::fs::File;
@@ -65,8 +68,14 @@ pub(crate) fn hint(text: &str) {
 static VERBOSE_DEBUG: OnceLock<bool> = OnceLock::new();
 static LOG_FILE: OnceLock<Mutex<Option<BufWriter<File>>>> = OnceLock::new();
 
-pub(crate) fn init_file(file: File) {
-    LOG_FILE.set(Mutex::new(Some(BufWriter::new(file)))).ok();
+pub(crate) fn init(cli: &Cli) -> anyhow::Result<()> {
+    if let Some(path) = &cli.log_file {
+        let file = file::create(path, cli)?;
+        LOG_FILE.set(Mutex::new(Some(BufWriter::new(file)))).ok();
+    }
+    init_verbose(&cli.verbose);
+    init_core_logger();
+    Ok(())
 }
 
 #[doc(hidden)]
@@ -139,7 +148,7 @@ pub(crate) fn flush_file() {
     write_file(Write::flush);
 }
 
-pub(crate) fn init_verbose(level: &str) {
+fn init_verbose(level: &str) {
     VERBOSE_DEBUG.set(level == "debug").ok();
 }
 
@@ -152,7 +161,7 @@ pub(crate) fn debug_enabled() -> bool {
     is_debug() || LOG_FILE.get().is_some()
 }
 
-pub(crate) fn init_core_logger() {
+fn init_core_logger() {
     static LOGGER: CoreLogger = CoreLogger;
     if log::set_logger(&LOGGER).is_ok() {
         log::set_max_level(if debug_enabled() {
