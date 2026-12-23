@@ -43,12 +43,6 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact_name: cloud139-windows-x86_64.zip
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            artifact_name: cloud139-linux-x86_64.tar.gz
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            artifact_name: cloud139-linux-x86_64-gnu.tar.gz
           - os: macos-latest
             target: aarch64-apple-darwin
             artifact_name: cloud139-macos-arm64.tar.gz
@@ -63,25 +57,76 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Add target
-        if: matrix.target != 'x86_64-unknown-linux-gnu'
         run: rustup target add ${{ matrix.target }}
 
-      - name: Install musl tools
-        if: matrix.target == 'x86_64-unknown-linux-musl'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y binutils musl-tools
-          echo 'CC_x86_64_unknown_linux_musl=musl-gcc' >> "$GITHUB_ENV"
-
       - name: Build
-        if: matrix.target != 'x86_64-unknown-linux-gnu'
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
         run: cargo build --locked -p cloud139-cli --release --target ${{ matrix.target }}
 
+      - name: Verify Windows binary
+        if: matrix.os == 'windows-latest'
+        run: |
+          $binary = "./target/${{ matrix.target }}/release/cloud139.exe"
+          $imports = llvm-readobj --coff-imports $binary
+          if ($LASTEXITCODE -ne 0) {
+            throw '无法读取 Windows 发布产物的 DLL 导入表'
+          }
+          $runtimeImports = $imports -match '^\s*Name:\s+(?:vcruntime|msvcp|msvcr|concrt|vcomp)\d\w*\.dll\s*$'
+          if ($runtimeImports) {
+            throw "Windows 发布产物仍依赖 VC++ 运行库：$runtimeImports"
+          }
+          & $binary --version
+
+      - name: Create artifact (Windows)
+        if: matrix.os == 'windows-latest'
+        run: powershell -Command "Compress-Archive -Path target/${{ matrix.target }}/release/cloud139.exe -DestinationPath ${{ matrix.artifact_name }}"
+
+      - name: Create artifact (macOS)
+        if: matrix.os == 'macos-latest'
+        run: tar -czf ${{ matrix.artifact_name }} -C target/${{ matrix.target }}/release cloud139
+
+      - name: Upload CLI archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.target }}
+          path: ${{ matrix.artifact_name }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  build-linux:
+    needs: verify
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: swatinem/rust-cache@v2
+
+      - name: Install musl tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils musl-tools
+
+      - name: Build musl Linux binary
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: cargo build --locked -p cloud139-cli --release --target x86_64-unknown-linux-musl
+
+      - name: Verify static Linux binary
+        run: |
+          elf_info=$(readelf --wide --program-headers --dynamic target/x86_64-unknown-linux-musl/release/cloud139)
+          if grep -Eq '^[[:space:]]*INTERP[[:space:]]|\(NEEDED\)' <<< "$elf_info"; then
+            echo 'Linux 发布产物包含动态加载器或共享库依赖' >&2
+            exit 1
+          fi
+
       # 使用 Rocky 9 的 glibc 构建，避免引用较新的 glibc 符号。
       - name: Build and verify glibc Linux binary
-        if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
           output="$RUNNER_TEMP/cloud139-gnu"
           mkdir -p "$output"
@@ -106,50 +151,32 @@ jobs:
               "$binary" --help >/dev/null
               install -m 755 "$binary" /out/cloud139
             '
-          install -D -m 755 "$output/cloud139" target/x86_64-unknown-linux-gnu/release/cloud139
 
-      - name: Verify static Linux binary
-        if: matrix.target == 'x86_64-unknown-linux-musl'
+      - name: Create Linux archives
         run: |
-          elf_info=$(readelf --wide --program-headers --dynamic target/${{ matrix.target }}/release/cloud139)
-          if grep -Eq '^[[:space:]]*INTERP[[:space:]]|\(NEEDED\)' <<< "$elf_info"; then
-            echo 'Linux 发布产物包含动态加载器或共享库依赖' >&2
-            exit 1
-          fi
+          tar -czf cloud139-linux-x86_64.tar.gz -C target/x86_64-unknown-linux-musl/release cloud139
+          tar -czf cloud139-linux-x86_64-gnu.tar.gz -C "$RUNNER_TEMP/cloud139-gnu" cloud139
 
-      - name: Verify Windows binary
-        if: matrix.target == 'x86_64-pc-windows-msvc'
-        run: |
-          $binary = "./target/${{ matrix.target }}/release/cloud139.exe"
-          $imports = llvm-readobj --coff-imports $binary
-          if ($LASTEXITCODE -ne 0) {
-            throw '无法读取 Windows 发布产物的 DLL 导入表'
-          }
-          $runtimeImports = $imports -match '^\s*Name:\s+(?:vcruntime|msvcp|msvcr|concrt|vcomp)\d\w*\.dll\s*$'
-          if ($runtimeImports) {
-            throw "Windows 发布产物仍依赖 VC++ 运行库：$runtimeImports"
-          }
-          & $binary --version
-
-      - name: Create artifact (Windows)
-        if: matrix.os == 'windows-latest'
-        run: powershell -Command "Compress-Archive -Path target/${{ matrix.target }}/release/cloud139.exe -DestinationPath ${{ matrix.artifact_name }}"
-
-      - name: Create artifact (Unix)
-        if: matrix.os != 'windows-latest'
-        run: tar -czf ${{ matrix.artifact_name }} -C target/${{ matrix.target }}/release cloud139
-
-      - name: Upload CLI archive
+      - name: Upload musl Linux archive
         uses: actions/upload-artifact@v7
         with:
-          name: cli-${{ matrix.target }}
-          path: ${{ matrix.artifact_name }}
+          name: cli-x86_64-unknown-linux-musl
+          path: cloud139-linux-x86_64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+      - name: Upload glibc Linux archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: cli-x86_64-unknown-linux-gnu
+          path: cloud139-linux-x86_64-gnu.tar.gz
           if-no-files-found: error
           compression-level: 0
           overwrite: true
 
   release:
-    needs: build
+    needs: [build, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
