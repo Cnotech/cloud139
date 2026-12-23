@@ -33,7 +33,7 @@
 | 2.12 | `c139 search --format ndjson -p 2 -s 1 page-047.txt "$PAGE"` | 0。生命周期之间为一个 `search_page`（总数 2）和一个 `search_entry`，`entry.path` 属于 2.11 的结果。 |
 | 2.13 | `c139 search --format json page-047.txt "$PAGE/empty"` | 0。总数 0，`items=[]`。对 `"$PAGE/not-created"` 执行同一搜索时为 1，不发搜索请求。 |
 
-## 阶段 3 · 上传目录、空目录和重名
+## 阶段 3 · 单文件目标路径、上传目录、空目录和重名
 
 令 `UP="$CLOUD/s03"`。每条独立用例使用未占用的目标。失败前后对比清单。
 
@@ -48,7 +48,9 @@
 | 3.7 | 重做 3.6，增加 `--force`。 | 0。原名为 AAAA，新名称为 BBBB。下载分别核对 SHA-256，登记新名称。 |
 | 3.8 | 建好 `"$UP/file-conflict"`，将 `"$FIX/tree-as-file/tree"` 上传到其中。再上传 `"$FIX/tree"` 到同一目录，各试一次默认和 `--force`。 | 首次 0，两个目录上传均为 1。普通文件 `tree` 及目录清单不变。 |
 | 3.9 | `c139 mkdir -p "$UP/dir-conflict/same.bin"` 后用 `--force` 上传 `"$FIX/same-v2/same.bin"` 到 `"$UP/dir-conflict"`。 | 1。目标的同名目录与清单不变。 |
-| 3.10 | 尝试上传不存在的本地文件。另将现有单文件 `"$FIX/files/a.txt"` 上传到缺失的 `"$UP/not-created-dir"`。 | 均为 1。本地源缺失或远端目标目录缺失，原云端清单不变。 |
+| 3.10 | 尝试上传不存在的本地文件。再分别将 `"$FIX/files/a.txt"` 上传到 `"$UP/absent/"` 和 `"$UP/absent/b.txt"`。 | 均为 1。前者标出本地路径，后两次标出缺失的云端目录并提示 `cloud139 mkdir -p`。不创建云端条目。 |
+| 3.10a | 先执行 `c139 mkdir -p "$UP/named"`，再执行 `c139 upload "$FIX/same-v1/same.bin" "$UP/named/test.img.gz"`。 | 0。直接创建 `named/test.img.gz`，未改名或回收，下载内容为 AAAA。 |
+| 3.10b | 向 3.10a 的同一路径上传 `"$FIX/same-v2/same.bin"`，再加 `-f` 重做。 | 默认返回 1，未写入。加 `-f` 返回 0，原文件保留，新文件名与成功回执一致，下载内容为 BBBB。 |
 | 3.11 | 先上传 `"$FIX/same-v1/"` 到 `"$UP/same-directory"`，再上传 `"$FIX/same-v2/"` 到同一处。 | 首次 0，第二次 1。目录内仍只有 AAAA。 |
 | 3.12 | 用 `--force` 重做 3.11 的第二次上传。 | 0。按 3.7 核对两个名称和 SHA-256。 |
 | 3.13 | 将本轮生成的同一个非空文件依次上传到两个已建好的独立空目录。 | 两次均返回 0。分别下载文件，SHA-256 均与本地原件一致。用日志确认第二次是否发出 `cdn_upload_part` 请求。服务端仍要求上传分片时，记录结果，秒传行为由离线用例 13.12、13.19 验证。 |

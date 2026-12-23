@@ -296,13 +296,16 @@ pub(crate) struct SyncArgs {
 
 #[derive(Parser, Debug, Clone)]
 #[command(
-    after_help = "单个文件的上传大小上限因账号而异。上传目录时，单个文件失败后仍会处理其余文件。有文件上传失败时，退出码为 1。\n\n示例\n  cloud139 upload 旅行.mp4 /影像\n  cloud139 upload ./照片/ /归档"
+    after_help = "单文件上传到已有目录时沿用本地文件名。目标以 / 结尾时目录必须存在，否则可指定文件名，父目录必须存在。\n上传目录时，目标始终按目录处理，自动创建缺失目录。单个文件失败后仍会处理其余文件，有文件上传失败时退出码为 1。单文件大小上限因账号而异。\n\n示例\n  cloud139 upload 旅行.mp4 /影像/\n  cloud139 upload 旅行.mp4 /影像/假期.mp4\n  cloud139 upload ./照片/ /归档"
 )]
 pub(crate) struct UploadArgs {
     #[arg(help = "本地文件或目录；目录末尾 / 表示仅上传内容，否则包含目录本身")]
     pub(crate) local_path: String,
 
-    #[arg(default_value = "/", help = "远程目录路径")]
+    #[arg(
+        default_value = "/",
+        help = "云端目标路径。单文件可指定文件名，末尾 / 表示目录"
+    )]
     pub(crate) remote_path: String,
 
     #[arg(

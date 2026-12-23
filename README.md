@@ -55,7 +55,8 @@ cloud139 login -t "<TOKEN>"
 | 列出目录 | `cloud139 ls /backup` |
 | 搜索整个个人云 | `cloud139 search 合同` |
 | 搜索指定目录及子目录 | `cloud139 search -p 1 -s 50 .pdf /backup` |
-| 上传文件 | `cloud139 upload ./photo.jpg /backup/photos` |
+| 上传文件到已有云端目录 | `cloud139 upload ./photo.jpg /backup/photos/` |
+| 上传时指定云端文件名 | `cloud139 upload ./photo.jpg /backup/cover.jpg` |
 | 下载文件 | `cloud139 download /backup/photos/photo.jpg` |
 | 复制多个文件 | `cloud139 cp /b.txt /c.txt /backup` |
 | 移动文件 | `cloud139 mv /a.txt /backup` |
@@ -68,6 +69,8 @@ cloud139 login -t "<TOKEN>"
 完整参数和示例见[命令参考](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md)。
 
 `search` 按名称搜索文件和目录，默认返回第一页，每页 100 项。结果包含完整云端路径，可复制给 `cloud139 download`。下载目录时加 `-r`。详见[搜索与下载](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#search)。
+
+上传单个文件时，`upload` 的第二个参数可以是云端目录或文件路径。已有目录会保留本地文件名。目标不存在时，不带尾部 `/` 的路径会用作新文件名，父目录须已存在。只想上传到目录时，请在末尾加 `/`，避免目录名拼错时创建同名文件。上传本地目录时，目标始终按目录处理。
 
 `ls` 和 `search` 的文本输出默认按北京时间（UTC+8）显示修改时间。JSON、NDJSON 和 `-o` 导出的 `modified` 使用 UTC。
 

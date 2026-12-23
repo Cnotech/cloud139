@@ -119,7 +119,7 @@ fn upload_uses_configured_part_size_and_short_tail() {
     let create = server.mock(|when, then| {
         when.method(POST).path("/file/create").json_body_includes(
             json!({
-                "size":5, "partInfos":[
+                "name":"renamed.bin", "parentFileId":"/", "size":5, "partInfos":[
                     {"partNumber":1,"partSize":2,"parallelHashCtx":{"partOffset":0}},
                     {"partNumber":2,"partSize":2,"parallelHashCtx":{"partOffset":2}},
                     {"partNumber":3,"partSize":1,"parallelHashCtx":{"partOffset":4}}
@@ -128,7 +128,7 @@ fn upload_uses_configured_part_size_and_short_tail() {
             .to_string(),
         );
         then.json_body(json!({"success":true,"data":{
-            "fileId":"new","fileName":"data.bin","uploadId":"upload","partInfos":[
+            "fileId":"new","fileName":"renamed.bin","uploadId":"upload","partInfos":[
                 {"partNumber":1,"uploadUrl":server.url("/1")},
                 {"partNumber":2,"uploadUrl":server.url("/2")},
                 {"partNumber":3,"uploadUrl":server.url("/3")}
@@ -145,7 +145,10 @@ fn upload_uses_configured_part_size_and_short_tail() {
         when.method(POST).path("/file/complete");
         then.json_body(json!({"success":true}));
     });
-    let output = command(&profile, &["upload", "--format", "ndjson", "data.bin"]);
+    let output = command(
+        &profile,
+        &["upload", "--format", "ndjson", "data.bin", "/renamed.bin"],
+    );
     assert_success(&output);
     let finish = std::str::from_utf8(&output.stdout)
         .unwrap()

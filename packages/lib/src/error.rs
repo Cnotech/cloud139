@@ -89,6 +89,16 @@ pub enum ClientError {
     /// 找不到文件或目录。
     #[error("文件不存在")]
     FileNotFound,
+    /// 单文件上传时找不到指定的云端目标目录。
+    #[error("云端目标目录不存在：{path}")]
+    #[non_exhaustive]
+    UploadDirectoryNotFound {
+        /// 规范化后的云端目录路径。
+        path: String,
+        /// 解析目录时的原始错误。
+        #[source]
+        source: Box<ClientError>,
+    },
     /// 不允许对根目录执行此操作。
     #[error("不能操作根目录")]
     CannotOperateOnRoot,
@@ -254,14 +264,15 @@ impl ClientError {
     /// 是否缺少目标文件、目录或配置。
     pub fn is_not_found(&self) -> bool {
         self.causes().any(|cause| {
-            matches!(cause.downcast_ref::<Self>(), Some(Self::FileNotFound))
-                || matches!(
-                    cause.downcast_ref::<ConfigError>(),
-                    Some(ConfigError::NotFound)
-                )
-                || cause
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            matches!(
+                cause.downcast_ref::<Self>(),
+                Some(Self::FileNotFound | Self::UploadDirectoryNotFound { .. })
+            ) || matches!(
+                cause.downcast_ref::<ConfigError>(),
+                Some(ConfigError::NotFound)
+            ) || cause
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
         }) || self.http_status() == Some(404)
     }
 

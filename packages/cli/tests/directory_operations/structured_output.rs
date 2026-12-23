@@ -788,13 +788,113 @@ fn text_transfers_report_actual_destinations_and_no_terminal_markup() {
         .unwrap();
     assert_eq!(missing.status.code(), Some(1));
     assert!(missing.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("missing.txt"));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("本地路径 missing.txt"));
     assert_eq!(
         String::from_utf8_lossy(&missing.stderr)
             .matches("文件不存在")
             .count(),
         1
     );
+}
+
+#[test]
+fn upload_uses_target_name_or_preserves_source_in_an_existing_directory() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    std::fs::write(root.join("local.img.gz"), b"data").unwrap();
+    for (dest, parent, name, saved) in [
+        ("/test.img.gz", "/", "test.img.gz", "/test.img.gz"),
+        ("backup/新 名称", "dir", "新 名称", "/backup/新 名称"),
+        ("/backup", "dir", "local.img.gz", "/backup/local.img.gz"),
+        ("/backup/", "dir", "local.img.gz", "/backup/local.img.gz"),
+        ("/v1.2", "version", "local.img.gz", "/v1.2/local.img.gz"),
+    ] {
+        let server = Server::new();
+        // 已有目录可能出现在下一页，不能在第一页未命中时直接创建同名文件。
+        server.state.lock().unwrap().page_size = 1;
+        server.set(
+            "/",
+            vec![folder("dir", "backup"), folder("version", "v1.2")],
+        );
+        let output = server
+            .cli(root)
+            .args(["upload", "local.img.gz", dest])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{dest}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains(saved),
+            "{output:?}"
+        );
+        let writes = server.mutations();
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].0, "/file/create");
+        assert_eq!(writes[0].1["parentFileId"], parent);
+        assert_eq!(writes[0].1["name"], name);
+    }
+}
+
+#[test]
+fn upload_named_file_respects_conflicts_and_reports_actual_receipt() {
+    let server = Server::new();
+    server.set("/", vec![folder("dir", "backup")]);
+    server.set("dir", vec![file("original", "target.txt")]);
+    server.state.lock().unwrap().assigned_upload_name = Some(("target.txt", "target (1).txt"));
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    std::fs::write(root.join("source.txt"), b"data").unwrap();
+    for (dest, reason) in [
+        ("/backup/target.txt", "--force"),
+        ("/backup/target.txt/", "目标路径不是目录"),
+        ("/backup/target.txt/sub", "父路径不是目录"),
+        ("/missing/target.txt", "云端目标目录不存在：/missing"),
+        ("/missing/.", "云端目标目录不存在：/missing"),
+    ] {
+        let output = server
+            .cli(root)
+            .args(["upload", "source.txt", dest])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{dest}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(reason),
+            "{dest}: {output:?}"
+        );
+    }
+    assert!(server.mutations().is_empty());
+    let output = server
+        .cli(root)
+        .args(["upload", "-f", "source.txt", "/backup/target.txt"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("/backup/target (1).txt"));
+    let writes = server.mutations();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].0, "/file/create");
+    assert_eq!(writes[0].1["name"], "target.txt");
+}
+
+#[test]
+fn upload_missing_remote_directory_identifies_destination_without_writing() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    std::fs::write(root.join("local.img.gz"), b"data").unwrap();
+    let output = server
+        .cli(root)
+        .args(["upload", "local.img.gz", "/test.img.gz/"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        error.contains("云端目标目录不存在：/test.img.gz"),
+        "{error}"
+    );
+    assert!(error.contains("cloud139 mkdir -p") && !error.contains("local.img.gz"));
+    assert!(server.mutations().is_empty());
 }
 
 #[test]

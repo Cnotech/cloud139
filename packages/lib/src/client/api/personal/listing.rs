@@ -132,6 +132,7 @@ enum Lookup<'a, 'b, 'c> {
     Direct(&'a PersonalClient<'c>),
     Cached(&'a mut PathLookup<'b, 'c>),
     WithSiblings(&'a PersonalClient<'c>, &'a mut Vec<PersonalFileItem>),
+    Destination(&'a PersonalClient<'c>, &'a mut Option<String>),
 }
 
 async fn resolve_path_with(
@@ -162,9 +163,18 @@ async fn resolve_path_with(
                     .find(|item| item.name.as_deref() == Some(part))
                     .cloned()
             }
-            Lookup::Direct(client) | Lookup::WithSiblings(client, _) => {
-                client.find_child(parent, part).await?
+            Lookup::Destination(client, parent_id) if parts.peek().is_none() => {
+                **parent_id = Some(parent.to_owned());
+                let child = client.find_child(parent, part).await?;
+                // 仅允许目标的最后一级缺失。已有条目仍须经过下方的 ID 和循环检查。
+                if child.is_none() {
+                    return Ok(None);
+                }
+                child
             }
+            Lookup::Direct(client)
+            | Lookup::WithSiblings(client, _)
+            | Lookup::Destination(client, _) => client.find_child(parent, part).await?,
         }
         .ok_or(ClientError::FileNotFound)?;
         let id = item
@@ -181,6 +191,16 @@ async fn resolve_path_with(
 }
 
 impl PersonalClient<'_> {
+    /// 一次遍历解析非根目标，返回已有父目录的 ID 和可选的目标条目。
+    pub(crate) async fn resolve_destination(
+        &self,
+        path: &str,
+    ) -> Result<(String, Option<PersonalFileItem>), ClientError> {
+        let mut parent = None;
+        let item = resolve_path_with(path, Lookup::Destination(self, &mut parent)).await?;
+        Ok((parent.ok_or(ClientError::CannotOperateOnRoot)?, item))
+    }
+
     /// 解析规范化后的路径。根目录没有对应的列表条目。
     pub(crate) async fn resolve_path(
         &self,

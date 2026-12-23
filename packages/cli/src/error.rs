@@ -52,7 +52,7 @@ pub(crate) fn client_error_message(error: &cloud139::ClientError) -> String {
 /// 仅携带操作对象，排除登录参数和搜索关键词。
 pub(crate) fn subject(command: &Commands) -> Option<String> {
     match command {
-        Commands::Upload(args) => Some(args.local_path.clone()),
+        Commands::Upload(args) => Some(format!("本地路径 {}", args.local_path)),
         Commands::Download(args) => Some(args.remote_path.clone()),
         Commands::Ls(args) => Some(args.path.clone()),
         Commands::Search(args) => Some(args.path.clone()),
@@ -76,7 +76,9 @@ pub(crate) fn report(error: &anyhow::Error, subject: Option<&str>) {
             if !path.is_empty()
                 && !matches!(
                     cause,
-                    ClientError::Config(_) | ClientError::UnsupportedStorage
+                    ClientError::Config(_)
+                        | ClientError::UnsupportedStorage
+                        | ClientError::UploadDirectoryNotFound { .. }
                 ) =>
         {
             crate::error!("{path}  ·  {message}")
@@ -88,6 +90,9 @@ pub(crate) fn report(error: &anyhow::Error, subject: Option<&str>) {
             "运行 cloud139 login qrcode 重新登录"
         }
         ClientError::UnsupportedDownloadDirectory => "下载目录需要显式指定 -r / --recursive",
+        ClientError::UploadDirectoryNotFound { .. } => {
+            "请先用 cloud139 mkdir -p 创建云端目录，或指定已有目录下的文件名"
+        }
         ClientError::RecursiveRemoveRequired => {
             "删除目录需要显式指定 -r / --recursive，目录及其内容将移入回收站"
         }

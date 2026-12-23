@@ -145,6 +145,24 @@ async fn default_move_rejects_a_conflict_and_recursive_remove_requires_opt_in() 
 }
 
 #[tokio::test]
+async fn upload_reports_missing_remote_directory_and_preserves_source() {
+    let server = MockServer::start();
+    let root = listing(&server, "/", json!([]));
+    let source = tempfile::NamedTempFile::new().unwrap();
+    let err = client(&server)
+        .personal()
+        .upload(source.path(), "/missing/test.img.gz")
+        .await
+        .unwrap_err();
+    assert!(err.is_not_found(), "{err:?}");
+    assert!(
+        matches!(err, ClientError::UploadDirectoryNotFound { path, source, .. }
+        if path == "/missing" && matches!(*source, ClientError::FileNotFound))
+    );
+    root.assert_calls(1);
+}
+
+#[tokio::test]
 async fn local_preflight_and_empty_upload_finish_before_sending_requests() {
     let server = MockServer::start();
     let requests = server.mock(|when, then| {
