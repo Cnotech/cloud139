@@ -7,9 +7,10 @@
 | 位置 | 职责 |
 | --- | --- |
 | [`src/main.rs`](../packages/cli/src/main.rs) 和 [`src/cli.rs`](../packages/cli/src/cli.rs) | 进程入口、clap 参数声明、日志初始化、退出码 |
-| [`src/commands/`](../packages/cli/src/commands/) | `mod.rs` 负责分发和共用配置准备。各子命令适配参数、调用公开客户端并交付结果 |
+| [`src/commands/`](../packages/cli/src/commands/) | `mod.rs` 负责分发和共用配置准备。各子命令适配参数、提供命令专属诊断、调用公开客户端并交付结果 |
+| [`src/error.rs`](../packages/cli/src/error.rs) | 命令退出码、原始错误链和诊断上下文 |
 | [`src/config/`](../packages/cli/src/config/) | 配置路径选择、持锁保存与续期写回 |
-| [`src/presentation/`](../packages/cli/src/presentation/) | 文本和结构化输出、结果字段及进度显示策略 |
+| [`src/presentation/`](../packages/cli/src/presentation/) | 文本和结构化输出、进度显示及[通用错误展示](../packages/cli/src/presentation/error.rs)。目录上传失败的汇总和明细由 [`upload.rs`](../packages/cli/src/presentation/upload.rs) 展示 |
 
 CLI 使用显式的 `--config` 路径，省略时先查找当前目录，配置缺失才查找用户配置目录。需要续期时，CLI 尝试对加载配置的同一路径持锁更新，随后重读并校验配置。删除和同步的参数前置检查在续期前执行。库操作入口校验外部配置的 `storage_type`，内部调用可复用 `PersonalConfig`。
 

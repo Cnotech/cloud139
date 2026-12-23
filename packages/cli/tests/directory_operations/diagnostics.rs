@@ -75,6 +75,10 @@ fn directory_conflicts_never_suggest_force_even_when_already_supplied() {
     ] {
         let msg = diagnostic(s.cli(tmp.path()).args(args).output().unwrap(), 1);
         assert!(
+            !msg.contains("本地源路径") && !msg.contains("远程源路径"),
+            "{msg}"
+        );
+        assert!(
             msg.contains(&format!("远程目标 {target} 已存在同名")),
             "{msg}"
         );
@@ -158,10 +162,11 @@ fn upload_failures_keep_each_path_and_its_own_hint() {
             1,
         );
         let lines: Vec<_> = msg.lines().collect();
-        assert!(
-            lines[0].ends_with("目录上传未完成，成功 0 个，失败 2 个"),
-            "{msg}"
+        assert_eq!(
+            lines[0],
+            "错误  本地源路径 src/  ·  目录上传未完成，成功 0 个，失败 2 个"
         );
+        assert_eq!(msg.matches("本地源路径").count(), 1, "{msg}");
         assert!(lines[1].starts_with("错误  上传 a 失败"), "{msg}");
         if mixed {
             assert!(

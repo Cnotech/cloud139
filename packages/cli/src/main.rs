@@ -56,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
                 .downcast_ref::<CommandExit>()
                 .map_or(1, CommandExit::code);
             debug!("命令执行失败 exit_code={code}");
-            error::report(&err, config_path.as_deref());
+            presentation::error::report(&err, config_path.as_deref());
             let error_code = if err.chain().any(is_timeout) {
                 "timeout"
             } else if code == 2 {

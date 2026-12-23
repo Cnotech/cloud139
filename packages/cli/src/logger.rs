@@ -1,4 +1,5 @@
 use crate::presentation::console::{icon, visible};
+use crate::presentation::error::io_reason;
 use std::fs::File;
 use std::io::IsTerminal;
 use std::io::{self, BufWriter, Write};
@@ -129,7 +130,7 @@ fn write_file(write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>) {
         write_status(
             "33",
             "warn",
-            format_args!("无法写入日志文件  ·  {}", crate::error::io_reason(&error)),
+            format_args!("无法写入日志文件  ·  {}", io_reason(&error)),
         );
     }
 }

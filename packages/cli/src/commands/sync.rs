@@ -12,6 +12,21 @@ fn parse_endpoint(value: &str) -> SyncEndpoint {
     }
 }
 
+fn preflight_error(error: ClientError) -> CommandExit {
+    let message = match &error {
+        ClientError::InvalidSyncEndpoints {
+            both_remote: false, ..
+        } => "SRC 和 DEST 都是本地路径，请使用 cp/mv 或系统工具",
+        ClientError::InvalidSyncEndpoints {
+            both_remote: true, ..
+        } => "SRC 和 DEST 都是云端路径，请使用 cp/mv 命令",
+        ClientError::VerifyRequiresUpload => "--verify 要求目标路径以 cloud: 开头",
+        ClientError::VerifyRequiresSerial => "--verify 只允许 -j 1",
+        _ => return CommandExit::invalid_arguments(error),
+    };
+    CommandExit::invalid_arguments_with_message(error, message)
+}
+
 pub(super) fn preflight(args: &SyncArgs) -> Result<SyncRequest, CommandExit> {
     let mut options = SyncOptions::default();
     options.recursive = args.recursive;
@@ -25,7 +40,19 @@ pub(super) fn preflight(args: &SyncArgs) -> Result<SyncRequest, CommandExit> {
         parse_endpoint(&args.dest),
         options,
     )
-    .map_err(CommandExit::invalid_arguments)
+    .map_err(preflight_error)
+}
+
+// 只有扫描本地源后才能判断这两项参数限制。其余扫描失败仍按操作错误报告。
+fn scan_error(error: ClientError) -> anyhow::Error {
+    let message = match &error {
+        ClientError::VerifyDeleteRequiresSourceFile => {
+            "--verify --delete 要求同步范围内至少有一个源文件"
+        }
+        ClientError::DeleteRequiresDirectory => "单文件同步不支持 --delete",
+        _ => return error.into(),
+    };
+    CommandExit::invalid_arguments_with_message(error, message).into()
 }
 
 pub(super) async fn execute(
@@ -43,16 +70,7 @@ pub(super) async fn execute(
         "结束同步扫描 event=sync_phase_end phase=scan ok={}",
         plan.is_ok()
     );
-    // 这两项参数限制只有扫描本地源后才能判断。其余扫描错误保留原始错误链。
-    let plan = match plan {
-        Err(
-            error @ (ClientError::VerifyDeleteRequiresSourceFile
-            | ClientError::DeleteRequiresDirectory),
-        ) => {
-            return Err(CommandExit::invalid_arguments(error).into());
-        }
-        other => other?,
-    };
+    let plan = plan.map_err(scan_error)?;
     if format == OutputFormat::Text && !args.dry_run && !args.verify {
         let mut sizes = plan.actions().iter().filter_map(|action| action.size());
         let files = sizes.clone().count();
@@ -91,6 +109,24 @@ pub(super) async fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_errors_preserve_the_cause_and_only_reclassify_argument_errors() {
+        let error = scan_error(ClientError::DeleteRequiresDirectory);
+        assert_eq!(error.downcast_ref::<CommandExit>().unwrap().code(), 2);
+        assert_eq!(error.to_string(), "单文件同步不支持 --delete");
+        assert!(matches!(
+            error.root_cause().downcast_ref::<ClientError>(),
+            Some(ClientError::DeleteRequiresDirectory)
+        ));
+
+        let error = scan_error(ClientError::FileNotFound);
+        assert!(error.downcast_ref::<CommandExit>().is_none());
+        assert!(matches!(
+            error.downcast_ref::<ClientError>(),
+            Some(ClientError::FileNotFound)
+        ));
+    }
 
     #[test]
     fn parses_sync_endpoints() {

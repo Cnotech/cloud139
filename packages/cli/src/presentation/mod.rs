@@ -3,6 +3,7 @@ pub(crate) mod console;
 pub(crate) mod cp;
 pub(crate) mod delete;
 pub(crate) mod download;
+pub(crate) mod error;
 mod frame;
 pub(crate) mod list;
 pub(crate) mod login;
