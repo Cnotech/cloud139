@@ -8,9 +8,15 @@ pub(super) async fn execute(
 ) -> anyhow::Result<OperationResult> {
     let mut options = ConflictOptions::default();
     options.allow_file_conflict = args.force;
-    cloud
-        .rename_with_options(&args.source, &args.target, options)
+    let changed = cloud
+        .rename_if_changed(&args.source, &args.target, options)
         .await?;
+    if !changed {
+        return Ok(OperationResult::Unchanged {
+            name: args.target,
+            source: args.source,
+        });
+    }
     Ok(OperationResult::Renamed {
         name: args.target,
         source: args.source,

@@ -355,6 +355,9 @@ impl SyncPlan {
                 .await
                 .map_err(ClientError::from_anyhow)?;
                 if let Some(mut report) = report {
+                    if !report.dry_run {
+                        report.created_dirs = summary.created_dirs;
+                    }
                     report.seconds = started.elapsed().as_secs_f64();
                     Ok(SyncOutcome::Report(report))
                 } else {

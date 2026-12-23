@@ -1225,7 +1225,7 @@ fn recursive_sync_download_reuses_scanned_file_ids_and_validates_names() {
     let output = command.output().unwrap();
     assert_eq!(
         output.status.code(),
-        Some(2),
+        Some(1),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -2898,7 +2898,7 @@ fn sync_local_case_alias_is_never_downloaded_then_deleted() {
         .unwrap();
 
     if aliases {
-        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(output.status.code(), Some(1));
         assert_eq!(std::fs::read(&original).unwrap(), b"keep");
         assert!(
             server
@@ -3550,7 +3550,7 @@ fn sync_identifies_missing_remote_directory_before_transfer() {
     ] {
         let output = server.cli(tmp.path()).args(args).output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {stderr}");
         assert!(output.stdout.is_empty());
         assert!(stderr.contains("远程目录 /lab 不存在"), "{stderr}");
         assert!(!stderr.contains("文件不存在"), "{stderr}");
@@ -3560,7 +3560,7 @@ fn sync_identifies_missing_remote_directory_before_transfer() {
         .args(["sync", "GoodSleep-Lab", "cloud:/note.txt"])
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("远程路径 /note.txt 是文件"));
     assert!(server.mutations().is_empty());
     assert!(!tmp.path().join("download").exists());

@@ -149,8 +149,8 @@ fn sync_does_not_retry_incompatible_json() {
 
     assert_eq!(
         output.status.code(),
-        Some(2),
-        "确定性解码错误应当直接失败（退出码 2）"
+        Some(1),
+        "确定性解码错误应当直接失败（退出码 1）"
     );
     assert_eq!(
         hits.load(Ordering::SeqCst),
@@ -243,7 +243,7 @@ fn sync_does_not_retry_non_retryable_business_code() {
         .output()
         .expect("run cloud139");
 
-    assert_eq!(output.status.code(), Some(2), "扫描失败应退出 2");
+    assert_eq!(output.status.code(), Some(1), "扫描失败应退出 1");
     assert_eq!(hits.load(Ordering::SeqCst), 1, "不可重试的业务码只请求一次");
 }
 

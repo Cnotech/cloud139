@@ -928,3 +928,110 @@ fn text_preview_names_deletion_target_on_both_sides() {
     }
     assert!(root.join("here/local.txt").exists());
 }
+
+#[test]
+fn sync_scan_and_pagination_errors_have_distinct_exit_codes() {
+    let server = Server::new();
+    let tmp = tempfile::tempdir().unwrap();
+    for (args, exit, reason) in [
+        (["ls", "-p", "0"], 2, "invalid_arguments"),
+        (["sync", "cloud:/missing", "target"], 1, "command_failed"),
+        (["sync", "absent", "cloud:/"], 1, "command_failed"),
+        (["sync", "here", "there"], 2, "invalid_arguments"),
+    ] {
+        let output = server
+            .cli(tmp.path())
+            .args(args)
+            .args(["--format", "ndjson"])
+            .output()
+            .unwrap();
+        let events = ndjson_events(output, args[0], exit);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1]["error_code"], reason);
+    }
+    assert!(server.mutations().is_empty());
+}
+
+#[test]
+fn conflicts_in_verify_preview_are_reported_without_execution_errors() {
+    let server = Server::new();
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join("src/nested")).unwrap();
+    server.set("/", vec![file("id", "nested")]);
+    for format in ["text", "json", "ndjson"] {
+        let output = server
+            .cli(tmp.path())
+            .args([
+                "sync", "-rn", "--verify", "src", "cloud:/", "--format", format,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        let report: Value = match format {
+            "text" => {
+                assert!(String::from_utf8_lossy(&output.stdout).contains("! 冲突  nested"));
+                continue;
+            }
+            "json" => serde_json::from_slice(&output.stdout).unwrap(),
+            _ => ndjson_events(output, "sync", 0)
+                .into_iter()
+                .find(|e| e["event"] == "result")
+                .unwrap()["result"]
+                .clone(),
+        };
+        assert_eq!(report["failures"][0]["path"], "nested");
+        assert_eq!(report["dryRun"], true);
+    }
+    let output = server
+        .cli(tmp.path())
+        .args(["sync", "-r", "--verify", "src", "cloud:/"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("同步失败: nested"));
+    assert!(String::from_utf8_lossy(&output.stdout).starts_with("全部失败"));
+    assert!(server.mutations().is_empty());
+}
+
+#[test]
+fn rename_unchanged_checks_source_and_never_submits_an_update() {
+    let server = Server::new();
+    let tmp = tempfile::tempdir().unwrap();
+    server.set("/", vec![file("id", "file"), folder("dir", "docs")]);
+    for (path, name) in [("/file", "file"), ("/old/../docs/", "docs")] {
+        for format in ["text", "json", "ndjson"] {
+            let output = server
+                .cli(tmp.path())
+                .args(["rename", path, name, "--format", format])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success() && output.stderr.is_empty(),
+                "{output:?}"
+            );
+            let result: Value = match format {
+                "text" => {
+                    assert_eq!(
+                        String::from_utf8_lossy(&output.stdout),
+                        format!("名称未变  {path}\n")
+                    );
+                    continue;
+                }
+                "json" => serde_json::from_slice(&output.stdout).unwrap(),
+                _ => ndjson_events(output, "rename", 0)[1]["result"].clone(),
+            };
+            assert_eq!(result, json!({"status":"unchanged","name":name}));
+        }
+    }
+    let missing = server
+        .cli(tmp.path())
+        .args(["rename", "/gone", "gone"])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert!(server.mutations().is_empty());
+}

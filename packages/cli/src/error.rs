@@ -67,21 +67,11 @@ pub(crate) fn client_error_message(error: &ClientError) -> String {
             };
         }
         ClientError::UploadIncomplete(result) => {
-            let mut text = format!(
+            return format!(
                 "目录上传未完成，成功 {} 个，失败 {} 个",
                 result.uploaded,
                 result.failures.len()
             );
-            for failure in &result.failures {
-                use std::fmt::Write;
-                let _ = write!(
-                    text,
-                    "。上传 {} 失败  ·  {}",
-                    failure.path,
-                    client_error_message(&failure.error)
-                );
-            }
-            return text;
         }
         ClientError::Operation(source) => {
             if let Some(io) = source.downcast_ref::<io::Error>() {
@@ -140,7 +130,9 @@ impl Diagnostics {
     pub(crate) fn report(&self, error: &anyhow::Error) {
         if let Some(cause) = error.downcast_ref::<ClientError>() {
             crate::error!("{}", self.message(cause));
-            if let Some(hint) = self.hint(cause) {
+            if let ClientError::UploadIncomplete(result) = cause {
+                self.upload_failures(result);
+            } else if let Some(hint) = self.hint(cause) {
                 crate::logger::hint(hint);
             }
         } else if let Some(ConfigWriteError::File(cause)) = error.downcast_ref::<ConfigWriteError>()
@@ -159,6 +151,32 @@ impl Diagnostics {
             }
         } else {
             crate::error!("{error}");
+        }
+    }
+
+    fn upload_failures(&self, result: &cloud139::UploadIncomplete) {
+        let mut hints = result
+            .failures
+            .iter()
+            .map(|failure| self.hint(&failure.error));
+        let common = hints
+            .next()
+            .flatten()
+            .filter(|first| hints.all(|hint| hint == Some(*first)));
+        for failure in &result.failures {
+            crate::error!(
+                "上传 {} 失败  ·  {}",
+                failure.path,
+                client_error_message(&failure.error)
+            );
+            if common.is_none()
+                && let Some(hint) = self.hint(&failure.error)
+            {
+                crate::logger::hint(hint);
+            }
+        }
+        if let Some(hint) = common {
+            crate::logger::hint(hint);
         }
     }
 
@@ -233,14 +251,6 @@ impl Diagnostics {
                 "如需由云端为同名新文件分配名称，请使用 --force 参数确认继续"
             }
             ClientError::ForceRequired => "如要允许同名文件冲突，请使用 --force 参数确认继续",
-            ClientError::UploadIncomplete(result) => {
-                let mut hints = result
-                    .failures
-                    .iter()
-                    .map(|failure| self.hint(&failure.error));
-                let first = hints.next()??;
-                return hints.all(|hint| hint == Some(first)).then_some(first);
-            }
             _ => return None,
         })
     }

@@ -37,7 +37,10 @@ pub(crate) async fn execute(
     };
     let result = match command {
         Commands::Quota => return quota::execute(&client.await?, console).await,
-        Commands::Ls(args) => return list::execute(args, client.await?.personal(), console).await,
+        Commands::Ls(args) => {
+            let options = list::preflight(&args)?;
+            return list::execute(args, options, client.await?.personal(), console).await;
+        }
         Commands::Search(args) => {
             let options = search::preflight(&args)?;
             return search::execute(args, options, client.await?.personal(), console).await;

@@ -51,8 +51,11 @@ fn listing_validates_pagination_and_export_errors() {
     };
     for flag in ["-p", "-s"] {
         let output = ls(&[flag, "0"]);
-        assert_eq!(output.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&output.stderr).contains("页码和每页数量必须大于 0"));
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "错误  页码和每页数量必须大于 0\n"
+        );
     }
     assert!(server.state.lock().unwrap().requests.is_empty());
     server.set("/", vec![file("a", "note")]);

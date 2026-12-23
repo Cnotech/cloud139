@@ -44,7 +44,7 @@ fn missing_paths_distinguish_source_target_and_first_missing_parent() {
             .args(["sync", "absent", "cloud:/docs"])
             .output()
             .unwrap(),
-        2,
+        1,
     );
     assert_eq!(msg, "错误  本地源路径 absent 不存在\n");
     assert!(!tmp.path().join("out").exists());
@@ -127,4 +127,101 @@ fn local_write_failures_identify_the_actual_destination() {
     }
     assert_eq!(fs::read(tmp.path().join("occupied")).unwrap(), b"original");
     assert!(s.mutations().is_empty());
+}
+
+#[test]
+fn upload_failures_keep_each_path_and_its_own_hint() {
+    let server = Server::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("a"), b"local").unwrap();
+    fs::write(src.join("b"), b"local").unwrap();
+    for mixed in [true, false] {
+        let first = if mixed {
+            folder("id1", "a")
+        } else {
+            file("id1", "a")
+        };
+        server.set("/", vec![first, file("id2", "b")]);
+        let msg = diagnostic(
+            server
+                .cli(tmp.path())
+                .args(["upload", "src/", "/"])
+                .output()
+                .unwrap(),
+            1,
+        );
+        let lines: Vec<_> = msg.lines().collect();
+        assert!(
+            lines[0].ends_with("目录上传未完成，成功 0 个，失败 2 个"),
+            "{msg}"
+        );
+        assert!(lines[1].starts_with("错误  上传 a 失败"), "{msg}");
+        if mixed {
+            assert!(
+                lines[2].starts_with("提示  涉及目录") && !lines[2].contains("--force"),
+                "{msg}"
+            );
+        }
+        assert!(
+            lines[lines.len() - 2].starts_with("错误  上传 b 失败"),
+            "{msg}"
+        );
+        assert!(lines.last().unwrap().contains("--force"));
+        assert_eq!(msg.matches("--force").count(), 1);
+        assert_eq!(lines.len(), if mixed { 5 } else { 4 });
+    }
+    assert!(server.mutations().is_empty());
+}
+
+#[test]
+fn sync_distinguishes_failed_and_partially_completed_transfers() {
+    let server = Server::new();
+    let tmp = tempfile::tempdir().unwrap();
+    server.state.lock().unwrap().fail_download = Some("bad".into());
+    for partial in [false, true] {
+        let mut entries = vec![file("bad", "bad.txt")];
+        if partial {
+            entries.push(file("good", "good.txt"));
+        }
+        server.set("/", entries);
+        let output = server
+            .cli(tmp.path())
+            .args(["sync", "cloud:/", "out"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            stdout.starts_with(if partial {
+                "部分完成  "
+            } else {
+                "全部失败  "
+            }),
+            "{stdout}"
+        );
+        assert!(stdout.contains("失败 1 项"));
+    }
+}
+
+#[test]
+fn verified_sync_counts_created_directories_alongside_conflicts() {
+    let server = Server::new();
+    let tmp = tempfile::tempdir().unwrap();
+    server.set("/", vec![file("id", "conflict")]);
+    for name in ["conflict", "empty"] {
+        fs::create_dir_all(tmp.path().join("src").join(name)).unwrap();
+    }
+    let output = server
+        .cli(tmp.path())
+        .args(["sync", "-r", "--verify", "src", "cloud:/"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.starts_with("部分完成  ") && stdout.contains("建目录 1 项，失败 1 项"),
+        "{stdout}"
+    );
 }

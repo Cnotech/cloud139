@@ -123,14 +123,14 @@ fn http_429_is_logged_and_flushed_on_error_exit() {
         ])
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(1));
     limited.assert_calls(1);
     let log = fs::read_to_string(root.path().join("error.log")).unwrap();
     assert_eq!(log.matches("event=http_request_start").count(), 1);
     assert_eq!(log.matches("event=http_request_end").count(), 1);
     assert!(log.contains("endpoint=/file/list status=429"));
     assert!(log.contains("outcome=http_error"));
-    assert!(log.contains("exit_code=2"));
+    assert!(log.contains("exit_code=1"));
     assert!(log.contains("error 操作失败"));
 }
 

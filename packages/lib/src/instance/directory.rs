@@ -107,6 +107,19 @@ impl PersonalDrive<'_> {
         target: &str,
         options: ConflictOptions,
     ) -> Result<(), ClientError> {
+        self.rename_if_changed(source, target, options)
+            .await
+            .map(|_| ())
+    }
+
+    /// 在原目录中重命名，返回是否提交了改名请求。
+    /// 名称相同时仍确认源条目存在，成功后返回 `false`。
+    pub async fn rename_if_changed(
+        self,
+        source: &str,
+        target: &str,
+        options: ConflictOptions,
+    ) -> Result<bool, ClientError> {
         rename::rename(
             self.client.config(),
             &self.client.http,

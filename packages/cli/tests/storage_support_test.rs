@@ -143,6 +143,8 @@ fn invalid_command_arguments_are_rejected_before_token_refresh() {
             "非法或不安全的名称",
         ),
         (&["rm", "/file/.."], 1, "不能操作根目录"),
+        (&["ls", "/docs", "-p", "0"], 2, "必须大于 0"),
+        (&["ls", "-s", "0"], 2, "必须大于 0"),
         (&["search", "  "], 2, "关键词不能为空"),
         (&["search", "abc", "-s", "101"], 2, "不能超过 100"),
         (&["search", "abc", "-p", "0"], 2, "必须大于 0"),

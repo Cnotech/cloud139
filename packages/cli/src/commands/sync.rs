@@ -3,8 +3,8 @@ use crate::error::{CommandExit, client_error_message};
 use crate::presentation::console::Console;
 use crate::presentation::sync::{print_outcome, print_plan};
 use crate::presentation::transfer::Transfers;
-use cloud139::PersonalDrive;
 use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
+use cloud139::{ClientError, PersonalDrive};
 
 fn parse_endpoint(value: &str) -> SyncEndpoint {
     match value.strip_prefix("cloud:") {
@@ -44,7 +44,16 @@ pub(super) async fn execute(
         "结束同步扫描 event=sync_phase_end phase=scan ok={}",
         plan.is_ok()
     );
-    let plan = plan.map_err(|error| CommandExit::new(2, client_error_message(&error)))?;
+    // 这两项参数限制只有扫描本地源后才能判断。其余扫描错误保留原始错误链。
+    let plan = match plan {
+        Err(
+            error @ (ClientError::VerifyDeleteRequiresSourceFile
+            | ClientError::DeleteRequiresDirectory),
+        ) => {
+            return Err(CommandExit::new(2, client_error_message(&error)).into());
+        }
+        other => other?,
+    };
     if console.format == OutputFormat::Text {
         if args.dry_run {
             print_plan(plan.actions(), &args.src, &args.dest, args.verify)?;

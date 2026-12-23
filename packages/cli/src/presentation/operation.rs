@@ -29,6 +29,11 @@ pub(crate) enum OperationResult {
         #[serde(skip)]
         sources: Vec<String>,
     },
+    Unchanged {
+        name: String,
+        #[serde(skip)]
+        source: String,
+    },
     Renamed {
         name: String,
         #[serde(skip)]
@@ -79,21 +84,28 @@ impl OperationResult {
                     format!("{source} → {}", directory(&target)),
                 )
             }
+            Self::Unchanged { source, .. } => ("名称未变", source),
             Self::Renamed { name, source } => ("已重命名", format!("{source} → {name}")),
         };
-        result_line(label, &details, true)?;
+        result_line(label, &details, ResultStatus::Success)?;
         Ok(())
     }
 }
 
-pub(super) fn result_line(label: &str, details: &str, ok: bool) -> std::io::Result<()> {
+pub(super) enum ResultStatus {
+    Success,
+    Partial,
+    Failed,
+}
+
+pub(super) fn result_line(label: &str, details: &str, status: ResultStatus) -> std::io::Result<()> {
     stdout_text(|out, cols| {
         let details = visible(details);
         if cols.is_some() {
-            let (mark, color) = if ok {
-                ("✅ ", "32")
-            } else {
-                ("⚠️  ", "33")
+            let (mark, color) = match status {
+                ResultStatus::Success => ("✅ ", "32"),
+                ResultStatus::Partial => ("⚠️  ", "33"),
+                ResultStatus::Failed => ("❌ ", "31"),
             };
             writeln!(
                 out,

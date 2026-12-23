@@ -65,12 +65,13 @@ pub(super) async fn execute_verified_sync(
                 target: SyncTarget::Cloud,
                 ..
             } if !options.dry_run => {
-                if let Err(error) = sync
+                match sync
                     .remote
                     .ensure_directory(&cloud_child_path(cloud_root, rel_path))
                     .await
                 {
-                    report.log_failure(rel_path, error);
+                    Ok(_) => report.created_dirs += 1,
+                    Err(error) => report.log_failure(rel_path, error),
                 }
             }
             SyncAction::Delete {

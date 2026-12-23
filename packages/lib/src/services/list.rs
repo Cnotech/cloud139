@@ -51,6 +51,14 @@ pub struct ListOptions {
 }
 
 impl ListOptions {
+    /// 检查普通列表的分页参数，不发起请求。
+    pub fn validate(&self) -> Result<(), ClientError> {
+        if self.page < 1 || self.page_size < 1 {
+            return Err(ClientError::InvalidPagination);
+        }
+        Ok(())
+    }
+
     /// 指定从 1 开始的页码。
     #[must_use]
     pub fn with_page(mut self, page: i32) -> Self {
@@ -231,9 +239,7 @@ pub(crate) async fn list_personal(
     path: &str,
     args: ListOptions,
 ) -> Result<ListResult, ClientError> {
-    if args.page < 1 || args.page_size < 1 {
-        return Err(ClientError::InvalidPagination);
-    }
+    args.validate()?;
     let path = remote_path::normalize(path)?;
     let mut pages = ListPages::new(config, client, &path, args.page_size, args.thumbnails).await?;
     let page_size = args.page_size as usize;

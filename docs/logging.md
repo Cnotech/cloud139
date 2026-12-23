@@ -36,11 +36,15 @@
 | `sync_plan` | 预览中的文件变更，包括路径和操作 |
 | `transfer_started`、`transfer_restarted`、`transfer_progress`、`transfer_finished` | 每个文件的传输进度与结束状态 |
 
+`rename` 的结果包含 `name` 和 `status`。改名成功为 `renamed`，源存在且名称未变为 `unchanged`。
+
 `rm` 的确认提示写入 stderr。JSON 结果和 NDJSON 的 `result` 对象均包含 `path` 和 `status`。移入回收站时 `status` 为 `trashed`，取消时为 `cancelled`。两者退出码均为 0。
 
 传输事件使用 `transfer_id` 区分文件，使用从 `1` 开始的 `attempt` 区分重试。 校验同步跳过哈希相同的文件时，只计入同步结果的 `skipped`。数据变化时，每秒输出一次快照。开始、重试和结束事件即时写出，重试和结束前会先写出尚未输出的进度。调用方遇到外部终止时可保留最后一个完整事件。
 
 `bytes_processed` 是本次尝试交给上传 HTTP 请求体或已写入本地临时下载文件的字节数。`bytes_confirmed` 统计云端已确认的上传分片字节数。上传成功事件还要求云端完成文件提交。秒传的处理字节数为零。`total_bytes` 未知时为 `null`。`elapsed_ms` 从本次尝试的数据传输阶段开始计时（上传哈希在此前计算），`average_bytes_per_sec` 为已处理字节数除以这段时间，数据传输阶段开始前为 `null`。
+
+`ls` 和 `search` 的分页参数错误以及 `sync` 参数错误在 NDJSON 结束事件中使用 `invalid_arguments` 和退出码 2。同步扫描失败使用退出码 1，超时为 `timeout`，其他扫描失败为 `command_failed`。
 
 ## 日志文件
 

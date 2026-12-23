@@ -1,6 +1,6 @@
 use super::console::{Console, format_size, icon, stdout_text, visible};
 use super::frame::Frame;
-use super::operation::result_line;
+use super::operation::{ResultStatus, result_line};
 use crate::cli::OutputFormat;
 use cloud139::sync::{ChangeKind, SyncAction, SyncOutcome, SyncReport, SyncTarget};
 use console::measure_text_width as width;
@@ -169,7 +169,7 @@ pub(crate) fn print_outcome(
         return Ok(());
     }
     let ok = outcome.failed() == 0;
-    let (label, stats) = match outcome {
+    let (label, completed, stats) = match outcome {
         SyncOutcome::Summary(summary) => {
             let mut stats = counts_text(
                 &["传输", "建目录", "删除", "跳过", "失败"],
@@ -184,18 +184,32 @@ pub(crate) fn print_outcome(
             if summary.transferred > 0 {
                 stats.push_str(&format!("  ·  {}", format_size(summary.bytes)));
             }
-            ("同步完成", stats)
+            (
+                "同步完成",
+                summary.transferred + summary.created_dirs + summary.deleted,
+                stats,
+            )
         }
         SyncOutcome::Report(mut report) if console.format != OutputFormat::Text => {
             return emit_report(source, destination, &mut report, console);
         }
         SyncOutcome::Report(report) => (
             "校验完成",
+            report.uploaded + report.created_dirs + report.deleted + report.skipped,
             counts_text(
-                &["源文件", "上传", "跳过", "删除", "缺少可比哈希", "失败"],
+                &[
+                    "源文件",
+                    "上传",
+                    "建目录",
+                    "跳过",
+                    "删除",
+                    "缺少可比哈希",
+                    "失败",
+                ],
                 &[
                     report.objects,
                     report.uploaded,
+                    report.created_dirs,
                     report.skipped,
                     report.deleted,
                     report.hash_missing,
@@ -205,10 +219,17 @@ pub(crate) fn print_outcome(
         ),
         _ => anyhow::bail!("无法处理当前同步结果"),
     };
+    let (label, status) = if ok {
+        (label, ResultStatus::Success)
+    } else if completed > 0 {
+        ("部分完成", ResultStatus::Partial)
+    } else {
+        ("全部失败", ResultStatus::Failed)
+    };
     result_line(
-        if ok { label } else { "部分完成" },
+        label,
         &format!("{source} → {destination}  ·  {stats}"),
-        ok,
+        status,
     )?;
     Ok(())
 }

@@ -17,6 +17,9 @@ pub struct SyncReport {
     pub downloaded: usize,
     /// 跳过的文件数。
     pub skipped: usize,
+    /// 执行时成功完成的建目录操作数。文件变更报告的序列化格式不包含此项。
+    #[serde(skip)]
+    pub created_dirs: usize,
     /// 删除的条目数。
     pub deleted: usize,
     /// 缺少可比较哈希的文件数。
@@ -176,7 +179,9 @@ impl SyncReport {
 
     pub(super) fn log_failure(&mut self, path: &str, error: anyhow::Error) {
         let message = format!("{error:#}");
-        crate::error!("同步失败: {path}: {message}");
+        if !self.dry_run {
+            crate::error!("同步失败: {path}: {message}");
+        }
         self.record_failure(path, &error, message);
     }
 
