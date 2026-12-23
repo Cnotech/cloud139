@@ -23,6 +23,12 @@ cargo test --locked --offline -p cloud139 --lib download_dir_paging_test
 cargo test --locked --offline -p cloud139 --lib personal_pc_test
 ```
 
+## 删除确认
+
+用 `rm_resolves_once_before_confirmation_and_only_trashes_on_approval` 检查每次只解析一次路径，管道按整行匹配，`-y` 与 `--yes` 跳过询问。用 `cli_delete_checks_directory_before_confirmation_and_cancels_on_eof` 验证缺少 `-r` 的目录和不存在的目标在询问前报错，EOF 取消不回收。用 `prepared_removal_keeps_the_confirmed_id_when_the_path_is_reused` 验证同名替换后只提交原 ID。用 `invalid_command_arguments_are_rejected_before_token_refresh` 检查根别名在续期和询问前被拒绝。
+
+在本地 mock 中用伪终端连接 stdin、stderr，设置 28、48、80 列。看到 `[y/N]` 就发送 `y` 或 `Y`，不发回车。检查目录路径后以灰色显示“· 包含全部子目录和文件”，空间不足时整段提示换行并与路径左对齐。核对长路径换行、确认框全部擦除后才打印成功、仅一次回收请求。单发 `n`、回车均取消，Ctrl+C 退出码 130，三者均不请求回收。取消时检查终端显示“🚫 已取消删除”，重定向 stderr 后取消行只显示“已取消删除”。检查终端恢复正常输入和回显。`NO_EMOJI=1` 隐藏图标，`NO_COLOR=1` 关闭配色。窄屏和结构化模式保留纯文本询问。
+
 ## 账号容量
 
 终端布局测试覆盖 20、28、48、80、120 列。核对进度条实心部分为 37.50%，下方左侧为 `已使用768GB`，右侧为 `总量2048GB`，窄屏分行。标签、数值和单位之间没有空格。核对空闲、已满、接近两端及总容量为零的情况。重定向时依次输出已使用、总量和使用率三行纯文本。JSON、NDJSON 保留三个字节字段和相应事件。
@@ -48,7 +54,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | --- | --- |
 | 13.16 | `commands_test` 核对全局 `--format` 放在子命令前后。帮助和版本保持文本，非法格式和缺参返回 2，诊断走 stderr。进入 `sync` 前置检查后的参数错误用 NDJSON 返回两个生命周期事件和 `invalid_arguments`。 |
 | 13.17 | `ls` 核对默认输出与显式 `text` 一致。分页 JSON 为单行对象，递归 JSON 为单行数组，NDJSON 分别为目录、条目和命令生命周期事件。覆盖 UTF-8 名称、分页字段、空目录及 `-o` 文件导出。核对修改时间、缺失字段和签名地址的处理，见下方断言。 |
-| 13.18 | `cp`、`mv`、`mkdir`、`rename`、`rm` 核对 JSON 和 NDJSON 的业务状态与关键字段。失败的 `login` 核对退出码、配置原字节和 stdout、stderr 无虚构 Token。成功的 `login` 见[真实用例 1.7](real-run.md)。 |
+| 13.18 | `cp`、`mv`、`mkdir`、`rename`、`rm` 核对 JSON 和 NDJSON 的业务状态与关键字段。`rm` 的提示只在 stderr，取消和成功回收分别返回 `cancelled`、`trashed` 和目标路径，退出码均为 0。失败的 `login` 核对退出码、配置原字节和 stdout、stderr 无虚构 Token。成功的 `login` 见[真实用例 1.7](real-run.md)。 |
 | 13.19 | `upload`、`download` 核对单文件 JSON 结果、落盘内容和目录 NDJSON 逐文件事件。不同文件使用不同 `transfer_id`，同一文件的事件使用相同 ID。核对服务器确认字节、秒传计数为零、未知下载大小为 `null`。 |
 | 13.20 | `sync` 核对预览有计划且无传输和写请求，执行有传输和实际变更，校验跳过的文件没有传输事件。下载收到半包后重试保留 `transfer_id`、递增 `attempt` 并重置计数和计时。另一文件业务失败时保留已成功的变更和待清理文件，最终退出 1。 |
 | 13.21 | `ndjson_flushes_upload_progress_before_caller_timeout` 让 mock 收完分片但暂缓响应，从尚在运行的子进程读取完整事件。核对一秒刷新、无变化时无重复快照、已处理与已确认字节、平均速度。模拟调用方终止并核对 stdout 中最后一个完整事件。 |

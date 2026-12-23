@@ -1,3 +1,4 @@
+pub(crate) mod confirmation;
 pub(crate) mod console;
 pub(crate) mod list;
 pub(crate) mod login;

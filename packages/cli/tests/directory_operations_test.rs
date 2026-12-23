@@ -2777,17 +2777,57 @@ async fn server_root_id_alias_is_rejected_before_delete_or_rename() {
 }
 
 #[test]
-fn cli_delete_requires_yes_without_credentials() {
+fn cli_delete_checks_directory_before_confirmation_and_cancels_on_eof() {
+    let server = Server::new();
+    server.set("/", vec![folder("dir-id", "dir")]);
     let tmp = tempfile::tempdir().unwrap();
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_cloud139"))
+    for (path, expected) in [("/dir", "-r / --recursive"), ("/missing", "不存在")] {
+        let output = server.cli(tmp.path()).args(["rm", path]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains(expected), "{stderr}");
+        assert!(!stderr.contains("[y/N]"), "{stderr}");
+    }
+
+    let output = server
+        .cli(tmp.path())
         .args(["rm", "-r", "/dir"])
-        .current_dir(tmp.path())
-        .env("HOME", tmp.path())
-        .env("XDG_CONFIG_HOME", tmp.path())
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("--yes"));
+    assert!(output.status.success());
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("/dir 及其全部内容"), "{stderr}");
+    assert!(stderr.contains("[y/N]"), "{stderr}");
+    assert!(stderr.contains("已取消删除"), "{stderr}");
+    assert!(!stderr.contains("错误"), "{stderr}");
+    assert!(server.mutations().is_empty());
+    assert_eq!(server.state.lock().unwrap().requests.len(), 3);
+}
+
+#[tokio::test]
+async fn prepared_removal_keeps_the_confirmed_id_when_the_path_is_reused() {
+    let server = Server::new();
+    server.set("/", vec![file("original", "target")]);
+    let client = Cloud139::new(server.config()).unwrap();
+    let pending = client
+        .personal()
+        .prepare_remove("/folder/../target", RemoveOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(pending.path(), "/target");
+    assert!(!pending.is_directory());
+    assert!(server.mutations().is_empty());
+
+    server.set("/", vec![folder("replacement", "target")]);
+    pending.execute().await.unwrap();
+    assert_eq!(
+        server.mutations(),
+        vec![(
+            "/recyclebin/batchTrash".to_owned(),
+            json!({"fileIds": ["original"]})
+        )]
+    );
 }
 
 #[test]

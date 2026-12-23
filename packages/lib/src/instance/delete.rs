@@ -18,7 +18,7 @@ impl RemoveOptions {
     }
 }
 
-impl PersonalDrive<'_> {
+impl<'a> PersonalDrive<'a> {
     /// 不发送请求，检查移除路径是否合法且不指向云端根目录。
     pub fn validate_remove_path(path: &str) -> Result<(), ClientError> {
         remote_path::non_root(path).map(|_| ())
@@ -36,7 +36,17 @@ impl PersonalDrive<'_> {
         path: &str,
         options: RemoveOptions,
     ) -> Result<(), ClientError> {
-        delete::remove(
+        self.prepare_remove(path, options).await?.execute().await
+    }
+
+    /// 查找回收目标并检查目录递归选项，供调用方在执行前确认。
+    /// 只有调用 [`PendingRemoval::execute`](crate::PendingRemoval::execute) 才会移入回收站。
+    pub async fn prepare_remove(
+        self,
+        path: &str,
+        options: RemoveOptions,
+    ) -> Result<crate::PendingRemoval<'a>, ClientError> {
+        delete::prepare(
             self.client.config(),
             &self.client.http,
             path,

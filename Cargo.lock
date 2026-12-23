@@ -375,6 +375,7 @@ dependencies = [
  "indicatif",
  "log",
  "qrcode",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

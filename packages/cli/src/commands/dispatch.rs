@@ -53,8 +53,8 @@ pub(crate) async fn execute(
                 .await?
         }
         Commands::Rm(args) => {
-            delete::preflight(&args)?;
-            delete::execute(args, client.await?.personal()).await?
+            cloud139::PersonalDrive::validate_remove_path(&args.path)?;
+            delete::execute(args, client.await?.personal(), console.format).await?
         }
         Commands::Mkdir(args) => mkdir::execute(args, client.await?.personal()).await?,
         Commands::Mv(args) => mv::execute(args, client.await?.personal()).await?,

@@ -61,10 +61,12 @@ cloud139 login -t "<TOKEN>"
 | 复制多个文件 | `cloud139 cp /b.txt /c.txt /backup` |
 | 移动文件 | `cloud139 mv /a.txt /backup` |
 | 重命名 | `cloud139 rename /backup/a.txt notes.txt` |
-| 移到回收站 | `cloud139 rm -y /backup/notes.txt` |
+| 移到回收站 | `cloud139 rm /backup/notes.txt` |
 | 从云端同步目录 | `cloud139 sync -r cloud:/backup/photos ./photos` |
 
 `cloud139 quota` 在终端用进度条显示已用容量占比，下方以 GB 显示已使用容量和总量。重定向时输出纯文本。使用 `cloud139 quota --format json` 获取总容量 `totalBytes`、已用容量 `usedBytes` 和剩余容量 `freeBytes`。云端按 MiB 统计，命令将结果换算为字节。单文件上传限制由服务端另行判断。
+
+`rm` 先检查云端目标。删除目录必须加 `-r`，否则直接提示缺少参数。终端显示 `[y/N]` 后，按 `y` 或 `Y` 立即确认，按 `n` 或回车取消。脚本可用 `-y` 或 `--yes` 跳过询问。
 
 完整参数和示例见[命令参考](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md)。
 

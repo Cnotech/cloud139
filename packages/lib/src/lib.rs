@@ -62,6 +62,7 @@ pub use instance::{
 };
 pub use models::file_item::{EntryKind, FileId, FileItem, Thumbnails};
 pub use models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
+pub use services::delete::PendingRemoval;
 pub use services::download::DownloadOptions;
 pub use services::list::{ListOptions, ListPages, ListPagesOptions, ListResult, ThumbnailMode};
 pub use services::search::{SearchItem, SearchOptions, SearchPage};

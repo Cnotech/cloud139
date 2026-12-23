@@ -28,6 +28,7 @@ log = "0.4"
 
 [target.'cfg(unix)'.dependencies]
 fs2 = "0.4"
+rustix = { version = "1", features = ["termios"] }
 
 [target.'cfg(windows)'.dependencies]
 sha2 = "0.11"

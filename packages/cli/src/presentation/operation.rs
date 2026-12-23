@@ -2,6 +2,7 @@ use super::console::{Console, icon, stdout_text, visible};
 use super::transfer::Transfers;
 use crate::cli::OutputFormat;
 use serde::Serialize;
+use std::io::{self, IsTerminal, Write};
 
 /// 各命令共享的结构化操作结果。
 #[derive(Serialize)]
@@ -12,6 +13,9 @@ pub(crate) enum OperationResult {
     },
     Completed {
         #[serde(skip)]
+        path: String,
+    },
+    Cancelled {
         path: String,
     },
     Trashed {
@@ -48,6 +52,16 @@ impl OperationResult {
                 },
                 format!("{path}  ·  {}", transfers.summary()),
             ),
+            Self::Cancelled { .. } => {
+                let stderr = io::stderr();
+                let mark = if stderr.is_terminal() {
+                    icon("🚫 ")
+                } else {
+                    ""
+                };
+                writeln!(stderr.lock(), "{mark}已取消删除")?;
+                return Ok(());
+            }
             Self::Trashed { path } => ("已移入回收站", path),
             Self::DirectoryReady { path } => ("目录已就绪", directory(&path)),
             Self::Accepted { target, sources } => {

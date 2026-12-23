@@ -254,7 +254,7 @@ fn ndjson_reports_sync_preview_execution_and_command_errors() {
 
     let outcome = server
         .cli(temp.path())
-        .args(["--format", "ndjson", "rm", "/file"])
+        .args(["--format", "ndjson", "rm", "/"])
         .output()
         .unwrap();
     assert!(!outcome.stderr.is_empty());
@@ -287,6 +287,10 @@ fn structured_formats_cover_mutation_results_and_login_failure() {
             (
                 &["rename", "/source", "renamed"],
                 json!({"status": "renamed", "name": "renamed"}),
+            ),
+            (
+                &["rm", "/source"],
+                json!({"status": "cancelled", "path": "/source"}),
             ),
             (
                 &["rm", "/source", "--yes"],

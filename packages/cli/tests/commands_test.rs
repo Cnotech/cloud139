@@ -1,21 +1,26 @@
 use cloud139::config::Config;
 use httpmock::{Mock, prelude::*};
 use serde_json::{Value, json};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 fn command(profile: &Path, args: &[&str]) -> Output {
+    cli(profile, args).output().unwrap()
+}
+
+fn cli(profile: &Path, args: &[&str]) -> Command {
     let root = profile.parent().unwrap();
-    Command::new(env!("CARGO_BIN_EXE_cloud139"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_cloud139"));
+    command
         .current_dir(root)
         .env("HOME", root)
         .env("XDG_CONFIG_HOME", root)
         .env("USERPROFILE", root)
         .arg("--config")
         .arg(profile)
-        .args(args)
-        .output()
-        .unwrap()
+        .args(args);
+    command
 }
 
 fn write_profile(root: &Path, server: &MockServer) -> PathBuf {
@@ -399,7 +404,7 @@ fn mkdir_parents_accepts_existing_directory_and_single_mode_rejects_it() {
 }
 
 #[test]
-fn rm_requires_confirmation_before_resolving_and_trashing_a_file() {
+fn rm_resolves_once_before_confirmation_and_only_trashes_on_approval() {
     let server = MockServer::start();
     let temp = tempfile::tempdir().unwrap();
     let profile = write_profile(temp.path(), &server);
@@ -415,26 +420,55 @@ fn rm_requires_confirmation_before_resolving_and_trashing_a_file() {
         then.json_body(json!({"success": true}));
     });
 
-    let output = command(&profile, &["rm", "/note.txt"]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr)
-            .matches("--yes")
-            .count(),
-        1
-    );
-    root.assert_calls(0);
+    let answer = |input: &str| {
+        let mut child = cli(&profile, &["rm", "/note.txt"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_success(&output);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(stderr.matches("[y/N]").count(), 1, "{stderr}");
+        assert!(stderr.contains("/note.txt"), "{stderr}");
+        output
+    };
+    for input in ["\n", "N\n", "yesterday\ny\n"] {
+        let output = answer(input);
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr).lines().last(),
+            Some("已取消删除")
+        );
+    }
+    root.assert_calls(3);
     trash.assert_calls(0);
 
-    let trashed = command(&profile, &["rm", "--yes", "/note.txt"]);
-    assert_success(&trashed);
-    assert_eq!(
-        String::from_utf8(trashed.stdout).unwrap(),
-        "已移入回收站  /note.txt\n"
-    );
-    root.assert_calls(1);
-    trash.assert_calls(1);
+    for input in ["y\n", " Y \r\n", "yes\n"] {
+        let output = answer(input);
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "已移入回收站  /note.txt\n"
+        );
+    }
+    for flag in ["--yes", "-y"] {
+        let output = command(&profile, &["rm", flag, "/note.txt"]);
+        assert_success(&output);
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("[y/N]"));
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "已移入回收站  /note.txt\n"
+        );
+    }
+    root.assert_calls(8);
+    trash.assert_calls(5);
 }
 
 #[test]

@@ -1,27 +1,22 @@
-use crate::cli::DeleteArgs;
+use crate::cli::{DeleteArgs, OutputFormat};
 use crate::debug;
+use crate::presentation::confirmation;
 use crate::presentation::operation::OperationResult;
 use cloud139::{PersonalDrive, RemoveOptions};
-
-pub(super) fn preflight(args: &DeleteArgs) -> anyhow::Result<()> {
-    PersonalDrive::validate_remove_path(&args.path)?;
-    if !args.yes {
-        anyhow::bail!(
-            "未删除 {}，移入回收站需要 --yes 确认。如果目标是目录，还需指定 -r",
-            args.path
-        );
-    }
-    Ok(())
-}
 
 pub(super) async fn execute(
     args: DeleteArgs,
     cloud: PersonalDrive<'_>,
+    format: OutputFormat,
 ) -> anyhow::Result<OperationResult> {
-    debug!("准备删除云端条目 path={}", args.path);
     let mut options = RemoveOptions::default();
     options.recursive = args.recursive;
-    cloud.remove_with_options(&args.path, options).await?;
+    let target = cloud.prepare_remove(&args.path, options).await?;
+    if !args.yes && !confirmation::remove(target.path(), target.is_directory(), format).await? {
+        return Ok(OperationResult::Cancelled { path: args.path });
+    }
 
+    debug!("准备删除云端条目 path={}", target.path());
+    target.execute().await?;
     Ok(OperationResult::Trashed { path: args.path })
 }

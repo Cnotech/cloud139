@@ -136,16 +136,16 @@ pub(crate) struct CpArgs {
 
 #[derive(Parser, Debug)]
 #[command(
-    after_help = "示例\n  cloud139 rm --yes /归档/草稿.txt\n  cloud139 rm -r --yes /归档/旧资料"
+    after_help = "示例\n  cloud139 rm /归档/草稿.txt\n  cloud139 rm -r /归档/旧资料\n  cloud139 rm --yes /归档/草稿.txt"
 )]
 pub(crate) struct DeleteArgs {
-    #[arg(short = 'r', long, help = "确认递归删除目录（仍需 --yes）")]
+    #[arg(short = 'r', long, help = "允许将目录及其内容一并移入回收站")]
     pub(crate) recursive: bool,
 
     #[arg(help = "远程文件或目录路径")]
     pub(crate) path: String,
 
-    #[arg(short, long, help = "确认删除")]
+    #[arg(short, long, help = "跳过删除确认（终端中按 y 确认，默认取消）")]
     pub(crate) yes: bool,
 }
 
