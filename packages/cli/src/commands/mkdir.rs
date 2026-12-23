@@ -1,6 +1,6 @@
 use crate::cli::MkdirArgs;
 use crate::error::CommandContext;
-use crate::presentation::mkdir::MkdirOutput;
+use crate::presentation::output::mkdir::MkdirOutput;
 use anyhow::Context;
 use cloud139::{ClientError, PersonalDrive};
 

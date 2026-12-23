@@ -1,8 +1,8 @@
-use super::Present;
-use super::console::Console;
-use super::error::{Diagnostics, with_subject};
-use super::operation::completed;
-use super::transfer::Transfers;
+use crate::presentation::Present;
+use crate::presentation::console::Console;
+use crate::presentation::error::{Diagnostics, with_subject};
+use crate::presentation::operation::completed;
+use crate::presentation::progress::transfer::Transfers;
 use cloud139::UploadIncomplete;
 
 pub(crate) struct UploadOutput {
@@ -15,7 +15,10 @@ impl Present for UploadOutput {
     }
 }
 
-pub(super) fn report_failures(result: &UploadIncomplete, diagnostics: &Diagnostics<'_>) {
+pub(in crate::presentation) fn report_failures(
+    result: &UploadIncomplete,
+    diagnostics: &Diagnostics<'_>,
+) {
     let summary = format!(
         "目录上传未完成，成功 {} 个，失败 {} 个",
         result.uploaded,

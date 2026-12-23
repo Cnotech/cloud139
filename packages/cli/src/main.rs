@@ -13,7 +13,7 @@ use cli::{Cli, Commands};
 use cloud139::error::ClientError;
 use error::CommandExit;
 use presentation::console::Console;
-use presentation::transfer::Transfers;
+use presentation::progress::transfer::Transfers;
 use serde_json::json;
 
 #[tokio::main]

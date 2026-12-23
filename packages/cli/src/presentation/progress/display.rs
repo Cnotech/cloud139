@@ -1,6 +1,6 @@
 //! 终端只刷新一个传输框。并发任务共用统计，日志输出时暂停重绘。
-use super::console::{compact_icon, format_size, icon, visible};
 use crate::cli::OutputFormat;
+use crate::presentation::console::{compact_icon, format_size, icon, visible};
 use console::{Term, measure_text_width as width};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use std::io::IsTerminal;
@@ -18,13 +18,13 @@ pub(crate) fn suspend(output: impl FnOnce()) {
 }
 
 /// 临时状态共用同一绘制目标，日志写入时由 suspend 协调重绘。
-pub(super) fn message_bar() -> ProgressBar {
+pub(in crate::presentation) fn message_bar() -> ProgressBar {
     let bar = ProgressBar::new_spinner()
         .with_style(ProgressStyle::with_template("{msg}").expect("固定进度模板"));
     PROGRESS.get_or_init(MultiProgress::new).add(bar)
 }
 
-pub(super) fn use_color() -> bool {
+pub(in crate::presentation) fn use_color() -> bool {
     console::colors_enabled_stderr() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
 }
 

@@ -1,12 +1,12 @@
 //! 目录列表和搜索共用的文本布局。管道输出完整路径，终端优先保留名称。
-use super::console::{format_size, icon, stdout_text, visible};
 use super::frame::Frame;
 use super::modified_time;
+use crate::presentation::console::{format_size, icon, stdout_text, visible};
 use chrono::{DateTime, Utc};
 use console::measure_text_width as width;
 use std::io::{self, Write};
 
-pub(super) struct Row<'a> {
+pub(in crate::presentation) struct Row<'a> {
     pub name: &'a str,
     pub path: &'a str,
     pub folder: bool,
@@ -14,7 +14,7 @@ pub(super) struct Row<'a> {
     pub modified: Option<DateTime<Utc>>,
 }
 
-pub(super) struct Table<'a> {
+pub(in crate::presentation) struct Table<'a> {
     pub directory: Option<&'a str>,
     pub keyword: &'a str,
     pub total: u64,
@@ -23,7 +23,7 @@ pub(super) struct Table<'a> {
 }
 
 impl Table<'_> {
-    pub(super) fn print(&self) -> io::Result<()> {
+    pub(in crate::presentation) fn print(&self) -> io::Result<()> {
         stdout_text(|out, columns| self.write_text(out, columns))
     }
 }
@@ -88,7 +88,11 @@ impl Row<'_> {
 }
 
 impl Table<'_> {
-    pub(super) fn write_text(&self, out: &mut dyn Write, columns: Option<usize>) -> io::Result<()> {
+    pub(in crate::presentation) fn write_text(
+        &self,
+        out: &mut dyn Write,
+        columns: Option<usize>,
+    ) -> io::Result<()> {
         let Some(columns) = columns else {
             let prefix = self
                 .directory

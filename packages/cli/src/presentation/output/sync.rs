@@ -1,10 +1,10 @@
-use super::Present;
-use super::console::{Console, format_size, icon, stdout_text, visible};
-use super::frame::Frame;
-use super::operation::{ResultStatus, result_line};
-use super::transfer::Transfers;
 use crate::cli::OutputFormat;
 use crate::error::CommandExit;
+use crate::presentation::Present;
+use crate::presentation::console::{Console, format_size, icon, stdout_text, visible};
+use crate::presentation::format::frame::Frame;
+use crate::presentation::operation::{ResultStatus, result_line};
+use crate::presentation::progress::transfer::Transfers;
 use cloud139::sync::{ChangeKind, SyncAction, SyncOutcome, SyncPlan, SyncReport, SyncTarget};
 use console::measure_text_width as width;
 use serde::Serialize;

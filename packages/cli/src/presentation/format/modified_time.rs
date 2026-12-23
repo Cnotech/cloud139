@@ -13,7 +13,7 @@ pub(super) fn text(value: Option<DateTime<Utc>>) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn serialize_utc<S: Serializer>(
+pub(in crate::presentation) fn serialize_utc<S: Serializer>(
     value: &Option<DateTime<Utc>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {

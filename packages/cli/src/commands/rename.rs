@@ -1,6 +1,6 @@
 use crate::cli::RenameArgs;
 use crate::error::CommandContext;
-use crate::presentation::rename::RenameOutput;
+use crate::presentation::output::rename::RenameOutput;
 use anyhow::Context;
 use cloud139::{ClientError, ConflictOptions, PersonalDrive};
 

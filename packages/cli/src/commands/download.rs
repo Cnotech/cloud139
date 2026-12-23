@@ -1,6 +1,6 @@
 use crate::cli::DownloadArgs;
 use crate::error::CommandContext;
-use crate::presentation::download::DownloadOutput;
+use crate::presentation::output::download::DownloadOutput;
 use anyhow::Context;
 use cloud139::{ClientError, DownloadOptions, PersonalDrive};
 use std::path::Path;

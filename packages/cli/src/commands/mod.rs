@@ -16,7 +16,7 @@ use crate::config::paths::config_paths;
 use crate::config::write::refresh_saved_token;
 use crate::presentation::Present;
 use crate::presentation::console::Console;
-use crate::presentation::transfer::Transfers;
+use crate::presentation::progress::transfer::Transfers;
 use cloud139::Cloud139;
 use cloud139::auth::RefreshOptions;
 use cloud139::config::Config;

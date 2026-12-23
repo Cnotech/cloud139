@@ -2,10 +2,10 @@
 use console::measure_text_width as width;
 use std::io::{self, Write};
 
-pub(super) struct Frame(Option<usize>);
+pub(in crate::presentation) struct Frame(Option<usize>);
 
 impl Frame {
-    pub(super) fn start(
+    pub(in crate::presentation) fn start(
         out: &mut dyn Write,
         title: &str,
         columns: usize,
@@ -27,7 +27,7 @@ impl Frame {
         Ok(Self(Some(frame)))
     }
 
-    pub(super) fn row(&self, out: &mut dyn Write, text: &str) -> io::Result<()> {
+    pub(in crate::presentation) fn row(&self, out: &mut dyn Write, text: &str) -> io::Result<()> {
         if let Some(frame) = self.0 {
             let padding = " ".repeat((frame - 4).saturating_sub(width(text)));
             writeln!(out, "\x1b[90m│\x1b[0m {text}{padding} \x1b[90m│\x1b[0m")
@@ -36,14 +36,14 @@ impl Frame {
         }
     }
 
-    pub(super) fn separator(&self, out: &mut dyn Write) -> io::Result<()> {
+    pub(in crate::presentation) fn separator(&self, out: &mut dyn Write) -> io::Result<()> {
         if let Some(frame) = self.0 {
             writeln!(out, "\x1b[90m├{}┤\x1b[0m", "─".repeat(frame - 2))?;
         }
         Ok(())
     }
 
-    pub(super) fn finish(self, out: &mut dyn Write) -> io::Result<()> {
+    pub(in crate::presentation) fn finish(self, out: &mut dyn Write) -> io::Result<()> {
         if let Some(frame) = self.0 {
             writeln!(out, "\x1b[90m╰{}╯\x1b[0m", "─".repeat(frame - 2))?;
         }

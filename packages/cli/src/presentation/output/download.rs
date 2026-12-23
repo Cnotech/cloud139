@@ -1,8 +1,8 @@
-use super::Present;
-use super::console::{Console, stdout_text, visible};
-use super::operation::completed;
-use super::transfer::Transfers;
 use crate::cli::OutputFormat;
+use crate::presentation::Present;
+use crate::presentation::console::{Console, stdout_text, visible};
+use crate::presentation::operation::completed;
+use crate::presentation::progress::transfer::Transfers;
 use serde_json::json;
 
 pub(crate) struct DownloadOutput(Download);

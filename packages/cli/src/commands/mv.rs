@@ -1,6 +1,6 @@
 use crate::cli::MvArgs;
 use crate::error::CommandContext;
-use crate::presentation::mv::MvOutput;
+use crate::presentation::output::mv::MvOutput;
 use anyhow::Context;
 use cloud139::{ConflictOptions, PersonalDrive};
 

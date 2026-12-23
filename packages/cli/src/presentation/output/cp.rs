@@ -1,7 +1,7 @@
-use super::Present;
-use super::console::Console;
-use super::operation::accepted;
-use super::transfer::Transfers;
+use crate::presentation::Present;
+use crate::presentation::console::Console;
+use crate::presentation::operation::accepted;
+use crate::presentation::progress::transfer::Transfers;
 
 pub(crate) struct CpOutput {
     pub(crate) target: String,

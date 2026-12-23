@@ -1,6 +1,6 @@
 use crate::cli::UploadArgs;
 use crate::error::CommandContext;
-use crate::presentation::upload::UploadOutput;
+use crate::presentation::output::upload::UploadOutput;
 use anyhow::Context;
 use cloud139::{ClientError, PersonalDrive, UploadOptions};
 

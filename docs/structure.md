@@ -10,7 +10,11 @@
 | [`src/commands/`](../packages/cli/src/commands/) | `mod.rs` 负责分发和共用配置准备。各子命令适配参数、提供命令专属诊断、调用公开客户端并交付结果 |
 | [`src/error.rs`](../packages/cli/src/error.rs) | 命令退出码、原始错误链和诊断上下文 |
 | [`src/config/`](../packages/cli/src/config/) | 配置路径选择、持锁保存与续期写回 |
-| [`src/presentation/`](../packages/cli/src/presentation/) | 文本和结构化输出、进度显示及[通用错误展示](../packages/cli/src/presentation/error.rs)。目录上传失败的汇总和明细由 [`upload.rs`](../packages/cli/src/presentation/upload.rs) 展示 |
+| [`src/presentation/`](../packages/cli/src/presentation/) | 定义 `Present`，提供控制台输出、通用操作结果和[错误诊断](../packages/cli/src/presentation/error.rs) |
+| [`presentation/output/`](../packages/cli/src/presentation/output/) | 各子命令的结果与预览，由 `commands/mod.rs` 统一调用 `result.present`。目录上传失败的汇总和明细由 [`upload.rs`](../packages/cli/src/presentation/output/upload.rs) 展示 |
+| [`presentation/format/`](../packages/cli/src/presentation/format/) | 表格布局、边框和修改时间格式化 |
+| [`presentation/progress/`](../packages/cli/src/presentation/progress/) | 传输统计、进度框和终端原生进度通知 |
+| [`presentation/prompt/`](../packages/cli/src/presentation/prompt/) | 扫码登录、登录等待提示和删除确认 |
 
 CLI 使用显式的 `--config` 路径，省略时先查找当前目录，配置缺失才查找用户配置目录。需要续期时，CLI 尝试对加载配置的同一路径持锁更新，随后重读并校验配置。删除和同步的参数前置检查在续期前执行。库操作入口校验外部配置的 `storage_type`，内部调用可复用 `PersonalConfig`。
 

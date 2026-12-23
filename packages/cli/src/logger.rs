@@ -102,7 +102,7 @@ fn write_status(color: &str, level: &str, message: std::fmt::Arguments<'_>) {
     let Some((label, emoji)) = prefix(level) else {
         return;
     };
-    crate::presentation::progress::suspend(|| {
+    crate::presentation::progress::display::suspend(|| {
         let stderr = io::stderr();
         let terminal = stderr.is_terminal() && !STRUCTURED.get().copied().unwrap_or(false);
         let mut writer = anstream::AutoStream::auto(stderr.lock());

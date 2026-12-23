@@ -1,7 +1,7 @@
-use super::Present;
-use super::console::{Console, compact_icon, icon, stdout_text};
-use super::transfer::Transfers;
 use crate::cli::OutputFormat;
+use crate::presentation::Present;
+use crate::presentation::console::{Console, compact_icon, icon, stdout_text};
+use crate::presentation::progress::transfer::Transfers;
 use cloud139::StorageQuota;
 use console::measure_text_width as width;
 use serde::Serialize;

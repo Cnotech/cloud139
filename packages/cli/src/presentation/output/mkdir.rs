@@ -1,8 +1,8 @@
-use super::Present;
-use super::console::Console;
-use super::operation::{directory, success};
-use super::transfer::Transfers;
 use crate::cli::OutputFormat;
+use crate::presentation::Present;
+use crate::presentation::console::Console;
+use crate::presentation::operation::{directory, success};
+use crate::presentation::progress::transfer::Transfers;
 use serde::Serialize;
 
 #[derive(Serialize)]

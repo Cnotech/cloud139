@@ -1,7 +1,7 @@
 use crate::cli::{OutputFormat, SyncArgs};
 use crate::error::CommandExit;
-use crate::presentation::sync::SyncOutput;
-use crate::presentation::transfer::Transfers;
+use crate::presentation::output::sync::SyncOutput;
+use crate::presentation::progress::transfer::Transfers;
 use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlan, SyncPlanOptions, SyncRequest};
 use cloud139::{ClientError, PersonalDrive};
 

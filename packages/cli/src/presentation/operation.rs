@@ -1,5 +1,5 @@
 use super::console::{Console, icon, stdout_text, visible};
-use super::transfer::Transfers;
+use super::progress::transfer::Transfers;
 use crate::cli::OutputFormat;
 use serde_json::json;
 

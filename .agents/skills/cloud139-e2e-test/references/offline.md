@@ -85,7 +85,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 用 `ls_renders_entries_and_writes_json_for_both_listing_modes` 核对 13.17 的文本和导出结果。普通和递归列表收到 `2026-01-10T11:00:00+08:00` 与无偏移的 139 旧格式 `2026-01-10 11:00:00` 时，文本均显示北京时间 `2026-01-10 11:00:00`，导出均为 UTC 的 `2026-01-10 03:00:00`。普通列表还要核对缺失的 `modified` 和 `size` 分别输出空字符串和 `0`，服务端返回的缩略图签名地址不出现在导出文件中。
 
-普通和递归 `ls` 在管道中每行用制表符分隔大小、修改时间和完整路径。目录大小为 `-`，路径以 `/` 结尾。大小未知为 `?`，空文件为 `0 B`，缺失时间保留空字段。空目录无数据行。终端布局用 `presentation::table::tests` 核对分页、空目录、控制字符和窄屏。
+普通和递归 `ls` 在管道中每行用制表符分隔大小、修改时间和完整路径。目录大小为 `-`，路径以 `/` 结尾。大小未知为 `?`，空文件为 `0 B`，缺失时间保留空字段。空目录无数据行。终端布局用 `presentation::format::table::tests` 核对分页、空目录、控制字符和窄屏。
 
 `ls` 与 `search` 先写 `-o` 文件，再输出结果。用不存在的父目录模拟写入失败，核对退出 1，stderr 标明导出文件路径和原因。文本和 JSON 的 stdout 为空，NDJSON 只有开始和失败结束事件，无目录、搜索页或条目事件。成功时按解析后的 JSON 比对导出文件与 `--format json`，只有 stdout 要求单行。
 
@@ -109,7 +109,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 ## 配置和认证
 
-- 运行 `cargo test --locked --offline -p cloud139-cli --bin cloud139 presentation::login`，用虚构会话核对 90×32 整框、80×24 左右并排、45×24 紧凑布局及更小窗口报错。核对每行宽度、二维码四周留白、无颜色模式和结构化模式下的简洁提示。
+- 运行 `cargo test --locked --offline -p cloud139-cli --bin cloud139 -- presentation::prompt::login presentation::output::login`，核对登录结果只含保存状态和配置路径。用虚构会话核对 90×32 整框、80×24 左右并排、45×24 紧凑布局及更小窗口报错。核对每行宽度、二维码四周留白、无颜色模式和结构化模式下的简洁提示。
 - 用伪终端模拟扫码、确认和取消。扫码后原地收起二维码，等待手机确认。成功时只输出一次配置路径，取消时保留原配置。耗时超过 180 毫秒的 Token 验证只在文本终端显示等待提示。检查文件日志中没有二维码、会话参数或凭据。用 `qr_login_rejects_redirected_stderr_without_network_or_writes` 验证 stderr 重定向时在发请求前失败。
 
 用 `config_errors_never_print_toml_or_credentials` 验证损坏的配置仅输出定位信息和通用说明，标准输出和错误输出均不含原始凭据。库的 `parse_errors_omit_credentials_from_every_cause` 还会逐层检查错误链。
@@ -142,7 +142,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 ## 同步和清理
 
-用 `presentation::sync::tests` 检查 48、72、74、80、120 列的预览框。确认长统计按整项换行，长路径和冲突原因放不下时去掉边框并保留全文。使用 `NO_EMOJI=1` 或 `NO_COLOR=1` 时仍保留边框。用 `sync_preview_displays_text_summary_in_both_modes_without_uploading` 检查管道输出和零上传请求。
+用 `presentation::output::sync::tests` 检查 48、72、74、80、120 列的预览框。确认长统计按整项换行，长路径和冲突原因放不下时去掉边框并保留全文。使用 `NO_EMOJI=1` 或 `NO_COLOR=1` 时仍保留边框。用 `sync_preview_displays_text_summary_in_both_modes_without_uploading` 检查管道输出和零上传请求。
 
 用 `sync_scan_and_pagination_errors_have_distinct_exit_codes` 核对分页和同步参数错误为 2、`invalid_arguments`。同步源缺失为 1、`command_failed`，扫描超时为 1、`timeout`。这些错误的 NDJSON 只有开始和结束事件。另用 `sync_uploads_single_file_and_rejects_a_prune_of_the_entire_target` 和 `verified_sync_dry_run_has_no_content_reads_and_refuses_to_prune_an_empty_scope` 检查单文件 `--delete` 和排除后没有源文件的 `--verify --delete`，两者在扫描本地源后返回 2。
 

@@ -1,8 +1,8 @@
 use crate::cli::{DeleteArgs, OutputFormat};
 use crate::debug;
 use crate::error::CommandContext;
-use crate::presentation::confirmation;
-use crate::presentation::delete::DeleteOutput;
+use crate::presentation::output::delete::DeleteOutput;
+use crate::presentation::prompt::delete::confirm;
 use anyhow::Context;
 use cloud139::{ClientError, PersonalDrive, RemoveOptions};
 
@@ -30,7 +30,7 @@ pub(super) async fn execute(
         .prepare_remove(&args.path, options)
         .await
         .with_context(|| context(&args))?;
-    if !args.yes && !confirmation::remove(target.path(), target.is_directory(), format).await? {
+    if !args.yes && !confirm(target.path(), target.is_directory(), format).await? {
         return Ok(DeleteOutput::cancelled(args.path));
     }
 

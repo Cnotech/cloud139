@@ -1,8 +1,8 @@
 //! 回收确认仅占用标准错误，终端按键不回显。
-use super::console::{icon, visible};
-use super::progress::{message_bar, use_color};
 use crate::cli::OutputFormat;
 use crate::error::CommandExit;
+use crate::presentation::console::{icon, visible};
+use crate::presentation::progress::display::{message_bar, use_color};
 use console::{Term, measure_text_width as width};
 use std::io::{self, IsTerminal};
 
@@ -32,7 +32,7 @@ impl Drop for Keyboard {
     }
 }
 
-pub(crate) async fn remove(
+pub(crate) async fn confirm(
     path: &str,
     directory: bool,
     format: OutputFormat,

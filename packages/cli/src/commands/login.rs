@@ -1,6 +1,7 @@
 use crate::cli::{LoginArgs, LoginMethod, OutputFormat};
 use crate::error::CommandExit;
-use crate::presentation::login::{self, LoginOutput};
+use crate::presentation::output::login::LoginOutput;
+use crate::presentation::prompt::login;
 use cloud139::auth::{self, QrLogin};
 use cloud139::config::Config;
 use std::future::Future;

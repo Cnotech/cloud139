@@ -1,5 +1,5 @@
 //! 将命令错误转换为终端诊断，保留原始错误链供入口判断退出状态。
-use super::upload;
+use super::output::upload;
 use crate::config::error::ConfigWriteError;
 use crate::error::CommandContext;
 use cloud139::{ClientError, ConfigError};

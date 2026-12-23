@@ -1,7 +1,7 @@
-use super::console::{Console, format_size};
-use super::progress::{Display, Frame};
-use super::terminal_progress::TerminalProgress;
+use super::display::{Display, Frame};
+use super::terminal::TerminalProgress;
 use crate::cli::OutputFormat;
+use crate::presentation::console::{Console, format_size};
 use cloud139::progress::{Progress, TransferProgress};
 use cloud139::sync::SyncPlan;
 use serde::Serialize;
