@@ -85,7 +85,7 @@ async fn execute(cli: Cli, console: Console, transfers: &Transfers) -> anyhow::R
     }
     logger::init_verbose(&cli.verbose);
     logger::init_core_logger();
-    commands::dispatch::execute(cli.command, cli.config.as_deref(), console, transfers).await
+    commands::execute(cli.command, cli.config.as_deref(), console, transfers).await
 }
 
 fn is_timeout(err: &(dyn std::error::Error + 'static)) -> bool {

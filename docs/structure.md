@@ -7,7 +7,7 @@
 | 位置 | 职责 |
 | --- | --- |
 | [`src/main.rs`](../packages/cli/src/main.rs) 和 [`src/cli.rs`](../packages/cli/src/cli.rs) | 进程入口、clap 参数声明、日志初始化、退出码 |
-| [`src/commands/`](../packages/cli/src/commands/) | `dispatch.rs` 负责分发和共用配置准备。各子命令适配参数、调用公开客户端并交付结果 |
+| [`src/commands/`](../packages/cli/src/commands/) | `mod.rs` 负责分发和共用配置准备。各子命令适配参数、调用公开客户端并交付结果 |
 | [`src/config/`](../packages/cli/src/config/) | 配置路径选择、持锁保存与续期写回 |
 | [`src/presentation/`](../packages/cli/src/presentation/) | 文本和结构化输出、结果字段及进度显示策略 |
 
