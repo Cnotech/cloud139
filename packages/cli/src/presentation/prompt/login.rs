@@ -70,7 +70,13 @@ impl QrPrompt {
             .filter(|&(rows, cols)| rows > 0 && cols > 0)
             .unwrap_or((24, 80));
         let qr = render_qr(url, size)?;
-        let message = panel(&qr, size, format == OutputFormat::Text, use_color());
+        let message = panel(
+            &qr,
+            size,
+            format == OutputFormat::Text,
+            use_color(),
+            has_visible_console_window(),
+        );
         let bar = message_bar();
         bar.set_message(message);
         Ok(Self { bar, format })
@@ -100,13 +106,55 @@ fn paint(s: &str, style: &str, color: bool) -> String {
     }
 }
 
-fn panel(qr: &str, (rows, cols): (u16, u16), text: bool, color: bool) -> String {
+fn has_visible_console_window() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Console::GetConsoleWindow;
+        use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+
+        // ConPTY 也可能返回窗口句柄，但实际显示由外部终端负责。
+        // SAFETY: 只查询当前进程的控制台窗口，不持有或关闭句柄。
+        unsafe {
+            let window = GetConsoleWindow();
+            !window.is_null() && IsWindowVisible(window) != 0
+        }
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+// 新宋体缺少上半块，且下半块会覆盖右侧空格。每格都绘制下半块，
+// 用背景表示上半格、前景表示下半格，纯色格的前景和背景相同。
+fn conhost_qr_line(line: &str) -> String {
+    let mut output = String::new();
+    let mut previous = None;
+    for cell in line.chars() {
+        if previous != Some(cell) {
+            output.push_str(match cell {
+                ' ' => "\x1b[97;107m",
+                '█' => "\x1b[30;40m",
+                '▀' => "\x1b[97;40m",
+                '▄' => "\x1b[30;107m",
+                _ => unreachable!("Dense1x2 只生成四种单元格"),
+            });
+            previous = Some(cell);
+        }
+        output.push('▄');
+    }
+    output.push_str("\x1b[0m");
+    output
+}
+
+fn panel(qr: &str, (rows, cols): (u16, u16), text: bool, color: bool, conhost: bool) -> String {
     let cols = usize::from(cols);
     let code_width = width(qr.lines().next().unwrap_or_default());
-    let code: Vec<_> = qr
-        .lines()
-        .map(|line| paint(line, "30;107", color))
-        .collect();
+    let code: Vec<_> = if color && conhost {
+        qr.lines().map(conhost_qr_line).collect()
+    } else {
+        qr.lines()
+            .map(|line| paint(line, "30;107", color))
+            .collect()
+    };
     let title = format!("{}扫码登录", icon("📱 "));
     let border = |line: &str| paint(line, "90", color);
     let top = |w: usize| {
@@ -170,7 +218,7 @@ fn panel(qr: &str, (rows, cols): (u16, u16), text: bool, color: bool) -> String 
 
 #[cfg(test)]
 mod tests {
-    use super::{panel, render_qr, width};
+    use super::{conhost_qr_line, panel, render_qr, width};
     use console::strip_ansi_codes;
 
     const SAMPLE: &str = "https://yun.139.com/w/#/qrcLogin?sID=TestQrNoAuth0123&dID=abcdef0123456789abcdef0123456789&cType=9";
@@ -180,7 +228,7 @@ mod tests {
         for size in [(32, 90), (29, 53), (26, 80), (24, 80), (24, 48), (24, 45)] {
             let qr = render_qr(SAMPLE, size).unwrap();
             for color in [true, false] {
-                let view = panel(&qr, size, true, color);
+                let view = panel(&qr, size, true, color, false);
                 assert_eq!(view.contains('\x1b'), color);
                 let plain = strip_ansi_codes(&view);
                 let lines: Vec<_> = plain.lines().collect();
@@ -203,10 +251,42 @@ mod tests {
     }
 
     #[test]
+    fn conhost_qr_paints_both_halves_even_next_to_solid_cells() {
+        let line = conhost_qr_line("  ▀▀██▄▄  ");
+        assert_eq!(
+            line,
+            "\x1b[97;107m▄▄\x1b[97;40m▄▄\x1b[30;40m▄▄\x1b[30;107m▄▄\x1b[97;107m▄▄\x1b[0m"
+        );
+        assert_eq!(width(&line), 10);
+    }
+
+    #[test]
+    fn only_color_conhost_uses_lower_blocks_for_the_entire_qr() {
+        for size in [(30, 120), (24, 80), (24, 45)] {
+            let qr = render_qr(SAMPLE, size).unwrap();
+            for text in [true, false] {
+                let ordinary = panel(&qr, size, text, true, false);
+                let conhost = panel(&qr, size, text, true, true);
+                assert!(ordinary.lines().map(width).eq(conhost.lines().map(width)));
+                assert!(ordinary.contains('▀'));
+                assert!(!conhost.contains(['█', '▀']));
+                assert_eq!(
+                    conhost.matches('▄').count(),
+                    qr.lines().map(width).sum::<usize>()
+                );
+                assert_eq!(
+                    panel(&qr, size, text, false, true),
+                    panel(&qr, size, text, false, false)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn structured_login_keeps_only_the_scan_instructions_and_code() {
         let size = (32, 90);
         let qr = render_qr(SAMPLE, size).unwrap();
-        let plain = panel(&qr, size, false, false);
+        let plain = panel(&qr, size, false, false, false);
         assert!(plain.ends_with(&qr));
         assert!(!plain.contains(['╭', '📱', '\x1b']));
     }
