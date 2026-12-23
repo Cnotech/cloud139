@@ -25,7 +25,9 @@ pub(super) async fn execute(
             let session = login::waiting(format, "正在获取登录二维码", QrLogin::start()).await?;
             let prompt = login::QrPrompt::show(&terminal, &session.url(), format)?;
             save_after_verification(override_path, async {
-                let result = session.wait(|| prompt.scanned()).await;
+                let result = session
+                    .wait_with_confirmation(|| prompt.scanned(), || prompt.clear())
+                    .await;
                 drop(prompt);
                 result
             })

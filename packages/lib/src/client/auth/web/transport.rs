@@ -25,7 +25,6 @@ impl WebClient {
         let http = Client::builder()
             .default_headers(login_headers(&device)?)
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30))
             .build()
             .map_err(ClientError::http)?;
         Ok(Self {
@@ -44,6 +43,7 @@ impl WebClient {
             .post(
                 LOGIN_KEY_PATH,
                 &json!({"clientCode": MCLOUD_CLIENT, "type": 1}),
+                Duration::from_secs(30),
             )
             .await?;
         let public_key = data["publicKey"]
@@ -60,6 +60,7 @@ impl WebClient {
         &self,
         path: &'static str,
         body: &Value,
+        timeout: Duration,
     ) -> Result<Value, ClientError> {
         let origin = if path == LOGIN_KEY_PATH {
             &self.web_origin
@@ -76,6 +77,7 @@ impl WebClient {
         let request = self
             .http
             .post(format!("{origin}{path}"))
+            .timeout(timeout)
             .header(protocol::SIGNATURE_HEADER, format!("{ts},{nonce},{sign}"))
             .header("mcloud-skey", &self.wrapped_key);
         let request = if path == LOGIN_KEY_PATH {

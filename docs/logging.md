@@ -19,6 +19,15 @@
 
 扫码登录的二维码和提示只显示在终端的标准错误中，不写入日志文件。登录和传输共用临时状态的绘制与清除机制。二维码包含临时会话信息，请勿分享终端截图。取公钥与扫码轮询按各自的固定端点计数。排版见[登录输出规范](cli-output.md#登录)。
 
+排查扫码延迟可用 `cloud139 --log-file qr-login.log login qrcode`，每次指定新文件。也可用 `cloud139 -v debug login qrcode` 在终端查看。对照下列事件的时间戳区分网络等待、提示切换和凭据校验。
+
+| 调试事件 | 含义 |
+| --- | --- |
+| `qr_poll` | `state=waiting` 等待扫码，`scanned` 等待手机确认，`confirmed` 收到确认，`failed` 查询失败，`expired` 本地等待到期。确认时 `scan_observed=false` 表示轮询跳过了中间状态 |
+| `qr_retry` | `retry` 和 `limit` 为本轮重试序号和上限，`timeout` 标记是否超时。具体耗时见此前 `/user/thirdlogin` 的 `http_request_end` |
+| `qr_prompt` | `state=shown` 显示二维码，`scanned` 替换为手机确认提示，`cleared` 清除临时内容 |
+| `qr_verify_start`、`qr_verify_end` | 确认后开始和结束凭据校验，`ok` 标记校验结果 |
+
 ## 标准输出格式
 
 文件和目录的修改时间在文本中默认显示为北京时间（UTC+8），包括管道和重定向。JSON、NDJSON 和 `-o` 导出的 `modified` 保留 UTC。格式和示例见[修改时间规范](cli-output.md#修改时间规范)。

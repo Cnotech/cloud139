@@ -11,7 +11,10 @@ use crate::services::login::login_with_route_url;
 use crate::utils::crypto::generate_rand_str;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
-use tokio::time::{Duration, Instant, sleep, timeout_at};
+use tokio::time::{Duration, Instant, sleep, sleep_until, timeout_at};
+
+const POLL_INTERVAL: Duration = Duration::from_secs(2);
+const MAX_POLL_RETRIES: u32 = 3;
 
 /// 一次扫码登录会话，包含临时凭据。请勿记录二维码内容。
 pub struct QrLogin {
@@ -45,6 +48,16 @@ impl QrLogin {
 
     /// 等待手机确认后校验凭据。首次观察到已扫码状态时调用回调。
     pub async fn wait(self, on_scanned: impl FnOnce()) -> Result<Config, ClientError> {
+        self.wait_with_confirmation(on_scanned, || {}).await
+    }
+
+    /// 分别通知已扫码和已确认。手机快速确认时可能只收到确认通知。
+    /// 确认后仍需校验凭据，以返回结果为准。
+    pub async fn wait_with_confirmation(
+        self,
+        on_scanned: impl FnOnce(),
+        on_confirmed: impl FnOnce(),
+    ) -> Result<Config, ClientError> {
         let body = json!({
             "msisdn": "", "random": "", "dycpwd": self.session,
             "cpid": 292, "clienttype": 670, "version": "mCloud_4.3.0_536",
@@ -54,11 +67,14 @@ impl QrLogin {
         let mut notify = Some(on_scanned);
         let poll = async {
             loop {
-                match self.client.post(LOGIN_PATH, &body).await {
-                    Ok(data) => return Ok(data),
+                match self.poll_status(&body).await {
+                    Ok(data) => return login_token(&data),
                     Err(error) => match error.api_code() {
-                        Some("200059541") => {}
+                        Some("200059541") => {
+                            crate::debug!("等待扫码 event=qr_poll state=waiting");
+                        }
                         Some("200059548") => {
+                            crate::debug!("等待手机确认 event=qr_poll state=scanned");
                             if let Some(callback) = notify.take() {
                                 callback();
                             }
@@ -66,17 +82,65 @@ impl QrLogin {
                         _ => return Err(error),
                     },
                 }
-                sleep(Duration::from_secs(2)).await;
+                sleep(POLL_INTERVAL).await;
             }
         };
-        let data = timeout_at(self.deadline, poll)
+        let token = timeout_at(self.deadline, poll)
             .await
-            .map_err(|_| ClientError::api("二维码已失效，请重新扫码登录".into()))??;
-        verify(&data, &self.client.route_url).await
+            .map_err(|_| {
+                crate::debug!("扫码等待已到期 event=qr_poll state=expired");
+                ClientError::api("二维码已失效，请重新扫码登录".into())
+            })?
+            .inspect_err(|_| crate::debug!("扫码轮询失败 event=qr_poll state=failed"))?;
+        crate::debug!(
+            "收到登录确认 event=qr_poll state=confirmed scan_observed={}",
+            notify.is_none()
+        );
+        on_confirmed();
+        crate::debug!("开始校验扫码登录凭据 event=qr_verify_start");
+        let result = login_with_route_url(&token, &self.client.route_url).await;
+        crate::debug!("扫码登录校验结束 event=qr_verify_end ok={}", result.is_ok());
+        result
+    }
+
+    async fn poll_status(&self, body: &Value) -> Result<Value, ClientError> {
+        let mut retries = 0;
+        loop {
+            let next_poll = Instant::now() + POLL_INTERVAL;
+            // 首次请求只等一个轮询间隔，重试时为慢连接多留一个间隔。
+            let timeout = if retries == 0 {
+                POLL_INTERVAL
+            } else {
+                POLL_INTERVAL * 2
+            };
+            let error = match self.client.post(LOGIN_PATH, body, timeout).await {
+                Err(error) if error.is_transient() => error,
+                result => return result,
+            };
+            if retries == MAX_POLL_RETRIES {
+                let message = if error.is_timeout() {
+                    "查询扫码状态超时"
+                } else {
+                    "查询扫码状态时网络连接失败"
+                };
+                return Err(ClientError::Retried {
+                    attempts: retries,
+                    source: Box::new(error),
+                }
+                .context(message));
+            }
+            retries += 1;
+            crate::debug!(
+                "重新查询扫码状态 event=qr_retry retry={retries} limit={MAX_POLL_RETRIES} timeout={}",
+                error.is_timeout()
+            );
+            // 短暂断连时限制请求频率，已等满间隔的超时请求可立即重试。
+            sleep_until(next_poll).await;
+        }
     }
 }
 
-async fn verify(data: &Value, route_url: &str) -> Result<Config, ClientError> {
+fn login_token(data: &Value) -> Result<String, ClientError> {
     let account = data["account"]
         .as_str()
         .filter(|s| !s.is_empty() && !s.contains(':'));
@@ -84,8 +148,7 @@ async fn verify(data: &Value, route_url: &str) -> Result<Config, ClientError> {
     let (Some(account), Some(token)) = (account, token) else {
         return Err(ClientError::api("登录响应缺少账号或凭据".into()));
     };
-    let value = STANDARD.encode(format!("{PC_TOKEN_PREFIX}:{account}:{token}"));
-    login_with_route_url(&value, route_url).await
+    Ok(STANDARD.encode(format!("{PC_TOKEN_PREFIX}:{account}:{token}")))
 }
 
 #[cfg(test)]
@@ -217,6 +280,85 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn qr_direct_confirmation_clears_prompt_before_verification() {
+        let server = MockServer::start();
+        let _key = key(&server);
+        let root = verification(&server);
+        let qr = QrLogin::start_with(client(&server)).await.unwrap();
+        let login = server.mock(|when, then| {
+            when.method(POST).path(LOGIN_PATH);
+            then.json_body(json!({"code":"0000","data":LOGIN_DATA}));
+        });
+        let mut confirmed = false;
+        qr.wait_with_confirmation(
+            || panic!(),
+            || {
+                root.assert_calls(0);
+                confirmed = true;
+            },
+        )
+        .await
+        .unwrap();
+        assert!(confirmed);
+        login.assert_calls(1);
+        root.assert_calls(1);
+    }
+
+    #[tokio::test]
+    async fn qr_recovers_from_timeout_in_the_same_session() {
+        let server = MockServer::start();
+        let key = key(&server);
+        let root = verification(&server);
+        let qr = QrLogin::start_with(client(&server)).await.unwrap();
+        let id = qr.session.clone();
+        let stalled = server.mock(|when, then| {
+            let count = AtomicUsize::new(0);
+            when.method(POST).path(LOGIN_PATH).is_true(move |req| {
+                assert_eq!(signed_body(req)["dycpwd"], id);
+                count.fetch_add(1, Ordering::Relaxed) == 0
+            });
+            then.delay(Duration::from_secs(3)).status(500);
+        });
+        let poll = server.mock(|when, then| {
+            when.method(POST).path(LOGIN_PATH);
+            let count = AtomicUsize::new(0);
+            then.respond_with(move |_| {
+                let response = match count.fetch_add(1, Ordering::Relaxed) {
+                    0 => json!({"code":"200059548"}),
+                    _ => json!({"code":"0000","data":LOGIN_DATA}),
+                };
+                HttpMockResponse::builder()
+                    .status(200)
+                    .body(response.to_string())
+                    .build()
+            });
+        });
+        let mut scanned = 0;
+        let config = qr.wait(|| scanned += 1).await.unwrap();
+        assert_eq!(scanned, 1);
+        assert_eq!(config.account, PHONE);
+        key.assert_calls(1);
+        stalled.assert_calls(1);
+        poll.assert_calls(2);
+        root.assert_calls(1);
+    }
+
+    #[tokio::test]
+    async fn qr_stops_after_consecutive_timeouts() {
+        let server = MockServer::start();
+        let _key = key(&server);
+        let poll = server.mock(|when, then| {
+            when.method(POST).path(LOGIN_PATH);
+            then.delay(Duration::from_secs(6)).status(500);
+        });
+        let qr = QrLogin::start_with(client(&server)).await.unwrap();
+        let error = qr.wait(|| panic!()).await.unwrap_err();
+        assert!(error.is_timeout());
+        assert!(error.to_string().contains("查询扫码状态超时"));
+        poll.assert_calls(4);
+    }
+
+    #[tokio::test]
     async fn qr_stops_on_cancellation_expiration_or_unknown_failure() {
         for code in ["200059549", "200059542", "200059545", "99999"] {
             let server = MockServer::start();
@@ -268,7 +410,10 @@ mod tests {
                 then.status(500);
             });
             let qr = QrLogin::start_with(client(&server)).await.unwrap();
-            let error = qr.wait(|| panic!()).await.unwrap_err();
+            let error = qr
+                .wait_with_confirmation(|| panic!(), || panic!())
+                .await
+                .unwrap_err();
             assert!(!error.to_string().contains(response));
             route.assert_calls(0);
         }

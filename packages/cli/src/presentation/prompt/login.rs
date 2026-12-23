@@ -79,6 +79,7 @@ impl QrPrompt {
         );
         let bar = message_bar();
         bar.set_message(message);
+        crate::debug!("已显示登录二维码 event=qr_prompt state=shown");
         Ok(Self { bar, format })
     }
 
@@ -89,12 +90,20 @@ impl QrPrompt {
         } else {
             self.bar.set_message(message);
         }
+        crate::debug!("已收起二维码，等待手机确认 event=qr_prompt state=scanned");
+    }
+
+    pub(crate) fn clear(&self) {
+        if !self.bar.is_finished() {
+            self.bar.finish_and_clear();
+            crate::debug!("已清除扫码提示 event=qr_prompt state=cleared");
+        }
     }
 }
 
 impl Drop for QrPrompt {
     fn drop(&mut self) {
-        self.bar.finish_and_clear();
+        self.clear();
     }
 }
 
