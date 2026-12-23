@@ -17,6 +17,11 @@ impl PersonalDrive<'_> {
         download::download_url(self.client.config(), &self.client.http, &remote).await
     }
 
+    /// 同 [`Self::download_url`]，按文件 ID 取直链，跳过路径查找。目录没有直链。
+    pub async fn download_url_by_id(self, id: &crate::FileId) -> Result<String, ClientError> {
+        download::download_url_by_id(self.client.config(), &self.client.http, id).await
+    }
+
     /// 按需读取整个云端文件。不会落盘，读取进度由流的消费者管理。
     pub async fn open_file(self, remote: &str) -> Result<OpenedFile, ClientError> {
         self.open_file_with_options(remote, OpenFileOptions::default())

@@ -76,6 +76,50 @@ async fn download_url_resolves_only_files_without_opening_the_link() {
 }
 
 #[tokio::test]
+async fn download_url_by_id_skips_path_lookup_without_opening_the_link() {
+    let server = MockServer::start();
+    let url = server.url("/blob");
+    let listing = server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[
+            {"fileId":"a","name":"a","type":"file","size":4}
+        ]}}));
+    });
+    let link = server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/getDownloadUrl")
+            .json_body(json!({"fileId":"a"}));
+        then.json_body(
+            json!({"success":true,"data":{"url":format!("{url}?signature=private-test")}}),
+        );
+    });
+    let content = server.mock(|when, then| {
+        when.path("/blob");
+        then.status(403);
+    });
+    let account = Cloud139::new({
+        let mut cfg = Config::default();
+        cfg.personal_cloud_host = Some(server.base_url());
+        cfg
+    })
+    .unwrap();
+    let cloud = account.personal();
+    let mut pages = cloud.list_pages("/").await.unwrap();
+    let id = pages.next_page().await.unwrap().unwrap()[0]
+        .id
+        .clone()
+        .unwrap();
+    listing.assert_calls(1);
+    assert_eq!(
+        cloud.download_url_by_id(&id).await.unwrap(),
+        format!("{url}?signature=private-test")
+    );
+    listing.assert_calls(1);
+    link.assert_calls(1);
+    content.assert_calls(0);
+}
+
+#[tokio::test]
 async fn sends_single_ranges_and_uses_response_metadata() {
     for (options, header) in [
         (OpenFileOptions::range(8..=15), "bytes=8-15"),

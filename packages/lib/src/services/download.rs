@@ -37,6 +37,15 @@ pub(crate) async fn download_url(
     Ok(link.into_url())
 }
 
+pub(crate) async fn download_url_by_id(
+    config: PersonalConfig<&Config>,
+    http: &HttpClientWrapper,
+    id: &crate::FileId,
+) -> Result<String, ClientError> {
+    let personal = PersonalClient::connect(config, http, ListingRetry::None).await?;
+    Ok(personal.download_link(&id.0).await?.into_url())
+}
+
 pub(crate) async fn open_file(
     config: PersonalConfig<&Config>,
     http: &HttpClientWrapper,
