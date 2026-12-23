@@ -1,5 +1,6 @@
 use super::console::{Console, format_size};
 use super::progress::{Display, Frame};
+use super::terminal_progress::TerminalProgress;
 use crate::cli::OutputFormat;
 use cloud139::progress::{Progress, TransferProgress};
 use serde::Serialize;
@@ -21,6 +22,7 @@ struct Registry {
     next_id: u64,
     active: BTreeMap<u64, State>,
     display: Option<Display>,
+    terminal: Option<TerminalProgress>,
     batch: Option<(usize, Option<u64>)>,
     completed: usize,
     saved: u64,
@@ -75,10 +77,8 @@ impl State {
 }
 
 impl Registry {
-    fn draw(&mut self) {
-        let Some(display) = &mut self.display else {
-            return;
-        };
+    fn draw(&mut self) -> Option<u8> {
+        let display = self.display.as_mut()?;
         let first = self.active.values().next();
         let batch = self.batch.filter(|(_, bytes)| bytes.is_some());
         // 文件之间可能正在建目录或查询云端。已知总量时继续显示批次进度，
@@ -94,9 +94,7 @@ impl Registry {
                 self.started.map_or(Duration::ZERO, |t| t.elapsed()),
             )
         } else {
-            let Some(first) = first else {
-                return;
-            };
+            let first = first?;
             (
                 first.bytes_processed,
                 first.total_bytes,
@@ -109,7 +107,7 @@ impl Registry {
                     && s.bytes_confirmed < s.bytes_processed
                     && s.total_bytes == Some(s.bytes_processed)
             });
-        display.draw(Frame {
+        let frame = Frame {
             path: first.map_or("", |s| &s.path),
             position,
             total,
@@ -117,7 +115,15 @@ impl Registry {
             waiting,
             batch: self.batch.map(|(files, _)| (self.completed, files)),
             current_only: self.batch.is_some() && batch.is_none(),
-        });
+        };
+        // 总量未知时，当前文件的百分比不能代表整个命令。
+        let percent = if frame.current_only {
+            None
+        } else {
+            frame.percent()
+        };
+        display.draw(frame);
+        percent
     }
 }
 
@@ -133,12 +139,29 @@ impl Transfers {
 
     pub(crate) fn new(console: Console, upload: bool) -> Self {
         let display = Display::new(console.format, upload);
+        let terminal = display.as_ref().and_then(|_| TerminalProgress::detect());
         Self {
             console,
             registry: Arc::new(Mutex::new(Registry {
                 display,
+                terminal,
                 ..Default::default()
             })),
+        }
+    }
+
+    pub(crate) fn has_terminal_progress(&self) -> bool {
+        self.registry
+            .lock()
+            .is_ok_and(|registry| registry.terminal.is_some())
+    }
+
+    pub(crate) fn finish_progress(&self, success: bool) {
+        if let Ok(mut registry) = self.registry.lock() {
+            registry.display.take();
+            if let Some(terminal) = registry.terminal.take() {
+                terminal.finish(success);
+            }
         }
     }
 
@@ -161,7 +184,7 @@ impl Transfers {
         format!("{count}{}  ·  {seconds:.1} 秒", format_size(registry.saved))
     }
 
-    pub(crate) fn start_ticker(&self) -> Option<JoinHandle<()>> {
+    pub(crate) fn start_ticker(&self, report_percent: bool) -> Option<JoinHandle<()>> {
         let interval = if self.console.format == OutputFormat::Ndjson {
             PROGRESS_INTERVAL
         } else if self.registry.lock().ok()?.display.is_some() {
@@ -180,7 +203,10 @@ impl Transfers {
                     break;
                 };
                 if registry.display.is_some() {
-                    registry.draw();
+                    let percent = registry.draw();
+                    if let Some(terminal) = &mut registry.terminal {
+                        terminal.update(percent.filter(|_| report_percent), Instant::now());
+                    }
                     continue;
                 }
                 for (&id, state) in &mut registry.active {

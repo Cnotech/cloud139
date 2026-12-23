@@ -32,12 +32,20 @@ async fn main() -> anyhow::Result<()> {
         _ => false,
     };
     let transfers = Transfers::new(console, upload);
-    let ticker = transfers.start_ticker();
-    let result = execute(cli, console, &transfers).await;
+    // 校验同步要在逐个比对内容后才知道哪些文件需要传输。
+    let report_percent = !matches!(&cli.command, Commands::Sync(args) if args.verify);
+    let ticker = transfers.start_ticker(report_percent);
+    let result = tokio::select! {
+        result = execute(cli, console, &transfers) => result,
+        Ok(()) = tokio::signal::ctrl_c(), if transfers.has_terminal_progress() => {
+            Err(CommandExit::new(130, "操作已中断").into())
+        }
+    };
     if let Some(ticker) = ticker {
         ticker.abort();
         let _ = ticker.await;
     }
+    transfers.finish_progress(result.is_ok());
     let exit_code = match result {
         Ok(()) => {
             console.event("command_finished", json!({"exit_code": 0}))?;

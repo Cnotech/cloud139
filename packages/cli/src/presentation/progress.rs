@@ -116,6 +116,12 @@ fn clipped(text: &str, columns: usize) -> String {
 }
 
 impl Frame<'_> {
+    pub(super) fn percent(&self) -> Option<u8> {
+        self.total
+            .filter(|&n| n > 0)
+            .map(|n| (u128::from(self.position.min(n)) * 100 / u128::from(n)) as u8)
+    }
+
     fn render(&self, columns: usize, upload: bool, color: bool, tick: usize) -> String {
         let (emoji, direction, tint) = if upload {
             ("☁️ ", "↑ 上传到云端", "35")
@@ -134,12 +140,7 @@ impl Frame<'_> {
         let status = if waiting { "等待确认" } else { "" };
         let processed = format_size(self.position);
         let total = self.total.filter(|&n| n > 0);
-        let percent = total.map(|n| {
-            format!(
-                "{:>3}%",
-                u128::from(self.position.min(n)) * 100 / u128::from(n)
-            )
-        });
+        let percent = self.percent().map(|value| format!("{value:>3}%"));
         let spin = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][tick % 10];
         if size < FRAME_MIN_COLUMNS {
             let state = if waiting {

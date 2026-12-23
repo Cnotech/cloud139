@@ -124,6 +124,17 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 - 分别设置 `NO_COLOR=1` 和 `NO_EMOJI=1`，检查颜色和图标独立关闭，方向文字仍保留。检查 48、80、120 列的列表边框与完整路径，提前关闭管道应无 panic。
 - 用新目标重做并重定向 stderr，再分别用 `--format json`、`--format ndjson` 运行。确认没有终端进度条控制序列，结构化 stdout 按 13.19、13.20 解析。无交互终端或未观察到刷新时，注明未验证。
 
+### 终端原生进度
+
+使用 13.23 的回环 mock 和独立配置，设置 `TERM=xterm-ghostty`、`TERM_PROGRAM=ghostty`，用伪终端捕获 stderr。以下用例的请求延迟至少 300 毫秒。分开检查 stderr、stdout 和日志文件，只有 stderr 可含 `OSC 9;4`。
+
+| 场景 | 预期 |
+| --- | --- |
+| 登录、`ls`、`quota`、`search`、`mkdir`、`cp`、`mv`、`rename`、`rm`、同步预览和校验同步 | 等待时发状态 3，成功后发 0。容量占比不作为命令进度。涉及固定地址的请求使用本地替代端点 |
+| 上传、下载和普通同步 | 已知总量后发状态 1，百分比与进度框一致，目录按整批计算。未知总量显示忙碌。最后一批秒传成功时补齐 100 再发 0 |
+| 失败和中断 | 模拟服务端拒绝后发 2 再发 0。忙碌期间向测试进程发送 SIGINT，退出码为 130，最后一条状态为 0 |
+| 短命令、旧版 iTerm2、tmux、未知终端、重定向 stderr、JSON、NDJSON | 不发送任何原生进度序列。用单测验证相同状态在 10 秒后重发 |
+
 ## Rust SDK 专项
 
 下列测试位于 [packages/lib/tests](../../../../packages/lib/tests)。用工作区全量测试，或按表中目标运行 `cargo test --locked --offline -p cloud139 --test <目标>`。单独报告 SDK 和 CLI 的验证结果。

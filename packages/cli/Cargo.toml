@@ -17,7 +17,7 @@ anstream = "1"
 chrono = { version = "0.4", default-features = false, features = ["now"] }
 anyhow = "1"
 thiserror = "2.0"
-tokio = { version = "1.51", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1.51", features = ["macros", "rt-multi-thread", "signal", "time"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1"
 directories = "5"

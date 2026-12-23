@@ -8,4 +8,5 @@ pub(crate) mod quota;
 pub(crate) mod search;
 pub(crate) mod sync;
 mod table;
+mod terminal_progress;
 pub(crate) mod transfer;

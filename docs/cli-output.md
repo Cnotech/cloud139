@@ -17,6 +17,19 @@
 
 终端使用默认背景色，次要信息用灰色，目录用蓝色，完成用绿色，警告用黄色，删除和错误用红色。非空的 `NO_COLOR` 关闭颜色，非空的 `NO_EMOJI` 关闭装饰性图标并保留箭头、中文动词和目录标记。文本中的控制字符转义为可见文字。下游提前关闭管道时安静结束输出，写操作的最终退出码仍反映业务结果。
 
+## 终端原生进度
+
+所有子命令的 `text` 模式都可以通过 stderr 发送 [OSC 9;4](https://learn.microsoft.com/en-us/windows/terminal/tutorials/progress-bar-sequences)。终端模拟器决定在何处展示进度。命令运行约 200 毫秒后开始报告。进度变化时每 100 毫秒最多更新一次，持续不变时每 10 秒重发一次，防止终端自动隐藏进度。
+
+| 场景 | 原生进度 |
+| --- | --- |
+| `login`、`quota`、`ls`、`search`、`rm`、`mkdir`、`mv`、`cp`、`rename` | 等待期间显示忙碌状态。容量使用率只在查询结果中显示 |
+| `upload`、`download`、普通 `sync` | 已知总字节数时与进度框共用百分比，目录内切换文件保持整批进度 |
+| 准备、扫描、未知或零总量、`sync --verify`、同步预览 | 显示忙碌状态 |
+| 结束 | 成功时补齐已知进度到 100%，失败时报告错误状态，随后清除。按 Ctrl+C 中断时清除并以 130 退出 |
+
+只在 stderr 连接已识别的终端时启用。自动识别 Ghostty、WezTerm、Windows Terminal、ConEmu 和 [iTerm2](https://iterm2.com/documentation-escape-codes.html) 3.6.6 及以上版本。旧版或版本不明的 iTerm2 可能将控制序列解析为通知，因此跳过。tmux、GNU Screen、`TERM=dumb`、未知终端、重定向 stderr 和结构化输出均不发送。控制序列只包含状态和数字，不写入 stdout 或日志文件。
+
 ## 容量和速率单位
 
 - 文本输出沿用 1024 进制换算，单位统一写作 `B`、`KB`、`MB`、`GB`、`TB`、`PB`、`EB`，不加 `i`。速率在相应单位后加 `/s`，例如 `20 MB/s`。
