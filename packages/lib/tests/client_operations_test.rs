@@ -1,5 +1,6 @@
 use cloud139::sync::{
-    SyncAction, SyncEndpoint, SyncOptions, SyncOutcome, SyncPlanOptions, SyncRequest, SyncTarget,
+    FileOperation, SyncAction, SyncEndpoint, SyncOptions, SyncOutcome, SyncPlanOptions,
+    SyncRequest, SyncTarget,
 };
 use cloud139::{ClientError, Cloud139, Config, DownloadOptions, RemoveOptions, UploadOptions};
 use httpmock::{Mock, prelude::*};
@@ -248,6 +249,125 @@ async fn exact_file_destination_rejects_an_existing_directory_without_reading_co
 }
 
 #[tokio::test]
+async fn sync_preview_reuses_the_scan_for_execution_without_early_writes() {
+    let server = MockServer::start();
+    let root = listing(
+        &server,
+        "/",
+        json!([
+            {"fileId":"a","name":"a.txt","type":"file","size":3},
+            {"fileId":"b","name":"b.txt","type":"file","size":3}
+        ]),
+    );
+    let link = server.mock(|when, then| {
+        when.method(POST).path("/file/getDownloadUrl");
+        then.json_body(json!({"success":true,"data":{"url":server.url("/content")}}));
+    });
+    let content = server.mock(|when, then| {
+        when.method(GET).path("/content");
+        then.body("abc");
+    });
+    let local = tempfile::tempdir().unwrap();
+    let extra = local.path().join("extra.txt");
+    fs::write(&extra, b"keep").unwrap();
+    let (send, recv) = std::sync::mpsc::channel();
+    let request = SyncRequest::new(
+        SyncEndpoint::Cloud("/".into()),
+        SyncEndpoint::Local(local.path().to_owned()),
+        SyncOptions::default()
+            .with_delete(true)
+            .with_action_callback(move |_| {
+                send.send(()).unwrap();
+            }),
+    )
+    .unwrap();
+    let plan = client(&server).personal().plan_sync(request).await.unwrap();
+    assert!(!plan.is_dry_run());
+    assert!(!plan.is_verify());
+    assert!(!plan.has_conflicts());
+    assert_eq!(plan.transfer_totals(), (2, Some(6)));
+    assert_eq!(plan.preview_actions().count(), 3);
+    let preview = plan.preview_report();
+    assert!(preview.dry_run);
+    assert_eq!(
+        (preview.objects, preview.downloaded, preview.deleted),
+        (2, 2, 1)
+    );
+    assert!(preview.changes.is_empty());
+    assert_eq!(preview.plan.len(), 3);
+    assert!(recv.try_recv().is_err());
+    assert_eq!(fs::read(&extra).unwrap(), b"keep");
+    link.assert_calls(0);
+    content.assert_calls(0);
+
+    let outcome = plan.execute().await.unwrap();
+    let summary = outcome.as_summary().unwrap();
+    assert_eq!(
+        (
+            summary.transferred,
+            summary.bytes,
+            summary.deleted,
+            summary.failed
+        ),
+        (2, 6, 1, 0)
+    );
+    assert_eq!(recv.try_iter().count(), 3);
+    assert!(!extra.exists());
+    for name in ["a.txt", "b.txt"] {
+        assert_eq!(fs::read(local.path().join(name)).unwrap(), b"abc");
+    }
+    root.assert_calls(1);
+    link.assert_calls(2);
+    content.assert_calls(2);
+}
+
+#[tokio::test]
+async fn sync_preview_distinguishes_skips_from_verification_and_target_only_entries() {
+    let server = MockServer::start();
+    let root = listing(
+        &server,
+        "/",
+        json!([
+            {"fileId":"same","name":"same.txt","type":"file","size":4},
+            {"fileId":"extra","name":"extra.txt","type":"file","size":2}
+        ]),
+    );
+    let local = tempfile::tempdir().unwrap();
+    fs::write(local.path().join("same.txt"), b"same").unwrap();
+    for verify in [false, true] {
+        let request = SyncRequest::new(
+            SyncEndpoint::Local(local.path().to_owned()),
+            SyncEndpoint::Cloud("/".into()),
+            SyncOptions::default()
+                .with_verify(verify)
+                .with_jobs(1)
+                .with_dry_run(true),
+        )
+        .unwrap();
+        let plan = client(&server).personal().plan_sync(request).await.unwrap();
+        assert!(plan.is_dry_run());
+        assert_eq!(plan.is_verify(), verify);
+        let preview = plan.preview_report();
+        assert_eq!(preview.objects, 1);
+        assert_eq!(preview.skipped, usize::from(!verify));
+        assert_eq!(preview.plan.len(), usize::from(verify));
+        if verify {
+            assert_eq!(preview.plan[0].action, FileOperation::Verify);
+            assert_eq!(preview.plan[0].path, "same.txt");
+            assert_eq!(plan.transfer_totals(), (1, Some(4)));
+            let outcome = plan.execute().await.unwrap();
+            let report = outcome.as_report().unwrap();
+            assert!(report.dry_run && report.plan.is_empty());
+        } else {
+            assert_eq!(plan.transfer_totals(), (0, Some(0)));
+            let outcome = plan.execute().await.unwrap();
+            assert_eq!(outcome.as_summary().unwrap().transferred, 0);
+        }
+    }
+    root.assert_calls(2);
+}
+
+#[tokio::test]
 async fn reserved_sync_names_report_conflicts_and_prevent_remote_cleanup() {
     let server = MockServer::start();
     let reserved_name = ".cloud139-upload-fixture";
@@ -268,7 +388,11 @@ async fn reserved_sync_names_report_conflicts_and_prevent_remote_cleanup() {
     fs::write(local.path().join(reserved_name), b"source").unwrap();
     let account = client(&server);
     let cloud = account.personal();
-    for (verify, dry_run) in [(false, true), (true, false)] {
+    for (verify, dry_run, details) in [
+        (false, true, false),
+        (false, true, true),
+        (true, false, true),
+    ] {
         let mut options = SyncOptions::default();
         options.jobs = 1;
         options.verify = verify;
@@ -280,14 +404,35 @@ async fn reserved_sync_names_report_conflicts_and_prevent_remote_cleanup() {
             options,
         )
         .unwrap();
-        let outcome = cloud
-            .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
-            .await
-            .unwrap()
-            .execute()
-            .await
-            .unwrap();
+        let plan = if details {
+            cloud
+                .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
+                .await
+        } else {
+            cloud.plan_sync(request).await
+        }
+        .unwrap();
+        assert!(plan.has_conflicts());
+        assert!(
+            plan.actions()
+                .iter()
+                .any(|a| matches!(a, SyncAction::Delete { .. }))
+        );
+        assert!(
+            !plan
+                .preview_actions()
+                .any(|a| matches!(a, SyncAction::Delete { .. }))
+        );
+        let preview = plan.preview_report();
+        assert_eq!(preview.failures.len(), 1);
+        assert!(preview.plan.is_empty());
+        let outcome = plan.execute().await.unwrap();
         assert!(!outcome.is_success());
+        if !details {
+            let summary = outcome.as_summary().unwrap();
+            assert_eq!((summary.failed, summary.deleted), (1, 0));
+            continue;
+        }
         let Some(report) = outcome.as_report() else {
             panic!("路径明细应生成报告");
         };
@@ -298,7 +443,7 @@ async fn reserved_sync_names_report_conflicts_and_prevent_remote_cleanup() {
         assert_eq!(report.failures[0].path, reserved_name);
         assert!(report.failures[0].error.contains("名称保留"));
     }
-    root.assert_calls(2);
+    root.assert_calls(3);
     writes.assert_calls(0);
 }
 

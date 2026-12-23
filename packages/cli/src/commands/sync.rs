@@ -2,7 +2,7 @@ use crate::cli::{OutputFormat, SyncArgs};
 use crate::error::CommandExit;
 use crate::presentation::sync::SyncOutput;
 use crate::presentation::transfer::Transfers;
-use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
+use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlan, SyncPlanOptions, SyncRequest};
 use cloud139::{ClientError, PersonalDrive};
 
 fn parse_endpoint(value: &str) -> SyncEndpoint {
@@ -28,13 +28,13 @@ fn preflight_error(error: ClientError) -> CommandExit {
 }
 
 pub(super) fn preflight(args: &SyncArgs) -> Result<SyncRequest, CommandExit> {
-    let mut options = SyncOptions::default();
-    options.recursive = args.recursive;
-    options.exclude = args.exclude.clone();
-    options.dry_run = args.dry_run;
-    options.jobs = args.jobs;
-    options.delete = args.delete;
-    options.verify = args.verify;
+    let options = SyncOptions::default()
+        .with_recursive(args.recursive)
+        .with_exclude(args.exclude.clone())
+        .with_dry_run(args.dry_run)
+        .with_jobs(args.jobs)
+        .with_delete(args.delete)
+        .with_verify(args.verify);
     SyncRequest::new(
         parse_endpoint(&args.src),
         parse_endpoint(&args.dest),
@@ -55,6 +55,24 @@ fn scan_error(error: ClientError) -> anyhow::Error {
     CommandExit::invalid_arguments_with_message(error, message).into()
 }
 
+async fn scan(
+    request: SyncRequest,
+    cloud: PersonalDrive<'_>,
+    format: OutputFormat,
+) -> anyhow::Result<SyncPlan> {
+    crate::debug!("开始同步扫描 event=sync_phase_start phase=scan");
+    let options = match format {
+        OutputFormat::Text => SyncPlanOptions::default(),
+        _ => SyncPlanOptions::with_path_details(),
+    };
+    let plan = cloud.plan_sync_with_options(request, options).await;
+    crate::debug!(
+        "结束同步扫描 event=sync_phase_end phase=scan ok={}",
+        plan.is_ok()
+    );
+    plan.map_err(scan_error)
+}
+
 pub(super) async fn execute(
     args: SyncArgs,
     request: SyncRequest,
@@ -62,48 +80,24 @@ pub(super) async fn execute(
     format: OutputFormat,
     transfers: &Transfers,
 ) -> anyhow::Result<SyncOutput> {
-    crate::debug!("开始同步扫描 event=sync_phase_start phase=scan");
-    let mut options = SyncPlanOptions::default();
-    options.track_paths = format != OutputFormat::Text;
-    let plan = cloud.plan_sync_with_options(request, options).await;
-    crate::debug!(
-        "结束同步扫描 event=sync_phase_end phase=scan ok={}",
-        plan.is_ok()
-    );
-    let plan = plan.map_err(scan_error)?;
-    if format == OutputFormat::Text && !args.dry_run && !args.verify {
-        let mut sizes = plan.actions().iter().filter_map(|action| action.size());
-        let files = sizes.clone().count();
-        if files > 1 {
-            transfers.set_batch(files, sizes.try_fold(0u64, u64::checked_add));
-        }
-    }
+    let plan = scan(request, cloud, format).await?;
+
     crate::debug!("开始同步执行 event=sync_phase_start phase=execute");
-    // 文本预览直接交付原计划，避免复制所有路径。结构化预览仍需执行计划生成报告。
-    if format == OutputFormat::Text && args.dry_run {
-        let blocked = plan.actions().iter().any(|action| action.is_conflict());
+    if plan.is_dry_run() {
         crate::debug!(
             "结束同步执行 event=sync_phase_end phase=execute ok={}",
-            !blocked
+            !plan.has_conflicts()
         );
-        return Ok(SyncOutput::preview(
-            args.src,
-            args.dest,
-            plan,
-            args.verify,
-            blocked,
-        ));
+        return Ok(SyncOutput::preview(args.src, args.dest, plan));
     }
+
+    transfers.prepare_sync(&plan);
     let outcome = transfers.with_display(plan.execute()).await;
     crate::debug!(
         "结束同步执行 event=sync_phase_end phase=execute ok={}",
-        outcome.as_ref().is_ok_and(|result| result.failed() == 0)
+        outcome.as_ref().is_ok_and(|result| result.is_success())
     );
-    let outcome = outcome?;
-    let failed = outcome.failed();
-    let failure = (!args.dry_run && failed > 0)
-        .then(|| CommandExit::new(1, format!("同步未完成: {failed} 个失败")));
-    Ok(SyncOutput::outcome(args.src, args.dest, outcome, failure))
+    Ok(SyncOutput::outcome(args.src, args.dest, outcome?))
 }
 
 #[cfg(test)]

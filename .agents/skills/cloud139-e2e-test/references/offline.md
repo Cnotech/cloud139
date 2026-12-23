@@ -184,6 +184,6 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | --- | --- |
 | 13.24 | `list_thumbnails_test` 核对缩略图规格及签名地址脱敏、惰性分页和结束条件、`metadata`、结构化业务错误、`open_file_by_id` 不重复查路径。 |
 | 13.25 | `open_file_test` 核对完整读取、字节区间、响应范围和长度、异常断流。 `upload_stream_test` 核对声明长度与 SHA-256、顺序分片、秒传不消费输入、错误请求不外发。 |
-| 13.26 | `async_api_test` 编译检查异步接口的 Send 约束，测试共享类型及零超时拒绝。 `connection_reuse_test` 核对复用连接。 `client_progress_test` 核对上传、下载、同步进度与失败回调。 `client_operations_test` 核对个人云操作和本地路径前置检查。 |
+| 13.26 | `async_api_test` 编译检查异步接口的 Send 约束，测试共享类型及零超时拒绝。 `connection_reuse_test` 核对复用连接。 `client_progress_test` 核对上传、下载、同步进度与失败回调。 `client_operations_test` 核对个人云操作和本地路径前置检查。用其中的 `sync_preview` 和 `reserved_sync_names` 用例核对预览不传输、不写入、不触发操作回调，确认后复用原扫描结果。检查计划文件数、总字节数及校验与跳过的区别。存在冲突时，逐项预览、摘要和报告都不计入已取消的清理操作。 |
 
 阶段 13 可以单独运行。缺少断言时记为待补用例，已有源码行为说明也不能作为测试已通过的证据。

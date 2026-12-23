@@ -3,6 +3,7 @@ use super::progress::{Display, Frame};
 use super::terminal_progress::TerminalProgress;
 use crate::cli::OutputFormat;
 use cloud139::progress::{Progress, TransferProgress};
+use cloud139::sync::SyncPlan;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -165,7 +166,17 @@ impl Transfers {
         }
     }
 
-    pub(crate) fn set_batch(&self, files: usize, bytes: Option<u64>) {
+    pub(crate) fn prepare_sync(&self, plan: &SyncPlan) {
+        if self.console.format != OutputFormat::Text || plan.is_verify() {
+            return;
+        }
+        let (files, bytes) = plan.transfer_totals();
+        if files > 1 {
+            self.set_batch(files, bytes);
+        }
+    }
+
+    fn set_batch(&self, files: usize, bytes: Option<u64>) {
         if let Ok(mut registry) = self.registry.lock() {
             registry.batch = Some((files, bytes));
         }

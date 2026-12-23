@@ -1,6 +1,6 @@
 use crate::models::sync_item::{ChangeKind, SyncAction, SyncSummary, SyncTarget};
 use crate::services::sync::{
-    executor::{SyncExecuteOptions, execute_sync_actions_for_test},
+    executor::{SyncExecuteOptions, execute_sync_actions_for_test, summarize_actions},
     plan::{SyncOutcome, SyncRequest},
     report::FileOperation,
 };
@@ -126,7 +126,6 @@ async fn explicit_download_action_resolves_path_and_preserves_cloud_mtime() {
         &config,
         vec![action],
         SyncExecuteOptions {
-            dry_run: false,
             jobs: 1,
             on_action: None,
         },
@@ -149,9 +148,9 @@ async fn explicit_download_action_resolves_path_and_preserves_cloud_mtime() {
     blob.assert_calls(1);
 }
 
-#[tokio::test]
-async fn test_execute_sync_actions_dry_run_counts_transfer_delete_and_skip() {
-    let actions = vec![
+#[test]
+fn preview_summary_counts_transfer_delete_and_skip() {
+    let actions = [
         SyncAction::CreateDir {
             rel_path: "empty".to_string(),
             target: SyncTarget::Cloud,
@@ -175,18 +174,7 @@ async fn test_execute_sync_actions_dry_run_counts_transfer_delete_and_skip() {
         },
     ];
 
-    let summary = execute_sync_actions_for_test(
-        &Config::default(),
-        actions,
-        SyncExecuteOptions {
-            dry_run: true,
-            jobs: 2,
-
-            on_action: None,
-        },
-    )
-    .await
-    .unwrap();
+    let summary = summarize_actions(actions.iter());
 
     assert_eq!(
         summary,
@@ -233,9 +221,7 @@ async fn missing_local_upload_preserves_cloud_objects_and_other_actions_continue
         &config,
         actions,
         SyncExecuteOptions {
-            dry_run: false,
             jobs: 2,
-
             on_action: None,
         },
     )
@@ -269,9 +255,7 @@ async fn test_execute_create_dir_preserves_existing_local_file() {
         &Config::default(),
         actions,
         SyncExecuteOptions {
-            dry_run: false,
             jobs: 1,
-
             on_action: None,
         },
     )
@@ -287,9 +271,7 @@ async fn test_execute_create_dir_preserves_existing_local_file() {
 async fn sync_executor_rejects_invalid_concurrency_before_execution() {
     let config = Config::default();
     let options = SyncExecuteOptions {
-        dry_run: true,
         jobs: 32,
-
         on_action: None,
     };
     execute_sync_actions_for_test(&config, vec![], options.clone())

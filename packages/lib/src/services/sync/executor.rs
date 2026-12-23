@@ -19,8 +19,6 @@ pub const MAX_JOBS: usize = 32;
 /// 控制同步计划如何执行。
 #[derive(Debug, Clone)]
 pub(crate) struct SyncExecuteOptions {
-    /// 仅预览计划，跳过写入、传输和删除操作。
-    pub dry_run: bool,
     /// 传输并发数，范围为 `1..=MAX_JOBS`。
     pub jobs: usize,
     /// 在操作成功时通知调用方。
@@ -61,13 +59,6 @@ pub(super) async fn execute_scanned_sync(
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<SyncSummary> {
     let cloud = remote.scan;
-    if options.dry_run {
-        if let Some(report) = report {
-            record_plan(report, &actions, cloud, local);
-        }
-        return Ok(summarize_actions(&actions));
-    }
-
     let mut summary = SyncSummary {
         skipped: count_skips(&actions),
         ..SyncSummary::default()
@@ -169,36 +160,6 @@ fn record_result(
     merge_summary(summary, summary_for_success(action));
 }
 
-fn record_plan(
-    report: &mut SyncReport,
-    actions: &[SyncAction],
-    cloud: Option<&CloudSyncScan>,
-    local: Option<&LocalSyncScan>,
-) {
-    let can_delete = !actions
-        .iter()
-        .any(|action| matches!(action, SyncAction::Conflict { .. }));
-    for action in actions {
-        match action {
-            SyncAction::Conflict { rel_path, reason } => {
-                report.record_failure(rel_path, &anyhow::anyhow!("{reason}"), (*reason).into());
-            }
-            SyncAction::Delete {
-                rel_path, target, ..
-            } => {
-                let file = match target {
-                    SyncTarget::Cloud => cloud.is_some_and(|scan| scan.file(rel_path).is_some()),
-                    SyncTarget::Local => local.is_some_and(|scan| scan.contains_file(rel_path)),
-                };
-                if can_delete && file {
-                    report.record_deleted(rel_path);
-                }
-            }
-            _ => report.record_file_action(action, cloud),
-        }
-    }
-}
-
 fn count_skips(actions: &[SyncAction]) -> usize {
     actions
         .iter()
@@ -206,15 +167,9 @@ fn count_skips(actions: &[SyncAction]) -> usize {
         .count()
 }
 
-fn summarize_actions(actions: &[SyncAction]) -> SyncSummary {
-    let mut summary = SyncSummary {
-        skipped: count_skips(actions),
-        ..SyncSummary::default()
-    };
-    for action in actions
-        .iter()
-        .filter(|a| !matches!(a, SyncAction::Skip { .. }))
-    {
+pub(crate) fn summarize_actions<'a>(actions: impl Iterator<Item = &'a SyncAction>) -> SyncSummary {
+    let mut summary = SyncSummary::default();
+    for action in actions {
         merge_summary(&mut summary, summary_for_success(action));
     }
     summary

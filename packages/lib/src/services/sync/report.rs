@@ -1,9 +1,8 @@
 use super::scan::CloudSyncScan;
 use crate::error::ClientError;
-use crate::models::sync_item::{ChangeKind, FileEntry, SyncAction, SyncEntryKind};
+use crate::models::sync_item::{ChangeKind, SyncAction};
 use crate::utils::retry::RetryError;
 use serde::Serialize;
-use std::collections::HashSet;
 
 /// 同步的计数、耗时、失败信息和可选的文件路径明细。
 #[derive(Debug, Clone, Default, Serialize)]
@@ -81,23 +80,6 @@ impl SyncReport {
             dry_run,
             track_paths,
             ..Self::default()
-        }
-    }
-
-    pub(super) fn count_source_files(&mut self, source: &[FileEntry], actions: &[SyncAction]) {
-        let skipped: HashSet<_> = actions
-            .iter()
-            .filter_map(|action| match action {
-                SyncAction::Skip { rel_path } => Some(rel_path.as_str()),
-                _ => None,
-            })
-            .collect();
-        for entry in source
-            .iter()
-            .filter(|entry| entry.kind == SyncEntryKind::File)
-        {
-            self.objects += 1;
-            self.skipped += usize::from(skipped.contains(entry.rel_path.as_str()));
         }
     }
 

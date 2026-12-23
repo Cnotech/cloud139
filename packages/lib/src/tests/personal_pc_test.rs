@@ -356,9 +356,7 @@ async fn sync_transfer_and_completion_failures_never_delete_existing_file() {
                 replace_directory_id: None,
             }],
             SyncExecuteOptions {
-                dry_run: false,
                 jobs: 1,
-
                 on_action: None,
             },
         )

@@ -1,4 +1,3 @@
-use super::executor::SyncExecuteOptions;
 use super::publish::{SyncUploadPlan, upload_sync_to_parent};
 use super::remote::{SyncCloud, remote_sha256};
 use super::report::SyncReport;
@@ -17,15 +16,11 @@ pub(super) async fn execute_verified_sync(
     remote: SyncCloud<'_>,
     cloud: &CloudSyncScan,
     actions: &[SyncAction],
-    objects: usize,
-    options: SyncExecuteOptions,
-    track_paths: bool,
+    mut report: SyncReport,
     progress: Option<&ProgressFactory<'_>>,
 ) -> SyncReport {
     let cloud_root = &cloud.root;
     let started = Instant::now();
-    let mut report = SyncReport::new(options.dry_run, track_paths);
-    report.objects = objects;
     let mut deletes = Vec::new();
     let mut retained_files = BTreeMap::new();
     let sync = VerifiedSync {
@@ -38,9 +33,6 @@ pub(super) async fn execute_verified_sync(
         match action {
             SyncAction::Conflict { rel_path, reason } => {
                 report.log_failure(rel_path, anyhow!("{reason}"));
-            }
-            SyncAction::Upload { .. } if options.dry_run => {
-                report.record_file_action(action, Some(cloud));
             }
             SyncAction::Upload { rel_path, .. } => {
                 let mut hash_missing = false;
@@ -64,7 +56,7 @@ pub(super) async fn execute_verified_sync(
                 rel_path,
                 target: SyncTarget::Cloud,
                 ..
-            } if !options.dry_run => {
+            } => {
                 match sync
                     .remote
                     .ensure_directory(&cloud_child_path(cloud_root, rel_path))
@@ -85,17 +77,13 @@ pub(super) async fn execute_verified_sync(
         }
     }
 
-    if report.failures.is_empty() && !deletes.is_empty() {
-        if options.dry_run {
-            for path in deletes {
-                report.record_deleted(path);
-            }
-        } else if let Err((path, error)) = sync
+    if report.failures.is_empty()
+        && !deletes.is_empty()
+        && let Err((path, error)) = sync
             .delete_verified_extras(&retained_files, &deletes, &mut report)
             .await
-        {
-            report.log_failure(path, error);
-        }
+    {
+        report.log_failure(path, error);
     }
     report.seconds = started.elapsed().as_secs_f64();
     report

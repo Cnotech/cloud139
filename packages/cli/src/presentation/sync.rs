@@ -19,74 +19,44 @@ pub(crate) struct SyncOutput {
 }
 
 enum SyncDetails {
-    Preview {
-        plan: Box<SyncPlan>,
-        verify: bool,
-        blocked: bool,
-    },
-    Outcome {
-        outcome: Box<SyncOutcome>,
-        failure: Option<CommandExit>,
-    },
+    Preview(Box<SyncPlan>),
+    Outcome(Box<SyncOutcome>),
 }
 
 impl SyncOutput {
-    pub(crate) fn preview(
-        source: String,
-        destination: String,
-        plan: SyncPlan,
-        verify: bool,
-        blocked: bool,
-    ) -> Self {
+    pub(crate) fn preview(source: String, destination: String, plan: SyncPlan) -> Self {
         Self {
             source,
             destination,
-            details: SyncDetails::Preview {
-                plan: Box::new(plan),
-                verify,
-                blocked,
-            },
+            details: SyncDetails::Preview(Box::new(plan)),
         }
     }
 
-    pub(crate) fn outcome(
-        source: String,
-        destination: String,
-        outcome: SyncOutcome,
-        failure: Option<CommandExit>,
-    ) -> Self {
+    pub(crate) fn outcome(source: String, destination: String, outcome: SyncOutcome) -> Self {
         Self {
             source,
             destination,
-            details: SyncDetails::Outcome {
-                outcome: Box::new(outcome),
-                failure,
-            },
+            details: SyncDetails::Outcome(Box::new(outcome)),
         }
     }
 }
 
 impl Present for SyncOutput {
     fn present(self: Box<Self>, console: Console, _transfers: &Transfers) -> anyhow::Result<()> {
+        let (src, dest) = (&self.source, &self.destination);
         match self.details {
-            SyncDetails::Preview {
-                plan,
-                verify,
-                blocked,
-            } => {
-                print_plan(
-                    plan.actions(),
-                    &self.source,
-                    &self.destination,
-                    verify,
-                    blocked,
-                )?;
+            SyncDetails::Preview(plan) if console.format == OutputFormat::Text => {
+                print_plan(&plan, src, dest)?;
             }
-            SyncDetails::Outcome { outcome, failure } => {
+            SyncDetails::Preview(plan) => {
+                emit_report(src, dest, &mut plan.preview_report(), console)?;
+            }
+            SyncDetails::Outcome(outcome) => {
                 // 即使部分操作失败，也要先交付完整报告。
-                print_outcome(*outcome, &self.source, &self.destination, console)?;
-                if let Some(error) = failure {
-                    return Err(error.into());
+                let failed = outcome.failed();
+                print_outcome(*outcome, src, dest, console)?;
+                if failed > 0 {
+                    return Err(CommandExit::new(1, format!("同步未完成: {failed} 个失败")).into());
                 }
             }
         }
@@ -103,22 +73,16 @@ struct PlanRow<'a> {
     reason: Option<&'a str>,
 }
 
-fn print_plan(
-    actions: &[SyncAction],
-    src: &str,
-    dest: &str,
-    verify: bool,
-    blocked: bool,
-) -> io::Result<()> {
+fn print_plan(plan: &SyncPlan, src: &str, dest: &str) -> io::Result<()> {
     stdout_text(|out, columns| {
-        let title = if verify {
+        let title = if plan.is_verify() {
             "校验预览"
         } else {
             "同步预览"
         };
         let mark = if columns.is_some() { icon("🔍 ") } else { "" };
         let heading = format!("{mark}{title}  {} → {}", visible(src), visible(dest));
-        let rows = actions.iter().filter_map(|action| {
+        let rows = plan.preview_actions().filter_map(|action| {
             let (idx, label, color) = match action {
                 SyncAction::Upload { change, .. } | SyncAction::Download { change, .. } => {
                     match change {
@@ -128,7 +92,6 @@ fn print_plan(
                     }
                 }
                 SyncAction::CreateDir { .. } => (3, "+ 建目录", "34"),
-                SyncAction::Delete { .. } if blocked => return None,
                 SyncAction::Delete {
                     target: SyncTarget::Cloud,
                     ..

@@ -18,13 +18,20 @@ pub(crate) struct SyncDiffOptions {
     pub cloud_root: String,
 }
 
+pub(super) struct SyncDiff {
+    pub actions: Vec<SyncAction>,
+    pub source_files: usize,
+    pub skipped_files: usize,
+    pub has_conflicts: bool,
+}
+
 #[cfg(test)]
 pub(crate) fn compute_diff_for_test(
     source: &[FileEntry],
     target: &[FileEntry],
     options: SyncDiffOptions,
 ) -> Vec<SyncAction> {
-    compute_diff_inner(source, target, options, None, None, false)
+    compute_diff_inner(source, target, options, None, None, false).actions
 }
 
 fn compute_diff_inner(
@@ -34,7 +41,7 @@ fn compute_diff_inner(
     cloud_target: Option<&CloudSyncScan>,
     local_target: Option<&LocalSyncScan>,
     verify: bool,
-) -> Vec<SyncAction> {
+) -> SyncDiff {
     debug!(
         "开始计算同步差异 source={} target={} direction={:?}",
         source.len(),
@@ -65,6 +72,7 @@ fn compute_diff_inner(
     paths.extend(target_by_path.keys().copied());
 
     let mut actions = Vec::new();
+    let mut skipped_files = 0;
 
     for path in paths {
         let protected = recovery_paths.contains(path)
@@ -119,6 +127,7 @@ fn compute_diff_inner(
                 if let Some(change) = change {
                     actions.push(transfer_action(src, &options, change, None));
                 } else {
+                    skipped_files += usize::from(src.kind == SyncEntryKind::File);
                     actions.push(SyncAction::Skip {
                         rel_path: (*path).to_string(),
                     });
@@ -193,7 +202,15 @@ fn compute_diff_inner(
     });
 
     debug!("已生成同步计划 actions={}", actions.len());
-    actions
+    SyncDiff {
+        actions,
+        source_files: source
+            .iter()
+            .filter(|entry| entry.kind == SyncEntryKind::File)
+            .count(),
+        skipped_files,
+        has_conflicts: !blocked_paths.is_empty(),
+    }
 }
 
 fn change_kind(
@@ -290,7 +307,7 @@ impl CloudSyncScan {
         source: &[FileEntry],
         options: SyncDiffOptions,
         verify: bool,
-    ) -> Vec<SyncAction> {
+    ) -> SyncDiff {
         compute_diff_inner(source, &self.items, options, Some(self), None, verify)
     }
 
@@ -298,7 +315,7 @@ impl CloudSyncScan {
         &self,
         target: &LocalSyncScan,
         options: SyncDiffOptions,
-    ) -> Vec<SyncAction> {
+    ) -> SyncDiff {
         compute_diff_inner(
             &self.items,
             &target.items,
