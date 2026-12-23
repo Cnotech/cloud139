@@ -8,6 +8,7 @@ fn download_destination(remote: &str, local_path: Option<String>) -> PathBuf {
         remote_path: remote.into(),
         local_path,
         recursive: false,
+        get_url: false,
     };
     args.download_options().destination(remote).unwrap()
 }
@@ -96,6 +97,7 @@ fn test_resolve_local_path_target_is_dir() {
 fn test_download_args_default() {
     let args = DownloadArgs {
         recursive: false,
+        get_url: false,
         remote_path: "/test.txt".to_string(),
         local_path: None,
     };
@@ -107,6 +109,7 @@ fn test_download_args_default() {
 fn test_download_args_with_local_path() {
     let args = DownloadArgs {
         recursive: false,
+        get_url: false,
         remote_path: "/test.txt".to_string(),
         local_path: Some("/local/path.txt".to_string()),
     };

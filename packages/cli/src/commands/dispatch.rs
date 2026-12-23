@@ -51,6 +51,9 @@ pub(crate) async fn execute(
                 .await?
         }
         Commands::Download(args) => {
+            if args.get_url {
+                cloud139::PersonalDrive::validate_download_url_path(&args.remote_path)?;
+            }
             transfers
                 .with_display(download::execute(args, client.await?.personal()))
                 .await?

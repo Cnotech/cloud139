@@ -81,7 +81,7 @@ fn protected_paths(cli: &Cli) -> Vec<(PathBuf, bool, &'static str)> {
             let source = Path::new(&args.local_path);
             paths.push((source.to_owned(), source.is_dir(), "上传源"));
         }
-        Commands::Download(args) => {
+        Commands::Download(args) if !args.get_url => {
             if let Ok(path) = args.download_options().destination(&args.remote_path) {
                 let include_children = args.recursive || path.is_dir();
                 paths.push((path, include_children, "下载目标"));

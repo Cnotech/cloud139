@@ -27,5 +27,5 @@ pub(crate) async fn get_personal_download_link(
     let config = PersonalConfig::new(config)?;
     let client = HttpClientWrapper::new()?;
     let personal = PersonalClient::connect(config, &client, ListingRetry::None).await?;
-    personal.download_link(file_id).await.map(|link| link.url)
+    Ok(personal.download_link(file_id).await?.into_url())
 }

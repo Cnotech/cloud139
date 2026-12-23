@@ -16,6 +16,11 @@ pub(super) async fn execute(
     args: DownloadArgs,
     cloud: PersonalDrive<'_>,
 ) -> anyhow::Result<OperationResult> {
+    if args.get_url {
+        return Ok(OperationResult::UrlResolved {
+            url: cloud.download_url(&args.remote_path).await?,
+        });
+    }
     let path = cloud
         .download_with_destination(&args.remote_path, args.download_options())
         .await?;

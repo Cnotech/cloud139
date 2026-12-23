@@ -15,6 +15,28 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
 
+async fn resolve_file_link<'a>(
+    personal: &'a PersonalClient<'_>,
+    remote: &str,
+) -> Result<(DownloadLink<'a>, Option<u64>), ClientError> {
+    let (entry, size) = super::directory::resolve_entry(personal, remote).await?;
+    if entry.folder {
+        return Err(invalid("目标路径不是文件"));
+    }
+    let link = personal.download_link(&entry.id).await?;
+    Ok((link, size.and_then(|n| n.try_into().ok())))
+}
+
+pub(crate) async fn download_url(
+    config: PersonalConfig<&Config>,
+    http: &HttpClientWrapper,
+    remote: &str,
+) -> Result<String, ClientError> {
+    let personal = PersonalClient::connect(config, http, ListingRetry::None).await?;
+    let (link, _) = resolve_file_link(&personal, remote).await?;
+    Ok(link.into_url())
+}
+
 pub(crate) async fn open_file(
     config: PersonalConfig<&Config>,
     http: &HttpClientWrapper,
@@ -22,15 +44,8 @@ pub(crate) async fn open_file(
     options: OpenFileOptions,
 ) -> Result<OpenedFile, ClientError> {
     let personal = PersonalClient::connect(config, http, ListingRetry::None).await?;
-    let (entry, size) = super::directory::resolve_entry(&personal, remote).await?;
-    if entry.folder {
-        return Err(invalid("目标路径不是文件"));
-    }
-    personal
-        .download_link(&entry.id)
-        .await?
-        .open(options.range, size.and_then(|n| n.try_into().ok()))
-        .await
+    let (link, size) = resolve_file_link(&personal, remote).await?;
+    link.open(options.range, size).await
 }
 
 pub(crate) async fn open_file_by_id(

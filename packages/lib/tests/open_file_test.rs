@@ -43,6 +43,39 @@ async fn read(mut file: OpenedFile) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn download_url_resolves_only_files_without_opening_the_link() {
+    let server = MockServer::start();
+    let url = server.url("/blob");
+    let account = client(&server, &url, None);
+    let cloud = account.personal();
+    let content = server.mock(|when, then| {
+        when.path("/blob");
+        then.status(403);
+    });
+    assert_eq!(
+        cloud.download_url("/dir/../a").await.unwrap(),
+        format!("{url}?signature=private-test")
+    );
+    assert!(matches!(
+        cloud.download_url("/").await,
+        Err(ClientError::CannotOperateOnRoot)
+    ));
+    assert!(matches!(
+        cloud.download_url("/missing").await,
+        Err(ClientError::FileNotFound)
+    ));
+    assert!(
+        cloud
+            .download_url("/d")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("不是文件")
+    );
+    content.assert_calls(0);
+}
+
+#[tokio::test]
 async fn sends_single_ranges_and_uses_response_metadata() {
     for (options, header) in [
         (OpenFileOptions::range(8..=15), "bytes=8-15"),

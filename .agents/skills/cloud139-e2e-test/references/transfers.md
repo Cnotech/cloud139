@@ -85,3 +85,5 @@
 | 5.9 | 分别用普通文件占住目标 `"$DL/conflict-new"` 和递归目标中的 `"$DL/conflict-parent/tree/empty"`，再下载到 `conflict-new` 和已存在的 `conflict-parent`。 | 均为 1。写入前拒绝冲突，原文件和全部清单不变。 |
 | 5.10 | 将 `root.txt` 分别下载到缺少父目录的 `"$DL/new-parent/renamed.txt"` 和以斜杠结尾的 `"$DL/new-output/"`。 | 0。创建各自父目录，结果分别是 `renamed.txt` 与 `new-output/root.txt`，SHA-256 一致。 |
 | 5.11 | 在 `"$DL/replace.txt"` 写入与源不同的字节，再执行 `c139 download "$DLSRC/root.txt" "$DL/replace.txt"`。 | 0。原文件被完整替换，大小及 SHA-256 与源一致。中途失败和停止后续下载见离线用例 13.8。 |
+| 5.12 | 在空工作目录执行 `REQUEST_LIMITS='/file/getDownloadUrl=1 cdn_download=0' c139 download --get-url "$DLSRC/root.txt"`，分别用默认文本、`--format json` 和 `--format ndjson` 验证。仅在内存中检查 stdout，不回显或归档直链。 | 各返回 0。文本只有一行 URL，结构化结果见 13.19a。每次获取一次直链，不请求文件内容，无下载文件、传输进度或完成摘要。日志不含签名。 |
+| 5.13 | `EXPECTED_EXIT=1 REQUEST_LIMITS='/file/getDownloadUrl=0 cdn_download=0' c139 download --get-url "$DLSRC"` | 1。stdout 为空，stderr 提示目标不是文件，不建议加 `-r`，不创建本地目录。 |

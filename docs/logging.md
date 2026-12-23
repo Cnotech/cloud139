@@ -36,6 +36,8 @@
 | `sync_plan` | 预览中的文件变更，包括路径和操作 |
 | `transfer_started`、`transfer_restarted`、`transfer_progress`、`transfer_finished` | 每个文件的传输进度与结束状态 |
 
+`download --get-url` 的文本结果只包含一行直链。JSON 结果和 NDJSON 的 `result` 对象均包含 `status`（`url_resolved`）和 `url`。不产生传输事件。直链可能包含临时签名，收集日志时请排除该命令的 stdout。
+
 `rename` 的结果包含 `name` 和 `status`。改名成功为 `renamed`，源存在且名称未变为 `unchanged`。
 
 `rm` 的确认提示写入 stderr。JSON 结果和 NDJSON 的 `result` 对象均包含 `path` 和 `status`。移入回收站时 `status` 为 `trashed`，取消时为 `cancelled`。两者退出码均为 0。

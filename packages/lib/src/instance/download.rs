@@ -6,6 +6,17 @@ use crate::utils::remote_path;
 use std::path::Path;
 
 impl PersonalDrive<'_> {
+    /// 在请求下载直链前检查路径是否合法且不指向根目录，不访问云端。
+    pub fn validate_download_url_path(remote: &str) -> Result<(), ClientError> {
+        remote_path::non_root(remote).map(|_| ())
+    }
+
+    /// 获取单个云端文件的下载直链，不请求文件内容。链接可能包含临时签名，请勿记录到日志。
+    pub async fn download_url(self, remote: &str) -> Result<String, ClientError> {
+        let remote = remote_path::non_root(remote)?;
+        download::download_url(self.client.config(), &self.client.http, &remote).await
+    }
+
     /// 按需读取整个云端文件。不会落盘，读取进度由流的消费者管理。
     pub async fn open_file(self, remote: &str) -> Result<OpenedFile, ClientError> {
         self.open_file_with_options(remote, OpenFileOptions::default())

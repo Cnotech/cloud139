@@ -57,7 +57,7 @@ pub(crate) enum Commands {
     Search(SearchArgs),
     /// 上传文件和目录
     Upload(UploadArgs),
-    /// 下载文件和目录
+    /// 下载文件和目录，或获取单个文件的下载直链
     Download(DownloadArgs),
     /// 删除文件和目录
     Rm(DeleteArgs),
@@ -151,11 +151,18 @@ pub(crate) struct DeleteArgs {
 
 #[derive(Parser, Debug)]
 #[command(
-    after_help = "示例\n  cloud139 download '/项目/合同 终稿.pdf' ./下载/\n  cloud139 download -r /项目 ./下载/"
+    after_help = "示例\n  cloud139 download '/项目/合同 终稿.pdf' ./下载/\n  cloud139 download -r /项目 ./下载/\n  cloud139 download --get-url '/项目/合同 终稿.pdf'"
 )]
 pub(crate) struct DownloadArgs {
     #[arg(short = 'r', long, help = "递归下载目录，保留空目录")]
     pub(crate) recursive: bool,
+
+    #[arg(
+        long,
+        conflicts_with_all = ["recursive", "local_path"],
+        help = "仅打印单个文件的下载直链，不下载文件。不能与 -r 或本地路径同时使用"
+    )]
+    pub(crate) get_url: bool,
 
     #[arg(help = "远程文件或目录路径")]
     pub(crate) remote_path: String,

@@ -58,6 +58,7 @@ cloud139 login -t "<TOKEN>"
 | 上传文件到已有云端目录 | `cloud139 upload ./photo.jpg /backup/photos/` |
 | 上传时指定云端文件名 | `cloud139 upload ./photo.jpg /backup/cover.jpg` |
 | 下载文件 | `cloud139 download /backup/photos/photo.jpg` |
+| 只获取文件下载直链 | `cloud139 download --get-url /backup/photos/photo.jpg` |
 | 复制多个文件 | `cloud139 cp /b.txt /c.txt /backup` |
 | 移动文件 | `cloud139 mv /a.txt /backup` |
 | 重命名 | `cloud139 rename /backup/a.txt notes.txt` |
@@ -73,6 +74,8 @@ cloud139 login -t "<TOKEN>"
 `sync` 要求远程目录已存在。向 `cloud:/backup` 同步时，若提示“远程目录 /backup 不存在”，可先运行 `cloud139 mkdir -p /backup`。
 
 上传和下载的单行进度在宽度允许时保留 ☁️ 和 💻，空间不足时优先显示方向和进度。
+
+`download --get-url` 默认只向标准输出写一行直链，不下载文件。仅支持单个文件，不能同时指定 `-r` 或本地路径。直链可能包含临时签名，请勿公开分享。
 
 `rename` 确认源存在且名称相同时显示“名称未变”，JSON 和 NDJSON 的结果状态为 `unchanged`。目录上传失败时逐个文件列出原因和对应建议，适用于所有失败项的建议只显示一次。
 

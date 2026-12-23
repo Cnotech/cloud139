@@ -135,6 +135,80 @@ fn http_429_is_logged_and_flushed_on_error_exit() {
 }
 
 #[test]
+fn get_url_prints_only_the_signed_link_without_transferring_or_logging_it() {
+    let root = tempfile::tempdir().unwrap();
+    let server = MockServer::start();
+    let url = server.url(format!("/payload?sign={SIGNATURE}&name=a%20b"));
+    server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[
+            {"fileId":"item","name":"movie.bin","type":"file"},
+            {"fileId":"dir","name":"docs","type":"folder"}
+        ]}}));
+    });
+    let link = server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/getDownloadUrl")
+            .json_body(json!({"fileId":"item"}));
+        then.json_body(json!({"success":true,"data":{
+            "cdnUrl":url,"url":server.url("/fallback")
+        }}));
+    });
+    let unexpected = server.mock(|when, then| {
+        when.any_request();
+        then.status(403);
+    });
+    let result = json!({"status":"url_resolved","url":url});
+    for format in ["text", "json", "ndjson"] {
+        let log = format!("{format}.log");
+        let mut cmd = command(root.path(), server.base_url());
+        cmd.args(["--log-file", &log, "download", "--get-url", "/movie.bin"]);
+        if format != "text" {
+            cmd.args(["--format", format]);
+        }
+        let output = cmd.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        if format == "text" {
+            assert_eq!(stdout, format!("{url}\n"));
+        } else {
+            let records: Vec<serde_json::Value> = stdout
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            if format == "json" {
+                assert_eq!(records, std::slice::from_ref(&result));
+            } else {
+                assert_eq!(records.len(), 3);
+                assert_eq!(records[0]["event"], "command_started");
+                assert_eq!(records[1]["event"], "result");
+                assert_eq!(records[1]["result"], result);
+                assert_eq!(records[2]["event"], "command_finished");
+                assert_eq!(records[2]["exit_code"], 0);
+            }
+        }
+        assert!(!root.path().join("movie.bin").exists());
+        let log = fs::read_to_string(root.path().join(log)).unwrap();
+        assert!(!log.contains(SIGNATURE));
+        assert!(!log.contains("cdn_download"));
+    }
+    let output = command(root.path(), server.base_url())
+        .args(["download", "--get-url", "/docs"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("不是文件") && !stderr.contains("--recursive"),
+        "{stderr}"
+    );
+    link.assert_calls(3);
+    unexpected.assert_calls(0);
+}
+
+#[test]
 fn download_logs_the_cdn_request_without_the_signed_link() {
     let root = tempfile::tempdir().unwrap();
     let server = MockServer::start();

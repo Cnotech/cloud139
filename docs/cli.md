@@ -177,14 +177,18 @@ cloud139 upload ./photos/ /backup
 
 下载云端文件。使用 `-r` 或 `--recursive` 递归下载目录并保留空目录。目标为已有目录或以 `/` 结尾时，会在目标下追加源名称。下载成功后会替换本地同名可写文件。终端进度条以“💻 ↓ 下载到本地”标明方向，完成后显示实际保存路径、大小和耗时。
 
+使用 `--get-url` 只查询文件的下载直链，仍会按需续期凭据。默认向标准输出写一行 URL，不请求文件内容，也不创建下载文件。直链可能包含临时签名，请勿公开分享或写入日志。
+
 ```bash
 cloud139 download [-r] <远程路径> [本地路径]
+cloud139 download --get-url <远程路径>
 ```
 
 | 参数 | 简写 | 必填 | 说明 |
 |------|------|------|------|
 | 远程路径 | - | 是 | 云盘文件或目录路径 |
 | --recursive | -r | 否 | 递归下载目录 |
+| --get-url | - | 否 | 仅打印单个文件的下载直链，不能与 `-r` 或本地路径同时使用 |
 | 本地路径 | - | 否 | 默认保存到当前目录下的同名文件或目录。下载云端根目录默认使用 `./download` |
 
 ```bash
@@ -196,6 +200,9 @@ cloud139 download /folder/photo.jpg ./downloads/
 
 # 将目录下载到 ./downloads/photos
 cloud139 download -r /backup/photos ./downloads/
+
+# 只获取文件的下载直链
+cloud139 download --get-url /folder/photo.jpg
 ```
 
 ## rm

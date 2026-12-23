@@ -60,11 +60,15 @@ impl UploadActivity {
 
 pub(crate) struct DownloadLink<'a> {
     client: &'a HttpClientWrapper,
-    pub(in crate::client::api) url: String,
+    url: String,
     pub(crate) name: Option<String>,
 }
 
 impl DownloadLink<'_> {
+    pub(crate) fn into_url(self) -> String {
+        self.url
+    }
+
     pub(crate) async fn open(
         &self,
         range: Option<ByteRange>,

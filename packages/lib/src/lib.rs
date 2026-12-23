@@ -33,6 +33,7 @@
 //! - [`PersonalDrive::upload_stream`] 可上传已知长度和摘要的异步字节流。
 //! - [`PersonalDrive::list_with_options`] 可通过 [`ThumbnailMode`] 请求临时缩略图地址。
 //! - [`PersonalDrive::list_trash`] 分页查看回收站，可按条目标识还原或永久删除。
+//! - [`PersonalDrive::download_url`] 只获取单个文件的下载直链，不读取文件内容。
 //! - [`PersonalDrive::open_file`] 和 [`PersonalDrive::open_file_with_options`] 无需落盘即可读取文件或字节区间。
 //! - [`sync`] 提供本地与云端之间的单向同步，可先查看计划再执行。
 //! - [`auth::QrLogin`] 支持扫码登录，返回校验后的配置，由调用方保存。

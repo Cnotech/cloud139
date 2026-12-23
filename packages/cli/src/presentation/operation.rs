@@ -15,6 +15,9 @@ pub(crate) enum OperationResult {
         #[serde(skip)]
         path: String,
     },
+    UrlResolved {
+        url: String,
+    },
     Cancelled {
         path: String,
     },
@@ -49,6 +52,10 @@ impl OperationResult {
         let directory = |path: &str| format!("{}/", path.trim_end_matches('/'));
         let (label, details) = match self {
             Self::Saved { config_path } => ("登录成功", format!("配置已保存到 {config_path}")),
+            Self::UrlResolved { url } => {
+                stdout_text(|out, _| writeln!(out, "{}", visible(&url)))?;
+                return Ok(());
+            }
             Self::Completed { path } => (
                 if console.command == "upload" {
                     "上传完成"
