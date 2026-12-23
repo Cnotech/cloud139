@@ -16,22 +16,6 @@ pub(crate) struct RemoteEntry {
     pub folder: bool,
 }
 
-/// 按云端路径查找文件或目录。根路径 `/` 返回目录条目，其 ID 为 `/`。
-#[cfg(test)]
-pub(crate) async fn resolve_entry_for_test(
-    config: &Config,
-    path: &str,
-) -> Result<RemoteEntry, ClientError> {
-    let config = PersonalConfig::new(config)?;
-    let path = remote_path::normalize(path)?;
-    if path == "/" {
-        return Ok(remote_root().0);
-    }
-    let client = HttpClientWrapper::new()?;
-    let listing = PersonalClient::connect(config, &client, ListingRetry::None).await?;
-    resolve_entry(&listing, &path).await.map(|(entry, _)| entry)
-}
-
 fn remote_root() -> (RemoteEntry, Option<i64>) {
     (
         RemoteEntry {
@@ -69,15 +53,6 @@ fn require_directory(entry: RemoteEntry, path: &str) -> Result<String, ClientErr
         });
     }
     Ok(entry.id)
-}
-
-/// 按云端路径查找目录 ID。路径指向文件时返回错误。
-#[cfg(test)]
-pub(crate) async fn resolve_directory_for_test(
-    config: &Config,
-    path: &str,
-) -> Result<String, ClientError> {
-    require_directory(resolve_entry_for_test(config, path).await?, path)
 }
 
 pub(super) async fn directory_with_listing(
@@ -200,20 +175,6 @@ type ListedChild = (
     Option<chrono::DateTime<chrono::Utc>>,
 );
 
-/// 返回直属子条目，每项依次包含名称、条目信息、大小（字节）和修改时间。
-#[cfg(test)]
-pub(crate) async fn list_children_for_test(
-    config: &Config,
-    path: &str,
-) -> Result<Vec<ListedChild>, ClientError> {
-    let config = PersonalConfig::new(config)?;
-    let path = remote_path::normalize(path)?;
-    let client = HttpClientWrapper::new()?;
-    let listing = PersonalClient::connect(config, &client, ListingRetry::None).await?;
-    let id = directory_with_listing(&listing, &path).await?;
-    children_by_id(&listing, &id).await
-}
-
 async fn children_by_id(
     listing: &PersonalClient<'_>,
     id: &str,
@@ -239,24 +200,6 @@ async fn children_by_id(
             ))
         })
         .collect()
-}
-
-/// 递归列出 `root` 的所有后代，按完整云端路径排序。
-#[cfg(test)]
-pub(crate) async fn list_tree_for_test(
-    config: &Config,
-    root: &str,
-) -> Result<Vec<TreeEntry>, ClientError> {
-    let config = PersonalConfig::new(config)?;
-    Ok(tree_normalized(
-        config,
-        &HttpClientWrapper::new()?,
-        remote_path::normalize(root)?,
-    )
-    .await?
-    .into_iter()
-    .map(|(entry, _)| entry)
-    .collect())
 }
 
 pub(super) async fn tree_normalized(
@@ -386,4 +329,61 @@ pub(crate) async fn transfer(
     crate::success!("{}任务已接受", if moving { "移动" } else { "复制" });
 
     Ok(())
+}
+
+/// 按云端路径查找文件或目录。根路径 `/` 返回目录条目，其 ID 为 `/`。
+#[cfg(test)]
+pub(crate) async fn resolve_entry_for_test(
+    config: &Config,
+    path: &str,
+) -> Result<RemoteEntry, ClientError> {
+    let config = PersonalConfig::new(config)?;
+    let path = remote_path::normalize(path)?;
+    if path == "/" {
+        return Ok(remote_root().0);
+    }
+    let client = HttpClientWrapper::new()?;
+    let listing = PersonalClient::connect(config, &client, ListingRetry::None).await?;
+    resolve_entry(&listing, &path).await.map(|(entry, _)| entry)
+}
+
+/// 按云端路径查找目录 ID。路径指向文件时返回错误。
+#[cfg(test)]
+pub(crate) async fn resolve_directory_for_test(
+    config: &Config,
+    path: &str,
+) -> Result<String, ClientError> {
+    require_directory(resolve_entry_for_test(config, path).await?, path)
+}
+
+/// 返回直属子条目，每项依次包含名称、条目信息、大小（字节）和修改时间。
+#[cfg(test)]
+pub(crate) async fn list_children_for_test(
+    config: &Config,
+    path: &str,
+) -> Result<Vec<ListedChild>, ClientError> {
+    let config = PersonalConfig::new(config)?;
+    let path = remote_path::normalize(path)?;
+    let client = HttpClientWrapper::new()?;
+    let listing = PersonalClient::connect(config, &client, ListingRetry::None).await?;
+    let id = directory_with_listing(&listing, &path).await?;
+    children_by_id(&listing, &id).await
+}
+
+/// 递归列出 `root` 的所有后代，按完整云端路径排序。
+#[cfg(test)]
+pub(crate) async fn list_tree_for_test(
+    config: &Config,
+    root: &str,
+) -> Result<Vec<TreeEntry>, ClientError> {
+    let config = PersonalConfig::new(config)?;
+    Ok(tree_normalized(
+        config,
+        &HttpClientWrapper::new()?,
+        remote_path::normalize(root)?,
+    )
+    .await?
+    .into_iter()
+    .map(|(entry, _)| entry)
+    .collect())
 }

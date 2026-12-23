@@ -67,37 +67,6 @@ pub(crate) fn checked_upload_size(path: &Path) -> Result<i64, ClientError> {
     i64::try_from(metadata.len()).map_err(|_| invalid("文件过大"))
 }
 
-/// 将单个本地文件上传到已有的 `remote_path` 目录，使用指定的 `file_name`。
-///
-/// `file_size` 必须为非负数，传输使用重新读取的文件大小。
-/// `force` 允许云端为同名新文件分配名称，遇到同名目录仍会报错。
-#[cfg(test)]
-pub(crate) async fn upload_file_for_test(
-    config: &Config,
-    local_path: &Path,
-    remote_path: &str,
-    file_name: &str,
-    file_size: i64,
-    force: bool,
-    pb: Option<Progress>,
-) -> Result<(), ClientError> {
-    let config = PersonalConfig::new(config)?;
-    if file_size < 0 {
-        return Err(invalid("无效文件大小"));
-    }
-    upload_personal_file(
-        config,
-        &HttpClientWrapper::new()?,
-        local_path,
-        remote_path,
-        file_name,
-        force,
-        pb,
-    )
-    .await
-    .map(|_| ())
-}
-
 async fn upload_personal_file(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
@@ -245,4 +214,35 @@ async fn upload_to_parent(
 
 pub(super) fn log_uploaded(name: &str) {
     crate::success!("上传完成: {name}");
+}
+
+/// 将单个本地文件上传到已有的 `remote_path` 目录，使用指定的 `file_name`。
+///
+/// `file_size` 必须为非负数，传输使用重新读取的文件大小。
+/// `force` 允许云端为同名新文件分配名称，遇到同名目录仍会报错。
+#[cfg(test)]
+pub(crate) async fn upload_file_for_test(
+    config: &Config,
+    local_path: &Path,
+    remote_path: &str,
+    file_name: &str,
+    file_size: i64,
+    force: bool,
+    pb: Option<Progress>,
+) -> Result<(), ClientError> {
+    let config = PersonalConfig::new(config)?;
+    if file_size < 0 {
+        return Err(invalid("无效文件大小"));
+    }
+    upload_personal_file(
+        config,
+        &HttpClientWrapper::new()?,
+        local_path,
+        remote_path,
+        file_name,
+        force,
+        pb,
+    )
+    .await
+    .map(|_| ())
 }

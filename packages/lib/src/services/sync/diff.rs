@@ -25,15 +25,6 @@ pub(super) struct SyncDiff {
     pub has_conflicts: bool,
 }
 
-#[cfg(test)]
-pub(crate) fn compute_diff_for_test(
-    source: &[FileEntry],
-    target: &[FileEntry],
-    options: SyncDiffOptions,
-) -> Vec<SyncAction> {
-    compute_diff_inner(source, target, options, None, None, false).actions
-}
-
 fn compute_diff_inner(
     source: &[FileEntry],
     target: &[FileEntry],
@@ -325,4 +316,13 @@ impl CloudSyncScan {
             false,
         )
     }
+}
+
+#[cfg(test)]
+pub(crate) fn compute_diff_for_test(
+    source: &[FileEntry],
+    target: &[FileEntry],
+    options: SyncDiffOptions,
+) -> Vec<SyncAction> {
+    compute_diff_inner(source, target, options, None, None, false).actions
 }

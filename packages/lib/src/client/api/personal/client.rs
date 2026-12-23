@@ -82,20 +82,6 @@ impl<'a> PersonalClient<'a> {
 }
 
 impl HttpClientWrapper {
-    #[cfg(test)]
-    pub(crate) async fn get_personal_cloud_host_for_test(
-        &self,
-        config: &mut Config,
-    ) -> Result<String, ClientError> {
-        let host = self
-            .resolve_personal_cloud_host(PersonalConfig::new(&*config)?)
-            .await?;
-        config
-            .personal_cloud_host
-            .get_or_insert_with(|| host.clone());
-        Ok(host)
-    }
-
     pub(crate) async fn resolve_personal_cloud_host(
         &self,
         config: PersonalConfig<&Config>,
@@ -131,17 +117,6 @@ impl HttpClientWrapper {
         Ok(host)
     }
 
-    #[cfg(test)]
-    pub(crate) async fn personal_api_request_for_test<T: for<'de> serde::Deserialize<'de>>(
-        &self,
-        config: &Config,
-        url: &str,
-        body: &serde_json::Value,
-    ) -> Result<T, ClientError> {
-        self.personal_request(PersonalConfig::new(config)?, url, "personal_api", body)
-            .await
-    }
-
     async fn personal_request<T: for<'de> serde::Deserialize<'de>>(
         &self,
         config: PersonalConfig<&Config>,
@@ -157,5 +132,31 @@ impl HttpClientWrapper {
             build_personal_headers,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+impl HttpClientWrapper {
+    pub(crate) async fn get_personal_cloud_host_for_test(
+        &self,
+        config: &mut Config,
+    ) -> Result<String, ClientError> {
+        let host = self
+            .resolve_personal_cloud_host(PersonalConfig::new(&*config)?)
+            .await?;
+        config
+            .personal_cloud_host
+            .get_or_insert_with(|| host.clone());
+        Ok(host)
+    }
+
+    pub(crate) async fn personal_api_request_for_test<T: for<'de> serde::Deserialize<'de>>(
+        &self,
+        config: &Config,
+        url: &str,
+        body: &serde_json::Value,
+    ) -> Result<T, ClientError> {
+        self.personal_request(PersonalConfig::new(config)?, url, "personal_api", body)
+            .await
     }
 }

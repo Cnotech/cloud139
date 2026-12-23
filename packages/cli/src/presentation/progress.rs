@@ -46,16 +46,6 @@ pub(super) struct Frame<'a> {
 }
 
 impl Display {
-    #[cfg(test)]
-    pub(super) fn hidden_for_test(bar: ProgressBar, upload: bool) -> Self {
-        Self {
-            bar: Some(bar),
-            upload,
-            tick: 0,
-            last_size: None,
-        }
-    }
-
     pub(super) fn new(format: OutputFormat, upload: bool) -> Option<Self> {
         (format == OutputFormat::Text
             && std::io::stderr().is_terminal()
@@ -236,6 +226,18 @@ impl Frame<'_> {
             row(&clipped(&detail, inner)),
             "─".repeat(size - 2)
         )
+    }
+}
+
+#[cfg(test)]
+impl Display {
+    pub(super) fn hidden_for_test(bar: ProgressBar, upload: bool) -> Self {
+        Self {
+            bar: Some(bar),
+            upload,
+            tick: 0,
+            last_size: None,
+        }
     }
 }
 

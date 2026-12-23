@@ -1,13 +1,7 @@
-#[cfg(test)]
-use super::personal::client::ListingRetry;
 use super::personal::client::PersonalClient;
 use crate::client::api::response::{
     format_api_error, is_mutation_successful, is_response_successful, json_api_error,
 };
-#[cfg(test)]
-use crate::client::http::HttpClientWrapper;
-#[cfg(test)]
-use crate::config::{Config, personal::PersonalConfig};
 use crate::{
     debug,
     error::ClientError,
@@ -246,6 +240,13 @@ fn get_content_type(path: &Path) -> &'static str {
         _ => "application/octet-stream",
     }
 }
+
+#[cfg(test)]
+use super::personal::client::ListingRetry;
+#[cfg(test)]
+use crate::client::http::HttpClientWrapper;
+#[cfg(test)]
+use crate::config::{Config, personal::PersonalConfig};
 
 #[cfg(test)]
 pub(crate) async fn get_upload_urls_for_test(

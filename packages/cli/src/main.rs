@@ -8,9 +8,6 @@ mod log_file;
 mod logger;
 mod presentation;
 
-#[cfg(test)]
-mod tests;
-
 use clap::Parser;
 use cli::{Cli, Commands};
 use cloud139::error::ClientError;
@@ -96,3 +93,6 @@ fn is_timeout(err: &(dyn std::error::Error + 'static)) -> bool {
             .is_some_and(|err| err.kind() == std::io::ErrorKind::TimedOut),
     }
 }
+
+#[cfg(test)]
+mod tests;

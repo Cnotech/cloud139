@@ -34,14 +34,6 @@ impl HttpClientWrapper {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_client_for_test(client: Client) -> Self {
-        Self {
-            upload_parts: client.clone(),
-            client,
-        }
-    }
-
     pub(in crate::client) async fn signed_post<T: for<'de> serde::Deserialize<'de>>(
         &self,
         authorization: &str,
@@ -188,6 +180,16 @@ pub(super) fn insert_static_headers(
 ) {
     for &(name, value) in values {
         headers.insert(name, HeaderValue::from_static(value));
+    }
+}
+
+#[cfg(test)]
+impl HttpClientWrapper {
+    pub(crate) fn with_client_for_test(client: Client) -> Self {
+        Self {
+            upload_parts: client.clone(),
+            client,
+        }
     }
 }
 

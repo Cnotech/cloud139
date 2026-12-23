@@ -107,18 +107,6 @@ impl DownloadLink<'_> {
         );
         result
     }
-
-    #[cfg(test)]
-    pub(crate) fn from_url_for_test<'a>(
-        client: &'a HttpClientWrapper,
-        url: &str,
-    ) -> DownloadLink<'a> {
-        DownloadLink {
-            client,
-            url: url.to_owned(),
-            name: None,
-        }
-    }
 }
 
 impl PersonalClient<'_> {
@@ -238,6 +226,20 @@ async fn with_upload_idle_timeout<T>(
                 timeout(UPLOAD_IDLE_TIMEOUT, activity.notified()).await?;
             }
         } => expired,
+    }
+}
+
+#[cfg(test)]
+impl DownloadLink<'_> {
+    pub(crate) fn from_url_for_test<'a>(
+        client: &'a HttpClientWrapper,
+        url: &str,
+    ) -> DownloadLink<'a> {
+        DownloadLink {
+            client,
+            url: url.to_owned(),
+            name: None,
+        }
     }
 }
 

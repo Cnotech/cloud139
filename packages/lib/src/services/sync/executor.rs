@@ -2,8 +2,6 @@ use super::publish::{SyncUploadPlan, upload_sync_to_parent};
 use super::remote::{SYNC_BACKOFF_SECS, SYNC_RETRIES, SyncCloud};
 use super::report::SyncReport;
 use super::scan::CloudSyncScan;
-#[cfg(test)]
-use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::models::sync_item::{SyncAction, SyncSummary, SyncTarget};
 use crate::progress::{Progress, ProgressFactory, complete_progress};
@@ -23,31 +21,6 @@ pub(crate) struct SyncExecuteOptions {
     pub jobs: usize,
     /// 在操作成功时通知调用方。
     pub on_action: Option<super::plan::ActionCallback>,
-}
-
-impl SyncExecuteOptions {
-    #[cfg(test)]
-    pub(super) fn validate_jobs_for_test(&self) -> Result<()> {
-        ensure!(
-            (1..=MAX_JOBS).contains(&self.jobs),
-            "同步并发数量必须介于 1 和 {MAX_JOBS} 之间"
-        );
-        Ok(())
-    }
-}
-
-/// 直接执行测试提供的同步操作，跳过扫描。
-#[cfg(test)]
-pub(crate) async fn execute_sync_actions_for_test(
-    config: &Config,
-    actions: Vec<SyncAction>,
-    options: SyncExecuteOptions,
-) -> Result<SyncSummary> {
-    let config = PersonalConfig::new(config)?;
-    options.validate_jobs_for_test()?;
-    let client = HttpClientWrapper::new()?;
-    let remote = SyncCloud::new(config, &client, None);
-    execute_scanned_sync(remote, actions, options, None, None, None).await
 }
 
 pub(super) async fn execute_scanned_sync(
@@ -375,4 +348,32 @@ fn remote_parent(remote_abs: &str) -> String {
         Some(("", _)) | None => "/".to_string(),
         Some((parent, _)) => parent.to_string(),
     }
+}
+
+#[cfg(test)]
+use crate::client::http::HttpClientWrapper;
+
+#[cfg(test)]
+impl SyncExecuteOptions {
+    pub(super) fn validate_jobs_for_test(&self) -> Result<()> {
+        ensure!(
+            (1..=MAX_JOBS).contains(&self.jobs),
+            "同步并发数量必须介于 1 和 {MAX_JOBS} 之间"
+        );
+        Ok(())
+    }
+}
+
+/// 直接执行测试提供的同步操作，跳过扫描。
+#[cfg(test)]
+pub(crate) async fn execute_sync_actions_for_test(
+    config: &Config,
+    actions: Vec<SyncAction>,
+    options: SyncExecuteOptions,
+) -> Result<SyncSummary> {
+    let config = PersonalConfig::new(config)?;
+    options.validate_jobs_for_test()?;
+    let client = HttpClientWrapper::new()?;
+    let remote = SyncCloud::new(config, &client, None);
+    execute_scanned_sync(remote, actions, options, None, None, None).await
 }

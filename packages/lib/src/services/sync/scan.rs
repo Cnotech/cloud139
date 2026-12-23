@@ -9,36 +9,13 @@ use crate::models::list::parse_personal_time;
 use crate::models::sync_item::{FileEntry, SyncDirection, SyncEntryKind};
 use crate::protocol::is_non_root_file_id;
 use crate::services::directory::directory_with_listing;
-#[cfg(test)]
-use crate::services::local_scan::scan_items;
-#[cfg(test)]
-use crate::services::path_filter::compile_exclude_patterns;
 use crate::services::path_filter::{is_excluded, path_and_ancestors};
 use crate::utils::remote_path;
 use anyhow::{Result, anyhow};
 use futures_util::TryStreamExt;
 use glob::Pattern;
 use std::collections::{BTreeMap, BTreeSet};
-#[cfg(test)]
-use std::path::Path;
 use std::pin::pin;
-
-/// 本地和云端同步扫描的范围。
-#[cfg(test)]
-#[derive(Debug, Clone)]
-pub(crate) struct SyncScanOptions {
-    /// 是否递归扫描子目录。
-    pub recursive: bool,
-    /// 用于匹配相对路径的 glob 排除规则，区分大小写。
-    pub exclude: Vec<String>,
-}
-
-/// 按指定范围扫描本地文件或目录，返回同步使用的条目。
-#[cfg(test)]
-pub(crate) fn scan_local_for_test(root: &Path, options: SyncScanOptions) -> Result<Vec<FileEntry>> {
-    let patterns = compile_exclude_patterns(&options.exclude)?;
-    scan_items(root, options.recursive, &patterns)
-}
 
 pub(crate) fn personal_item_to_file_entry(
     rel_parent: &str,
@@ -195,28 +172,6 @@ impl CloudSyncScan {
     }
 }
 
-/// 扫描云端目录，按同步方向应用对应的扫描规则。
-#[cfg(test)]
-pub(crate) async fn scan_cloud_for_test(
-    config: &Config,
-    cloud_root: &str,
-    options: &SyncScanOptions,
-    direction: SyncDirection,
-) -> Result<CloudSyncScan> {
-    let config = PersonalConfig::new(config)?;
-    let cloud_root = remote_path::normalize(cloud_root)?;
-    let patterns = compile_exclude_patterns(&options.exclude)?;
-    scan_personal_cloud(
-        config,
-        &HttpClientWrapper::new()?,
-        &cloud_root,
-        options.recursive,
-        &patterns,
-        direction,
-    )
-    .await
-}
-
 pub(super) async fn scan_personal_cloud(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
@@ -362,4 +317,50 @@ impl CloudScanner<'_> {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+use crate::services::local_scan::scan_items;
+#[cfg(test)]
+use crate::services::path_filter::compile_exclude_patterns;
+#[cfg(test)]
+use std::path::Path;
+
+/// 本地和云端同步扫描的范围。
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct SyncScanOptions {
+    /// 是否递归扫描子目录。
+    pub recursive: bool,
+    /// 用于匹配相对路径的 glob 排除规则，区分大小写。
+    pub exclude: Vec<String>,
+}
+
+/// 按指定范围扫描本地文件或目录，返回同步使用的条目。
+#[cfg(test)]
+pub(crate) fn scan_local_for_test(root: &Path, options: SyncScanOptions) -> Result<Vec<FileEntry>> {
+    let patterns = compile_exclude_patterns(&options.exclude)?;
+    scan_items(root, options.recursive, &patterns)
+}
+
+/// 扫描云端目录，按同步方向应用对应的扫描规则。
+#[cfg(test)]
+pub(crate) async fn scan_cloud_for_test(
+    config: &Config,
+    cloud_root: &str,
+    options: &SyncScanOptions,
+    direction: SyncDirection,
+) -> Result<CloudSyncScan> {
+    let config = PersonalConfig::new(config)?;
+    let cloud_root = remote_path::normalize(cloud_root)?;
+    let patterns = compile_exclude_patterns(&options.exclude)?;
+    scan_personal_cloud(
+        config,
+        &HttpClientWrapper::new()?,
+        &cloud_root,
+        options.recursive,
+        &patterns,
+        direction,
+    )
+    .await
 }
