@@ -11,8 +11,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - &checkout
+        uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Check release tag
@@ -27,13 +29,12 @@ jobs:
       - run: cargo doc --locked --no-deps -p cloud139 --no-default-features
         env:
           RUSTDOCFLAGS: -D warnings
-      - name: Check publication metadata
-        run: cargo publish --dry-run --locked --no-verify -p cloud139 -p cloud139-cli --registry crates-io
+      - name: Verify both crates before publishing
+        run: cargo publish --dry-run --locked -p cloud139 -p cloud139-cli --registry crates-io
       - name: Test the packaged library and install the packaged CLI
         run: bash scripts/check-crate-consumer.sh
 
   build:
-    needs: verify
     permissions:
       contents: read
     runs-on: ${{ matrix.os }}
@@ -48,16 +49,14 @@ jobs:
             artifact_name: cloud139-macos-arm64.tar.gz
 
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
+      - name: Install Rust and target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Cache Rust crates
         uses: swatinem/rust-cache@v2
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Add target
-        run: rustup target add ${{ matrix.target }}
 
       - name: Build
         env:
@@ -80,7 +79,7 @@ jobs:
 
       - name: Create artifact (Windows)
         if: matrix.os == 'windows-latest'
-        run: powershell -Command "Compress-Archive -Path target/${{ matrix.target }}/release/cloud139.exe -DestinationPath ${{ matrix.artifact_name }}"
+        run: Compress-Archive -Path target/${{ matrix.target }}/release/cloud139.exe -DestinationPath ${{ matrix.artifact_name }}
 
       - name: Create artifact (macOS)
         if: matrix.os == 'macos-latest'
@@ -96,12 +95,11 @@ jobs:
           overwrite: true
 
   build-linux:
-    needs: verify
     permissions:
       contents: read
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl
@@ -156,34 +154,27 @@ jobs:
         run: |
           tar -czf cloud139-linux-x86_64.tar.gz -C target/x86_64-unknown-linux-musl/release cloud139
           tar -czf cloud139-linux-x86_64-gnu.tar.gz -C "$RUNNER_TEMP/cloud139-gnu" cloud139
+          test -s cloud139-linux-x86_64.tar.gz
+          test -s cloud139-linux-x86_64-gnu.tar.gz
 
-      - name: Upload musl Linux archive
+      - name: Upload Linux archives
         uses: actions/upload-artifact@v7
         with:
-          name: cli-x86_64-unknown-linux-musl
-          path: cloud139-linux-x86_64.tar.gz
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: true
-
-      - name: Upload glibc Linux archive
-        uses: actions/upload-artifact@v7
-        with:
-          name: cli-x86_64-unknown-linux-gnu
-          path: cloud139-linux-x86_64-gnu.tar.gz
+          name: cli-linux
+          path: |
+            cloud139-linux-x86_64.tar.gz
+            cloud139-linux-x86_64-gnu.tar.gz
           if-no-files-found: error
           compression-level: 0
           overwrite: true
 
   release:
-    needs: [build, build-linux]
+    needs: [verify, build, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: actions/download-artifact@v8
         with:
           pattern: cli-*
@@ -219,17 +210,16 @@ jobs:
       PACKAGE: cloud139
       HAS_PUBLISH_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
     steps: &publish-steps
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: dtolnay/rust-toolchain@stable
       # 首次发布使用环境密钥。配置可信发布并删除密钥后，自动切换到短期凭据。
       - name: Authenticate with crates.io
         if: env.HAS_PUBLISH_TOKEN != 'true'
         id: auth
         uses: rust-lang/crates-io-auth-action@v1
+      # verify 已对同一提交的两个包执行完整发布演练，上传时跳过重复编译。
       - name: Publish to crates.io
-        run: cargo publish --locked -p "$PACKAGE" --registry crates-io
+        run: cargo publish --locked --no-verify -p "$PACKAGE" --registry crates-io
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
 
