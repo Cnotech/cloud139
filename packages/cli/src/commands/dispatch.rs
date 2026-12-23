@@ -42,8 +42,16 @@ pub(crate) async fn execute(
             let options = search::preflight(&args)?;
             return search::execute(args, options, client.await?.personal(), console).await;
         }
-        Commands::Upload(args) => upload::execute(args, client.await?.personal()).await?,
-        Commands::Download(args) => download::execute(args, client.await?.personal()).await?,
+        Commands::Upload(args) => {
+            transfers
+                .with_display(upload::execute(args, client.await?.personal()))
+                .await?
+        }
+        Commands::Download(args) => {
+            transfers
+                .with_display(download::execute(args, client.await?.personal()))
+                .await?
+        }
         Commands::Rm(args) => {
             delete::preflight(&args)?;
             delete::execute(args, client.await?.personal()).await?

@@ -79,11 +79,10 @@ impl Registry {
         let Some(display) = &mut self.display else {
             return;
         };
-        let Some(first) = self.active.values().next() else {
-            display.clear();
-            return;
-        };
+        let first = self.active.values().next();
         let batch = self.batch.filter(|(_, bytes)| bytes.is_some());
+        // 文件之间可能正在建目录或查询云端。已知总量时继续显示批次进度，
+        // 否则保留上一帧，直到有下一个文件或整个操作结束。
         let (position, total, elapsed) = if let Some((_, bytes)) = batch {
             let done = self
                 .active
@@ -95,19 +94,23 @@ impl Registry {
                 self.started.map_or(Duration::ZERO, |t| t.elapsed()),
             )
         } else {
+            let Some(first) = first else {
+                return;
+            };
             (
                 first.bytes_processed,
                 first.total_bytes,
                 first.started.map_or(Duration::ZERO, |t| t.elapsed()),
             )
         };
-        let waiting = self.active.values().all(|s| {
-            s.bytes_processed > 0
-                && s.bytes_confirmed < s.bytes_processed
-                && s.total_bytes == Some(s.bytes_processed)
-        });
+        let waiting = first.is_some()
+            && self.active.values().all(|s| {
+                s.bytes_processed > 0
+                    && s.bytes_confirmed < s.bytes_processed
+                    && s.total_bytes == Some(s.bytes_processed)
+            });
         display.draw(Frame {
-            path: &first.path,
+            path: first.map_or("", |s| &s.path),
             position,
             total,
             elapsed,
@@ -119,6 +122,15 @@ impl Registry {
 }
 
 impl Transfers {
+    /// 传输框由整次操作持有，在打印结果或错误前统一收起。
+    pub(crate) async fn with_display<T>(&self, operation: impl Future<Output = T>) -> T {
+        let result = operation.await;
+        if let Ok(mut registry) = self.registry.lock() {
+            registry.display.take();
+        }
+        result
+    }
+
     pub(crate) fn new(console: Console, upload: bool) -> Self {
         let display = Display::new(console.format, upload);
         Self {
@@ -231,9 +243,6 @@ impl Transfer {
                     .saved
                     .saturating_add(state.total_bytes.unwrap_or(state.bytes_processed));
             }
-            if registry.active.is_empty() {
-                registry.draw();
-            }
             if state.dirty {
                 state.emit(self.transfers.console, self.id, "transfer_progress", None);
             }
@@ -322,8 +331,57 @@ impl TransferProgress for Transfer {
 
 #[cfg(test)]
 mod tests {
-    use super::{Console, Transfers};
+    use super::{Console, Display, Transfers};
     use crate::cli::OutputFormat;
+    use indicatif::ProgressBar;
+
+    #[tokio::test]
+    async fn batch_keeps_one_display_between_files_until_success_or_failure() {
+        for (command, total, fail) in [
+            ("upload", Some(20), false),
+            ("download", None, true),
+            ("sync", Some(20), true),
+        ] {
+            let upload = command != "download";
+            let transfers = Transfers::new(Console::new(OutputFormat::Text, command), upload);
+            let bar = ProgressBar::hidden();
+            transfers.registry.lock().unwrap().display =
+                Some(Display::hidden_for_test(bar.clone(), upload));
+            let outcome = transfers
+                .with_display(async {
+                    let first = transfers.make("a", 10).unwrap();
+                    first.set_batch(2, total);
+                    transfers.registry.lock().unwrap().draw();
+                    let before = bar.message();
+                    first.finish();
+                    assert!(!bar.is_finished());
+                    // 模拟两次刷新之间仍在等待下一个目录的请求。
+                    for _ in 0..2 {
+                        transfers.registry.lock().unwrap().draw();
+                        assert!(!bar.is_finished());
+                        if total.is_some() {
+                            assert!(bar.message().contains("50%"));
+                            assert!(!bar.message().contains("等待确认"));
+                        } else {
+                            assert_eq!(bar.message(), before);
+                        }
+                    }
+                    let second = transfers.make("b", 10).unwrap();
+                    transfers.registry.lock().unwrap().draw();
+                    if fail {
+                        second.fail();
+                        Err(())
+                    } else {
+                        second.finish();
+                        Ok(())
+                    }
+                })
+                .await;
+            assert_eq!(outcome.is_err(), fail);
+            assert!(bar.is_finished());
+            assert!(transfers.registry.lock().unwrap().display.is_none());
+        }
+    }
 
     #[test]
     fn poisoned_registry_does_not_panic_during_progress_cleanup() {

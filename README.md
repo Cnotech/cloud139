@@ -71,7 +71,7 @@ cloud139 login -t "<TOKEN>"
 
 `ls` 和 `search` 的文本输出默认按北京时间（UTC+8）显示修改时间。JSON、NDJSON 和 `-o` 导出的 `modified` 使用 UTC。
 
-在终端中，列表按窗口宽度排版，传输进度在标准错误中原地刷新。重定向 `ls` 或 `search` 时，每行用制表符分隔大小、修改时间和完整云端路径，目录以 `/` 结尾。旧脚本若依赖固定列宽或 `d` 前缀，请改用 `--format json`。详见[控制台输出规范](https://github.com/Cnotech/cloud139/blob/main/docs/cli-output.md)。
+在终端中，列表按窗口宽度排版，传输进度在标准错误中原地刷新。上传和下载的剩余时间固定在进度框右侧。目录传输和同步在文件切换时保留进度框。重定向 `ls` 或 `search` 时，每行用制表符分隔大小、修改时间和完整云端路径，目录以 `/` 结尾。旧脚本若依赖固定列宽或 `d` 前缀，请改用 `--format json`。详见[控制台输出规范](https://github.com/Cnotech/cloud139/blob/main/docs/cli-output.md)。
 
 ## 全局选项
 

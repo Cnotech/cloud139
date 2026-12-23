@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 static PROGRESS: OnceLock<MultiProgress> = OnceLock::new();
+const FRAME_MIN_COLUMNS: usize = 28;
 
 pub(crate) fn suspend(output: impl FnOnce()) {
     match PROGRESS.get() {
@@ -31,6 +32,7 @@ pub(super) struct Display {
     bar: Option<ProgressBar>,
     upload: bool,
     tick: usize,
+    last_size: Option<(u16, u16)>,
 }
 
 pub(super) struct Frame<'a> {
@@ -44,6 +46,16 @@ pub(super) struct Frame<'a> {
 }
 
 impl Display {
+    #[cfg(test)]
+    pub(super) fn hidden_for_test(bar: ProgressBar, upload: bool) -> Self {
+        Self {
+            bar: Some(bar),
+            upload,
+            tick: 0,
+            last_size: None,
+        }
+    }
+
     pub(super) fn new(format: OutputFormat, upload: bool) -> Option<Self> {
         (format == OutputFormat::Text
             && std::io::stderr().is_terminal()
@@ -52,27 +64,34 @@ impl Display {
             bar: None,
             upload,
             tick: 0,
+            last_size: None,
         })
     }
 
     pub(super) fn draw(&mut self, frame: Frame<'_>) {
-        let columns = usize::from(Term::stderr().size().1);
+        let size = Term::stderr().size();
+        let columns = usize::from(size.1);
         let message = frame.render(columns, self.upload, use_color(), self.tick);
         self.tick = self.tick.wrapping_add(1);
         let bar = self.bar.get_or_insert_with(message_bar);
-        bar.set_message(message);
-    }
-
-    pub(super) fn clear(&mut self) {
-        if let Some(bar) = self.bar.take() {
-            bar.finish_and_clear();
+        // 固定尺寸时原位覆盖整框。窗口变化或窄屏单行可能缩短，需清除旧内容。
+        let same_size = self.last_size == Some(size);
+        if same_size && bar.message() == message {
+            return;
         }
+        self.last_size = Some(size);
+        if let Some(progress) = PROGRESS.get() {
+            progress.set_move_cursor(same_size && columns >= FRAME_MIN_COLUMNS);
+        }
+        bar.set_message(message);
     }
 }
 
 impl Drop for Display {
     fn drop(&mut self) {
-        self.clear();
+        if let Some(bar) = self.bar.take() {
+            bar.finish_and_clear();
+        }
     }
 }
 
@@ -122,7 +141,7 @@ impl Frame<'_> {
             )
         });
         let spin = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][tick % 10];
-        if size < 28 {
+        if size < FRAME_MIN_COLUMNS {
             let state = if waiting {
                 status
             } else {
@@ -137,7 +156,11 @@ impl Frame<'_> {
             Some((done, count)) => format!(" · 已完成 {done}/{count}"),
             None => String::new(),
         };
-        let title = format!("{}{direction}{batch} · {}", icon(emoji), visible(self.path));
+        let mut title = format!("{}{direction}{batch}", icon(emoji));
+        if !self.path.is_empty() {
+            title.push_str(" · ");
+            title.push_str(&visible(self.path));
+        }
         let title = clipped(&title, size - 5);
         let top = format!(
             "╭─ {} {}╮",
@@ -168,40 +191,38 @@ impl Frame<'_> {
         } else {
             0
         };
-        let amount = total.map(|n| format!("{processed} / {}", format_size(n)));
-        let rate = format!("{}/s", format_size(speed));
-        let eta = total.filter(|_| speed > 0).map(|n| {
+        let right = if waiting {
+            status.to_owned()
+        } else if speed == 0 {
+            if seconds == 0.0 {
+                "准备中"
+            } else {
+                "传输中"
+            }
+            .into()
+        } else if let Some(n) = total {
             format!(
                 "剩余 {} 秒",
                 n.saturating_sub(self.position).div_ceil(speed)
             )
-        });
-        let mut parts = Vec::new();
-        if let Some(amount) = amount {
-            parts.push(amount);
-        }
-        if waiting {
-            parts.push(status.to_owned());
-        } else if speed == 0 {
-            parts.push(
-                if seconds == 0.0 {
-                    "准备中"
-                } else {
-                    "传输中"
-                }
-                .into(),
-            );
-        }
-        if speed > 0 {
-            parts.push(rate);
-        }
-        if !waiting && let Some(eta) = eta {
-            parts.push(eta);
-        }
-        while parts.len() > 1 && width(&parts.join("  ·  ")) > inner {
-            parts.pop();
-        }
-        let detail = parts.join("  ·  ");
+        } else {
+            String::new()
+        };
+        // 先给剩余时间留出右侧空间，避免左侧数值位数变化时带动倒计时。
+        let available = inner.saturating_sub(width(&right) + 2);
+        let separator = "  ·  ";
+        let amount = total.map(|n| format!("{processed} / {}", format_size(n)));
+        let rate = (speed > 0).then(|| format!("{}/s", format_size(speed)));
+        let left = match (amount, rate) {
+            (Some(a), Some(r)) if width(&a) + width(separator) + width(&r) <= available => {
+                format!("{a}{separator}{r}")
+            }
+            (Some(a), _) if width(&a) <= available => a,
+            (_, Some(r)) if width(&r) <= available => r,
+            _ => String::new(),
+        };
+        let gap = " ".repeat(inner.saturating_sub(width(&left) + width(&right)));
+        let detail = format!("{left}{gap}{right}");
         format!(
             "{top}\n{}\n{}\n╰{}╯",
             row(&if width(&bar) > inner {
@@ -218,6 +239,40 @@ impl Frame<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remaining_time_stays_at_the_right_edge_as_transfer_values_change() {
+        let mut frame = Frame {
+            path: "旅行.mp4",
+            position: 0,
+            total: Some(1000 << 20),
+            elapsed: Duration::from_secs(1),
+            waiting: false,
+            batch: None,
+            current_only: false,
+        };
+        for (mb, seconds, remaining) in [(1, 2, 1998), (400, 20, 30), (900, 9, 1)] {
+            frame.position = mb << 20;
+            frame.elapsed = Duration::from_secs(seconds);
+            for upload in [true, false] {
+                for columns in 28..=80 {
+                    let view = frame.render(columns, upload, true, 0);
+                    let detail = view.lines().nth(2).unwrap();
+                    assert_eq!(width(detail), columns.min(72), "{view}");
+                    assert!(
+                        detail.ends_with(&format!("剩余 {remaining} 秒 │")),
+                        "{view}"
+                    );
+                    if columns >= 48 {
+                        assert!(
+                            detail.contains(" / 1000 MB  ·  ") && detail.contains("/s"),
+                            "{view}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn frames_fit_and_show_direction_confirmation_and_unknown_totals() {
@@ -245,10 +300,12 @@ mod tests {
         assert!(frame.render(72, false, false, 0).contains("剩余 2 秒"));
         frame.waiting = true;
         frame.position = 1024;
-        assert!(frame.render(48, true, false, 0).contains("等待确认"));
+        let waiting = frame.render(48, true, false, 0);
+        assert!(waiting.contains("等待确认 │") && !waiting.contains("剩余"));
         assert!(!frame.render(48, false, false, 0).contains("等待确认"));
         frame.total = None;
         let unknown = frame.render(48, false, false, 0);
+        assert!(!unknown.contains("剩余"));
         assert!(unknown.contains("1 KB") && unknown.contains("2 秒") && !unknown.contains('%'));
         let mut calls = 0;
         suspend(|| calls += 1);

@@ -57,7 +57,7 @@ pub(super) async fn execute(
         }
     }
     crate::debug!("开始同步执行 event=sync_phase_start phase=execute");
-    let outcome = plan.execute().await;
+    let outcome = transfers.with_display(plan.execute()).await;
     crate::debug!(
         "结束同步执行 event=sync_phase_end phase=execute ok={}",
         outcome.as_ref().is_ok_and(|result| result.failed() == 0)
