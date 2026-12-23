@@ -1,7 +1,7 @@
 use crate::cli::ListArgs;
 use crate::debug;
 use crate::error::{CommandExit, client_error_message};
-use crate::presentation::CommandResult;
+use crate::presentation::list::ListOutput;
 use cloud139::{ListOptions, PersonalDrive};
 
 pub(super) fn preflight(args: &ListArgs) -> Result<ListOptions, CommandExit> {
@@ -20,18 +20,18 @@ pub(super) async fn execute(
     args: ListArgs,
     options: ListOptions,
     cloud: PersonalDrive<'_>,
-) -> anyhow::Result<CommandResult> {
+) -> anyhow::Result<ListOutput> {
     debug!(
         "准备列出云端目录 path={} page={} page_size={}",
         args.path, args.page, args.page_size
     );
     if args.recursive {
-        return Ok(CommandResult::Tree {
+        return Ok(ListOutput::Tree {
             results: cloud.list_recursive(&args.path).await?,
             output: args.output,
         });
     }
-    Ok(CommandResult::Directory {
+    Ok(ListOutput::Directory {
         result: cloud.list_with_options(&args.path, options).await?,
         pagination: (args.page, args.page_size),
         output: args.output,

@@ -1,3 +1,4 @@
+use super::Present;
 use super::console::{Console, icon, stdout_text, visible};
 use super::transfer::Transfers;
 use crate::cli::OutputFormat;
@@ -44,13 +45,13 @@ pub(crate) enum OperationResult {
     },
 }
 
-impl OperationResult {
-    pub(super) fn present(self, console: Console, transfers: &Transfers) -> anyhow::Result<()> {
+impl Present for OperationResult {
+    fn present(self: Box<Self>, console: Console, transfers: &Transfers) -> anyhow::Result<()> {
         if console.format != OutputFormat::Text {
             return console.result(self);
         }
         let directory = |path: &str| format!("{}/", path.trim_end_matches('/'));
-        let (label, details) = match self {
+        let (label, details) = match *self {
             Self::Saved { config_path } => ("登录成功", format!("配置已保存到 {config_path}")),
             Self::UrlResolved { url } => {
                 stdout_text(|out, _| writeln!(out, "{}", visible(&url)))?;

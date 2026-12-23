@@ -1,6 +1,6 @@
 use crate::cli::{OutputFormat, SyncArgs};
 use crate::error::{CommandExit, client_error_message};
-use crate::presentation::CommandResult;
+use crate::presentation::sync::SyncOutput;
 use crate::presentation::transfer::Transfers;
 use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
 use cloud139::{ClientError, PersonalDrive};
@@ -34,7 +34,7 @@ pub(super) async fn execute(
     cloud: PersonalDrive<'_>,
     format: OutputFormat,
     transfers: &Transfers,
-) -> anyhow::Result<CommandResult> {
+) -> anyhow::Result<SyncOutput> {
     crate::debug!("开始同步扫描 event=sync_phase_start phase=scan");
     let mut options = SyncPlanOptions::default();
     options.track_paths = format != OutputFormat::Text;
@@ -68,7 +68,7 @@ pub(super) async fn execute(
             "结束同步执行 event=sync_phase_end phase=execute ok={}",
             !blocked
         );
-        return Ok(CommandResult::SyncPreview {
+        return Ok(SyncOutput::Preview {
             plan: Box::new(plan),
             source: args.src,
             destination: args.dest,
@@ -85,7 +85,7 @@ pub(super) async fn execute(
     let failed = outcome.failed();
     let failure = (!args.dry_run && failed > 0)
         .then(|| CommandExit::new(1, format!("同步未完成: {failed} 个失败")));
-    Ok(CommandResult::Sync {
+    Ok(SyncOutput::Outcome {
         outcome: Box::new(outcome),
         source: args.src,
         destination: args.dest,

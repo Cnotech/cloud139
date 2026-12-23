@@ -1,8 +1,10 @@
 //! 搜索结果的终端列表、管道文本和结构化输出。
 
+use super::Present;
 use super::console::Console;
 use super::modified_time;
 use super::table::{Row, Table};
+use super::transfer::Transfers;
 use crate::cli::{OutputFormat, SearchArgs};
 use anyhow::Context;
 use chrono::{DateTime, Utc};
@@ -54,35 +56,39 @@ struct Output<'a> {
     items: Vec<Entry<'a>>,
 }
 
-pub(super) fn present(
-    result: &SearchPage,
-    args: &SearchArgs,
-    console: Console,
-) -> anyhow::Result<()> {
-    let output = Output {
-        page: Page {
-            path: &result.path,
-            page: args.page,
-            page_size: args.page_size,
-            total: result.total,
-        },
-        items: result.items.iter().map(Entry::from).collect(),
-    };
-    if let Some(path) = &args.output {
-        std::fs::write(path, serde_json::to_vec_pretty(&output)?)
-            .with_context(|| format!("无法写入搜索结果 {}", path.display()))?;
-    }
-    match console.format {
-        OutputFormat::Json => console.result(&output)?,
-        OutputFormat::Ndjson => {
-            console.event("search_page", &output.page)?;
-            for entry in &output.items {
-                console.event("search_entry", serde_json::json!({"entry":entry}))?;
-            }
+pub(crate) struct SearchOutput {
+    pub(crate) result: SearchPage,
+    pub(crate) args: SearchArgs,
+}
+
+impl Present for SearchOutput {
+    fn present(self: Box<Self>, console: Console, _transfers: &Transfers) -> anyhow::Result<()> {
+        let Self { result, args } = *self;
+        let output = Output {
+            page: Page {
+                path: &result.path,
+                page: args.page,
+                page_size: args.page_size,
+                total: result.total,
+            },
+            items: result.items.iter().map(Entry::from).collect(),
+        };
+        if let Some(path) = &args.output {
+            std::fs::write(path, serde_json::to_vec_pretty(&output)?)
+                .with_context(|| format!("无法写入搜索结果 {}", path.display()))?;
         }
-        OutputFormat::Text => output.table(&args.keyword).print()?,
+        match console.format {
+            OutputFormat::Json => console.result(&output)?,
+            OutputFormat::Ndjson => {
+                console.event("search_page", &output.page)?;
+                for entry in &output.items {
+                    console.event("search_entry", serde_json::json!({"entry":entry}))?;
+                }
+            }
+            OutputFormat::Text => output.table(&args.keyword).print()?,
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 impl Output<'_> {

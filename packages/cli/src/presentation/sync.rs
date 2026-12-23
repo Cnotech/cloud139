@@ -1,13 +1,61 @@
+use super::Present;
 use super::console::{Console, format_size, icon, stdout_text, visible};
 use super::frame::Frame;
 use super::operation::{ResultStatus, result_line};
+use super::transfer::Transfers;
 use crate::cli::OutputFormat;
-use cloud139::sync::{ChangeKind, SyncAction, SyncOutcome, SyncReport, SyncTarget};
+use crate::error::CommandExit;
+use cloud139::sync::{ChangeKind, SyncAction, SyncOutcome, SyncPlan, SyncReport, SyncTarget};
 use console::measure_text_width as width;
 use serde::Serialize;
 use std::io::{self, Write};
 
 const LABEL_WIDTH: usize = 12;
+
+pub(crate) enum SyncOutput {
+    Preview {
+        plan: Box<SyncPlan>,
+        source: String,
+        destination: String,
+        verify: bool,
+        blocked: bool,
+    },
+    Outcome {
+        outcome: Box<SyncOutcome>,
+        source: String,
+        destination: String,
+        failure: Option<CommandExit>,
+    },
+}
+
+impl Present for SyncOutput {
+    fn present(self: Box<Self>, console: Console, _transfers: &Transfers) -> anyhow::Result<()> {
+        match *self {
+            Self::Preview {
+                plan,
+                source,
+                destination,
+                verify,
+                blocked,
+            } => {
+                print_plan(plan.actions(), &source, &destination, verify, blocked)?;
+            }
+            Self::Outcome {
+                outcome,
+                source,
+                destination,
+                failure,
+            } => {
+                // 即使部分操作失败，也要先交付完整报告。
+                print_outcome(*outcome, &source, &destination, console)?;
+                if let Some(error) = failure {
+                    return Err(error.into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Copy)]
 struct PlanRow<'a> {
@@ -18,7 +66,7 @@ struct PlanRow<'a> {
     reason: Option<&'a str>,
 }
 
-pub(super) fn print_plan(
+fn print_plan(
     actions: &[SyncAction],
     src: &str,
     dest: &str,
@@ -158,7 +206,7 @@ fn counts_text(labels: &[&str], counts: &[usize]) -> String {
     }
 }
 
-pub(super) fn print_outcome(
+fn print_outcome(
     outcome: SyncOutcome,
     source: &str,
     destination: &str,

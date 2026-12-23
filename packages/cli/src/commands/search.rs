@@ -1,6 +1,6 @@
 use crate::cli::SearchArgs;
 use crate::error::{CommandExit, client_error_message};
-use crate::presentation::CommandResult;
+use crate::presentation::search::SearchOutput;
 use cloud139::{PersonalDrive, SearchOptions};
 
 pub(super) fn preflight(args: &SearchArgs) -> Result<SearchOptions, CommandExit> {
@@ -17,9 +17,9 @@ pub(super) async fn execute(
     args: SearchArgs,
     options: SearchOptions,
     cloud: PersonalDrive<'_>,
-) -> anyhow::Result<CommandResult> {
+) -> anyhow::Result<SearchOutput> {
     let result = cloud
         .search_with_options(&args.keyword, &args.path, options)
         .await?;
-    Ok(CommandResult::Search { result, args })
+    Ok(SearchOutput { result, args })
 }

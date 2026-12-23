@@ -14,7 +14,7 @@ mod upload;
 use crate::cli::{Commands, OutputFormat};
 use crate::config::paths::config_paths;
 use crate::config::store::refresh_saved_token;
-use crate::presentation::CommandResult;
+use crate::presentation::Present;
 use crate::presentation::console::Console;
 use crate::presentation::transfer::Transfers;
 use cloud139::Cloud139;
@@ -40,10 +40,9 @@ async fn dispatch(
     config_path: Option<&Path>,
     format: OutputFormat,
     transfers: &Transfers,
-) -> anyhow::Result<CommandResult> {
+) -> anyhow::Result<Box<dyn Present>> {
     if let Commands::Login(args) = command {
-        let operation = login::execute(args, format, config_path).await?;
-        return Ok(CommandResult::Operation(operation));
+        return Ok(Box::new(login::execute(args, format, config_path).await?));
     }
 
     let paths = config_paths(config_path);
@@ -58,44 +57,48 @@ async fn dispatch(
         let transfers = transfers.clone();
         Ok::<_, ClientError>(account.with_progress(move |path, bytes| transfers.make(path, bytes)))
     };
-    let operation = match command {
-        Commands::Quota => return quota::execute(&client.await?).await,
+    let result: Box<dyn Present> = match command {
+        Commands::Quota => Box::new(quota::execute(&client.await?).await?),
         Commands::Ls(args) => {
             let options = list::preflight(&args)?;
-            return list::execute(args, options, client.await?.personal()).await;
+            Box::new(list::execute(args, options, client.await?.personal()).await?)
         }
         Commands::Search(args) => {
             let options = search::preflight(&args)?;
-            return search::execute(args, options, client.await?.personal()).await;
+            Box::new(search::execute(args, options, client.await?.personal()).await?)
         }
-        Commands::Upload(args) => {
+        Commands::Upload(args) => Box::new(
             transfers
                 .with_display(upload::execute(args, client.await?.personal()))
-                .await?
-        }
+                .await?,
+        ),
         Commands::Download(args) => {
             if args.get_url {
                 cloud139::PersonalDrive::validate_download_url_path(&args.remote_path)?;
             }
-            transfers
-                .with_display(download::execute(args, client.await?.personal()))
-                .await?
+            Box::new(
+                transfers
+                    .with_display(download::execute(args, client.await?.personal()))
+                    .await?,
+            )
         }
         Commands::Rm(args) => {
             cloud139::PersonalDrive::validate_remove_path(&args.path)?;
-            delete::execute(args, client.await?.personal(), format).await?
+            Box::new(delete::execute(args, client.await?.personal(), format).await?)
         }
-        Commands::Mkdir(args) => mkdir::execute(args, client.await?.personal()).await?,
-        Commands::Mv(args) => mv::execute(args, client.await?.personal()).await?,
-        Commands::Cp(args) => cp::execute(args, client.await?.personal()).await?,
-        Commands::Rename(args) => rename::execute(args, client.await?.personal()).await?,
+        Commands::Mkdir(args) => Box::new(mkdir::execute(args, client.await?.personal()).await?),
+        Commands::Mv(args) => Box::new(mv::execute(args, client.await?.personal()).await?),
+        Commands::Cp(args) => Box::new(cp::execute(args, client.await?.personal()).await?),
+        Commands::Rename(args) => Box::new(rename::execute(args, client.await?.personal()).await?),
         Commands::Sync(args) => {
             let request = sync::preflight(&args)?;
-            return sync::execute(args, request, client.await?.personal(), format, transfers).await;
+            Box::new(
+                sync::execute(args, request, client.await?.personal(), format, transfers).await?,
+            )
         }
         Commands::Login(_) => unreachable!("登录已单独处理"),
     };
-    Ok(CommandResult::Operation(operation))
+    Ok(result)
 }
 
 async fn prepare_config(

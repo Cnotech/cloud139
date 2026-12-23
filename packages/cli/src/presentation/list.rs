@@ -1,6 +1,8 @@
+use super::Present;
 use super::console::Console;
 use super::modified_time;
 use super::table::{Row, Table};
+use super::transfer::Transfers;
 use crate::cli::OutputFormat;
 use anyhow::Context;
 use chrono::{DateTime, Utc};
@@ -8,6 +10,31 @@ use cloud139::{EntryKind, FileItem, ListResult};
 use serde::Serialize;
 use serde_json::json;
 use std::fs;
+
+pub(crate) enum ListOutput {
+    Directory {
+        result: ListResult,
+        pagination: (i32, i32),
+        output: Option<String>,
+    },
+    Tree {
+        results: Vec<ListResult>,
+        output: Option<String>,
+    },
+}
+
+impl Present for ListOutput {
+    fn present(self: Box<Self>, console: Console, _transfers: &Transfers) -> anyhow::Result<()> {
+        match *self {
+            Self::Directory {
+                result,
+                pagination,
+                output,
+            } => present_directory(&result, pagination, output.as_deref(), console),
+            Self::Tree { results, output } => present_tree(&results, output.as_deref(), console),
+        }
+    }
+}
 
 fn render_list(result: &ListResult, pagination: Option<(i32, i32)>) -> std::io::Result<()> {
     Table {
@@ -92,7 +119,7 @@ fn item_json(directory: &str, item: &FileItem) -> JsonFileItem {
     }
 }
 
-pub(super) fn present_directory(
+fn present_directory(
     result: &ListResult,
     pagination: (i32, i32),
     output: Option<&str>,
@@ -105,7 +132,7 @@ pub(super) fn present_directory(
     display_directory(result, pagination, console)
 }
 
-pub(super) fn present_tree(
+fn present_tree(
     results: &[ListResult],
     output: Option<&str>,
     console: Console,

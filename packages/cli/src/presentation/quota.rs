@@ -1,4 +1,6 @@
+use super::Present;
 use super::console::{Console, compact_icon, icon, stdout_text};
+use super::transfer::Transfers;
 use crate::cli::OutputFormat;
 use cloud139::StorageQuota;
 use console::measure_text_width as width;
@@ -6,7 +8,7 @@ use serde::Serialize;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct QuotaOutput {
+pub(crate) struct QuotaOutput {
     total_bytes: u64,
     used_bytes: u64,
     free_bytes: u64,
@@ -105,8 +107,10 @@ impl QuotaOutput {
         lines.push(format!("\x1b[90m╰{}╯\x1b[0m", "─".repeat(frame - 2)));
         lines.join("\n")
     }
+}
 
-    pub(super) fn present(self, console: Console) -> anyhow::Result<()> {
+impl Present for QuotaOutput {
+    fn present(self: Box<Self>, console: Console, _transfers: &Transfers) -> anyhow::Result<()> {
         if console.format == OutputFormat::Text {
             stdout_text(|out, columns| {
                 let text = columns.map_or_else(|| self.text(), |cols| self.terminal(cols));
