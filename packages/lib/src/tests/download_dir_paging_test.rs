@@ -1,7 +1,7 @@
 //! 下载前的「目标是不是目录」检查：按页找、命中即停。
 
 use crate::error::ClientError;
-use crate::{Cloud139, Config, DownloadOptions};
+use crate::{Cloud139, Config, DownloadOptions, EntryRef};
 use httpmock::Method::POST;
 use httpmock::prelude::*;
 use serde_json::json;
@@ -64,7 +64,6 @@ async fn download_dir_check_stops_at_first_page() {
 
 #[tokio::test]
 async fn public_link_and_download_fall_back_when_cdn_link_is_empty() {
-    use crate::client::api::files::get_personal_download_link;
     use httpmock::Method::GET;
 
     let server = MockServer::start();
@@ -87,7 +86,12 @@ async fn public_link_and_download_fall_back_when_cdn_link_is_empty() {
         then.body("data");
     });
     assert_eq!(
-        get_personal_download_link(&config, "file").await.unwrap(),
+        Cloud139::new(config.clone())
+            .unwrap()
+            .personal()
+            .download_url(EntryRef::Id("file"))
+            .await
+            .unwrap(),
         blob
     );
     let dir = tempfile::tempdir().unwrap();
@@ -106,8 +110,6 @@ async fn public_link_and_download_fall_back_when_cdn_link_is_empty() {
 
 #[tokio::test]
 async fn public_download_link_rejects_missing_url_and_missing_data() {
-    use crate::client::api::files::get_personal_download_link;
-
     let server = MockServer::start();
     let config = config_for(&server);
     for (id, response, expected) in [
@@ -124,7 +126,12 @@ async fn public_download_link_rejects_missing_url_and_missing_data() {
                 .json_body(json!({"fileId": id}));
             then.json_body(response);
         });
-        let error = get_personal_download_link(&config, id).await.unwrap_err();
+        let error = Cloud139::new(config.clone())
+            .unwrap()
+            .personal()
+            .download_url(EntryRef::Id(id))
+            .await
+            .unwrap_err();
         assert!(matches!(error, ClientError::Api(message) if message.message.contains(expected)));
         request.assert_calls(1);
     }
@@ -137,7 +144,10 @@ async fn public_download_link_preserves_business_error_without_data() {
         when.method(POST).path("/file/getDownloadUrl");
         then.json_body(json!({"success":false,"message":"link denied"}));
     });
-    let error = crate::client::api::files::get_personal_download_link(&config_for(&server), "file")
+    let error = Cloud139::new(config_for(&server))
+        .unwrap()
+        .personal()
+        .download_url(EntryRef::Id("file"))
         .await
         .unwrap_err();
     assert!(matches!(error, ClientError::Api(message) if message.message.contains("link denied")));

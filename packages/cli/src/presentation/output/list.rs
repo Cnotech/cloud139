@@ -6,7 +6,7 @@ use crate::presentation::format::table::{Row, Table};
 use crate::presentation::progress::transfer::Transfers;
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use cloud139::{EntryKind, FileItem, ListResult};
+use cloud139::{Entry, EntryKind, ListResult};
 use serde::Serialize;
 use serde_json::json;
 use std::fs;
@@ -55,7 +55,7 @@ impl Present for ListOutput {
 
 fn render_list(result: &ListResult, pagination: Option<(i32, i32)>) -> std::io::Result<()> {
     Table {
-        directory: Some(&result.path),
+        directory: result.path.as_deref(),
         keyword: "",
         total: result.total as u64,
         pagination,
@@ -82,11 +82,11 @@ struct JsonListOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     page_size: Option<i32>,
     total: i32,
-    items: Vec<JsonFileItem>,
+    items: Vec<JsonEntry>,
 }
 
 #[derive(Serialize)]
-struct JsonFileItem {
+struct JsonEntry {
     name: String,
     path: String,
     #[serde(rename = "type")]
@@ -100,28 +100,32 @@ struct JsonFileItem {
     content_hash_algorithm: Option<String>,
 }
 
-fn list_json(result: &ListResult, pagination: Option<(i32, i32)>) -> impl Serialize {
+fn list_json(
+    result: &ListResult,
+    pagination: Option<(i32, i32)>,
+) -> anyhow::Result<JsonListOutput> {
     let (page, page_size) = match pagination {
         Some((page, page_size)) => (Some(page), Some(page_size)),
         None => (None, None),
     };
+    let path = result.path.as_deref().context("列表结果缺少云端路径")?;
     let items = result
         .items
         .iter()
-        .map(|item| item_json(&result.path, item))
+        .map(|item| item_json(path, item))
         .collect();
 
-    JsonListOutput {
-        path: result.path.clone(),
+    Ok(JsonListOutput {
+        path: path.to_owned(),
         page,
         page_size,
         total: result.total,
         items,
-    }
+    })
 }
 
-fn item_json(directory: &str, item: &FileItem) -> JsonFileItem {
-    JsonFileItem {
+fn item_json(directory: &str, item: &Entry) -> JsonEntry {
+    JsonEntry {
         name: item.name.clone(),
         path: format!("{}/{}", directory.trim_end_matches('/'), item.name),
         file_type: match item.kind {
@@ -144,7 +148,7 @@ fn present_directory(
 ) -> anyhow::Result<()> {
     let pagination = Some(pagination);
     if let Some(output) = output {
-        export_json(output, &list_json(result, pagination))?;
+        export_json(output, &list_json(result, pagination)?)?;
     }
     display_directory(result, pagination, console)
 }
@@ -158,7 +162,7 @@ fn present_tree(
         let values: Vec<_> = results
             .iter()
             .map(|result| list_json(result, None))
-            .collect();
+            .collect::<anyhow::Result<_>>()?;
         if let Some(output) = output {
             export_json(output, &values)?;
         }
@@ -179,12 +183,13 @@ fn display_directory(
 ) -> anyhow::Result<()> {
     match console.format {
         OutputFormat::Text => render_list(result, pagination)?,
-        OutputFormat::Json => console.result(list_json(result, pagination))?,
+        OutputFormat::Json => console.result(list_json(result, pagination)?)?,
         OutputFormat::Ndjson => {
+            let path = result.path.as_deref().context("列表结果缺少云端路径")?;
             console.event(
                 "list_directory",
                 json!({
-                    "path": result.path,
+                    "path": path,
                     "total": result.total,
                     "page": pagination.map(|(page, _)| page),
                     "page_size": pagination.map(|(_, size)| size)
@@ -194,8 +199,8 @@ fn display_directory(
                 console.event(
                     "list_entry",
                     json!({
-                        "directory": result.path,
-                        "entry": item_json(&result.path, item)
+                        "directory": path,
+                        "entry": item_json(path, item)
                     }),
                 )?;
             }

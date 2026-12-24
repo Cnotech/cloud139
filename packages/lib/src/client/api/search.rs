@@ -7,7 +7,8 @@ use super::route::query_route_policy;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::search::{SearchResponse, SearchRow};
+use crate::models::entry::Target;
+use crate::models::search::{SearchEntryResponse, SearchResponse};
 use crate::protocol;
 use serde_json::json;
 use std::ops::RangeInclusive;
@@ -16,10 +17,10 @@ pub(crate) async fn search_page(
     config: PersonalConfig<&Config>,
     http: &HttpClientWrapper,
     route_url: &str,
-    path: &str,
+    target: Target,
     keyword: &str,
     window: RangeInclusive<i32>,
-) -> Result<(u64, Vec<SearchRow>), ClientError> {
+) -> Result<(String, u64, Vec<SearchEntryResponse>), ClientError> {
     let routes = query_route_policy(
         http,
         route_url,
@@ -38,17 +39,28 @@ pub(crate) async fn search_page(
     let search = host(protocol::SEARCH_MODULE)
         .ok_or_else(|| ClientError::api("未找到搜索服务地址".into()))?;
     let mut conditions = json!({"type": 0, "keyword": keyword, "owner": config.account});
-    if path != "/" {
+    let path = if matches!(&target, Target::Path(path) if path == "/") {
+        "/".to_owned()
+    } else {
         let personal = config
             .personal_cloud_host
             .as_deref()
             .or_else(|| host(protocol::PERSONAL_MODULE))
             .ok_or_else(|| ClientError::api("未找到个人云地址".into()))?;
         let client = PersonalClient::with_host(config, personal, http, ListingRetry::None);
-        let folder = client
-            .resolve_path(path)
-            .await?
-            .ok_or(ClientError::FileNotFound)?;
+        let (path, folder) = match target {
+            Target::Path(path) => {
+                let folder = client
+                    .resolve_path(&path)
+                    .await?
+                    .ok_or(ClientError::FileNotFound)?;
+                (path, folder)
+            }
+            Target::Id(id) => {
+                let found = client.locate(&id).await?;
+                (found.path, found.item)
+            }
+        };
         if !folder.is_folder() {
             return Err(ClientError::RemoteNotDirectory {
                 path: path.to_owned(),
@@ -57,10 +69,11 @@ pub(crate) async fn search_page(
         // 网页在多级目录中也只传递目标目录的单个 ID。
         let id = folder
             .file_id
-            .filter(|id| protocol::is_non_root_file_id(id) && id.trim() == id && id != "*")
+            .filter(|id| protocol::is_non_root_file_id(id))
             .ok_or(ClientError::InvalidFilePath)?;
         conditions["fullFileIdPath"] = json!(id);
-    }
+        path
+    };
     let body = json!({
         "conditions": conditions,
         "showInfo": {
@@ -93,5 +106,5 @@ pub(crate) async fn search_page(
     if count != rows.len() || count > window.count() || count as u64 > total {
         return Err(ClientError::api("搜索响应条数异常".into()));
     }
-    Ok((total, rows))
+    Ok((path, total, rows))
 }

@@ -1,6 +1,7 @@
 mod delete;
 mod directory;
 mod download;
+mod entry;
 mod list;
 mod quota;
 mod search;

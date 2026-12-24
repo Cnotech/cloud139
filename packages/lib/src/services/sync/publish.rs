@@ -5,7 +5,7 @@ use crate::client::api::personal::client::PersonalClient;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::list::PersonalFileItem;
+use crate::models::list::PersonalEntry;
 use crate::progress::Progress;
 use crate::protocol::is_non_root_file_id;
 use crate::services::directory as dirs;
@@ -184,7 +184,7 @@ pub(super) async fn upload_sync_to_parent(
 }
 
 fn check_destination(
-    files: &[PersonalFileItem],
+    files: &[PersonalEntry],
     name: &str,
     expected_id: Option<&str>,
     expected_file: Option<&CloudSyncFile>,
@@ -211,7 +211,7 @@ async fn install_uploaded_file(
     parent_file_id: &str,
     file_id: &str,
     file_name: &str,
-    files: &[PersonalFileItem],
+    files: &[PersonalEntry],
     replace_directory_id: Option<&str>,
     file_changed: &mut bool,
 ) -> Result<String, ClientError> {
@@ -287,7 +287,7 @@ async fn confirm_uploaded_name(
     parent_id: &str,
     file_id: &str,
     name: &str,
-) -> Result<Vec<PersonalFileItem>, ClientError> {
+) -> Result<Vec<PersonalEntry>, ClientError> {
     for attempt in 0..5 {
         let files = personal.list_files(parent_id).await?;
         let mut matches = files

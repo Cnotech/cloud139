@@ -4,7 +4,7 @@ use crate::error::CommandContext;
 use crate::presentation::output::delete::DeleteOutput;
 use crate::presentation::prompt::delete::confirm;
 use anyhow::Context;
-use cloud139::{ClientError, PersonalDrive, RemoveOptions};
+use cloud139::{ClientError, EntryRef, PersonalDrive, RemoveOptions};
 
 fn context(args: &DeleteArgs) -> CommandContext {
     CommandContext::new(format!("远程路径 {}", args.path)).with_hint(|error| match error {
@@ -16,7 +16,9 @@ fn context(args: &DeleteArgs) -> CommandContext {
 }
 
 pub(super) fn preflight(args: &DeleteArgs) -> anyhow::Result<()> {
-    PersonalDrive::validate_remove_path(&args.path).with_context(|| context(args))
+    EntryRef::from(&args.path)
+        .validate_non_root()
+        .with_context(|| context(args))
 }
 
 pub(super) async fn execute(

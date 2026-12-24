@@ -1,10 +1,10 @@
 use crate::models::download::DownloadUrlData;
-use crate::models::list::{PersonalFileItem, PersonalFileType, PersonalListResp};
+use crate::models::list::{PersonalEntry, PersonalEntryKind, PersonalListResp};
 use crate::models::route::RoutePolicy;
 use crate::models::upload::{PersonalPartInfo, PersonalUploadData};
 
 #[test]
-fn test_personal_file_item_with_all_fields() {
+fn test_personal_entry_with_all_fields() {
     let json = r#"{
         "fileId": "123",
         "name": "test.txt",
@@ -13,17 +13,17 @@ fn test_personal_file_item_with_all_fields() {
         "createdAt": "2024-01-01T00:00:00Z",
         "updatedAt": "2024-01-02T00:00:00Z"
     }"#;
-    let item: PersonalFileItem = serde_json::from_str(json).unwrap();
+    let item: PersonalEntry = serde_json::from_str(json).unwrap();
     assert_eq!(item.file_id, Some("123".to_string()));
     assert_eq!(item.name, Some("test.txt".to_string()));
     assert_eq!(item.size, Some(1024));
-    assert_eq!(item.file_type, Some(PersonalFileType::File));
+    assert_eq!(item.file_type, Some(PersonalEntryKind::File));
 }
 
 #[test]
-fn personal_file_item_rejects_unknown_type() {
+fn personal_entry_rejects_unknown_type() {
     let json = r#"{"fileId":"123","name":"test","type":"unknown"}"#;
-    assert!(serde_json::from_str::<PersonalFileItem>(json).is_err());
+    assert!(serde_json::from_str::<PersonalEntry>(json).is_err());
 }
 
 #[test]

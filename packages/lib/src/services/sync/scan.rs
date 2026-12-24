@@ -19,7 +19,7 @@ use std::pin::pin;
 
 pub(crate) fn personal_item_to_file_entry(
     rel_parent: &str,
-    item: &crate::models::list::PersonalFileItem,
+    item: &crate::models::list::PersonalEntry,
 ) -> Result<FileEntry> {
     let name = item
         .name
@@ -39,7 +39,7 @@ pub(crate) fn personal_item_to_file_entry(
     })
 }
 
-fn parse_cloud_mtime(item: &crate::models::list::PersonalFileItem) -> Option<i64> {
+fn parse_cloud_mtime(item: &crate::models::list::PersonalEntry) -> Option<i64> {
     parse_personal_time(item.updated_at.as_deref()?).map(|time| time.timestamp())
 }
 
@@ -62,8 +62,8 @@ pub(super) struct CloudSyncFile {
     modified: Option<String>,
 }
 
-impl From<&crate::models::list::PersonalFileItem> for CloudSyncFile {
-    fn from(item: &crate::models::list::PersonalFileItem) -> Self {
+impl From<&crate::models::list::PersonalEntry> for CloudSyncFile {
+    fn from(item: &crate::models::list::PersonalEntry) -> Self {
         let id = item
             .file_id
             .as_ref()

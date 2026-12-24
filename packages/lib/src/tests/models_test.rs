@@ -1,6 +1,6 @@
 use crate::models::common::BaseResp;
 use crate::models::download::DownloadUrlResp;
-use crate::models::list::{PersonalFileItem, PersonalListResp, PersonalThumbnail};
+use crate::models::list::{PersonalEntry, PersonalListResp, PersonalThumbnail};
 use crate::models::route::{QueryRoutePolicyResp, RoutePolicy};
 use crate::models::upload::PersonalUploadResp;
 
@@ -72,9 +72,9 @@ fn test_personal_list_resp_deserialize() {
 }
 
 #[test]
-fn test_personal_file_item_defaults() {
+fn test_personal_entry_defaults() {
     let json = r#"{}"#;
-    let item: PersonalFileItem = serde_json::from_str(json).unwrap();
+    let item: PersonalEntry = serde_json::from_str(json).unwrap();
     assert_eq!(item.file_id, None);
     assert_eq!(item.name, None);
     assert_eq!(item.size, None);

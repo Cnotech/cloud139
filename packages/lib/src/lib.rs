@@ -23,12 +23,31 @@
 //! }
 //! ```
 //!
+//! ## 定位文件和目录
+//!
+//! 普通字符串表示路径，原始 ID 用 [`EntryRef::Id`] 指定，也可以直接传入 [`Entry`] 的引用。
+//! [`PersonalDrive::resolve_id`] 可单独解析路径，返回的字符串需要在同一账号下使用。
+//!
+//! ```no_run
+//! # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
+//! use cloud139::EntryRef;
+//! let entry = cloud.metadata("/docs/a.txt").await?;
+//! let url = cloud.download_url(&entry).await?;
+//! let stream = cloud.open_file(EntryRef::Id(&entry.id)).await?;
+//! cloud.copy(&[(&entry).into(), "/docs/b.txt".into()], "/backup").await?;
+//! # Ok(()) }
+//! ```
+//!
+//! 打开文件、取直链、单文件下载和普通目录分页可直接使用 ID。需要完整路径或类型的操作
+//! （元数据、递归遍历、递归下载、搜索范围、删除、改名、复制和移动）按 ID 从根目录逐页查找，
+//! 大目录中优先传入已知路径。创建目录、上传目标和同步范围仍使用路径。
+//!
 //! ## 常用接口
 //!
 //! - [`Cloud139::personal`] 返回 [`PersonalDrive`]，个人云操作复用账号的 HTTP 连接和传输进度工厂。云端路径以 `/` 分隔，根目录为 `/`。
 //! - [`Cloud139::quota`] 查询账号统一云空间的总容量、已用容量和剩余容量。
 //! - [`PersonalDrive::list_pages`] 按需翻页。用 [`PersonalDrive::list_pages_with_options`] 自定义每页条目数和缩略图规格。
-//! - 用 [`PersonalDrive::metadata`] 或列表获取文件标识后，可调用 [`PersonalDrive::open_file_by_id`]。
+//! - 用 [`PersonalDrive::metadata`] 或列表获取 [`Entry`] 后，可直接传给 [`PersonalDrive::open_file`]。
 //! - [`PersonalDrive::search`] 按名称搜索指定目录及子目录中的文件和目录。
 //! - [`PersonalDrive::upload_stream`] 可上传已知长度和摘要的异步字节流。
 //! - [`PersonalDrive::list_with_options`] 可通过 [`ThumbnailMode`] 请求临时缩略图地址。
@@ -61,14 +80,14 @@ pub use instance::{
     Cloud139, Cloud139Builder, ConflictOptions, PersonalDrive, RemoveOptions, StorageQuota,
     UploadOptions,
 };
-pub use models::file_item::{EntryKind, FileId, FileItem, Thumbnails};
+pub use models::entry::{Entry, EntryKind, EntryRef, Thumbnails};
 pub use models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
 pub use services::delete::PendingRemoval;
 pub use services::download::DownloadOptions;
 pub use services::list::{ListOptions, ListPages, ListPagesOptions, ListResult, ThumbnailMode};
-pub use services::search::{SearchItem, SearchOptions, SearchPage};
+pub use services::search::{SearchEntry, SearchOptions, SearchPage};
 pub use services::sync;
-pub use services::trash::{TrashItem, TrashListOptions, TrashPage};
+pub use services::trash::{TrashEntry, TrashListOptions, TrashPage};
 
 pub(crate) use utils::logger::{debug, error, info, step, success, warn};
 

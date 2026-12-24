@@ -1,15 +1,13 @@
 //! 云端目录的分页列表和递归列表。
 
+use super::entry;
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::api::personal::listing::{DirectoryCursor, ListPageOptions};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
-use crate::debug;
 use crate::error::ClientError;
-use crate::models::file_item::{EntryKind, FileId, FileItem, Thumbnails};
-use crate::models::list::{PersonalFileItem, parse_personal_time};
-use crate::protocol;
-use crate::utils::remote_path;
+use crate::models::entry::{Entry, Target};
+use crate::{debug, protocol};
 
 const DEFAULT_PAGE_SIZE: i32 = 100;
 
@@ -17,12 +15,12 @@ const DEFAULT_PAGE_SIZE: i32 = 100;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ListResult {
-    /// 规范化后的云端目录路径。
-    pub path: String,
+    /// 规范化后的云端目录路径。直接按非根目录 ID 列出时为 None。
+    pub path: Option<String>,
     /// 该目录直属条目的总数。
     pub total: i32,
     /// 本次返回的条目。
-    pub items: Vec<FileItem>,
+    pub items: Vec<Entry>,
 }
 
 /// 仅对本次读取的直属条目请求指定规格。
@@ -124,38 +122,6 @@ impl ListPagesOptions {
     }
 }
 
-fn file_id(id: Option<String>, folder: bool) -> Option<FileId> {
-    id.filter(|value| !folder && protocol::is_non_root_file_id(value))
-        .map(FileId)
-}
-
-fn map_item(item: PersonalFileItem, mode: ThumbnailMode) -> FileItem {
-    let kind = if item.is_folder() {
-        EntryKind::Folder
-    } else {
-        EntryKind::File
-    };
-    let modified = parse_personal_time(item.updated_at.as_deref().unwrap_or_default());
-    let thumbnails = if kind == EntryKind::File && mode != ThumbnailMode::None {
-        Thumbnails::from_urls(
-            item.thumbnail_urls.unwrap_or_default(),
-            mode == ThumbnailMode::WithOriginal,
-        )
-    } else {
-        Thumbnails::default()
-    };
-    FileItem {
-        id: file_id(item.file_id, kind == EntryKind::Folder),
-        thumbnails,
-        name: item.name.unwrap_or_default(),
-        kind,
-        size: item.size.and_then(|n| n.try_into().ok()),
-        modified,
-        content_hash: item.content_hash,
-        content_hash_algorithm: item.content_hash_algorithm,
-    }
-}
-
 /// 按服务端游标顺序读取直属条目。丢弃此对象可停止翻页。
 pub struct ListPages<'a> {
     listing: PersonalClient<'a>,
@@ -169,7 +135,7 @@ impl<'a> ListPages<'a> {
     pub(crate) async fn new(
         config: PersonalConfig<&'a Config>,
         client: &'a HttpClientWrapper,
-        path: &str,
+        target: &Target,
         size: i32,
         mode: ThumbnailMode,
     ) -> Result<Self, ClientError> {
@@ -177,7 +143,10 @@ impl<'a> ListPages<'a> {
             return Err(ClientError::InvalidPagination);
         }
         let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
-        let parent = super::directory::directory_with_listing(&listing, path).await?;
+        let parent = match target {
+            Target::Path(path) => super::directory::directory_with_listing(&listing, path).await?,
+            Target::Id(id) => id.clone(),
+        };
         let thumbnails = match mode {
             ThumbnailMode::None => None,
             ThumbnailMode::Standard => Some(protocol::STANDARD_THUMBNAILS),
@@ -193,55 +162,43 @@ impl<'a> ListPages<'a> {
     }
 
     /// 最多发起一次分页请求。空页仍可能有后续页，返回 None 或错误后停止。
-    pub async fn next_page(&mut self) -> Result<Option<Vec<FileItem>>, ClientError> {
+    pub async fn next_page(&mut self) -> Result<Option<Vec<Entry>>, ClientError> {
         let page = self
             .cursor
             .next_page(&self.listing, &self.parent, self.options)
             .await?;
-        Ok(page.map(|items| {
+        page.map(|items| {
             items
                 .into_iter()
-                .map(|item| map_item(item, self.mode))
+                .map(|item| entry::map_entry(item, self.mode))
                 .collect()
-        }))
+        })
+        .transpose()
     }
 }
 
 pub(crate) async fn metadata(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
-    remote: &str,
-) -> Result<FileItem, ClientError> {
-    let path = remote_path::normalize(remote)?;
-    if path == "/" {
-        return Ok(FileItem {
-            name: path,
-            kind: EntryKind::Folder,
-            id: None,
-            size: None,
-            modified: None,
-            thumbnails: Thumbnails::default(),
-            content_hash: None,
-            content_hash_algorithm: None,
-        });
+    target: Target,
+) -> Result<Entry, ClientError> {
+    if matches!(&target, Target::Path(path) if path == "/") {
+        return Ok(entry::root());
     }
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
-    let item = listing
-        .resolve_path(&path)
-        .await?
-        .ok_or(ClientError::FileNotFound)?;
-    Ok(map_item(item, ThumbnailMode::None))
+    Ok(entry::resolve_entry(&listing, target).await?.entry)
 }
 
 pub(crate) async fn list_personal(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
-    path: &str,
+    target: Target,
     args: ListOptions,
 ) -> Result<ListResult, ClientError> {
     args.validate()?;
-    let path = remote_path::normalize(path)?;
-    let mut pages = ListPages::new(config, client, &path, args.page_size, args.thumbnails).await?;
+
+    let mut pages =
+        ListPages::new(config, client, &target, args.page_size, args.thumbnails).await?;
     let page_size = args.page_size as usize;
     let start = (args.page as usize - 1).saturating_mul(page_size);
     let mut total: usize = 0;
@@ -253,7 +210,10 @@ pub(crate) async fn list_personal(
     }
     debug!("云端目录列表读取完成 count={} total={}", items.len(), total);
     Ok(ListResult {
-        path,
+        path: match target {
+            Target::Path(path) => Some(path),
+            Target::Id(_) => None,
+        },
         total: i32::try_from(total).map_err(|_| ClientError::Api("目录条目数超过范围".into()))?,
         items,
     })
@@ -262,20 +222,19 @@ pub(crate) async fn list_personal(
 pub(crate) async fn list_recursive(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
-    root: &str,
+    target: Target,
 ) -> Result<Vec<ListResult>, ClientError> {
     use super::directory as dirs;
-    let root = remote_path::normalize(root)?;
-    let entries = dirs::tree_normalized(config, client, root.clone()).await?;
-    let mut grouped = std::collections::BTreeMap::<String, Vec<FileItem>>::new();
+    let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
+    let entry::TreeEntry { path: root, entry } = entry::resolve_entry(&listing, target).await?;
+    let id = dirs::require_directory(entry, &root)?;
+    let entries = dirs::tree_with_listing(&listing, root.clone(), id).await?;
+    let mut grouped = std::collections::BTreeMap::<String, Vec<Entry>>::new();
     grouped.insert(root, vec![]);
-    for (entry, id) in entries {
-        let (parent, name) = entry
-            .path
-            .rsplit_once('/')
-            .ok_or(ClientError::InvalidFilePath)?;
-        if entry.folder {
-            grouped.entry(entry.path.clone()).or_default();
+    for entry::TreeEntry { path, entry } in entries {
+        let (parent, _) = path.rsplit_once('/').ok_or(ClientError::InvalidFilePath)?;
+        if entry.is_folder() {
+            grouped.entry(path.clone()).or_default();
         }
         grouped
             .entry(if parent.is_empty() {
@@ -284,25 +243,12 @@ pub(crate) async fn list_recursive(
                 parent.into()
             })
             .or_default()
-            .push(FileItem {
-                id: file_id(Some(id), entry.folder),
-                name: name.into(),
-                kind: if entry.folder {
-                    EntryKind::Folder
-                } else {
-                    EntryKind::File
-                },
-                size: entry.size.and_then(|n| n.try_into().ok()),
-                modified: entry.modified,
-                thumbnails: Thumbnails::default(),
-                content_hash: None,
-                content_hash_algorithm: None,
-            });
+            .push(entry);
     }
     Ok(grouped
         .into_iter()
         .map(|(path, items)| ListResult {
-            path,
+            path: Some(path),
             total: items.len() as i32,
             items,
         })

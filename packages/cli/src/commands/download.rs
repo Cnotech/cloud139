@@ -2,7 +2,7 @@ use crate::cli::DownloadArgs;
 use crate::error::CommandContext;
 use crate::presentation::output::download::DownloadOutput;
 use anyhow::Context;
-use cloud139::{ClientError, DownloadOptions, PersonalDrive};
+use cloud139::{ClientError, DownloadOptions, EntryRef, PersonalDrive};
 use std::path::Path;
 
 impl DownloadArgs {
@@ -23,7 +23,8 @@ fn context(args: &DownloadArgs) -> CommandContext {
 
 pub(super) fn preflight(args: &DownloadArgs) -> anyhow::Result<()> {
     if args.get_url {
-        PersonalDrive::validate_download_url_path(&args.remote_path)
+        EntryRef::from(&args.remote_path)
+            .validate_non_root()
             .with_context(|| context(args))?;
     }
     Ok(())

@@ -6,7 +6,7 @@ mod protocol {
 
     use crate::models::common::BaseResp;
     use crate::models::download::DownloadUrlResp;
-    use crate::models::list::{PersonalFileItem, PersonalFileType, PersonalListResp};
+    use crate::models::list::{PersonalEntry, PersonalEntryKind, PersonalListResp};
     use crate::models::route::{QueryRoutePolicyResp, RoutePolicy};
     use crate::models::upload::PersonalUploadResp;
 
@@ -174,7 +174,7 @@ mod protocol {
     }
 
     #[test]
-    fn test_personal_file_item_all_fields() {
+    fn test_personal_entry_all_fields() {
         let json = r#"{
             "fileId": "123",
             "name": "test.txt",
@@ -183,11 +183,11 @@ mod protocol {
             "createdAt": "2024-01-01T00:00:00Z",
             "updatedAt": "2024-01-02T00:00:00Z"
         }"#;
-        let item: PersonalFileItem = serde_json::from_str(json).unwrap();
+        let item: PersonalEntry = serde_json::from_str(json).unwrap();
         assert_eq!(item.file_id, Some("123".to_string()));
         assert_eq!(item.name, Some("test.txt".to_string()));
         assert_eq!(item.size, Some(1024));
-        assert_eq!(item.file_type, Some(PersonalFileType::File));
+        assert_eq!(item.file_type, Some(PersonalEntryKind::File));
     }
 
     #[test]

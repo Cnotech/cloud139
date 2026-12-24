@@ -7,6 +7,3 @@ mod response;
 mod route;
 pub(crate) mod search;
 pub(crate) mod upload;
-
-#[cfg(test)]
-pub(crate) mod files;

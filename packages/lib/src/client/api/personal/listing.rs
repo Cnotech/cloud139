@@ -1,7 +1,7 @@
 use super::client::{ListingRetry, PersonalClient};
 use crate::client::api::response::require_success;
 use crate::error::{ClientError, invalid};
-use crate::models::list::{PersonalFileItem, PersonalListData, PersonalListResp};
+use crate::models::list::{PersonalEntry, PersonalListData, PersonalListResp};
 use crate::protocol;
 use crate::utils::retry::RetryError;
 use futures_util::{Stream, TryStreamExt};
@@ -45,7 +45,7 @@ impl DirectoryCursor {
         client: &PersonalClient<'_>,
         parent_id: &str,
         options: ListPageOptions,
-    ) -> Result<Option<Vec<PersonalFileItem>>, ClientError> {
+    ) -> Result<Option<Vec<PersonalEntry>>, ClientError> {
         let Some(cursor) = self.next.take() else {
             return Ok(None);
         };
@@ -61,7 +61,7 @@ impl DirectoryCursor {
 #[derive(Default)]
 struct ListedChildren {
     cursor: DirectoryCursor,
-    by_name: HashMap<String, PersonalFileItem>,
+    by_name: HashMap<String, PersonalEntry>,
 }
 
 /// 可跨多次调用复用的目录分页缓存。
@@ -92,7 +92,7 @@ impl<'a, 'config> PathLookup<'a, 'config> {
     pub(crate) async fn resolve_path(
         &mut self,
         path: &str,
-    ) -> Result<Option<PersonalFileItem>, ClientError> {
+    ) -> Result<Option<PersonalEntry>, ClientError> {
         resolve_path_with(path, Lookup::Cached(self)).await
     }
 
@@ -100,7 +100,7 @@ impl<'a, 'config> PathLookup<'a, 'config> {
         &mut self,
         parent: &str,
         name: &str,
-    ) -> Result<Option<PersonalFileItem>, ClientError> {
+    ) -> Result<Option<PersonalEntry>, ClientError> {
         let directory = self.directories.entry(parent.to_owned()).or_default();
         loop {
             if let Some(item) = directory.by_name.get(name) {
@@ -126,18 +126,18 @@ impl<'a, 'config> PathLookup<'a, 'config> {
 enum Lookup<'a, 'b, 'c> {
     Direct(&'a PersonalClient<'c>),
     Cached(&'a mut PathLookup<'b, 'c>),
-    WithSiblings(&'a PersonalClient<'c>, &'a mut Vec<PersonalFileItem>),
+    WithSiblings(&'a PersonalClient<'c>, &'a mut Vec<PersonalEntry>),
     Destination(&'a PersonalClient<'c>, &'a mut Option<String>),
 }
 
 async fn resolve_path_with(
     path: &str,
     mut lookup: Lookup<'_, '_, '_>,
-) -> Result<Option<PersonalFileItem>, ClientError> {
+) -> Result<Option<PersonalEntry>, ClientError> {
     if path.split('/').count() > 258 {
         return Err(invalid("目录层级过深"));
     }
-    let mut current: Option<PersonalFileItem> = None;
+    let mut current: Option<PersonalEntry> = None;
     let mut seen = HashSet::from([protocol::ROOT_FILE_ID.to_owned()]);
     let mut parts = crate::utils::remote_path::components(path)
         .enumerate()
@@ -185,7 +185,7 @@ async fn resolve_path_with(
         let id = item
             .file_id
             .as_ref()
-            .filter(|id| !id.is_empty())
+            .filter(|id| id.as_str() == protocol::ROOT_FILE_ID || protocol::is_non_root_file_id(id))
             .ok_or(ClientError::InvalidFilePath)?;
         if !seen.insert(id.clone()) {
             return Err(invalid("路径解析返回根目录别名或目录循环"));
@@ -200,7 +200,7 @@ impl PersonalClient<'_> {
     pub(crate) async fn resolve_destination(
         &self,
         path: &str,
-    ) -> Result<(String, Option<PersonalFileItem>), ClientError> {
+    ) -> Result<(String, Option<PersonalEntry>), ClientError> {
         let mut parent = None;
         let item = resolve_path_with(path, Lookup::Destination(self, &mut parent)).await?;
         Ok((parent.ok_or(ClientError::CannotOperateOnRoot)?, item))
@@ -210,7 +210,7 @@ impl PersonalClient<'_> {
     pub(crate) async fn resolve_path(
         &self,
         path: &str,
-    ) -> Result<Option<PersonalFileItem>, ClientError> {
+    ) -> Result<Option<PersonalEntry>, ClientError> {
         resolve_path_with(path, Lookup::Direct(self)).await
     }
 
@@ -218,7 +218,7 @@ impl PersonalClient<'_> {
     pub(crate) async fn resolve_path_with_siblings(
         &self,
         path: &str,
-    ) -> Result<(Option<PersonalFileItem>, Vec<PersonalFileItem>), ClientError> {
+    ) -> Result<(Option<PersonalEntry>, Vec<PersonalEntry>), ClientError> {
         let mut siblings = Vec::new();
         let item = resolve_path_with(path, Lookup::WithSiblings(self, &mut siblings)).await?;
         Ok((item, siblings))
@@ -228,7 +228,7 @@ impl PersonalClient<'_> {
         &self,
         parent_id: &str,
         name: &str,
-    ) -> Result<Option<PersonalFileItem>, ClientError> {
+    ) -> Result<Option<PersonalEntry>, ClientError> {
         let mut pages = pin!(self.pages(parent_id, ListPageOptions::default()));
         while let Some(items) = pages.try_next().await? {
             if let Some(item) = items
@@ -244,7 +244,7 @@ impl PersonalClient<'_> {
     pub(crate) async fn list_files(
         &self,
         parent_id: &str,
-    ) -> Result<Vec<PersonalFileItem>, ClientError> {
+    ) -> Result<Vec<PersonalEntry>, ClientError> {
         self.pages(parent_id, ListPageOptions::default())
             .try_fold(Vec::new(), |mut all, items| async {
                 all.extend(items);
@@ -257,7 +257,7 @@ impl PersonalClient<'_> {
         &'b self,
         parent_id: &'b str,
         options: ListPageOptions,
-    ) -> impl Stream<Item = Result<Vec<PersonalFileItem>, ClientError>> + 'b {
+    ) -> impl Stream<Item = Result<Vec<PersonalEntry>, ClientError>> + 'b {
         futures_util::stream::try_unfold(DirectoryCursor::default(), move |mut cursor| async move {
             let items = cursor.next_page(self, parent_id, options).await?;
             Ok(items.map(|items| (items, cursor)))
@@ -366,7 +366,7 @@ impl HttpClientWrapper {
         &self,
         config: &Config,
         parent_file_id: &str,
-    ) -> Result<Vec<crate::models::list::PersonalFileItem>, ClientError> {
+    ) -> Result<Vec<crate::models::list::PersonalEntry>, ClientError> {
         PersonalClient::connect(PersonalConfig::new(config)?, self, ListingRetry::None)
             .await?
             .list_files(parent_file_id)

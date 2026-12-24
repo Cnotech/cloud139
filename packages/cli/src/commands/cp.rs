@@ -7,8 +7,9 @@ use cloud139::{ConflictOptions, PersonalDrive};
 pub(super) async fn execute(args: CpArgs, cloud: PersonalDrive<'_>) -> anyhow::Result<CpOutput> {
     let mut options = ConflictOptions::default();
     options.allow_file_conflict = args.force;
+    let sources: Vec<_> = args.source.iter().map(cloud139::EntryRef::from).collect();
     cloud
-        .copy_with_options(&args.source, &args.target, options)
+        .copy_with_options(&sources, &args.target, options)
         .await
         .with_context(|| {
             CommandContext::new(format!("{} → {}", args.source.join("、"), args.target))

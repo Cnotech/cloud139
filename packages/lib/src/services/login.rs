@@ -29,9 +29,14 @@ pub(crate) async fn login_with_route_url(
         page_size: 10,
         ..ListOptions::default()
     };
-    list_personal(config.as_ref(), &client, "/", options)
-        .await
-        .map_err(|error| error.context("登录校验失败"))?;
+    list_personal(
+        config.as_ref(),
+        &client,
+        crate::models::entry::Target::Path("/".into()),
+        options,
+    )
+    .await
+    .map_err(|error| error.context("登录校验失败"))?;
     Ok(config.into_inner())
 }
 

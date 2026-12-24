@@ -2,7 +2,7 @@
 
 pub(crate) mod common;
 pub(crate) mod download;
-pub(crate) mod file_item;
+pub(crate) mod entry;
 pub(crate) mod list;
 pub(crate) mod route;
 pub(crate) mod search;

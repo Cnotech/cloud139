@@ -12,13 +12,24 @@ fn check(
     req: SyncRequest,
     plan: SyncPlan,
     config: Config,
-    id: cloud139::FileId,
+    id: &str,
+    entry: &cloud139::Entry,
     mut pages: cloud139::ListPages<'_>,
 ) {
     let cloud = client.personal();
     assert_send(client.quota());
     assert_send(pages.next_page());
-    assert_send(cloud.open_file_by_id(&id, Default::default()));
+    let reference = cloud139::EntryRef::Id(id);
+    assert_send(cloud.open_file_with_options(reference, Default::default()));
+    assert_send(cloud.open_file(entry));
+    assert_send(cloud.download_url(reference));
+    assert_send(reference.resolve_id(cloud));
+    assert_send(cloud.resolve_id(entry));
+    assert_send(cloud.metadata(reference));
+    assert_send(cloud.list_pages(entry));
+    assert_send(cloud.search("a", reference));
+    assert_send(cloud.prepare_remove(reference, Default::default()));
+    assert_send(cloud.copy(&[reference, entry.into()], "/dir"));
     assert_send(cloud.list("/"));
     assert_send(cloud.list_pages("/"));
     assert_send(cloud.list_pages_with_options("/", Default::default()));

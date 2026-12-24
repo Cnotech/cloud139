@@ -20,9 +20,9 @@ fn routes(server: &MockServer) -> Mock<'_> {
     })
 }
 
-async fn query(
+async fn query<'a>(
     server: &MockServer,
-    path: &str,
+    path: impl Into<crate::EntryRef<'a>>,
     options: SearchOptions,
 ) -> Result<SearchPage, ClientError> {
     let config = Config {
@@ -35,7 +35,7 @@ async fn query(
         &HttpClientWrapper::new()?,
         &server.url("/route"),
         " 合同 ",
-        path,
+        path.into(),
         options,
     )
     .await
@@ -125,26 +125,31 @@ async fn scoped_search_resolves_only_the_requested_folder_and_checks_boundaries(
                 {"type":"1","name":"合同.txt","namePath":base}
             ]}));
         });
-        let result = query(
-            &server,
-            "项目//甲/",
-            SearchOptions {
-                page: 2,
-                page_size: 3,
-            },
-        )
-        .await;
-        assert_eq!(result.is_ok(), allowed, "{result:?}");
-        if let Ok(page) = result {
-            assert_eq!(page.path, "/项目/甲");
-            assert_eq!(page.items[0].path, "/项目/甲/子目录/合同.txt");
+        for reference in [
+            crate::EntryRef::Path("项目//甲/"),
+            crate::EntryRef::Id("target"),
+        ] {
+            let result = query(
+                &server,
+                reference,
+                SearchOptions {
+                    page: 2,
+                    page_size: 3,
+                },
+            )
+            .await;
+            assert_eq!(result.is_ok(), allowed, "{result:?}");
+            if let Ok(page) = result {
+                assert_eq!(page.path, "/项目/甲");
+                assert_eq!(page.items[0].path, "/项目/甲/子目录/合同.txt");
+            }
         }
-        page.assert_calls(1);
+        page.assert_calls(2);
         page.delete();
     }
-    route.assert_calls(3);
-    root.assert_calls(3);
-    parent.assert_calls(3);
+    route.assert_calls(6);
+    root.assert_calls(6);
+    parent.assert_calls(6);
 }
 
 #[tokio::test]

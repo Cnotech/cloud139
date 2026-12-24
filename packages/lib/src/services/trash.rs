@@ -4,9 +4,9 @@ use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
-use crate::models::file_item::EntryKind;
-use crate::models::list::{PersonalFileType, parse_personal_time};
-use crate::models::trash::TrashEntry;
+use crate::models::entry::EntryKind;
+use crate::models::list::parse_personal_time;
+use crate::models::trash::TrashEntryResponse;
 use crate::protocol;
 use chrono::{DateTime, Utc};
 use std::collections::HashSet;
@@ -55,7 +55,7 @@ impl TrashListOptions {
 #[non_exhaustive]
 pub struct TrashPage {
     /// 本页条目。空页也可能有下一页。
-    pub items: Vec<TrashItem>,
+    pub items: Vec<TrashEntry>,
     /// 原样传给下一次查询，None 表示已到末页。
     pub next_cursor: Option<String>,
 }
@@ -63,7 +63,7 @@ pub struct TrashPage {
 /// 回收站中的文件或目录。云端可能保留多个同名条目。
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct TrashItem {
+pub struct TrashEntry {
     /// 同一账号下用于还原或永久删除的条目标识。
     pub id: String,
     /// 条目名称，不含原路径。
@@ -79,23 +79,20 @@ pub struct TrashItem {
 }
 
 fn valid_id(id: &str) -> bool {
-    protocol::is_non_root_file_id(id) && id.trim() == id && id != "*"
+    protocol::is_non_root_file_id(id)
 }
 
-impl TryFrom<TrashEntry> for TrashItem {
+impl TryFrom<TrashEntryResponse> for TrashEntry {
     type Error = ClientError;
 
-    fn try_from(entry: TrashEntry) -> Result<Self, ClientError> {
+    fn try_from(entry: TrashEntryResponse) -> Result<Self, ClientError> {
         if !valid_id(&entry.file_id) {
             return Err(ClientError::api("回收站条目标识无效".into()));
         }
         Ok(Self {
             id: entry.file_id,
             name: entry.name,
-            kind: match entry.file_type {
-                PersonalFileType::File => EntryKind::File,
-                PersonalFileType::Folder => EntryKind::Folder,
-            },
+            kind: entry.file_type.into(),
             size: entry.size.and_then(|n| n.try_into().ok()),
             trashed_at: entry.trashed_at.as_deref().and_then(parse_personal_time),
             remaining_days: entry.remaining_time.and_then(|n| n.try_into().ok()),
@@ -122,7 +119,7 @@ pub(crate) async fn list(
         items: data
             .items
             .into_iter()
-            .map(TrashItem::try_from)
+            .map(TrashEntry::try_from)
             .collect::<Result<_, _>>()?,
         next_cursor: data.next_page_cursor,
     })

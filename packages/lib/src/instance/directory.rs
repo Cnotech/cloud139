@@ -1,5 +1,6 @@
 use super::PersonalDrive;
 use crate::error::ClientError;
+use crate::models::entry::{EntryRef, Target};
 use crate::services::{
     directory,
     mkdir::{self, MkdirMode},
@@ -55,24 +56,29 @@ impl PersonalDrive<'_> {
     }
 
     /// 批量复制并等待全部条目完成。遇到同名条目时返回错误。
-    pub async fn copy(self, sources: &[String], target: &str) -> Result<(), ClientError> {
+    /// 源切片可以混合路径和 ID。按 ID 复制或移动时，先反查路径，再核对路径仍指向原条目。
+    pub async fn copy<'r>(
+        self,
+        sources: &[EntryRef<'_>],
+        target: impl Into<EntryRef<'r>> + Send,
+    ) -> Result<(), ClientError> {
         self.copy_with_options(sources, target, ConflictOptions::default())
             .await
     }
 
     /// 批量复制并等待云端确认全部条目成功。部分成功也会返回错误。
     /// 等待最多 120 秒。超时后任务可能仍在执行，请先核对云端状态再决定是否重试。
-    pub async fn copy_with_options(
+    pub async fn copy_with_options<'r>(
         self,
-        sources: &[String],
-        target: &str,
+        sources: &[EntryRef<'_>],
+        target: impl Into<EntryRef<'r>> + Send,
         options: ConflictOptions,
     ) -> Result<(), ClientError> {
         directory::transfer(
             self.client.config(),
             &self.client.http,
             sources,
-            target,
+            target.into(),
             options.allow_file_conflict,
             false,
         )
@@ -80,24 +86,28 @@ impl PersonalDrive<'_> {
     }
 
     /// 批量移动并等待全部条目完成。遇到同名条目时返回错误。
-    pub async fn move_entries(self, sources: &[String], target: &str) -> Result<(), ClientError> {
+    pub async fn move_entries<'r>(
+        self,
+        sources: &[EntryRef<'_>],
+        target: impl Into<EntryRef<'r>> + Send,
+    ) -> Result<(), ClientError> {
         self.move_entries_with_options(sources, target, ConflictOptions::default())
             .await
     }
 
     /// 批量移动并等待云端确认全部条目成功。部分成功也会返回错误。
     /// 等待最多 120 秒。超时后任务可能仍在执行，请先核对云端状态再决定是否重试。
-    pub async fn move_entries_with_options(
+    pub async fn move_entries_with_options<'r>(
         self,
-        sources: &[String],
-        target: &str,
+        sources: &[EntryRef<'_>],
+        target: impl Into<EntryRef<'r>> + Send,
         options: ConflictOptions,
     ) -> Result<(), ClientError> {
         directory::transfer(
             self.client.config(),
             &self.client.http,
             sources,
-            target,
+            target.into(),
             options.allow_file_conflict,
             true,
         )
@@ -105,15 +115,19 @@ impl PersonalDrive<'_> {
     }
 
     /// 在原目录中重命名云端文件或目录。目标是单个名称。
-    pub async fn rename(self, source: &str, target: &str) -> Result<(), ClientError> {
+    pub async fn rename<'r>(
+        self,
+        source: impl Into<EntryRef<'r>> + Send,
+        target: &str,
+    ) -> Result<(), ClientError> {
         self.rename_with_options(source, target, ConflictOptions::default())
             .await
     }
 
     /// 在原目录中重命名云端文件或目录，可允许同名文件冲突。
-    pub async fn rename_with_options(
+    pub async fn rename_with_options<'r>(
         self,
-        source: &str,
+        source: impl Into<EntryRef<'r>> + Send,
         target: &str,
         options: ConflictOptions,
     ) -> Result<(), ClientError> {
@@ -124,16 +138,16 @@ impl PersonalDrive<'_> {
 
     /// 在原目录中重命名，返回是否提交了改名请求。
     /// 名称相同时仍确认源条目存在，成功后返回 `false`。
-    pub async fn rename_if_changed(
+    pub async fn rename_if_changed<'r>(
         self,
-        source: &str,
+        source: impl Into<EntryRef<'r>> + Send,
         target: &str,
         options: ConflictOptions,
     ) -> Result<bool, ClientError> {
         rename::rename(
             self.client.config(),
             &self.client.http,
-            source,
+            Target::non_root(source.into())?,
             target,
             options.allow_file_conflict,
         )

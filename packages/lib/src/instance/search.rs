@@ -1,20 +1,26 @@
 use super::PersonalDrive;
 use crate::error::ClientError;
+use crate::models::entry::EntryRef;
 use crate::protocol;
 use crate::services::search::{self, SearchOptions, SearchPage};
 
 impl PersonalDrive<'_> {
     /// 在指定目录及其子目录中按名称搜索，返回第一页。传入 `/` 搜索整个个人云。
-    pub async fn search(self, keyword: &str, path: &str) -> Result<SearchPage, ClientError> {
+    pub async fn search<'r>(
+        self,
+        keyword: &str,
+        path: impl Into<EntryRef<'r>> + Send,
+    ) -> Result<SearchPage, ClientError> {
         self.search_with_options(keyword, path, SearchOptions::default())
             .await
     }
 
     /// 在指定目录及其子目录中按名称搜索，仅请求指定页。
-    pub async fn search_with_options(
+    /// 指定目录 ID 时，先查找对应路径以校验搜索结果的范围。
+    pub async fn search_with_options<'r>(
         self,
         keyword: &str,
-        path: &str,
+        path: impl Into<EntryRef<'r>> + Send,
         options: SearchOptions,
     ) -> Result<SearchPage, ClientError> {
         search::search(
@@ -22,7 +28,7 @@ impl PersonalDrive<'_> {
             &self.client.http,
             protocol::ROUTE_POLICY_URL,
             keyword,
-            path,
+            path.into(),
             options,
         )
         .await

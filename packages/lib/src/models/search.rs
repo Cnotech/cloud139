@@ -10,12 +10,12 @@ pub(crate) struct SearchResponse {
     pub result_code: Option<i32>,
     pub count: Option<usize>,
     pub total: Option<u64>,
-    pub rows: Option<Vec<SearchRow>>,
+    pub rows: Option<Vec<SearchEntryResponse>>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SearchRow {
+pub(crate) struct SearchEntryResponse {
     pub name: String,
     pub name_path: String,
     #[serde(rename = "type")]

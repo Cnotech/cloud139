@@ -15,13 +15,13 @@ pub(crate) struct PersonalListResp {
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct PersonalListData {
-    pub items: Vec<PersonalFileItem>,
+    pub items: Vec<PersonalEntry>,
     #[serde(rename = "nextPageCursor", default)]
     pub next_page_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub(crate) struct PersonalFileItem {
+pub(crate) struct PersonalEntry {
     #[serde(rename = "fileId", default)]
     pub file_id: Option<String>,
     #[serde(default)]
@@ -29,7 +29,7 @@ pub(crate) struct PersonalFileItem {
     #[serde(default)]
     pub size: Option<i64>,
     #[serde(rename = "type", default)]
-    pub file_type: Option<PersonalFileType>,
+    pub file_type: Option<PersonalEntryKind>,
     #[serde(rename = "createdAt", default)]
     #[allow(dead_code)]
     pub created_at: Option<String>,
@@ -45,12 +45,21 @@ pub(crate) struct PersonalFileItem {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum PersonalFileType {
+pub(crate) enum PersonalEntryKind {
     File,
     Folder,
 }
 
-impl PersonalFileItem {
+impl From<PersonalEntryKind> for super::entry::EntryKind {
+    fn from(kind: PersonalEntryKind) -> Self {
+        match kind {
+            PersonalEntryKind::File => Self::File,
+            PersonalEntryKind::Folder => Self::Folder,
+        }
+    }
+}
+
+impl PersonalEntry {
     pub(crate) fn content_sha256(&self) -> Option<String> {
         let hash = self.content_hash.as_deref()?.trim();
         let algorithm = self.content_hash_algorithm.as_deref()?.trim();
@@ -59,7 +68,7 @@ impl PersonalFileItem {
     }
 
     pub(crate) fn is_folder(&self) -> bool {
-        self.file_type == Some(PersonalFileType::Folder)
+        self.file_type == Some(PersonalEntryKind::Folder)
     }
 }
 

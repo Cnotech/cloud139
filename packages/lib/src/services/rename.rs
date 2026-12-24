@@ -5,6 +5,7 @@ use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
+use crate::models::entry::Target;
 use crate::utils::remote_path;
 
 /// 在原目录中将 `source` 重命名为 `target`。`target` 是单个名称。
@@ -13,19 +14,36 @@ use crate::utils::remote_path;
 pub(crate) async fn rename(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
-    source: &str,
+    source: Target,
     target: &str,
     force: bool,
 ) -> Result<bool, ClientError> {
-    let source = remote_path::non_root(source)?;
     remote_path::validate_name(target).map_err(|error| error.context("远程新名称无效"))?;
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
-    if source.rsplit('/').next() == Some(target) {
-        dirs::resolve_entry(&personal, &source).await?;
-        return Ok(false);
-    }
-    let (entry, siblings) = personal.resolve_path_with_siblings(&source).await?;
-    let entry = entry.ok_or(ClientError::FileNotFound)?;
+    let (source, entry, siblings) = match source {
+        Target::Id(id) => {
+            let found = personal.locate(&id).await?;
+            if found.item.name.as_deref() == Some(target) {
+                return Ok(false);
+            }
+            let siblings = personal.list_files(&found.parent_id).await?;
+            if !siblings
+                .iter()
+                .any(|item| item.file_id.as_deref() == Some(&id) && item.name == found.item.name)
+            {
+                return Err(crate::error::invalid("云端条目已变更"));
+            }
+            (found.path, found.item, siblings)
+        }
+        Target::Path(source) => {
+            if source.rsplit('/').next() == Some(target) {
+                super::entry::resolve_path(&personal, &source).await?;
+                return Ok(false);
+            }
+            let (entry, siblings) = personal.resolve_path_with_siblings(&source).await?;
+            (source, entry.ok_or(ClientError::FileNotFound)?, siblings)
+        }
+    };
     if let Some(conflict) = siblings
         .iter()
         .find(|item| item.name.as_deref() == Some(target))

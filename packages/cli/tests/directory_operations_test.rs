@@ -1597,7 +1597,7 @@ async fn recursive_listing_collects_all_pages_empty_dirs_and_detects_cycles() {
     assert!(
         result
             .iter()
-            .any(|r| r.path == "/dir/empty" && r.items.is_empty())
+            .any(|r| r.path.as_deref() == Some("/dir/empty") && r.items.is_empty())
     );
     server.state.lock().unwrap().cycle = true;
     assert!(
@@ -2492,7 +2492,8 @@ async fn batch_copy_and_move_reuse_source_directory_pages() {
     server.set("a", vec![folder("b", "b")]);
     server.set("b", vec![folder("c", "c")]);
     let names: Vec<_> = (0..302).map(|index| format!("f-{index:03}.bin")).collect();
-    let sources: Vec<_> = names.iter().map(|name| format!("/a/b/c/{name}")).collect();
+    let paths: Vec<_> = names.iter().map(|name| format!("/a/b/c/{name}")).collect();
+    let sources: Vec<_> = paths.iter().map(cloud139::EntryRef::from).collect();
     server.set("c", names.iter().map(|name| file(name, name)).collect());
 
     for moving in [false, true] {

@@ -3,6 +3,7 @@
 pub(crate) mod delete;
 pub(crate) mod directory;
 pub(crate) mod download;
+pub(crate) mod entry;
 pub(crate) mod list;
 mod local_scan;
 pub(crate) mod login;

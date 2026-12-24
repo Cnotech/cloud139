@@ -8,7 +8,7 @@ use crate::presentation::format::table::{Row, Table};
 use crate::presentation::progress::transfer::Transfers;
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use cloud139::{EntryKind, SearchItem, SearchPage};
+use cloud139::{EntryKind, SearchEntry, SearchPage};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -32,8 +32,8 @@ struct Entry<'a> {
     known_size: bool,
 }
 
-impl<'a> From<&'a SearchItem> for Entry<'a> {
-    fn from(item: &'a SearchItem) -> Self {
+impl<'a> From<&'a SearchEntry> for Entry<'a> {
+    fn from(item: &'a SearchEntry) -> Self {
         Self {
             path: &item.path,
             name: &item.name,

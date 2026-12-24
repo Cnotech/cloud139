@@ -1,18 +1,18 @@
 //! 将云端条目移入回收站。
 
-use super::directory as dirs;
+use super::entry::{TreeEntry, resolve_entry};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::utils::remote_path;
+use crate::models::entry::{Entry, Target};
 
 /// 已校验路径和递归权限的回收目标。放弃此值不会移除任何条目。
 #[must_use]
 pub struct PendingRemoval<'a> {
     personal: PersonalClient<'a>,
     path: String,
-    entry: dirs::RemoteEntry,
+    entry: Entry,
 }
 
 impl PendingRemoval<'_> {
@@ -23,7 +23,7 @@ impl PendingRemoval<'_> {
 
     /// 目标是否为目录。
     pub fn is_directory(&self) -> bool {
-        self.entry.folder
+        self.entry.is_folder()
     }
 
     /// 按准备时查到的条目 ID 移入回收站并等待云端确认完成，不重新按路径查找。
@@ -35,13 +35,12 @@ impl PendingRemoval<'_> {
 pub(crate) async fn prepare<'a>(
     config: PersonalConfig<&'a Config>,
     client: &'a HttpClientWrapper,
-    path: &str,
+    target: Target,
     recursive: bool,
 ) -> Result<PendingRemoval<'a>, ClientError> {
-    let path = remote_path::non_root(path)?;
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
-    let (entry, _) = dirs::resolve_entry(&personal, &path).await?;
-    if entry.folder && !recursive {
+    let TreeEntry { path, entry } = resolve_entry(&personal, target).await?;
+    if entry.is_folder() && !recursive {
         return Err(ClientError::RecursiveRemoveRequired);
     }
     Ok(PendingRemoval {

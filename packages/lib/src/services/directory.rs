@@ -1,53 +1,18 @@
 //! 云端路径解析、目录遍历、复制和移动。
+use super::entry::{self, TreeEntry};
+use super::list::ThumbnailMode;
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::api::personal::listing::PathLookupCache;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::list::{PersonalFileItem, parse_personal_time};
+use crate::models::entry::{Entry, EntryRef, Target};
 use crate::protocol::{self, is_non_root_file_id};
 use crate::utils::remote_path;
 use std::collections::{HashMap, HashSet};
 
-/// 路径解析得到的云端条目 ID 和类型。
-#[derive(Debug, Clone)]
-pub(crate) struct RemoteEntry {
-    pub id: String,
-    pub folder: bool,
-}
-
-fn remote_root() -> (RemoteEntry, Option<i64>) {
-    (
-        RemoteEntry {
-            id: protocol::ROOT_FILE_ID.into(),
-            folder: true,
-        },
-        None,
-    )
-}
-
-pub(super) async fn resolve_entry(
-    listing: &PersonalClient<'_>,
-    path: &str,
-) -> Result<(RemoteEntry, Option<i64>), ClientError> {
-    resolved_entry(listing.resolve_path(path).await?)
-}
-
-fn resolved_entry(
-    item: Option<PersonalFileItem>,
-) -> Result<(RemoteEntry, Option<i64>), ClientError> {
-    match item {
-        Some(item) => {
-            let folder = item.is_folder();
-            let id = item.file_id.ok_or(ClientError::InvalidFilePath)?;
-            Ok((RemoteEntry { id, folder }, item.size))
-        }
-        None => Ok(remote_root()),
-    }
-}
-
-fn require_directory(entry: RemoteEntry, path: &str) -> Result<String, ClientError> {
-    if !entry.folder {
+pub(super) fn require_directory(entry: Entry, path: &str) -> Result<String, ClientError> {
+    if !entry.is_folder() {
         return Err(ClientError::RemoteNotDirectory {
             path: path.to_owned(),
         });
@@ -59,7 +24,7 @@ pub(super) async fn directory_with_listing(
     listing: &PersonalClient<'_>,
     path: &str,
 ) -> Result<String, ClientError> {
-    let (entry, _) = resolve_entry(listing, path).await?;
+    let entry = entry::resolve_path(listing, path).await?;
     require_directory(entry, path)
 }
 
@@ -169,64 +134,20 @@ pub(super) fn check_conflict(
     Ok(())
 }
 
-/// 递归目录树中的一个条目。
-#[derive(Debug)]
-pub(crate) struct TreeEntry {
-    pub path: String,
-    pub folder: bool,
-    pub size: Option<i64>,
-    pub modified: Option<chrono::DateTime<chrono::Utc>>,
-}
-
-type ListedChild = (
-    String,
-    RemoteEntry,
-    Option<i64>,
-    Option<chrono::DateTime<chrono::Utc>>,
-);
-
-async fn children_by_id(
-    listing: &PersonalClient<'_>,
-    id: &str,
-) -> Result<Vec<ListedChild>, ClientError> {
+async fn children_by_id(listing: &PersonalClient<'_>, id: &str) -> Result<Vec<Entry>, ClientError> {
     listing
         .list_files(id)
         .await?
         .into_iter()
-        .map(|item| {
-            let folder = item.is_folder();
-            let modified = parse_personal_time(item.updated_at.as_deref().unwrap_or_default());
-            Ok((
-                item.name.ok_or(ClientError::InvalidFilePath)?,
-                RemoteEntry {
-                    id: item
-                        .file_id
-                        .filter(|s| !s.is_empty())
-                        .ok_or(ClientError::InvalidFilePath)?,
-                    folder,
-                },
-                item.size,
-                modified,
-            ))
-        })
+        .map(|item| entry::map_entry(item, ThumbnailMode::None))
         .collect()
-}
-
-pub(super) async fn tree_normalized(
-    config: PersonalConfig<&Config>,
-    client: &HttpClientWrapper,
-    root: String,
-) -> Result<Vec<(TreeEntry, String)>, ClientError> {
-    let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
-    let root_id = directory_with_listing(&listing, &root).await?;
-    tree_with_listing(&listing, root, root_id).await
 }
 
 pub(super) async fn tree_with_listing(
     listing: &PersonalClient<'_>,
     root: String,
     root_id: String,
-) -> Result<Vec<(TreeEntry, String)>, ClientError> {
+) -> Result<Vec<TreeEntry>, ClientError> {
     let mut pending = vec![(root, root_id, 0usize)];
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
@@ -235,31 +156,41 @@ pub(super) async fn tree_with_listing(
             return Err(crate::error::invalid("目录循环或层级过深"));
         }
         let mut names = HashSet::new();
-        for (name, item, size, modified) in children_by_id(listing, &id).await? {
-            remote_path::validate_name(&name)?;
+        for entry in children_by_id(listing, &id).await? {
+            let name = &entry.name;
+            remote_path::validate_name(name)?;
             if !names.insert(name.clone()) {
                 return Err(crate::error::invalid("服务端返回重复名称"));
             }
             let child = format!("{}/{name}", path.trim_end_matches('/'));
-            if item.folder {
-                pending.push((child.clone(), item.id.clone(), depth + 1));
+            if entry.is_folder() {
+                pending.push((child.clone(), entry.id.clone(), depth + 1));
             }
-            entries.push((
-                TreeEntry {
-                    path: child,
-                    folder: item.folder,
-                    size,
-                    modified,
-                },
-                item.id,
-            ));
+            entries.push(TreeEntry { path: child, entry });
             if entries.len() > 100_000 {
                 return Err(crate::error::invalid("目录条目超过安全上限 100000"));
             }
         }
     }
-    entries.sort_by(|(a, _), (b, _)| a.path.cmp(&b.path));
+    entries.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(entries)
+}
+
+fn check_destination(source: &str, target: &str) -> Result<(), ClientError> {
+    if target == source || target.starts_with(&format!("{source}/")) {
+        return Err(crate::error::invalid(format!(
+            "不能将远程源路径 {source} 复制或移动到自身或子目录 {target}"
+        )));
+    }
+    Ok(())
+}
+
+// 反查后按路径复核，避免同名替换将操作重定向到另一个条目。
+fn check_id(expected: Option<&str>, actual: &str) -> Result<(), ClientError> {
+    if expected.is_some_and(|id| id != actual) {
+        return Err(crate::error::invalid("云端条目标识已变更"));
+    }
+    Ok(())
 }
 
 /// 向云端提交批量复制或移动任务。`moving` 为 `true` 时移动，否则复制。
@@ -269,42 +200,73 @@ pub(super) async fn tree_with_listing(
 pub(crate) async fn transfer(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
-    sources: &[String],
-    target: &str,
+    sources: &[EntryRef<'_>],
+    target: EntryRef<'_>,
     force: bool,
     moving: bool,
 ) -> Result<(), ClientError> {
     if sources.is_empty() {
         return Err(ClientError::NoSourceFiles);
     }
-    let target = remote_path::normalize(target)?;
+    let target = Target::new(target)?;
     let sources = sources
         .iter()
-        .map(|s| remote_path::non_root(s))
+        .copied()
+        .map(Target::non_root)
         .collect::<Result<Vec<_>, _>>()?;
-    for source in &sources {
-        if target == *source || target.starts_with(&format!("{source}/")) {
-            return Err(crate::error::invalid(format!(
-                "不能将远程源路径 {source} 复制或移动到自身或子目录 {target}"
-            )));
+    if let Target::Path(dest) = &target {
+        for source in &sources {
+            if let Target::Path(path) = source {
+                check_destination(path, dest)?;
+            }
         }
     }
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
+    let wanted = sources
+        .iter()
+        .chain([&target])
+        .filter_map(|t| match t {
+            Target::Id(id) => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    let located = listing.locate_ids(wanted).await?;
+    let path_for = |t: Target| -> Result<(String, Option<String>), ClientError> {
+        match t {
+            Target::Path(path) => Ok((path, None)),
+            Target::Id(id) => Ok((
+                located
+                    .get(&id)
+                    .ok_or(ClientError::FileNotFound)?
+                    .path
+                    .clone(),
+                Some(id),
+            )),
+        }
+    };
+    let (target, expected_target) = path_for(target)?;
+    let sources = sources
+        .into_iter()
+        .map(path_for)
+        .collect::<Result<Vec<_>, _>>()?;
     let mut cache = PathLookupCache::default();
     let mut paths = cache.lookup(&listing);
     let target_entry = paths
         .resolve_path(&target)
         .await
         .map_err(|err| err.with_remote_path("远程目标目录", &target))?;
-    let target_id = require_directory(resolved_entry(target_entry)?.0, &target)?;
+    let target_id = require_directory(entry::resolved(target_entry)?, &target)?;
+    check_id(expected_target.as_deref(), &target_id)?;
     let mut names = HashMap::new();
     let mut ids = Vec::new();
-    for source in &sources {
+    for (source, expected) in &sources {
+        check_destination(source, &target)?;
         let item = paths
             .resolve_path(source)
             .await
             .map_err(|err| err.with_remote_path("远程源路径", source))?;
-        let (entry, _) = resolved_entry(item)?;
+        let entry = entry::resolved(item)?;
+        check_id(expected.as_deref(), &entry.id)?;
         let (parent, name) = source
             .rsplit_once('/')
             .ok_or(ClientError::InvalidSourcePath)?;
@@ -327,7 +289,13 @@ pub(crate) async fn transfer(
             .await
             .map_err(|err| err.with_remote_path("远程目标目录", &target))?
         {
-            check_conflict(&target, name, entry.folder, conflict.is_folder(), force)?;
+            check_conflict(
+                &target,
+                name,
+                entry.is_folder(),
+                conflict.is_folder(),
+                force,
+            )?;
         }
         ids.push(entry.id);
     }
@@ -346,15 +314,15 @@ pub(crate) async fn transfer(
 pub(crate) async fn resolve_entry_for_test(
     config: &Config,
     path: &str,
-) -> Result<RemoteEntry, ClientError> {
+) -> Result<Entry, ClientError> {
     let config = PersonalConfig::new(config)?;
     let path = remote_path::normalize(path)?;
     if path == "/" {
-        return Ok(remote_root().0);
+        return Ok(entry::root());
     }
     let client = HttpClientWrapper::new()?;
     let listing = PersonalClient::connect(config, &client, ListingRetry::None).await?;
-    resolve_entry(&listing, &path).await.map(|(entry, _)| entry)
+    entry::resolve_path(&listing, &path).await
 }
 
 /// 按云端路径查找目录 ID。路径指向文件时返回错误。
@@ -366,12 +334,12 @@ pub(crate) async fn resolve_directory_for_test(
     require_directory(resolve_entry_for_test(config, path).await?, path)
 }
 
-/// 返回直属子条目，每项依次包含名称、条目信息、大小（字节）和修改时间。
+/// 返回直属子条目。
 #[cfg(test)]
 pub(crate) async fn list_children_for_test(
     config: &Config,
     path: &str,
-) -> Result<Vec<ListedChild>, ClientError> {
+) -> Result<Vec<Entry>, ClientError> {
     let config = PersonalConfig::new(config)?;
     let path = remote_path::normalize(path)?;
     let client = HttpClientWrapper::new()?;
@@ -387,13 +355,9 @@ pub(crate) async fn list_tree_for_test(
     root: &str,
 ) -> Result<Vec<TreeEntry>, ClientError> {
     let config = PersonalConfig::new(config)?;
-    Ok(tree_normalized(
-        config,
-        &HttpClientWrapper::new()?,
-        remote_path::normalize(root)?,
-    )
-    .await?
-    .into_iter()
-    .map(|(entry, _)| entry)
-    .collect())
+    let client = HttpClientWrapper::new()?;
+    let listing = PersonalClient::connect(config, &client, ListingRetry::None).await?;
+    let root = remote_path::normalize(root)?;
+    let id = directory_with_listing(&listing, &root).await?;
+    tree_with_listing(&listing, root, id).await
 }

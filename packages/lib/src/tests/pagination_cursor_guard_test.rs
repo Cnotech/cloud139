@@ -1,5 +1,5 @@
 //! 分页游标循环时应明确报错，避免无限循环或将部分扫描标为完成。
-use crate::client::{api::files::get_file_id_by_path, http::HttpClientWrapper};
+use crate::client::http::HttpClientWrapper;
 use crate::services::sync::scan::{SyncScanOptions, scan_cloud_for_test};
 use crate::{config::Config, models::sync_item::SyncDirection};
 use httpmock::prelude::*;
@@ -43,7 +43,10 @@ async fn assert_cycle_fails(operation: &str, cycle: bool) {
         .collect();
     let result = tokio::time::timeout(Duration::from_secs(3), async {
         match operation {
-            "lookup" => get_file_id_by_path(&config, "/missing")
+            "lookup" => crate::Cloud139::new(config.clone())
+                .unwrap()
+                .personal()
+                .resolve_id("/missing")
                 .await
                 .map(|_| ())
                 .map_err(anyhow::Error::from),

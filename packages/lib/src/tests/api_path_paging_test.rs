@@ -1,6 +1,6 @@
 //! 路径解析必须翻页：父目录超过一页（>100 子项）时，目标在后续页也要能找到。
 
-use crate::client::api::files::get_file_id_by_path;
+use crate::Cloud139;
 use crate::config::Config;
 use httpmock::Method::POST;
 use httpmock::prelude::*;
@@ -52,9 +52,11 @@ async fn explicit_config_paths_keep_parallel_accounts_separate() {
         }));
     }
 
+    let first_account = Cloud139::new(configs.remove(0)).unwrap();
+    let second_account = Cloud139::new(configs.remove(0)).unwrap();
     let (first, second) = tokio::join!(
-        get_file_id_by_path(&configs[0], "/item"),
-        get_file_id_by_path(&configs[1], "/item")
+        first_account.personal().resolve_id("/item"),
+        second_account.personal().resolve_id("/item")
     );
     assert_eq!(first.unwrap(), "account-a");
     assert_eq!(second.unwrap(), "account-b");
@@ -88,7 +90,10 @@ async fn resolves_target_on_later_page() {
         then.status(200).body(page(vec![folder("id-03", "03")], ""));
     });
 
-    let id = get_file_id_by_path(&config_for(&server), "/03")
+    let id = Cloud139::new(config_for(&server))
+        .unwrap()
+        .personal()
+        .resolve_id("/03")
         .await
         .expect("target on second page should resolve");
 
@@ -116,7 +121,10 @@ async fn resolves_target_on_first_page_without_reading_later_pages() {
         then.status(200).body("not-json");
     });
 
-    let id = get_file_id_by_path(&config_for(&server), "/hit")
+    let id = Cloud139::new(config_for(&server))
+        .unwrap()
+        .personal()
+        .resolve_id("/hit")
         .await
         .expect("first page hit should resolve without reading page 2");
 
@@ -133,7 +141,12 @@ async fn all_path_lookup_entries_reject_the_root_id_as_a_child() {
         when.method(POST).path("/file/list");
         then.body(page(vec![folder("/", "alias")], ""));
     });
-    let client_error = get_file_id_by_path(&config, "/alias").await.unwrap_err();
+    let client_error = Cloud139::new(config.clone())
+        .unwrap()
+        .personal()
+        .resolve_id("/alias")
+        .await
+        .unwrap_err();
     let service_error = crate::services::directory::resolve_entry_for_test(&config, "/alias")
         .await
         .unwrap_err();

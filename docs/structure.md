@@ -32,6 +32,8 @@ CLI 使用显式的 `--config` 路径，省略时先查找当前目录，配置�
 
 - 调用方用 crate 根的 `Cloud139` 管理账号配置、HTTP 连接池和进度工厂，通过 `client.personal()` 取得借用客户端的 `PersonalDrive` 访问个人云文件和同步操作，通过 `auth` 和 `sync` 使用认证和同步类型。传输进度类型位于 `progress`。协议、请求模型和路径工具的实现位于内部模块。
 - `Cloud139::quota` 通过 `client::api::quota` 查询账号统一云空间。客户端及其克隆共享按需获取的用户域标识，每次调用重新读取容量。上传和同步不会自动查询容量。
+- [`Entry`、`EntryKind` 和 `EntryRef`](../packages/lib/src/models/entry.rs) 描述个人云条目、类型和定位方式。路径字符串默认按路径处理，原始 ID 显式包为 `EntryRef::Id`，传入 `&Entry` 时使用其 ID。[`resolve_id`](../packages/lib/src/instance/entry.rs) 只对非根路径发起查询。普通列表按非根目录 ID 查询时 `ListResult.path` 为 `None`。搜索和回收站分别返回 `SearchEntry`、`TrashEntry`。
+- [条目解析](../packages/lib/src/services/entry.rs) 复用路径查找。打开文件、获取直链、非递归文件下载和普通列表使用 ID 时跳过路径查找。元数据、递归列表和下载、搜索、删除、重命名、复制和移动需要路径或类型时，[按 ID 逐页反查](../packages/lib/src/client/api/personal/lookup.rs)，从根目录广度优先遍历，最多 256 层、100000 个条目。批量复制和移动共用一次反查并在提交前核对路径与 ID。已知路径时优先使用路径以减少请求。
 - 文件查找、列表和下载链接位于 `client::api::personal`，上传请求位于 `client::api::upload`。`client::api::search` 通过独立的搜索路由查询名称，指定目录时复用个人云路径解析。客户端及其同步计划共享普通请求和上传分片的两个连接池，分片使用独立的传输活动超时。
 - 文件和目录上传在 `services::upload` 协调。目录上传和同步共用本地扫描，普通上传和同步共用分片传输。
 - 同步由 `services::sync::plan` 校验方向、并发和排除规则。界面通过 `PersonalDrive::plan_sync` 生成 `SyncPlan`，用 `transfer_totals()` 获取计划传输量，调用 `preview_actions()` 逐项查看或用 `preview_report()` 生成文件明细。两种预览都会隐藏因冲突而取消的清理操作。确认后可调用同一计划的 `execute()`，无需再次扫描。原请求启用了 `dry_run` 时，执行也只返回预览。文件替换与清理的行为见[目录操作实现与验证](directory-operations.md)。

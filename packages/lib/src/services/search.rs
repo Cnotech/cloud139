@@ -4,9 +4,9 @@ use crate::client::api::search::search_page;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
-use crate::models::file_item::EntryKind;
+use crate::models::entry::{EntryKind, EntryRef, Target};
 use crate::models::list::parse_personal_time;
-use crate::models::search::SearchRow;
+use crate::models::search::SearchEntryResponse;
 use crate::utils::remote_path;
 use chrono::{DateTime, Utc};
 use std::ops::RangeInclusive;
@@ -32,15 +32,19 @@ impl Default for SearchOptions {
 
 impl SearchOptions {
     /// 本地校验关键词、目录路径和分页区间，不访问云端。
-    pub fn validate(&self, keyword: &str, path: &str) -> Result<(), ClientError> {
-        self.prepare(keyword, path).map(|_| ())
+    pub fn validate<'r>(
+        &self,
+        keyword: &str,
+        path: impl Into<EntryRef<'r>>,
+    ) -> Result<(), ClientError> {
+        self.prepare(keyword, path.into()).map(|_| ())
     }
 
     fn prepare(
         &self,
         keyword: &str,
-        path: &str,
-    ) -> Result<(String, RangeInclusive<i32>), ClientError> {
+        path: EntryRef<'_>,
+    ) -> Result<(Target, RangeInclusive<i32>), ClientError> {
         if keyword.trim().is_empty() {
             return Err(invalid("搜索关键词不能为空"));
         }
@@ -54,7 +58,7 @@ impl SearchOptions {
             .page
             .checked_mul(self.page_size)
             .ok_or_else(|| invalid("搜索分页范围过大"))?;
-        let path = remote_path::normalize(path)?;
+        let path = Target::new(path)?;
         Ok((path, stop - self.page_size + 1..=stop))
     }
 }
@@ -68,13 +72,13 @@ pub struct SearchPage {
     /// 服务端返回的匹配总数。
     pub total: u64,
     /// 本页命中的文件和目录。
-    pub items: Vec<SearchItem>,
+    pub items: Vec<SearchEntry>,
 }
 
 /// 一个搜索结果。
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct SearchItem {
+pub struct SearchEntry {
     /// 完整云端路径，可用于下载或列目录。
     pub path: String,
     /// 文件或目录名。
@@ -87,8 +91,8 @@ pub struct SearchItem {
     pub modified: Option<DateTime<Utc>>,
 }
 
-impl SearchItem {
-    fn from_row(row: SearchRow, scope: &str) -> Result<Self, ClientError> {
+impl SearchEntry {
+    fn from_row(row: SearchEntryResponse, scope: &str) -> Result<Self, ClientError> {
         remote_path::validate_name(&row.name)?;
         let base = remote_path::normalize(&row.name_path)?;
         if row.name_path.trim_end_matches('/') != base.trim_end_matches('/')
@@ -126,14 +130,14 @@ pub(crate) async fn search(
     http: &HttpClientWrapper,
     route_url: &str,
     keyword: &str,
-    path: &str,
+    path: EntryRef<'_>,
     options: SearchOptions,
 ) -> Result<SearchPage, ClientError> {
     let (path, window) = options.prepare(keyword, path)?;
-    let (total, rows) = search_page(config, http, route_url, &path, keyword, window).await?;
+    let (path, total, rows) = search_page(config, http, route_url, path, keyword, window).await?;
     let items = rows
         .into_iter()
-        .map(|row| SearchItem::from_row(row, &path))
+        .map(|row| SearchEntry::from_row(row, &path))
         .collect::<Result<_, _>>()?;
     Ok(SearchPage { path, total, items })
 }

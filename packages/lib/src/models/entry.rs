@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use std::fmt;
 
 /// 列表条目的类型。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EntryKind {
     /// 普通文件。
@@ -14,22 +14,51 @@ pub enum EntryKind {
     Folder,
 }
 
-/// 从个人云文件条目获得的标识。只应在同一账号下复用，文件删除后可能失效。
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct FileId(pub(crate) String);
+/// 云端条目引用。普通字符串始终表示路径，原始 ID 需显式使用 [`Self::Id`]。
+/// ID 只在同一账号下复用。由条目转换时仅借用其 ID，不信任本地的名称或类型。
+/// 需要路径或类型时会从根目录分页查找，最多遍历 256 层目录、100000 个条目。
+/// 已知路径时可直接传路径来避免反查。
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EntryRef<'a> {
+    /// 云端路径，根目录为 `/`。
+    Path(&'a str),
+    /// 云端条目标识，根目录为 `/`。
+    Id(&'a str),
+}
 
-impl fmt::Debug for FileId {
+impl fmt::Debug for EntryRef<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FileId").finish_non_exhaustive()
+        match self {
+            Self::Path(path) => f.debug_tuple("Path").field(path).finish(),
+            Self::Id(_) => f.write_str("Id(..)"),
+        }
+    }
+}
+
+impl<'a> From<&'a str> for EntryRef<'a> {
+    fn from(path: &'a str) -> Self {
+        Self::Path(path)
+    }
+}
+
+impl<'a> From<&'a String> for EntryRef<'a> {
+    fn from(path: &'a String) -> Self {
+        Self::Path(path)
+    }
+}
+
+impl<'a> From<&'a Entry> for EntryRef<'a> {
+    fn from(entry: &'a Entry) -> Self {
+        Self::Id(&entry.id)
     }
 }
 
 /// 列表中单个云端文件或目录的元数据。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 #[non_exhaustive]
-pub struct FileItem {
-    /// 可传给 [`crate::PersonalDrive::open_file_by_id`] 的标识。目录或未提供有效标识时为 None。
-    pub id: Option<FileId>,
+pub struct Entry {
+    /// 同一账号下可以复用的文件或目录标识。根目录为 `/`。
+    pub id: String,
     /// 条目名称，不含父路径。
     pub name: String,
     /// 文件或目录。
@@ -44,6 +73,33 @@ pub struct FileItem {
     pub content_hash: Option<String>,
     /// 内容摘要使用的算法。
     pub content_hash_algorithm: Option<String>,
+}
+
+impl Entry {
+    /// 是否为普通文件。
+    pub fn is_file(&self) -> bool {
+        self.kind == EntryKind::File
+    }
+    /// 是否为目录。
+    pub fn is_folder(&self) -> bool {
+        self.kind == EntryKind::Folder
+    }
+    /// 是否为个人云根目录。
+    pub fn is_root(&self) -> bool {
+        self.id == crate::protocol::ROOT_FILE_ID
+    }
+}
+
+impl fmt::Debug for Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Entry")
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("size", &self.size)
+            .field("modified", &self.modified)
+            .field("thumbnails", &self.thumbnails)
+            .finish_non_exhaustive()
+    }
 }
 
 /// 临时签名地址。请勿记录到日志，失效后重新列目录获取。
@@ -105,5 +161,29 @@ impl fmt::Debug for Thumbnails {
             .field("has_large", &self.large.is_some())
             .field("has_original", &self.original.is_some())
             .finish()
+    }
+}
+
+/// 已完成本地校验的定位参数。根目录的两种写法都规范为根路径。
+pub(crate) enum Target {
+    Path(String),
+    Id(String),
+}
+
+impl Target {
+    pub(crate) fn new(entry: EntryRef<'_>) -> Result<Self, crate::ClientError> {
+        match entry {
+            EntryRef::Path(path) => crate::utils::remote_path::normalize(path).map(Self::Path),
+            EntryRef::Id(crate::protocol::ROOT_FILE_ID) => Ok(Self::Path("/".into())),
+            EntryRef::Id(id) if crate::protocol::is_non_root_file_id(id) => Ok(Self::Id(id.into())),
+            EntryRef::Id(_) => Err(crate::error::invalid("云端条目标识无效")),
+        }
+    }
+
+    pub(crate) fn non_root(entry: EntryRef<'_>) -> Result<Self, crate::ClientError> {
+        match Self::new(entry)? {
+            Self::Path(path) if path == "/" => Err(crate::ClientError::CannotOperateOnRoot),
+            target => Ok(target),
+        }
     }
 }

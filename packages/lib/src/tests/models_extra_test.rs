@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use crate::models::common::BaseResp;
-use crate::models::list::{PersonalFileItem, PersonalFileType, PersonalThumbnail};
+use crate::models::list::{PersonalEntry, PersonalEntryKind, PersonalThumbnail};
 use crate::models::route::RoutePolicy;
 use crate::models::upload::PersonalUploadData;
 
@@ -44,7 +44,7 @@ fn test_route_policy_deserialize_partial() {
 }
 
 #[test]
-fn test_personal_file_item_all_fields() {
+fn test_personal_entry_all_fields() {
     let json = r#"{
         "fileId": "12345",
         "name": "test.txt",
@@ -53,11 +53,11 @@ fn test_personal_file_item_all_fields() {
         "createdAt": "2024-01-01T00:00:00Z",
         "updatedAt": "2024-01-02T00:00:00Z"
     }"#;
-    let item: PersonalFileItem = serde_json::from_str(json).unwrap();
+    let item: PersonalEntry = serde_json::from_str(json).unwrap();
     assert_eq!(item.file_id, Some("12345".to_string()));
     assert_eq!(item.name, Some("test.txt".to_string()));
     assert_eq!(item.size, Some(1024));
-    assert_eq!(item.file_type, Some(PersonalFileType::File));
+    assert_eq!(item.file_type, Some(PersonalEntryKind::File));
 }
 
 #[test]

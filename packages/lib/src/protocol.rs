@@ -67,7 +67,11 @@ pub(crate) const UPLOAD_AUTO_RENAME: &str = "auto_rename";
 pub(crate) const UPLOAD_PARTS_PER_REQUEST: i64 = 100;
 
 pub(crate) fn is_non_root_file_id(id: &str) -> bool {
-    !id.is_empty() && id != ROOT_FILE_ID
+    !id.is_empty()
+        && id != ROOT_FILE_ID
+        && id != "*"
+        && id.trim() == id
+        && !id.contains(char::is_control)
 }
 
 // HTTP 请求头的固定值。

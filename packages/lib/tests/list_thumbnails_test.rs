@@ -36,10 +36,10 @@ async fn modes_filter_signed_urls_and_preserve_metadata() {
         server.mock(|when, then| {
             when.method(POST).path("/file/list").json_body(request);
             then.json_body(json!({"success":true, "data":{"items":[
-                {"name":"a","type":"file","size":0,"updatedAt":"2026-07-01T12:34:56.123+08:00","thumbnailUrls":urls},
-                {"name":"b","type":"folder","size":-1,"thumbnailUrls":urls},
-                {"name":"c","type":"file","thumbnailUrls":[{"style":"Small","url":"signed-c"}]},
-                {"name":"d","type":"file","thumbnailUrls":[{"style":"Original","url":"signed-d"}]}
+                {"fileId":"id-a","name":"a","type":"file","size":0,"updatedAt":"2026-07-01T12:34:56.123+08:00","thumbnailUrls":urls},
+                {"fileId":"id-b","name":"b","type":"folder","size":-1,"thumbnailUrls":urls},
+                {"fileId":"id-c","name":"c","type":"file","thumbnailUrls":[{"style":"Small","url":"signed-c"}]},
+                {"fileId":"id-d","name":"d","type":"file","thumbnailUrls":[{"style":"Original","url":"signed-d"}]}
             ]}}));
         });
         let mut options = ListOptions::default();
@@ -142,12 +142,9 @@ async fn pages_are_lazy_and_file_ids_avoid_a_second_lookup() {
     let page = pages.next_page().await.unwrap().unwrap();
     first.assert_calls(1);
     next.assert_calls(0);
-    let mut opened = cloud
-        .open_file_by_id(page[0].id.as_ref().unwrap(), Default::default())
-        .await
-        .unwrap();
+    let mut opened = cloud.open_file(&page[0]).await.unwrap();
     assert_eq!(opened.try_next().await.unwrap().unwrap(), "data");
-    assert!(pages.next_page().await.unwrap().unwrap()[0].id.is_none());
+    assert_eq!(pages.next_page().await.unwrap().unwrap()[0].id, "two");
     assert!(pages.next_page().await.unwrap().is_none());
     first.assert_calls(1);
     next.assert_calls(1);
@@ -164,7 +161,7 @@ async fn list_pages_applies_size_and_thumbnails_to_every_page() {
                 "imageThumbnailStyleList": ["Small", "Large"]
             }));
             then.json_body(json!({"success":true, "data":{
-                "items":[{"name":name, "type":"file",
+                "items":[{"fileId":name,"name":name, "type":"file",
                     "thumbnailUrls":[{"style":"Small", "url":"signed-small"}]}],
                 "nextPageCursor":next
             }}));
@@ -217,9 +214,9 @@ async fn metadata_and_business_errors_are_structured() {
     });
     let account = client(&server);
     let cloud = account.personal();
-    assert!(cloud.metadata("/").await.unwrap().id.is_none());
+    assert!(cloud.metadata("/").await.unwrap().is_root());
     let item = cloud.metadata("/a").await.unwrap();
-    assert!(item.id.is_some());
+    assert_eq!(item.id, "one");
     assert_eq!(item.size, Some(2));
     assert!(cloud.metadata("/absent").await.unwrap_err().is_not_found());
     let server = MockServer::start();

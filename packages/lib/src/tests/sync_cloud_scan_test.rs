@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::models::list::PersonalFileItem;
+use crate::models::list::PersonalEntry;
 use crate::models::sync_item::SyncDirection;
 use crate::services::sync::scan::{
     SyncScanOptions, personal_item_to_file_entry, scan_cloud_for_test,
@@ -187,12 +187,7 @@ async fn recursive_scan_rejects_directory_aliases_and_conflicting_file_types() {
     }
 }
 
-fn item(
-    name: &str,
-    size: Option<i64>,
-    file_type: &str,
-    updated_at: Option<&str>,
-) -> PersonalFileItem {
+fn item(name: &str, size: Option<i64>, file_type: &str, updated_at: Option<&str>) -> PersonalEntry {
     serde_json::from_value(json!({
         "fileId": format!("id-{name}"),
         "name": name,

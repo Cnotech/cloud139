@@ -52,16 +52,16 @@ async fn directory_apis_resolve_and_list_the_same_tree() {
 
     let items = list_children_for_test(&config, "/docs").await.unwrap();
     assert_eq!(items.len(), 1);
-    let (name, entry, size, _) = &items[0];
-    assert_eq!(name, "note.txt");
+    let entry = &items[0];
+    assert_eq!(entry.name, "note.txt");
     assert_eq!(entry.id, "note");
-    assert!(!entry.folder);
-    assert_eq!(*size, Some(4));
+    assert!(entry.is_file());
+    assert_eq!(entry.size, Some(4));
 
     let entries = list_tree_for_test(&config, "/").await.unwrap();
     let entries: Vec<_> = entries
         .iter()
-        .map(|entry| (entry.path.as_str(), entry.folder))
+        .map(|entry| (entry.path.as_str(), entry.entry.is_folder()))
         .collect();
     assert_eq!(
         entries,
