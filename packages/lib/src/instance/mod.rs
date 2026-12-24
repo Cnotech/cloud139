@@ -85,7 +85,12 @@ impl Cloud139 {
         }
     }
 
-    /// 为此客户端绑定工厂。每个传输文件都会获得独立的进度对象。
+    /// 绑定按文件创建进度对象的工厂。返回 `None` 可跳过该文件的进度通知。
+    ///
+    /// 目录上传和递归下载按需调用工厂。传入的大小只属于当前文件，未知时为 0。
+    /// 显示目录总进度时，请为同一次操作共享一份统计状态，通过
+    /// [`TransferProgress::set_batch`](crate::progress::TransferProgress::set_batch)
+    /// 设置总量。逐次累加工厂收到的大小会让进度在文件之间回落。
     #[must_use]
     pub fn with_progress(
         mut self,

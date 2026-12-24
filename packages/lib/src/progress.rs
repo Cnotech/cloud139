@@ -6,9 +6,18 @@ use std::sync::Arc;
 pub trait TransferProgress: Send + Sync {
     /// 将已传输的字节数归零，例如在重新开始下载时。
     fn reset(&self);
-    /// 设置预期传输的总字节数。
+    /// 设置当前文件的预期传输字节数。
     fn set_length(&self, bytes: u64);
-    /// 目录传输的文件总数和预计总字节数。大小不全时只提供文件数。
+    /// 设置整个目录的文件数和预计总字节数。
+    ///
+    /// 目录上传和递归下载为每个文件创建进度对象后，在该文件开始传输前
+    /// 调用此方法。首个对象就会收到完整计划的统计值，后续对象收到相同的值。
+    /// 空目录没有文件进度回调。
+    ///
+    /// 汇总时用这两个值覆盖本次操作的总量，保留此前文件的已传字节数。
+    /// 例如两个文件分别为 4 和 6 字节，两次回调都是 `set_batch(2, Some(10))`，
+    /// 第一个文件完成时进度为 40%。大小不全或求和溢出时总字节数为 `None`，
+    /// 此时可显示已完成文件数和已传字节数，省略总百分比。
     fn set_batch(&self, _files: usize, _bytes: Option<u64>) {}
     /// 开始传输本次尝试的数据。
     fn start(&self) {}
@@ -29,7 +38,8 @@ pub trait TransferProgress: Send + Sync {
 
 /// 可在传输任务之间共享的进度实例。
 pub type Progress = Arc<dyn TransferProgress>;
-/// 根据条目的相对路径和传输大小（字节）创建可选进度实例的回调。
+/// 根据条目路径和单个文件的大小（字节）创建可选进度实例的回调。
+/// 目录总量由 [`TransferProgress::set_batch`] 提供。
 pub type ProgressFactory<'a> = dyn Fn(&str, u64) -> Option<Progress> + Sync + 'a;
 
 pub(crate) type SharedProgressFactory = Arc<dyn Fn(&str, u64) -> Option<Progress> + Send + Sync>;

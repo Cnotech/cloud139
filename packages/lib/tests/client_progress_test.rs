@@ -1,7 +1,7 @@
-use cloud139::Cloud139;
 use cloud139::config::Config;
 use cloud139::progress::{Progress, TransferProgress};
 use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
+use cloud139::{Cloud139, DownloadOptions};
 use httpmock::prelude::*;
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -193,5 +193,160 @@ async fn failed_operations_notify_retained_progress_observers() -> anyhow::Resul
         .map(|p| p.0.load(Ordering::Relaxed))
         .collect();
     assert_eq!(failures, vec![1, 1], "上传和下载失败都应通知归属宿主的对象");
+    Ok(())
+}
+
+#[derive(Debug, PartialEq)]
+enum DownloadEvent {
+    Created(String),
+    Batch(usize, Option<u64>),
+    Started,
+    Finished(u64),
+    Failed,
+}
+
+#[derive(Default)]
+struct DirectoryProgress {
+    events: Vec<DownloadEvent>,
+    downloaded: u64,
+}
+
+struct DownloadProgress(Arc<Mutex<DirectoryProgress>>);
+
+impl TransferProgress for DownloadProgress {
+    fn reset(&self) {}
+    fn set_length(&self, _: u64) {}
+
+    fn set_batch(&self, files: usize, bytes: Option<u64>) {
+        self.0
+            .lock()
+            .unwrap()
+            .events
+            .push(DownloadEvent::Batch(files, bytes));
+    }
+
+    fn start(&self) {
+        self.0.lock().unwrap().events.push(DownloadEvent::Started);
+    }
+
+    fn inc(&self, bytes: u64) {
+        self.0.lock().unwrap().downloaded += bytes;
+    }
+
+    fn finish(&self) {
+        let mut progress = self.0.lock().unwrap();
+        let downloaded = progress.downloaded;
+        progress.events.push(DownloadEvent::Finished(downloaded));
+    }
+
+    fn fail(&self) {
+        self.0.lock().unwrap().events.push(DownloadEvent::Failed);
+    }
+}
+
+fn directory_client(
+    server: &MockServer,
+    first_body: &'static str,
+    second_size: Option<u64>,
+) -> anyhow::Result<(Cloud139, Arc<Mutex<DirectoryProgress>>)> {
+    for (parent, items) in [
+        (
+            "/",
+            json!([
+                {"fileId":"a","name":"a","type":"file","size":4},
+                {"fileId":"dir","name":"dir","type":"folder"}
+            ]),
+        ),
+        (
+            "dir",
+            json!([{"fileId":"b","name":"b","type":"file","size":second_size}]),
+        ),
+    ] {
+        server.mock(|when, then| {
+            when.method(POST)
+                .path("/file/list")
+                .json_body_includes(json!({"parentFileId":parent}).to_string());
+            then.json_body(json!({"success":true,"data":{"items":items}}));
+        });
+    }
+    for (id, body) in [("a", first_body), ("b", "567890")] {
+        let path = format!("/{id}");
+        server.mock(|when, then| {
+            when.method(POST)
+                .path("/file/getDownloadUrl")
+                .json_body(json!({"fileId":id}));
+            then.json_body(json!({"success":true,"data":{"url":server.url(&path)}}));
+        });
+        server.mock(|when, then| {
+            when.method(GET).path(&path);
+            then.body(body);
+        });
+    }
+
+    let mut config = Config::default();
+    config.personal_cloud_host = Some(server.base_url());
+    let progress = Arc::new(Mutex::new(DirectoryProgress::default()));
+    let shared = progress.clone();
+    let client = Cloud139::new(config)?.with_progress(move |path, _| {
+        shared
+            .lock()
+            .unwrap()
+            .events
+            .push(DownloadEvent::Created(path.to_owned()));
+        Some(Arc::new(DownloadProgress(shared.clone())))
+    });
+    Ok((client, progress))
+}
+
+#[tokio::test]
+async fn directory_download_reports_the_whole_batch_before_each_file() -> anyhow::Result<()> {
+    use DownloadEvent::*;
+
+    for (size, total) in [(Some(6), Some(10)), (None, None)] {
+        let server = MockServer::start();
+        let (client, progress) = directory_client(&server, "1234", size)?;
+        let dest = tempfile::tempdir()?;
+        let options = DownloadOptions::to_path(dest.path()).with_recursive();
+        client
+            .personal()
+            .download_with_options("/", options)
+            .await?;
+        assert_eq!(
+            progress.lock().unwrap().events,
+            [
+                Created("/a".into()),
+                Batch(2, total),
+                Started,
+                Finished(4),
+                Created("/dir/b".into()),
+                Batch(2, total),
+                Started,
+                Finished(10),
+            ]
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_directory_download_skips_progress_for_unstarted_files() -> anyhow::Result<()> {
+    use DownloadEvent::*;
+
+    let server = MockServer::start();
+    // 首个文件只收到 2 字节，未达到目录列表中的 4 字节。
+    let (client, progress) = directory_client(&server, "12", Some(6))?;
+    let dest = tempfile::tempdir()?;
+    let options = DownloadOptions::to_path(dest.path()).with_recursive();
+    assert!(
+        client
+            .personal()
+            .download_with_options("/", options)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        progress.lock().unwrap().events,
+        [Created("/a".into()), Batch(2, Some(10)), Started, Failed]
+    );
     Ok(())
 }
