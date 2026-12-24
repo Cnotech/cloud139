@@ -12,7 +12,7 @@ jobs:
       contents: read
     steps:
       - &checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -35,10 +35,12 @@ jobs:
         run: bash scripts/check-crate-consumer.sh
 
   build:
+    name: build (${{ matrix.target }})
     permissions:
       contents: read
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -47,24 +49,76 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             artifact_name: cloud139-macos-arm64.tar.gz
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            artifact_name: cloud139-linux-x86_64.tar.gz
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            artifact_name: cloud139-linux-x86_64-gnu.tar.gz
 
     steps:
       - *checkout
       - name: Install Rust and target
+        if: matrix.target != 'x86_64-unknown-linux-gnu'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
       - name: Cache Rust crates
+        if: matrix.target != 'x86_64-unknown-linux-gnu'
         uses: swatinem/rust-cache@v2
 
+      - name: Install musl tools
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils musl-tools
+
       - name: Build
+        if: matrix.target != 'x86_64-unknown-linux-gnu'
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+          CC_x86_64_unknown_linux_musl: musl-gcc
         run: cargo build --locked -p cloud139-cli --release --target ${{ matrix.target }}
 
+      - name: Verify static Linux binary
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          elf_info=$(readelf --wide --program-headers --dynamic target/${{ matrix.target }}/release/cloud139)
+          if grep -Eq '^[[:space:]]*INTERP[[:space:]]|\(NEEDED\)' <<< "$elf_info"; then
+            echo 'Linux 发布产物包含动态加载器或共享库依赖' >&2
+            exit 1
+          fi
+
+      # 使用 Rocky 9 的 glibc 构建，避免引用较新的 glibc 符号。
+      - name: Build and verify glibc Linux binary
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          output="$GITHUB_WORKSPACE/target"
+          mkdir -p "$output"
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/src:ro" \
+            --volume "$output:/out" \
+            --workdir /src \
+            --env CARGO_TARGET_DIR=/out \
+            --env RUSTFLAGS="-C target-cpu=x86-64" \
+            --env CFLAGS="-march=x86-64" \
+            --env CXXFLAGS="-march=x86-64" \
+            rockylinux:9 bash -euo pipefail -c '
+              dnf -y install binutils ca-certificates cmake gcc gcc-c++ make
+              curl --proto "=https" --tlsv1.2 -fsSL https://sh.rustup.rs |
+                sh -s -- -y --profile minimal --default-toolchain stable
+              export PATH="/root/.cargo/bin:$PATH"
+              cargo build --locked -p cloud139-cli --release --target ${{ matrix.target }}
+              binary="$CARGO_TARGET_DIR/${{ matrix.target }}/release/cloud139"
+              elf_info=$(readelf --wide --dynamic "$binary")
+              grep -Fq "Shared library: [libc.so.6]" <<< "$elf_info"
+              "$binary" --version
+              "$binary" --help >/dev/null
+            '
+
       - name: Verify Windows binary
-        if: matrix.os == 'windows-latest'
+        if: runner.os == 'Windows'
         run: |
           $binary = "./target/${{ matrix.target }}/release/cloud139.exe"
           $imports = llvm-readobj --coff-imports $binary
@@ -78,12 +132,14 @@ jobs:
           & $binary --version
 
       - name: Create artifact (Windows)
-        if: matrix.os == 'windows-latest'
+        if: runner.os == 'Windows'
         run: Compress-Archive -Path target/${{ matrix.target }}/release/cloud139.exe -DestinationPath ${{ matrix.artifact_name }}
 
-      - name: Create artifact (macOS)
-        if: matrix.os == 'macos-latest'
-        run: tar -czf ${{ matrix.artifact_name }} -C target/${{ matrix.target }}/release cloud139
+      - name: Create artifact (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          tar -czf ${{ matrix.artifact_name }} -C target/${{ matrix.target }}/release cloud139
+          test -s ${{ matrix.artifact_name }}
 
       - name: Upload CLI archive
         uses: actions/upload-artifact@v7
@@ -94,82 +150,8 @@ jobs:
           compression-level: 0
           overwrite: true
 
-  build-linux:
-    permissions:
-      contents: read
-    runs-on: ubuntu-24.04
-    steps:
-      - *checkout
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-unknown-linux-musl
-      - uses: swatinem/rust-cache@v2
-
-      - name: Install musl tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y binutils musl-tools
-
-      - name: Build musl Linux binary
-        env:
-          CC_x86_64_unknown_linux_musl: musl-gcc
-        run: cargo build --locked -p cloud139-cli --release --target x86_64-unknown-linux-musl
-
-      - name: Verify static Linux binary
-        run: |
-          elf_info=$(readelf --wide --program-headers --dynamic target/x86_64-unknown-linux-musl/release/cloud139)
-          if grep -Eq '^[[:space:]]*INTERP[[:space:]]|\(NEEDED\)' <<< "$elf_info"; then
-            echo 'Linux 发布产物包含动态加载器或共享库依赖' >&2
-            exit 1
-          fi
-
-      # 使用 Rocky 9 的 glibc 构建，避免引用较新的 glibc 符号。
-      - name: Build and verify glibc Linux binary
-        run: |
-          output="$RUNNER_TEMP/cloud139-gnu"
-          mkdir -p "$output"
-          docker run --rm \
-            --volume "$GITHUB_WORKSPACE:/src:ro" \
-            --volume "$output:/out" \
-            --workdir /src \
-            --env CARGO_TARGET_DIR=/out/target \
-            --env RUSTFLAGS="-C target-cpu=x86-64" \
-            --env CFLAGS="-march=x86-64" \
-            --env CXXFLAGS="-march=x86-64" \
-            rockylinux:9 bash -euo pipefail -c '
-              dnf -y install binutils ca-certificates cmake gcc gcc-c++ make
-              curl --proto "=https" --tlsv1.2 -fsSL https://sh.rustup.rs |
-                sh -s -- -y --profile minimal --default-toolchain stable
-              export PATH="/root/.cargo/bin:$PATH"
-              cargo build --locked -p cloud139-cli --release --target x86_64-unknown-linux-gnu
-              binary="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/cloud139"
-              elf_info=$(readelf --wide --dynamic "$binary")
-              grep -Fq "Shared library: [libc.so.6]" <<< "$elf_info"
-              "$binary" --version
-              "$binary" --help >/dev/null
-              install -m 755 "$binary" /out/cloud139
-            '
-
-      - name: Create Linux archives
-        run: |
-          tar -czf cloud139-linux-x86_64.tar.gz -C target/x86_64-unknown-linux-musl/release cloud139
-          tar -czf cloud139-linux-x86_64-gnu.tar.gz -C "$RUNNER_TEMP/cloud139-gnu" cloud139
-          test -s cloud139-linux-x86_64.tar.gz
-          test -s cloud139-linux-x86_64-gnu.tar.gz
-
-      - name: Upload Linux archives
-        uses: actions/upload-artifact@v7
-        with:
-          name: cli-linux
-          path: |
-            cloud139-linux-x86_64.tar.gz
-            cloud139-linux-x86_64-gnu.tar.gz
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: true
-
   release:
-    needs: [verify, build, build-linux]
+    needs: [verify, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -199,7 +181,7 @@ jobs:
           generate_release_notes: ${{ steps.notes.outputs.path == '' }}
 
   publish-library:
-    needs: release
+    needs: [verify, build]
     if: github.repository == 'Cnotech/cloud139'
     runs-on: ubuntu-latest
     environment: crates-io
