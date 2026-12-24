@@ -3,12 +3,15 @@ use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::api::personal::listing::PathLookupCache;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
-use crate::services::{directory as dirs, download};
+use crate::error::ClientError;
+use crate::services::directory as dirs;
 use crate::utils::{
     remote_path::{self, cloud_child_path},
     retry::with_retries,
 };
 use anyhow::{Context, Result, ensure};
+use futures_util::TryStreamExt;
+use sha2::{Digest, Sha256};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{Mutex, OnceCell};
 
@@ -23,6 +26,39 @@ pub(super) const SYNC_LIST_RETRY: ListingRetry = ListingRetry::Transient {
     backoff_secs: SYNC_BACKOFF_SECS,
     timeout: None,
 };
+
+async fn personal_content_sha256(
+    config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
+    host: &str,
+    file_id: &str,
+    expected_size: Option<u64>,
+) -> Result<String, ClientError> {
+    let personal = PersonalClient::with_host(config, host, client, ListingRetry::None);
+    let mut body = personal
+        .download_link(file_id)
+        .await?
+        .open(None, None)
+        .await?;
+    let mut hasher = Sha256::new();
+    let mut bytes = 0;
+    while let Some(chunk) = body.try_next().await? {
+        let chunk = chunk.as_ref();
+        bytes += chunk.len() as u64;
+        if expected_size.is_some_and(|size| bytes > size) {
+            return Err(ClientError::Api(
+                "读取校验内容时，远端文件大于预期大小".into(),
+            ));
+        }
+        hasher.update(chunk);
+    }
+    if expected_size.is_some_and(|size| bytes != size) {
+        return Err(ClientError::Api(
+            "读取校验内容时，远端文件大小与列表不一致".into(),
+        ));
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
 
 pub(super) async fn remote_sha256(
     config: PersonalConfig<&Config>,
@@ -41,7 +77,7 @@ pub(super) async fn remote_sha256(
         .as_deref()
         .context("服务端未返回文件 ID，无法读取远端内容")?;
     with_retries(SYNC_RETRIES, SYNC_BACKOFF_SECS, || async {
-        download::personal_content_sha256(config, client, host, id, expected_size)
+        personal_content_sha256(config, client, host, id, expected_size)
             .await
             .map_err(Into::into)
     })
@@ -51,9 +87,8 @@ pub(super) async fn remote_sha256(
 
 pub(super) struct SyncCloud<'a> {
     pub(super) config: PersonalConfig<&'a Config>,
-    pub(super) scan: Option<&'a CloudSyncScan>,
+    pub(super) scan: &'a CloudSyncScan,
     pub(super) client: &'a HttpClientWrapper,
-    host: OnceCell<String>,
     directories: Mutex<HashMap<String, Arc<OnceCell<String>>>>,
     confirmations: Mutex<HashMap<String, Arc<OnceCell<()>>>>,
     listings: Mutex<PathLookupCache>,
@@ -64,13 +99,12 @@ impl<'a> SyncCloud<'a> {
     pub(super) fn new(
         config: PersonalConfig<&'a Config>,
         client: &'a HttpClientWrapper,
-        scan: Option<&'a CloudSyncScan>,
+        scan: &'a CloudSyncScan,
     ) -> Self {
         Self {
             config,
             scan,
             client,
-            host: OnceCell::new(),
             directories: Mutex::default(),
             confirmations: Mutex::default(),
             listings: Mutex::default(),
@@ -78,27 +112,18 @@ impl<'a> SyncCloud<'a> {
         }
     }
 
-    pub(super) async fn listing(&self) -> Result<PersonalClient<'_>> {
-        let host = self
-            .host
-            .get_or_try_init(|| async {
-                if let Some(scan) = self.scan {
-                    return Ok(scan.host.clone());
-                }
-                self.client.resolve_personal_cloud_host(self.config).await
-            })
-            .await?;
-        Ok(PersonalClient::with_host(
+    pub(super) fn listing(&self) -> PersonalClient<'_> {
+        PersonalClient::with_host(
             self.config,
-            host.as_str(),
+            self.scan.host.as_str(),
             self.client,
             ListingRetry::DIRECTORY,
-        ))
+        )
     }
 
     pub(super) async fn ensure_directory(&self, absolute: &str) -> Result<String> {
         let normalized = remote_path::normalize(absolute)?;
-        let root = self.scan.map_or("/", |scan| scan.root.as_str());
+        let root = self.scan.root.as_str();
         let relative = if normalized == root {
             ""
         } else {
@@ -108,17 +133,15 @@ impl<'a> SyncCloud<'a> {
                 .context("云端目录位于同步根目录之外")?
         };
         let mut path = root.to_owned();
-        let listing = self.listing().await?;
+        let listing = self.listing();
         let root_id = self.directory_cell(root).await;
         let mut id = root_id
             .get_or_try_init(|| async {
                 let id = dirs::directory_with_listing(&listing, root).await?;
-                if let Some(scan) = self.scan {
-                    ensure!(
-                        scan.directory_id("") == Some(id.as_str()),
-                        "云端根目录 ID 已变更"
-                    );
-                }
+                ensure!(
+                    self.scan.directory_id("") == Some(id.as_str()),
+                    "云端根目录 ID 已变更"
+                );
                 Ok::<_, anyhow::Error>(id)
             })
             .await?
@@ -136,8 +159,7 @@ impl<'a> SyncCloud<'a> {
             let directory = self.directory_cell(&path).await;
             let child = directory
                 .get_or_try_init(|| async {
-                    if let Some(expected) = self.scan.and_then(|scan| scan.directory_id(&rel_path))
-                    {
+                    if let Some(expected) = self.scan.directory_id(&rel_path) {
                         let current = listing.find_child(&id, name).await?;
                         ensure!(
                             current.is_some_and(|item| item.is_folder()
@@ -146,12 +168,10 @@ impl<'a> SyncCloud<'a> {
                         );
                         return Ok(expected.to_owned());
                     }
-                    if let Some(scan) = self.scan {
-                        ensure!(
-                            scan.file(&rel_path).is_none(),
-                            "云端同名文件阻止创建目录 {path}"
-                        );
-                    }
+                    ensure!(
+                        self.scan.file(&rel_path).is_none(),
+                        "云端同名文件阻止创建目录 {path}"
+                    );
                     self.confirm_directory(&parent_path, &id).await?;
                     Ok::<_, anyhow::Error>(
                         dirs::ensure_personal_child_dir(&listing, &id, &path, true, false)
@@ -176,7 +196,7 @@ impl<'a> SyncCloud<'a> {
     }
 
     pub(super) async fn confirm_directory(&self, path: &str, id: &str) -> Result<()> {
-        let listing = self.listing().await?;
+        let listing = self.listing();
         dirs::confirm_directory(&listing, path, id).await
     }
 
@@ -188,9 +208,7 @@ impl<'a> SyncCloud<'a> {
     /// 只用于只读预检。写操作（创建临时文件、回收）前必须改用 `confirm_directory`
     /// 做 fresh 的绝对路径确认：缓存只能证明子项未变，不能证明父目录仍在原路径。
     pub(super) async fn confirm_scanned_directory(&self, path: &str, id: &str) -> Result<()> {
-        let Some(scan) = self.scan else {
-            return self.confirm_directory(path, id).await;
-        };
+        let scan = self.scan;
         // 同步根是写入前最值得复核的一级，每次都完整解析，不走缓存。
         if remote_path::normalize(path)? == scan.root {
             return self.confirm_directory(path, id).await;
@@ -222,10 +240,10 @@ impl<'a> SyncCloud<'a> {
         let chain = scanned_directory_chain(scan, path, id);
         if normalized != root && chain.is_none() {
             // 本轮新建目录或不在同步范围内：退回完整路径解析。
-            let listing = self.listing().await?;
+            let listing = self.listing();
             return dirs::confirm_directory(&listing, path, id).await;
         }
-        let listing = self.listing().await?;
+        let listing = self.listing();
         let mut cache = self.listings.lock().await;
         let mut lookup = cache.lookup(&listing);
         self.confirm_sync_root(&listing, scan).await?;
@@ -272,7 +290,7 @@ impl<'a> SyncCloud<'a> {
     }
 
     pub(super) async fn delete_extra(&self, rel_path: &str) -> Result<()> {
-        let scan = self.scan.context("删除云端条目需要扫描记录")?;
+        let scan = self.scan;
         let path = cloud_child_path(&scan.root, rel_path);
         let (parent, name) = rel_path.rsplit_once('/').unwrap_or(("", rel_path));
         let parent_id = scan
@@ -281,7 +299,7 @@ impl<'a> SyncCloud<'a> {
         let expected_id = scan
             .expected_id(rel_path)?
             .context("待删除条目缺少扫描 ID")?;
-        let listing = self.listing().await?;
+        let listing = self.listing();
         let folder = scan.directory_id(rel_path).is_some();
         if folder {
             ensure!(
@@ -340,3 +358,7 @@ fn scanned_directory_chain<'a>(
     }
     Some(chain)
 }
+
+#[cfg(test)]
+#[path = "../../tests/download_hash_test.rs"]
+mod download_hash_test;

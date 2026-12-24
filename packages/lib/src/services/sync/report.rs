@@ -83,11 +83,7 @@ impl SyncReport {
         }
     }
 
-    pub(super) fn record_file_action(
-        &mut self,
-        action: &SyncAction,
-        cloud: Option<&CloudSyncScan>,
-    ) {
+    pub(super) fn record_file_action(&mut self, action: &SyncAction, cloud: &CloudSyncScan) {
         match action {
             SyncAction::Upload {
                 rel_path,
@@ -100,10 +96,7 @@ impl SyncReport {
                 ..
             } => {
                 self.record(FileOperation::Upload, rel_path);
-                if self.track_paths
-                    && replace_directory_id.is_some()
-                    && let Some(cloud) = cloud
-                {
+                if self.track_paths && replace_directory_id.is_some() {
                     for path in cloud.descendant_file_paths(rel_path) {
                         self.record_deleted(path);
                     }

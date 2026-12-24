@@ -6,8 +6,9 @@ use crate::error::{ClientError, UploadFailure, UploadIncomplete, invalid};
 use crate::instance::UploadOptions;
 use crate::models::sync_item::{FileEntry, SyncEntryKind};
 use crate::progress::{ProgressFactory, complete_progress};
+use crate::services::conflict::check_conflict;
 use crate::services::directory as dirs;
-use crate::services::local_scan::scan_items;
+use crate::services::local_scan::scan_source;
 use crate::services::path_filter::path_and_ancestors;
 use crate::utils::{path::safe_local, remote_path};
 use std::collections::{HashMap, hash_map::Entry};
@@ -55,7 +56,7 @@ fn scan_upload_directory(local: &Path) -> anyhow::Result<Vec<FileEntry>> {
     if !local.is_dir() {
         return Err(invalid("递归上传源必须是目录").into());
     }
-    let entries = scan_items(local, true, &[])?;
+    let entries = scan_source(local, true, &[])?.items;
     // 修改云端前，先校验完整的本地上传计划。
     for entry in &entries {
         for name in entry.rel_path.split('/') {
@@ -152,7 +153,7 @@ async fn upload_directory_entries(
             };
             if let Some(&folder) = names.get(name) {
                 let remote = remote_path::cloud_child_path(root, parent);
-                dirs::check_conflict(&remote, name, false, folder, force)?;
+                check_conflict(&remote, name, false, folder, force)?;
             }
             match upload_to_parent(&listing, &path, parent_id, name, size, pb.clone()).await {
                 Ok(saved_name) => {

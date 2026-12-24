@@ -2,9 +2,9 @@ use super::PersonalDrive;
 use crate::error::ClientError;
 use crate::models::entry::{EntryRef, Target};
 use crate::services::{
-    directory,
     mkdir::{self, MkdirMode},
     rename,
+    transfer::{TransferKind, transfer},
 };
 
 /// 复制、移动和重命名遇到同名条目时的处理方式。
@@ -74,13 +74,13 @@ impl PersonalDrive<'_> {
         target: impl Into<EntryRef<'r>> + Send,
         options: ConflictOptions,
     ) -> Result<(), ClientError> {
-        directory::transfer(
+        transfer(
             self.client.config(),
             &self.client.http,
             sources,
             target.into(),
             options.allow_file_conflict,
-            false,
+            TransferKind::Copy,
         )
         .await
     }
@@ -103,13 +103,13 @@ impl PersonalDrive<'_> {
         target: impl Into<EntryRef<'r>> + Send,
         options: ConflictOptions,
     ) -> Result<(), ClientError> {
-        directory::transfer(
+        transfer(
             self.client.config(),
             &self.client.http,
             sources,
             target.into(),
             options.allow_file_conflict,
-            true,
+            TransferKind::Move,
         )
         .await
     }

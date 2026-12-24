@@ -1,10 +1,10 @@
+use super::local::LocalSyncScan;
 use super::paths::{is_recovery_path, is_reserved_path, rel_to_local};
 use super::scan::CloudSyncScan;
 use crate::debug;
 use crate::models::sync_item::{
     ChangeKind, FileEntry, SyncAction, SyncDirection, SyncEntryKind, SyncTarget,
 };
-use crate::services::local_scan::LocalSyncScan;
 use crate::services::path_filter::path_and_ancestors;
 use crate::utils::remote_path;
 use std::collections::{BTreeMap, BTreeSet};

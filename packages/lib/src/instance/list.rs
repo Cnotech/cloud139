@@ -80,19 +80,6 @@ impl<'a> PersonalDrive<'a> {
         .await
     }
 
-    /// 查询文件或目录元数据。根目录 ID 为 `/`。按非根 ID 查询时从根目录分页查找。
-    pub async fn metadata<'r>(
-        self,
-        remote: impl Into<EntryRef<'r>> + Send,
-    ) -> Result<crate::Entry, ClientError> {
-        list::metadata(
-            self.client.config(),
-            &self.client.http,
-            Target::new(remote.into())?,
-        )
-        .await
-    }
-
     /// 递归列出指定目录及各子目录的所有条目，按目录分组，包含空目录。
     pub async fn list_recursive<'r>(
         self,

@@ -80,11 +80,11 @@ pub use instance::{
     Cloud139, Cloud139Builder, ConflictOptions, PersonalDrive, RemoveOptions, StorageQuota,
     UploadOptions,
 };
-pub use models::entry::{Entry, EntryKind, EntryRef, Thumbnails};
+pub use models::entry::{Entry, EntryKind, EntryRef, ThumbnailMode, Thumbnails};
 pub use models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
 pub use services::delete::PendingRemoval;
 pub use services::download::DownloadOptions;
-pub use services::list::{ListOptions, ListPages, ListPagesOptions, ListResult, ThumbnailMode};
+pub use services::list::{ListOptions, ListPages, ListPagesOptions, ListResult};
 pub use services::search::{SearchEntry, SearchOptions, SearchPage};
 pub use services::sync;
 pub use services::trash::{TrashEntry, TrashListOptions, TrashPage};

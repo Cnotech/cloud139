@@ -1,12 +1,23 @@
 //! 路径和条目标识的解析。只有需要名称、类型或完整路径的操作才反查 ID。
-use super::list::ThumbnailMode;
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::entry::{Entry, EntryKind, Target, Thumbnails};
+use crate::models::entry::{Entry, EntryKind, Target, ThumbnailMode, Thumbnails};
 use crate::models::list::{PersonalEntry, parse_personal_time};
 use crate::protocol;
+
+pub(crate) async fn metadata(
+    config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
+    target: Target,
+) -> Result<Entry, ClientError> {
+    if matches!(&target, Target::Path(path) if path == "/") {
+        return Ok(root());
+    }
+    let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
+    Ok(resolve_entry(&listing, target).await?.entry)
+}
 
 pub(crate) async fn resolve_id(
     config: PersonalConfig<&Config>,

@@ -6,7 +6,7 @@ use crate::client::api::personal::listing::{DirectoryCursor, ListPageOptions};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::entry::{Entry, Target};
+use crate::models::entry::{Entry, Target, ThumbnailMode};
 use crate::{debug, protocol};
 
 const DEFAULT_PAGE_SIZE: i32 = 100;
@@ -21,19 +21,6 @@ pub struct ListResult {
     pub total: i32,
     /// 本次返回的条目。
     pub items: Vec<Entry>,
-}
-
-/// 仅对本次读取的直属条目请求指定规格。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ThumbnailMode {
-    /// 不请求缩略图。
-    #[default]
-    None,
-    /// 请求 Small 和 Large。
-    Standard,
-    /// 额外请求 Original。
-    WithOriginal,
 }
 
 /// 列表分页参数，默认返回第一页的至多 100 条。
@@ -175,18 +162,6 @@ impl<'a> ListPages<'a> {
         })
         .transpose()
     }
-}
-
-pub(crate) async fn metadata(
-    config: PersonalConfig<&Config>,
-    client: &HttpClientWrapper,
-    target: Target,
-) -> Result<Entry, ClientError> {
-    if matches!(&target, Target::Path(path) if path == "/") {
-        return Ok(entry::root());
-    }
-    let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
-    Ok(entry::resolve_entry(&listing, target).await?.entry)
 }
 
 pub(crate) async fn list_personal(

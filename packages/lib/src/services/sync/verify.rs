@@ -14,11 +14,11 @@ use std::time::Instant;
 
 pub(super) async fn execute_verified_sync(
     remote: SyncCloud<'_>,
-    cloud: &CloudSyncScan,
     actions: &[SyncAction],
     mut report: SyncReport,
     progress: Option<&ProgressFactory<'_>>,
 ) -> SyncReport {
+    let cloud = remote.scan;
     let cloud_root = &cloud.root;
     let started = Instant::now();
     let mut deletes = Vec::new();
@@ -42,7 +42,7 @@ pub(super) async fn execute_verified_sync(
                     .await;
                 report.hash_missing += usize::from(hash_missing);
                 if file_changed {
-                    report.record_file_action(action, Some(cloud));
+                    report.record_file_action(action, cloud);
                 }
                 match result {
                     Ok(id) => {
@@ -161,12 +161,11 @@ impl VerifiedSync<'_> {
             self.remote.client,
             local_abs,
             SyncUploadPlan {
-                host: &self.cloud.host,
                 parent_id: &parent_id,
                 remote_parent: &remote_parent,
                 file_name: name,
                 replace_directory_id: replace_directory_id.as_deref(),
-                scan: Some(self.cloud),
+                scan: self.cloud,
                 rel_path,
                 hash_missing: Some(hash_missing),
                 file_changed,
@@ -224,7 +223,7 @@ impl VerifiedSync<'_> {
                 .confirm_scanned_directory(&remote, expected_id)
                 .await
                 .map_err(|error| (path, error))?;
-            let listing = self.remote.listing().await.map_err(|error| (path, error))?;
+            let listing = self.remote.listing();
             let current = listing
                 .list_files(expected_id)
                 .await

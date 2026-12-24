@@ -1,5 +1,6 @@
 use super::diff::{SyncDiff, SyncDiffOptions};
 use super::executor::{MAX_JOBS, SyncExecuteOptions, execute_scanned_sync, summarize_actions};
+use super::local::{LocalSyncScan, scan_local_source, scan_local_target};
 use super::paths::{normalize_sync_endpoint, sync_direction};
 use super::remote::SyncCloud;
 use super::report::SyncReport;
@@ -9,14 +10,11 @@ use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
 use crate::models::sync_item::{
-    FileEntry, SyncAction, SyncDirection, SyncEndpoint, SyncEntryKind, SyncSummary, SyncTarget,
+    SyncAction, SyncDirection, SyncEndpoint, SyncEntryKind, SyncSummary, SyncTarget,
 };
 use crate::progress::{ProgressFactory, SharedProgressFactory};
-use crate::services::local_scan::{LocalSyncScan, scan_local_snapshot, scan_local_target};
 use crate::services::path_filter::compile_exclude_patterns;
-use crate::utils::remote_path;
 use glob::Pattern;
-use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 #[derive(Clone)]
@@ -364,7 +362,7 @@ impl SyncPlan {
                         report.record_deleted(rel_path);
                     }
                 }
-                _ => report.record_file_action(action, Some(&self.cloud)),
+                _ => report.record_file_action(action, &self.cloud),
             }
         }
         report.seconds = started.elapsed().as_secs_f64();
@@ -391,11 +389,10 @@ impl SyncPlan {
             });
         }
 
-        let remote = SyncCloud::new(self.config.as_ref(), &self.client, Some(&self.cloud));
+        let remote = SyncCloud::new(self.config.as_ref(), &self.client, &self.cloud);
         if self.verify {
             let report = execute_verified_sync(
                 remote,
-                &self.cloud,
                 self.actions(),
                 self.report(false, self.track_paths),
                 progress,
@@ -455,30 +452,4 @@ impl SyncOutcome {
             Self::Report(report) => report.failures.len(),
         }
     }
-}
-
-fn scan_local_source(
-    path: PathBuf,
-    recursive: bool,
-    patterns: &[Pattern],
-    delete: bool,
-) -> Result<(PathBuf, Vec<FileEntry>), ClientError> {
-    let scan = scan_local_snapshot(&path, recursive, patterns).map_err(ClientError::from_anyhow)?;
-    if scan.single_file && delete {
-        return Err(ClientError::DeleteRequiresDirectory);
-    }
-    let root = if scan.single_file {
-        path.parent()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
-            .to_owned()
-    } else {
-        path
-    };
-    for entry in &scan.items {
-        for name in entry.rel_path.split('/') {
-            remote_path::validate_name(name)?;
-        }
-    }
-    Ok((root, scan.items))
 }

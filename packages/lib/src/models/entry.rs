@@ -4,6 +4,19 @@ use super::list::PersonalThumbnail;
 use chrono::{DateTime, Utc};
 use std::fmt;
 
+/// 仅对本次读取的直属条目请求指定规格。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ThumbnailMode {
+    /// 不请求缩略图。
+    #[default]
+    None,
+    /// 请求 Small 和 Large。
+    Standard,
+    /// 额外请求 Original。
+    WithOriginal,
+}
+
 /// 列表条目的类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]

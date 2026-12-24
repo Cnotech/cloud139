@@ -320,7 +320,7 @@ impl CloudScanner<'_> {
 }
 
 #[cfg(test)]
-use crate::services::local_scan::scan_items;
+use crate::services::local_scan::scan_source;
 #[cfg(test)]
 use crate::services::path_filter::compile_exclude_patterns;
 #[cfg(test)]
@@ -340,7 +340,7 @@ pub(crate) struct SyncScanOptions {
 #[cfg(test)]
 pub(crate) fn scan_local_for_test(root: &Path, options: SyncScanOptions) -> Result<Vec<FileEntry>> {
     let patterns = compile_exclude_patterns(&options.exclude)?;
-    scan_items(root, options.recursive, &patterns)
+    Ok(scan_source(root, options.recursive, &patterns)?.items)
 }
 
 /// 扫描云端目录，按同步方向应用对应的扫描规则。

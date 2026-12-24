@@ -19,8 +19,7 @@ use anyhow::Context;
 use std::path::Path;
 
 pub(super) struct SyncUploadPlan<'a> {
-    pub(super) host: &'a str,
-    pub(super) scan: Option<&'a CloudSyncScan>,
+    pub(super) scan: &'a CloudSyncScan,
     pub(super) rel_path: &'a str,
     pub(super) parent_id: &'a str,
     pub(super) remote_parent: &'a str,
@@ -39,7 +38,6 @@ pub(super) async fn upload_sync_to_parent(
     pb: Option<Progress>,
 ) -> anyhow::Result<String> {
     let SyncUploadPlan {
-        host,
         parent_id,
         remote_parent,
         file_name,
@@ -57,6 +55,7 @@ pub(super) async fn upload_sync_to_parent(
         generate_rand_str(SYNC_UPLOAD_RANDOM_LEN)
     );
     // 预检/复核的列目录是只读操作：与同步其它读请求一样按瞬时错误重试。
+    let host = scan.host.as_str();
     let personal = PersonalClient::with_host(config, host, client, SYNC_LIST_RETRY);
     let before = personal.list_files(parent_id).await?;
     if before
@@ -65,27 +64,9 @@ pub(super) async fn upload_sync_to_parent(
     {
         anyhow::bail!("临时上传名称冲突，旧条目未替换");
     }
-    let previous = before
-        .iter()
-        .find(|item| item.name.as_deref() == Some(file_name));
-    let expected_id = if let Some(scan) = scan {
-        scan.expected_id(rel_path)?
-    } else {
-        previous
-            .map(|item| {
-                item.file_id
-                    .as_deref()
-                    .filter(|id| is_non_root_file_id(id))
-                    .context("旧条目缺少文件 ID")
-            })
-            .transpose()?
-    };
-    let expected_file = scan.and_then(|scan| scan.file(rel_path));
+    let expected_id = scan.expected_id(rel_path)?;
+    let expected_file = scan.file(rel_path);
     check_destination(&before, file_name, expected_id, expected_file)?;
-    anyhow::ensure!(
-        replace_directory_id.is_none() || scan.is_some(),
-        "替换目录需要扫描记录"
-    );
     if hash_missing.is_some() {
         // 写临时文件是不可逆操作：紧贴传输做一次 fresh 的绝对路径 → 目录 ID 确认。
         // 缓存只能证明子项未变，不能证明父目录仍在原路径（包括本轮新建的目录）。
@@ -158,9 +139,7 @@ pub(super) async fn upload_sync_to_parent(
         }
         let listing = personal.with_listing_retry(SYNC_LIST_RETRY);
         if let Some(dir_id) = replace_directory_id {
-            scan.context("替换目录需要扫描记录")?
-                .confirm_subtree(&listing, rel_path, dir_id)
-                .await?;
+            scan.confirm_subtree(&listing, rel_path, dir_id).await?;
             files = confirm_uploaded_name(&personal, parent_id, id, saved_name).await?;
             check_destination(&files, file_name, expected_id, expected_file)?;
         }

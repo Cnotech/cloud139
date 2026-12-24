@@ -2,7 +2,7 @@ use super::PersonalDrive;
 use crate::error::ClientError;
 use crate::models::entry::{EntryRef, Target};
 use crate::models::stream::{OpenFileOptions, OpenedFile};
-use crate::services::download::{self, DownloadOptions};
+use crate::services::download::{self, DownloadOptions, stream};
 use std::path::Path;
 
 impl PersonalDrive<'_> {
@@ -12,7 +12,7 @@ impl PersonalDrive<'_> {
         remote: impl Into<EntryRef<'r>> + Send,
     ) -> Result<String, ClientError> {
         let remote = Target::non_root(remote.into())?;
-        download::download_url(self.client.config(), &self.client.http, remote).await
+        stream::download_url(self.client.config(), &self.client.http, remote).await
     }
 
     /// 按需读取整个云端文件。不会落盘，读取进度由流的消费者管理。
@@ -49,7 +49,7 @@ impl PersonalDrive<'_> {
     ) -> Result<OpenedFile, ClientError> {
         let remote = Target::non_root(remote.into())?;
         options.validate()?;
-        download::open_file(self.client.config(), &self.client.http, remote, options).await
+        stream::open_file(self.client.config(), &self.client.http, remote, options).await
     }
 
     /// 将单个云端文件下载到指定位置，成功后替换已有的可写同名文件。

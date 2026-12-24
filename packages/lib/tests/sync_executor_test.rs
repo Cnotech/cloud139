@@ -1,0 +1,272 @@
+use cloud139::{
+    Cloud139, Config,
+    sync::{FileOperation, SyncEndpoint, SyncOptions, SyncOutcome, SyncPlanOptions, SyncRequest},
+};
+use httpmock::prelude::*;
+use serde_json::json;
+use tempfile::tempdir;
+
+fn client(server: &MockServer) -> Cloud139 {
+    let mut config = Config::default();
+    config.personal_cloud_host = Some(server.base_url());
+    Cloud139::new(config).unwrap()
+}
+
+#[tokio::test]
+async fn sync_preview_reports_download_and_pruning_without_touching_files() {
+    let server = MockServer::start();
+    let listing = server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/list")
+            .json_body_includes(r#"{"parentFileId":"/"}"#);
+        then.json_body(json!({"success": true, "data": {"items": [
+            {"fileId":"new","name":"new.txt","type":"file","size":3}
+        ]}}));
+    });
+    let download = server.mock(|when, then| {
+        when.method(POST).path("/file/getDownloadUrl");
+        then.status(500);
+    });
+    let local = tempdir().unwrap();
+    let extra = local.path().join("extra.txt");
+    std::fs::write(&extra, "keep").unwrap();
+    let options = SyncOptions::default()
+        .with_recursive(true)
+        .with_dry_run(true)
+        .with_jobs(1)
+        .with_delete(true);
+    let request = SyncRequest::new(
+        SyncEndpoint::Cloud("/".into()),
+        SyncEndpoint::Local(local.path().to_owned()),
+        options,
+    )
+    .unwrap();
+    let plan = client(&server)
+        .personal()
+        .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
+        .await
+        .unwrap();
+    let SyncOutcome::Report(report) = plan.execute().await.unwrap() else {
+        panic!("跟踪路径的预览应返回报告");
+    };
+
+    assert!(report.dry_run);
+    assert_eq!(
+        (report.objects, report.downloaded, report.deleted),
+        (1, 1, 1)
+    );
+    assert!(report.changes.is_empty());
+    assert_eq!(report.plan.len(), 2);
+    assert!(
+        report
+            .plan
+            .iter()
+            .any(|item| item.path == "new.txt" && item.action == FileOperation::Download)
+    );
+    assert!(
+        report
+            .plan
+            .iter()
+            .any(|item| item.path == "extra.txt" && item.action == FileOperation::Delete)
+    );
+    assert_eq!(std::fs::read(&extra).unwrap(), b"keep");
+    assert!(!local.path().join("new.txt").exists());
+    listing.assert_calls(1);
+    download.assert_calls(0);
+}
+
+#[tokio::test]
+async fn planned_download_reuses_scanned_id_and_preserves_cloud_mtime() {
+    let server = MockServer::start();
+    let listing = server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/list")
+            .json_body_includes(r#"{"parentFileId":"/"}"#);
+        then.json_body(json!({"success": true, "data": {"items": [
+            {"fileId":"note","name":"note.txt","type":"file","size":3,"updatedAt":"2024-01-01T00:00:00Z"}
+        ]}}));
+    });
+    let link = server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/getDownloadUrl")
+            .json_body(json!({"fileId":"note"}));
+        then.json_body(json!({"success": true, "data": {"url": server.url("/blob")}}));
+    });
+    let blob = server.mock(|when, then| {
+        when.method(GET).path("/blob");
+        then.body("abc");
+    });
+    let local = tempdir().unwrap();
+    let local_abs = local.path().join("note.txt");
+    let mtime = 1_704_067_200;
+    let request = SyncRequest::new(
+        SyncEndpoint::Cloud("/".into()),
+        SyncEndpoint::Local(local.path().to_owned()),
+        SyncOptions::default().with_jobs(1),
+    )
+    .unwrap();
+    let plan = client(&server).personal().plan_sync(request).await.unwrap();
+    listing.assert_calls(1);
+    let SyncOutcome::Summary(summary) = plan.execute().await.unwrap() else {
+        panic!("普通同步应返回摘要");
+    };
+
+    assert_eq!(
+        (summary.transferred, summary.bytes, summary.failed),
+        (1, 3, 0)
+    );
+    assert_eq!(std::fs::read(&local_abs).unwrap(), b"abc");
+    let metadata = std::fs::metadata(&local_abs).unwrap();
+    assert_eq!(
+        filetime::FileTime::from_last_modification_time(&metadata).unix_seconds(),
+        mtime
+    );
+    listing.assert_calls(1);
+    link.assert_calls(1);
+    blob.assert_calls(1);
+}
+
+#[tokio::test]
+async fn missing_local_upload_after_scan_preserves_cloud_objects() {
+    let server = MockServer::start();
+    let list = server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[
+            {"fileId":"old","name":"missing.bin","type":"file","size":4},
+            {"fileId":"other","name":"extra.bin","type":"file","size":2}
+        ]}}));
+    });
+    let unexpected = server.mock(|when, then| {
+        when.any_request();
+        then.status(500);
+    });
+    let tmp = tempdir().unwrap();
+    let source = tmp.path().join("missing.bin");
+    std::fs::write(&source, b"x").unwrap();
+    let request = SyncRequest::new(
+        SyncEndpoint::Local(tmp.path().to_owned()),
+        SyncEndpoint::Cloud("/".into()),
+        SyncOptions::default().with_delete(true),
+    )
+    .unwrap();
+    let plan = client(&server).personal().plan_sync(request).await.unwrap();
+    assert_eq!(plan.actions().len(), 2);
+    std::fs::remove_file(source).unwrap();
+    let SyncOutcome::Summary(summary) = plan.execute().await.unwrap() else {
+        panic!("普通同步应返回摘要");
+    };
+    assert_eq!(
+        (summary.failed, summary.transferred, summary.deleted),
+        (1, 0, 0)
+    );
+    list.assert_calls(1);
+    unexpected.assert_calls(0);
+}
+
+#[tokio::test]
+async fn create_dir_preserves_new_local_file_and_continues_with_other_actions() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/list")
+            .json_body_includes(r#"{"parentFileId":"/"}"#);
+        then.json_body(json!({"success":true,"data":{"items":[
+            {"fileId":"a","name":"conflict","type":"folder"},
+            {"fileId":"b","name":"empty","type":"folder"}
+        ]}}));
+    });
+    server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[]}}));
+    });
+    let dir = tempdir().unwrap();
+    let request = SyncRequest::new(
+        SyncEndpoint::Cloud("/".into()),
+        SyncEndpoint::Local(dir.path().to_owned()),
+        SyncOptions::default().with_recursive(true),
+    )
+    .unwrap();
+    let plan = client(&server).personal().plan_sync(request).await.unwrap();
+    let conflict_path = dir.path().join("conflict");
+    std::fs::write(&conflict_path, b"I am a file").unwrap();
+    let SyncOutcome::Summary(summary) = plan.execute().await.unwrap() else {
+        panic!("普通同步应返回摘要");
+    };
+    assert_eq!(std::fs::read(&conflict_path).unwrap(), b"I am a file");
+    assert!(dir.path().join("empty").is_dir());
+    assert_eq!(summary.created_dirs, 1);
+    assert_eq!(summary.failed, 1);
+}
+
+#[test]
+fn sync_request_validates_concurrency_before_execution() {
+    let request = |jobs| {
+        SyncRequest::new(
+            SyncEndpoint::Local("local".into()),
+            SyncEndpoint::Cloud("/".into()),
+            SyncOptions::default().with_jobs(jobs),
+        )
+    };
+    assert!(request(32).is_ok());
+    for jobs in [0, 33] {
+        let error = request(jobs).err().expect("无效并发数不应创建同步请求");
+        assert!(error.to_string().contains("1 和 32"));
+    }
+}
+
+#[tokio::test]
+async fn sync_transfer_and_completion_failures_never_delete_existing_file() {
+    for transfer_fails in [true, false] {
+        let server = MockServer::start();
+        let local = tempfile::tempdir().unwrap();
+        let source = local.path().join("old.bin");
+        std::fs::write(&source, b"new").unwrap();
+        let list = server.mock(|when, then| {
+            when.method(POST).path("/file/list");
+            then.json_body(json!({"success":true,"data":{"items":[{"fileId":"old","name":"old.bin","type":"file","size":4}]}}));
+        });
+        let create = server.mock(|when, then| {
+            when.method(POST).path("/file/create");
+            then.json_body(json!({"success":true,"data":{"fileId":"new","uploadId":"upload","partInfos":[{"partNumber":1,"uploadUrl":server.url("/part")}]}}));
+        });
+        let urls = server.mock(|when, then| {
+            when.method(POST).path("/file/getUploadUrl");
+            then.json_body(json!({"success":true,"data":{"partInfos":[{"partNumber":1,"uploadUrl":server.url("/part")}]}}));
+        });
+        let part = server.mock(|when, then| {
+            when.method(PUT).path("/part").body("new");
+            then.status(if transfer_fails { 500 } else { 200 });
+        });
+        let complete = server.mock(|when, then| {
+            when.method(POST).path("/file/complete");
+            then.json_body(json!({"success":false,"code":"04010319","message":"权益不足"}));
+        });
+        let rename = server.mock(|when, then| {
+            when.path("/file/update");
+            then.status(500);
+        });
+        let trash = server.mock(|when, then| {
+            when.path("/recyclebin/batchTrash");
+            then.status(500);
+        });
+        let request = SyncRequest::new(
+            SyncEndpoint::Local(source),
+            SyncEndpoint::Cloud("/".into()),
+            SyncOptions::default().with_jobs(1),
+        )
+        .unwrap();
+        let SyncOutcome::Summary(summary) = client(&server).personal().sync(request).await.unwrap()
+        else {
+            panic!("普通同步应返回摘要");
+        };
+        assert_eq!(summary.failed, 1);
+        assert_eq!(summary.transferred, 0);
+        list.assert_calls(2);
+        create.assert_calls(1);
+        urls.assert_calls(0);
+        part.assert_calls(1);
+        complete.assert_calls(usize::from(!transfer_fails));
+        rename.assert_calls(0);
+        trash.assert_calls(0);
+    }
+}

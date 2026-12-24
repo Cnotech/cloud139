@@ -14,6 +14,7 @@ use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
 use crate::instance::UploadOptions;
 use crate::progress::{Progress, ProgressFactory, complete_progress};
+use crate::services::conflict::check_conflict;
 use crate::utils::{path::safe_local, remote_path};
 use std::path::Path;
 
@@ -141,7 +142,7 @@ async fn resolve_file_target<'a>(
             existing => {
                 // 已经查过目标名称，直接用父目录 ID 创建文件，无需再列目录或改名。
                 if let Some(item) = existing {
-                    dirs::check_conflict(directory, name, false, item.is_folder(), force)?;
+                    check_conflict(directory, name, false, item.is_folder(), force)?;
                 }
                 return Ok(FileTarget {
                     parent_id,
@@ -176,7 +177,7 @@ fn check_upload_conflicts(
     force: bool,
 ) -> Result<(), ClientError> {
     for folder in same_name_entries {
-        dirs::check_conflict(directory, name, false, folder, force)?;
+        check_conflict(directory, name, false, folder, force)?;
     }
     Ok(())
 }

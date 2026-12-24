@@ -66,6 +66,7 @@
 
 pub(crate) mod diff;
 pub(crate) mod executor;
+mod local;
 pub(crate) mod paths;
 pub(crate) mod plan;
 mod publish;

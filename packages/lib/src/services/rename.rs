@@ -1,6 +1,6 @@
 //! 在原目录中重命名云端条目。
 
-use super::directory as dirs;
+use super::conflict::check_conflict;
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
@@ -51,7 +51,7 @@ pub(crate) async fn rename(
         let (parent, _) = source
             .rsplit_once('/')
             .ok_or(ClientError::InvalidSourcePath)?;
-        dirs::check_conflict(
+        check_conflict(
             parent,
             target,
             entry.is_folder(),

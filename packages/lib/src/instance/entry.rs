@@ -21,6 +21,19 @@ impl EntryRef<'_> {
 }
 
 impl PersonalDrive<'_> {
+    /// 查询文件或目录元数据。根目录 ID 为 `/`。按非根 ID 查询时从根目录分页查找。
+    pub async fn metadata<'r>(
+        self,
+        remote: impl Into<EntryRef<'r>> + Send,
+    ) -> Result<crate::Entry, ClientError> {
+        entry::metadata(
+            self.client.config(),
+            &self.client.http,
+            Target::new(remote.into())?,
+        )
+        .await
+    }
+
     /// 获取文件或目录的 ID。根目录返回 `/`。普通字符串按路径解析。
     ///
     /// ```no_run
