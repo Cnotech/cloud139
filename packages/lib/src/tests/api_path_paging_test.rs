@@ -189,7 +189,7 @@ async fn listing_preserves_page_size_and_thumbnails_across_partial_wire_pages() 
         )
         .await
         .unwrap();
-    assert_eq!(result.total, 5);
+    assert_eq!(result.total, Some(5));
     assert_eq!(
         result
             .items

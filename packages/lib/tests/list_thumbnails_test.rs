@@ -144,9 +144,9 @@ async fn pages_are_lazy_and_file_ids_avoid_a_second_lookup() {
     let page = pages.next_page().await.unwrap().unwrap();
     first.assert_calls(1);
     next.assert_calls(0);
-    let mut opened = cloud.open_file(&page[0]).await.unwrap();
+    let mut opened = cloud.open_file(&page.items[0]).await.unwrap();
     assert_eq!(opened.try_next().await.unwrap().unwrap(), "data");
-    assert_eq!(pages.next_page().await.unwrap().unwrap()[0].id, "two");
+    assert_eq!(pages.next_page().await.unwrap().unwrap().items[0].id, "two");
     assert!(pages.next_page().await.unwrap().is_none());
     first.assert_calls(1);
     next.assert_calls(1);
@@ -179,7 +179,11 @@ async fn list_pages_applies_size_and_thumbnails_to_every_page() {
         .await
         .unwrap();
     for name in ["a", "b"] {
-        let items = pages.next_page().await.unwrap().unwrap();
+        let page = pages.next_page().await.unwrap().unwrap();
+        assert_eq!(page.has_more, name == "a");
+        assert_eq!(page.total, None);
+        assert_eq!(page.path.as_deref(), Some("/"));
+        let items = page.items;
         assert_eq!(items[0].name, name);
         assert_eq!(items[0].thumbnails.preferred(), Some("signed-small"));
     }
@@ -229,4 +233,70 @@ async fn metadata_and_business_errors_are_structured() {
     let err = client(&server).personal().list("/").await.unwrap_err();
     assert!(err.is_transient());
     assert_eq!(err.api_code(), Some("04000015"));
+}
+
+#[tokio::test]
+async fn list_pages_retries_mapping_failure_and_reads_a_full_final_page() {
+    let server = MockServer::start();
+    let first = server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/list")
+            .body_includes(r#""pageCursor":"""#);
+        then.json_body(json!({"success":true,"data":{"items":[],"nextPageCursor":"next"}}));
+    });
+    let mut invalid = server.mock(|when, then| {
+        when.method(POST).path("/file/list").body_includes(r#""pageCursor":"next""#);
+        then.json_body(json!({"success":true,"data":{"items":[{"name":"missing-id","type":"file"}],"nextPageCursor":"ignored"}}));
+    });
+    let account = client(&server);
+    let mut pages = account.personal().list_pages("/").await.unwrap();
+    let empty = pages.next_page().await.unwrap().unwrap();
+    assert!(empty.items.is_empty());
+    assert!(empty.has_more);
+    assert!(pages.next_page().await.is_err());
+    first.assert_calls(1);
+    invalid.assert_calls(1);
+    invalid.delete();
+
+    let items: Vec<_> = (0..100)
+        .map(|n| json!({"fileId":format!("item-{n}"),"name":format!("file-{n}"),"type":"file"}))
+        .collect();
+    let end = server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/list")
+            .body_includes(r#""pageCursor":"next""#);
+        then.json_body(json!({"success":true,"data":{"items":items,"nextPageCursor":""}}));
+    });
+    let last = pages.next_page().await.unwrap().unwrap();
+    assert_eq!(last.items.len(), 100);
+    assert!(!last.has_more);
+    assert!(pages.next_page().await.unwrap().is_none());
+    end.assert_calls(1);
+}
+
+#[tokio::test]
+async fn list_pages_dropped_request_keeps_original_cursor() {
+    let server = MockServer::start();
+    let mut delayed = server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/list")
+            .body_includes(r#""pageCursor":"""#);
+        then.delay(std::time::Duration::from_secs(2)).status(503);
+    });
+    let account = client(&server);
+    let mut pages = account.personal().list_pages("/").await.unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(200), pages.next_page())
+            .await
+            .is_err()
+    );
+    delayed.delete();
+    let retry = server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/list")
+            .body_includes(r#""pageCursor":"""#);
+        then.json_body(json!({"success":true,"data":{"items":[]}}));
+    });
+    assert!(!pages.next_page().await.unwrap().unwrap().has_more);
+    retry.assert_calls(1);
 }

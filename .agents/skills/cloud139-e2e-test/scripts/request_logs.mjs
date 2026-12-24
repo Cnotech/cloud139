@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { analyze, rmSuccessCases, saveJson } from './analysis.mjs';
 
 const commands = new Set([
-  'login', 'quota', 'ls', 'search', 'upload', 'download', 'rm', 'mkdir', 'mv', 'cp', 'rename', 'sync',
+  'interactive', 'login', 'quota', 'ls', 'search', 'upload', 'download', 'rm', 'mkdir', 'mv', 'cp', 'rename', 'sync',
 ]);
 
 const usage = `用法

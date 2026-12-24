@@ -40,7 +40,10 @@ pub(super) async fn execute(
         }
     };
     Ok(LoginOutput {
-        config_path: path.to_string_lossy().into_owned(),
+        config_path: override_path
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .into_owned(),
     })
 }
 
@@ -48,11 +51,9 @@ async fn save_after_verification(
     override_path: Option<&Path>,
     verification: impl Future<Output = Result<Config, cloud139::ClientError>>,
 ) -> anyhow::Result<PathBuf> {
+    let store = crate::config::store_for_path(override_path);
     let config = verification.await?;
-    Ok(crate::config::write::save_login_config(
-        &config,
-        override_path,
-    )?)
+    Ok(store.save(&config)?)
 }
 
 #[cfg(test)]

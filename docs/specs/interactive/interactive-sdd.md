@@ -88,13 +88,13 @@ CLI 和交互包直接使用同一套 `cloud139::ConfigStore`。交互包不依�
 | 目标位置（相对 `packages/lib/src/`） | 复用与调整 |
 | --- | --- |
 | `config/account.rs`、`config/personal.rs` | 保留配置字段、TOML 解析、续期时间判断和个人云校验 |
-| `config/paths.rs` | 迁入 [CLI 路径规则](../../../packages/cli/src/config/paths.rs)，统一候选顺序、规范化和首次保存位置 |
-| `config/lock/{mod,unix,windows}.rs` | 迁入[跨进程配置锁](../../../packages/cli/src/config/lock/mod.rs)。保留 Unix 文件身份复核与 Windows 命名互斥量的专用持锁线程 |
-| `config/store.rs` | 实现 `ConfigStore`，合并[登录保存和持锁续期](../../../packages/cli/src/config/write.rs)，复用 [refresh_token_if_due](../../../packages/lib/src/client/auth/refresh.rs) |
+| `config/paths.rs` | 复用[路径规则](../../../packages/lib/src/config/paths.rs)，统一候选顺序、规范化和首次保存位置 |
+| `config/lock/{mod,unix,windows}.rs` | 提供[跨进程配置锁](../../../packages/lib/src/config/lock/mod.rs)。保留 Unix 文件身份复核与 Windows 命名互斥量的专用持锁线程 |
+| `config/store.rs` | 实现 `ConfigStore`，合并[登录保存和持锁续期](../../../packages/lib/src/config/store.rs)，复用 [refresh_token_if_due](../../../packages/lib/src/client/auth/refresh.rs) |
 | `config/file/` | 复用[现有文件读写和原子保存](../../../packages/lib/src/config/file/mod.rs)，保留临时文件权限与平台实现。路径查询不调用会创建父目录的写入准备函数 |
-| `error/config.rs` | 将 [ConfigWriteError](../../../packages/cli/src/config/error.rs) 的锁忙与并发修改合入 `ConfigError`，以 `Busy`、`Changed` 区分，保留底层错误链 |
+| `error/config.rs` | 将锁忙与并发修改合入 [ConfigError](../../../packages/lib/src/error/config.rs)，以 `Busy`、`Changed` 区分，保留底层错误链 |
 
-迁移后移除 CLI 的重复配置实现和[库中的 cli_support 转发模块](../../../packages/lib/src/config/mod.rs)，取消两个包清单中的 `cli-support` feature 声明与启用。路径处理和原子保存函数收回库内。调用方通过公开的 `ConfigStore` 使用完整操作，无需自行组合锁与写入步骤。
+CLI 和交互服务统一使用[库中的配置模块](../../../packages/lib/src/config/mod.rs)，无需启用额外特性。路径处理和原子保存函数收回库内。调用方通过公开的 `ConfigStore` 使用完整操作，无需自行组合锁与写入步骤。
 
 #### 公开接口草案
 
@@ -410,7 +410,7 @@ M1 允许直接修改库的公开签名、返回类型和执行语义。优先�
 
 **自动化分层。** 库公开行为放在 [packages/lib/tests/](../../../packages/lib/tests/)，使用临时配置和模拟 HTTP 服务。交互包的协议、队列、重连、同步与 TUI 组件行为放在 `packages/interactive/tests/`，使用可控时钟、模拟执行器和 Ratatui 测试后端。CLI 参数、输出、退出码及跨进程行为放在 [packages/cli/tests/](../../../packages/cli/tests/)。内部测试放在对应包 `src/tests/` 或私有模块。复用[预览布局测试](interactive-preview/src/tests/layout.rs)的网格和焦点断言。正式二进制的终端交互由[第 9.3 节](#93-扩展-cloud139-e2e-test-技能)的 `tui-test` 用例验收。
 
-**配置回归。** 将[原子写入测试](../../../packages/cli/src/tests/config_atomic_test.rs)、[启动续期测试](../../../packages/cli/src/tests/config_startup_test.rs)和锁测试中属于存储层的断言迁入库，CLI 保留可见行为断言。验证如下场景。
+**配置回归。** [原子写入测试](../../../packages/lib/tests/config_atomic_test.rs)和[配置存储测试](../../../packages/lib/src/config/store/tests.rs)覆盖存储层，CLI 的[启动续期测试](../../../packages/cli/src/tests/config_startup_test.rs)保留可见行为断言。验证如下场景。
 
 - 显式路径不存在、已有配置损坏、首次默认保存失败、写入已生效但目录同步失败。确认不会误选账号或产生第二份凭据。
 - 服务选定用户目录后，启动目录新出现同名配置。服务与子进程仍使用原路径和同一数据库，独立启动的新命令按默认顺序重新选择。

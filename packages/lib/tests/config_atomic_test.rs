@@ -1,8 +1,10 @@
-use crate::config::error::ConfigWriteError;
-use crate::config::write::save_config;
-use cloud139::Config;
+use cloud139::{Config, ConfigError, ConfigStore};
 use std::fs;
 use std::sync::{Arc, Barrier};
+
+fn save_config(config: &Config, path: &std::path::Path) -> Result<std::path::PathBuf, ConfigError> {
+    ConfigStore::new(path).save(config)
+}
 
 fn config(account: &str) -> Config {
     {
@@ -102,8 +104,8 @@ fn concurrent_first_saves_never_expose_empty_config_or_leave_lock_files() {
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 loop {
                     match save_config(&config, &path) {
-                        Ok(()) => return,
-                        Err(ConfigWriteError::Busy) if std::time::Instant::now() < deadline => {
+                        Ok(_) => return,
+                        Err(ConfigError::Busy) if std::time::Instant::now() < deadline => {
                             std::thread::sleep(std::time::Duration::from_millis(1));
                         }
                         Err(err) => panic!("save failed: {err}"),

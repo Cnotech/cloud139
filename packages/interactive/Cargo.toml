@@ -1,0 +1,42 @@
+[package]
+name = "cloud139-interactive"
+description = "Terminal client and background service for cloud139"
+license = "MIT"
+repository = "https://github.com/Cnotech/cloud139"
+readme.workspace = true
+version.workspace = true
+edition = "2024"
+rust-version = "1.88"
+
+[features]
+offline-tui = []
+
+[dependencies]
+same-file = "1"
+cloud139.workspace = true
+anyhow = "1"
+chrono = "0.4"
+crossterm = { version = "0.29", features = ["osc52"] }
+directories = "5"
+fs2 = "0.4"
+hex = "0.4"
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tempfile = "3"
+tokio = { version = "1.51", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+unicode-normalization = "0.1"
+unicode-width = "0.2"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+httpmock = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_Memory"] }

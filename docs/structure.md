@@ -2,7 +2,7 @@
 
 ## CLI
 
-`cloud139-cli` 构建名为 `cloud139` 的可执行文件，单向依赖库 `cloud139`。工作区默认构建 CLI。两个包的直接依赖、feature 和平台条件分别见 [CLI Cargo.toml](../packages/cli/Cargo.toml) 和[库 Cargo.toml](../packages/lib/Cargo.toml)，锁定版本见 [Cargo.lock](../Cargo.lock)。
+`cloud139-cli` 构建名为 `cloud139` 的可执行文件，依赖交互库 `cloud139-interactive` 和个人云库 `cloud139`。交互库依赖个人云库。工作区默认构建 CLI。依赖及平台条件见 [CLI](../packages/cli/Cargo.toml)、[交互库](../packages/interactive/Cargo.toml)和[个人云库](../packages/lib/Cargo.toml)的清单，锁定版本见 [Cargo.lock](../Cargo.lock)。
 
 | 位置 | 职责 |
 | --- | --- |
@@ -10,20 +10,33 @@
 | [`src/logger/`](../packages/cli/src/logger/) | 日志初始化、库日志接入、终端诊断和文件写入。[`file.rs`](../packages/cli/src/logger/file.rs) 负责创建日志文件并检查路径冲突 |
 | [`src/commands/`](../packages/cli/src/commands/) | `mod.rs` 负责分发和共用配置准备。各子命令适配参数、提供命令专属诊断、调用公开客户端并交付结果 |
 | [`src/error.rs`](../packages/cli/src/error.rs) | 命令退出码、原始错误链和诊断上下文 |
-| [`src/config/`](../packages/cli/src/config/) | 配置路径选择、持锁保存与续期写回 |
+| [`src/config/`](../packages/cli/src/config/) | 将 CLI 的可选配置路径映射为库的 `ConfigStore` |
 | [`src/presentation/`](../packages/cli/src/presentation/) | 定义 `Present`，提供控制台输出、通用操作结果和[错误诊断](../packages/cli/src/presentation/error.rs) |
 | [`presentation/output/`](../packages/cli/src/presentation/output/) | 各子命令的结果与预览，由 `commands/mod.rs` 统一调用 `result.present`。目录上传失败的汇总和明细由 [`upload.rs`](../packages/cli/src/presentation/output/upload.rs) 展示 |
 | [`presentation/format/`](../packages/cli/src/presentation/format/) | 表格布局、边框和修改时间格式化 |
 | [`presentation/progress/`](../packages/cli/src/presentation/progress/) | 传输统计、进度框和终端原生进度通知 |
 | [`presentation/prompt/`](../packages/cli/src/presentation/prompt/) | 扫码登录、登录等待提示和删除确认 |
 
-CLI 使用显式的 `--config` 路径，省略时先查找当前目录，配置缺失才查找用户配置目录。需要续期时，CLI 尝试对加载配置的同一路径持锁更新，随后重读并校验配置。删除和同步的参数前置检查在续期前执行。库操作入口校验外部配置的 `storage_type`，内部调用可复用 `PersonalConfig`。
+CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先查找启动目录，配置缺失才查找用户配置目录。库管理配置路径绑定、持锁原子保存和续期写回。删除和同步的参数前置检查在续期前执行。库操作入口校验外部配置的 `storage_type`，内部调用可复用 `PersonalConfig`。
+
+## 交互模式
+
+只有零参数启动和显式 `interactive` 进入交互包。一次性命令不依赖后台服务。
+
+| 位置 | 职责 |
+| --- | --- |
+| [交互入口](../packages/interactive/src/lib.rs)、[终端](../packages/interactive/src/tui/) | 维护终端模式、焦点、目录和搜索视图、扫码和确认弹窗 |
+| [客户端](../packages/interactive/src/client/)、[协议](../packages/interactive/src/protocol/) | 建立连接、接收快照、关联请求，断线后按原编号查询未确认操作 |
+| [服务端](../packages/interactive/src/server/)、[路径](../packages/interactive/src/paths/) | 按配置路径管理实例和监听端口，核验账号、保护服务主机文件、管理各会话的分页游标 |
+| [存储](../packages/interactive/src/store/)、[队列](../packages/interactive/src/queue/)、[同步](../packages/interactive/src/sync/) | 持久化请求、批次和执行回执，调度手动任务和单向规则，重启后核查中断步骤 |
+
+显式连接的配置、云盘操作和本地文件都由服务主机管理。连接令牌授予服务用户权限，协议使用明文。跨机部署请通过 [SSH 转发或受保护的专网](specs/interactive/interactive-prd.md#3-客户端与后台服务) 连接。
 
 ## 库
 
 | 位置 | 职责 |
 | --- | --- |
-| [`src/config/`](../packages/lib/src/config/) | TOML 读写、原子保存和个人云配置校验 |
+| [`src/config/`](../packages/lib/src/config/) | `ConfigStore` 路径绑定、TOML 读写、原子保存、持锁续期和个人云配置校验 |
 | [`src/error/`](../packages/lib/src/error/) | 客户端和配置错误、云端诊断和目录上传失败明细 |
 | [`src/instance/`](../packages/lib/src/instance/) | 公开客户端，复用配置及传输进度工厂 |
 | [`src/client/`](../packages/lib/src/client/) 和 [`src/protocol.rs`](../packages/lib/src/protocol.rs) | 认证、HTTP 与签名、个人云请求和协议常量 |

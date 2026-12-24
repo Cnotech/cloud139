@@ -4,10 +4,12 @@ use crate::client::api::personal::transfer::DownloadLink;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
+use crate::execution::{self, Event, Receipt, Step};
 use crate::progress::Progress;
 use crate::utils::path::{local_parent_directory, safe_local};
 use crate::utils::remote_path;
 use futures_util::TryStreamExt;
+use sha2::{Digest, Sha256};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
@@ -100,7 +102,15 @@ pub(super) async fn write_download(
     let mut response = link.open(None, None).await?;
 
     let parent = local_parent_directory(local_path);
-    create_local_directory(parent).await?;
+    let managed = execution::managed();
+    let replacement = super::REPLACEMENT.try_with(Clone::clone).ok();
+    if managed {
+        if !tokio::fs::symlink_metadata(parent).await?.is_dir() {
+            return Err(invalid("下载目标的父目录已变化"));
+        }
+    } else {
+        create_local_directory(parent).await?;
+    }
 
     let expected_size = listed_size
         .and_then(|size| u64::try_from(size).ok())
@@ -129,8 +139,13 @@ pub(super) async fn write_download(
     .map_err(ClientError::background)?
     .map_err(local_error)?;
     let mut file = tokio::fs::File::from_std(file);
+    let mut digest = managed.then(Sha256::new);
     while let Some(chunk) = response.try_next().await? {
         let chunk = chunk.as_ref();
+        execution::emit(Event::Check)?;
+        if let Some(digest) = &mut digest {
+            digest.update(chunk);
+        }
         file.write_all(chunk).await.map_err(local_error)?;
         if let Some(pb) = &pb {
             pb.inc(chunk.len() as u64);
@@ -145,10 +160,31 @@ pub(super) async fn write_download(
             )));
         }
     }
+    if let Some(digest) = digest {
+        file.sync_all().await.map_err(local_error)?;
+        execution::emit(Event::Intent(Step::Publish {
+            path: local_path.to_owned(),
+            temporary: temp_path.to_path_buf(),
+            sha256: hex::encode(digest.finalize()),
+        }))?;
+    }
     let destination = local_path.to_owned();
     let file = tempfile::NamedTempFile::from_parts(file.into_std().await, temp_path);
     tokio::task::spawn_blocking(move || {
         safe_local(&destination)?;
+        if let Some(replacement) = replacement {
+            replacement.verify(&destination)?;
+            let metadata =
+                local_file_metadata(&destination)?.ok_or_else(|| invalid("下载目标已消失"))?;
+            file.as_file().set_permissions(metadata.permissions())?;
+            file.persist(destination).map_err(|error| error.error)?;
+            return Ok(());
+        }
+        if managed {
+            file.persist_noclobber(destination)
+                .map_err(|error| error.error)?;
+            return Ok(());
+        }
         if let Some(metadata) = local_file_metadata(&destination)? {
             file.as_file().set_permissions(metadata.permissions())?;
         }
@@ -160,7 +196,8 @@ pub(super) async fn write_download(
     .map_err(|err| match err {
         ClientError::Io(inner) => local_error(inner),
         _ => err,
-    })
+    })?;
+    execution::emit(Event::Receipt(Receipt::Done))
 }
 
 pub(super) async fn create_local_directory(path: &Path) -> Result<(), ClientError> {
@@ -186,6 +223,31 @@ pub(super) fn local_file_metadata(path: &Path) -> Result<Option<std::fs::Metadat
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[tokio::test]
+    async fn managed_download_cannot_replace_or_publish_without_permission() {
+        let (url, _) = spawn_server(false, b"new content");
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("target");
+        std::fs::write(&target, b"original").unwrap();
+        let untouched =
+            execution::scope(|_| Ok(()), test_download_file(&url, &target, None, None)).await;
+        assert!(untouched.is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"original");
+        let fresh = directory.path().join("fresh");
+        let denied = execution::scope(
+            |event| match event {
+                Event::Intent(_) => Err(invalid("拒绝写入")),
+                _ => Ok(()),
+            },
+            test_download_file(&url, &fresh, None, None),
+        )
+        .await;
+        assert!(denied.is_err());
+        assert!(!fresh.exists());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
     use std::net::TcpListener;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};

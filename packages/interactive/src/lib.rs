@@ -1,0 +1,39 @@
+//! cloud139 的终端界面和后台服务。
+use std::{net::IpAddr, path::PathBuf};
+mod client;
+mod paths;
+mod protocol;
+mod queue;
+mod server;
+mod store;
+mod sync;
+mod tui;
+
+pub use server::{Server, start_server};
+
+/// 显式连接使用对端的配置和本地磁盘，自动连接使用当前用户的实例记录。
+pub struct ClientOptions {
+    pub log_path: Option<PathBuf>,
+    pub config: Option<PathBuf>,
+    pub connect: Option<String>,
+    pub token: Option<String>,
+}
+/// 服务主机的监听和配置选项。端口为零时使用操作系统分配的端口。
+pub struct ServerOptions {
+    pub config: Option<PathBuf>,
+    pub bind: IpAddr,
+    pub port: u16,
+    pub token: Option<String>,
+    pub log_path: Option<PathBuf>,
+}
+/// 界面已恢复终端后返回的退出原因。
+#[derive(Debug, PartialEq, Eq)]
+pub enum Exit {
+    Quit,
+    Interrupted,
+}
+
+/// 在当前终端中运行一个独立会话，退出时保留服务端已接收的任务。
+pub async fn run_client(options: ClientOptions) -> anyhow::Result<Exit> {
+    tui::run(options).await
+}

@@ -1,0 +1,292 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test, { before } from 'node:test';
+import { build, fixture, headless, pipe } from './fixture.mjs';
+import { until } from './mock.mjs';
+import { see, terminal } from './session.mjs';
+
+const root = process.env.CLOUD139_TEST_WORKSPACE
+  ?? fileURLToPath(new URL('../../../../../', import.meta.url));
+let bin;
+before(() => { bin = build(resolve(root)); });
+
+async function runCase(t, options, work) {
+  const fx = await fixture(options);
+  const terminals = [];
+  function session(...args) {
+    const result = terminal(fx, ...args);
+    terminals.push(result);
+    return result;
+  }
+  try {
+    await work(fx, session);
+  } catch (error) {
+    fx.preserve = true;
+    throw error;
+  } finally {
+    for (const term of terminals.reverse()) await term.close();
+    await fx.close();
+  }
+}
+
+test('TUI-A01.zero 零参数启动与退出', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const ui = session('TUI-A01.zero');
+    await ui.run(bin, []);
+    await see(ui.term, '项目');
+    await ui.quit();
+    assert.ok(fx.mock.requests.some(row => row.endpoint === '/file/list'));
+    assert.equal(fx.mock.requests.filter(row => row.endpoint === '/tellin/authTokenRefresh.do').length, 0);
+  });
+});
+
+test('TUI-A01.invalid 重定向和非法结构化输出没有副作用', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const log = join(fx.logs, 'invalid.log');
+    const invalid = await pipe(bin, fx, ['interactive', '--log-file', log]);
+    assert.equal(invalid.code, 2);
+    assert.equal(invalid.stdout, '');
+    assert.equal(existsSync(log), false);
+    const ui = session('TUI-A01.invalid', 'client', 2);
+    await ui.run(bin, ['interactive', '--format', 'ndjson']);
+    await ui.waitExit();
+    assert.deepEqual(fx.mock.requests, []);
+    assert.deepEqual(readdirSync(fx.state), []);
+  });
+});
+
+test('TUI-A10.interrupt 终端缩放与 Ctrl+C', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const ui = session('TUI-A10.interrupt', 'client', 130, [80, 24]);
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(ui.term, '项目');
+    await ui.term.resize(120, 36);
+    await see(ui.term, '我的文件');
+    await ui.term.press('Ctrl+C');
+    await ui.waitExit();
+  });
+});
+
+test('TUI-A01.connect 显式连接和错误令牌', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const service = await headless(bin, fx, ['--log-file', join(fx.logs, 'headless.log')]);
+    await until(() => fx.mock.requests.some(row => row.endpoint === '/user/status/query'), '账号校验');
+    const denied = session('TUI-A01.connect.denied', 'client', 1);
+    await denied.run(bin, ['interactive', '--connect', service.address, '--token', 'wrong-token']);
+    await denied.waitExit();
+    const ui = session('TUI-A01.connect');
+    await ui.run(bin, ['interactive', '--connect', service.address, '--token', service.token]);
+    await see(ui.term, '项目');
+    await ui.quit();
+    assert.equal(service.process.child.exitCode, null);
+  });
+});
+
+test('TUI-A11.server 默认无头监听与端口占用', async t => {
+  await runCase(t, {}, async (fx) => {
+    const first = await headless(bin, fx);
+    const port = first.address.split(':')[1];
+    assert.match(first.token, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const busy = await pipe(bin, fx, ['interactive', '--server', '-c', join(fx.cwd, 'other.toml'),
+      '--port', port, '--token', 'requested-token']);
+    assert.equal(busy.code, 1);
+    assert.equal(busy.stdout, '');
+    await first.process.stop();
+    const second = await headless(bin, fx, ['--port', port, '--token', 'requested-token']);
+    assert.equal(second.address, first.address);
+    assert.equal(second.token, 'requested-token');
+  });
+});
+
+test('TUI-A02.login 模拟扫码与配置写回', async t => {
+  await runCase(t, { config: 'missing' }, async (fx, session) => {
+    const ui = session('TUI-A02.login');
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(ui.term, '扫码');
+    await see(ui.term, '项目');
+    assert.ok(existsSync(fx.config));
+    assert.match(readFileSync(fx.config, 'utf8'), /account = "mock-user"/);
+    assert.equal(fx.mock.requests.filter(row => row.endpoint === '/user/route/qryRoutePolicy').length, 1);
+    await ui.quit();
+  });
+});
+
+test('TUI-A02.refresh 模拟启动续期', async t => {
+  await runCase(t, { config: 'due' }, async (fx, session) => {
+    const previous = readFileSync(fx.config, 'utf8');
+    const ui = session('TUI-A02.refresh');
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(ui.term, '项目');
+    assert.notEqual(readFileSync(fx.config, 'utf8'), previous);
+    assert.equal(fx.mock.requests.filter(row => row.endpoint === '/tellin/authTokenRefresh.do').length, 1);
+    await ui.quit();
+  });
+});
+
+test('TUI-A03.read 搜索与服务主机来源选择', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    writeFileSync(join(fx.cwd, '选择此文件.txt'), 'fixture');
+    const ui = session('TUI-A03.read');
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(ui.term, '项目');
+    await ui.term.press('/');
+    await see(ui.term, '搜索关键词');
+    await ui.term.type('报告');
+    await see(ui.term, '报告');
+    await ui.term.press('Enter');
+    await see(ui.term, '报告-101.txt');
+    await ui.term.press('Backspace');
+    await see(ui.term, '项目');
+    await ui.term.press('u');
+    await see(ui.term, '选择服务主机上的来源');
+    await see(ui.term, '选择此文件.txt');
+    await ui.term.press('Escape');
+    assert.equal(fx.mock.requests.filter(row => row.endpoint === '/search/SearchFile').length, 1);
+    assert.ok(fx.mock.requests.every(row => !row.endpoint.startsWith('/file/getDownloadUrl')));
+    await ui.quit();
+  });
+});
+
+for (const mouse of [false, true]) {
+  const id = mouse ? 'TUI-A13.mouse' : 'TUI-A13.retry';
+  test(`${id} 追加分页和保留选择`, async t => {
+    await runCase(t, { failSecondPage: !mouse }, async (fx, session) => {
+      const ui = session(id);
+      const term = ui.term;
+      await ui.run(bin, ['interactive', '-c', fx.config]);
+      await see(term, '项目');
+      await term.getByText('项目').click();
+      await term.press('Enter');
+      await see(term, '报告-001.txt');
+      await term.press('Home', 'Down', 'Space', 'End');
+      await see(term, '已选 1');
+      await see(term, '加载更多');
+      assert.deepEqual(fx.mock.cursors(), ['']);
+      if (mouse) await term.getByText('加载更多').click();
+      else {
+        await term.press('Enter', 'Enter');
+        await see(term, '重试加载更多');
+        assert.deepEqual(fx.mock.cursors(), ['', 'page-2']);
+        await term.press('Enter');
+      }
+      await see(term, '报告-101.txt');
+      await see(term, '已加载 200 项');
+      await see(term, '已选 1');
+      await term.press('End', 'Enter');
+      await see(term, '报告-201.txt');
+      await see(term, '230 项');
+      assert.deepEqual(fx.mock.cursors(), mouse ? ['', 'page-2', 'page-3'] : ['', 'page-2', 'page-2', 'page-3']);
+      await term.getByText('加载更多').wait({ state: 'hidden', timeout: 2_000 });
+      await ui.quit();
+    });
+  });
+}
+
+test('TUI-A04.paste 成组路径只进入来源选择且取消无写入', {
+  skip: process.platform === 'win32' ? 'Crossterm Windows 输入适配层不交付成组粘贴事件' : false,
+}, async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const first = join(fx.cwd, '上传 中文 1.txt');
+    const second = join(fx.cwd, '上传 中文 2.txt');
+    writeFileSync(first, 'first fixture');
+    writeFileSync(second, 'second fixture');
+    const ui = session('TUI-A04.paste');
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(ui.term, '项目');
+    await ui.term.write(`\x1b[200~"${first}" "${second}"\x1b[201~`);
+    await see(ui.term, '选择服务主机上的来源');
+    await see(ui.term, '已选 2 项');
+    await ui.term.press('Escape');
+    await see(ui.term, '项目');
+    await ui.quit();
+    const reads = new Set(['/user/status/query', '/user/disk/quota/detail', '/file/list']);
+    assert.ok(fx.mock.requests.every(row => reads.has(row.endpoint)));
+  });
+});
+
+test('TUI-A04.windows ConPTY 注入未成组的中文拖入路径', {
+  skip: process.platform !== 'win32' ? '此用例只验证 Windows ConPTY 的路径输入' : false,
+}, async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const names = ['拖入 q 中文 1.txt', '拖入 u 中文 2.txt'];
+    const sources = names.map(name => join(fx.cwd, name));
+    for (const source of sources) writeFileSync(source, 'offline fixture');
+    const ui = session('TUI-A04.windows');
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(ui.term, '项目');
+    await ui.term.write(sources.map(source => `"${source}"`).join(' '));
+    await see(ui.term, '选择服务主机上的来源');
+    await see(ui.term, '已选 2 项');
+    await ui.term.press('Escape');
+    await see(ui.term, '项目');
+    await ui.quit();
+    const reads = new Set(['/user/status/query', '/user/disk/quota/detail', '/file/list']);
+    assert.ok(fx.mock.requests.every(row => reads.has(row.endpoint)));
+  });
+});
+
+test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    for (const name of ['上传 中文 1.txt', '上传 中文 2.txt']) {
+      writeFileSync(join(fx.cwd, name), 'offline fixture');
+    }
+    const ui = session('TUI-A04.selector');
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(ui.term, '项目');
+    await ui.term.press('u');
+    await see(ui.term, '选择服务主机上的来源');
+    for (const name of ['上传 中文 1.txt', '上传 中文 2.txt']) {
+      await see(ui.term, name);
+      await ui.term.getByText(name).click();
+    }
+    await see(ui.term, '已选 2 项');
+    await ui.term.press('Escape');
+    await see(ui.term, '项目');
+    await ui.quit();
+    const reads = new Set(['/user/status/query', '/user/disk/quota/detail', '/file/list']);
+    assert.ok(fx.mock.requests.every(row => reads.has(row.endpoint)));
+  });
+});
+
+test('TUI-A15.limit 两个客户端观察并行任务数并拒绝非法值', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const service = await headless(bin, fx);
+    const options = ['interactive', '--connect', service.address, '--token', service.token];
+    const first = session('TUI-A15.limit.first');
+    const second = session('TUI-A15.limit.second');
+    await first.run(bin, options);
+    await second.run(bin, options);
+    await see(first.term, '项目');
+    await see(second.term, '项目');
+    await first.term.press('5');
+    await second.term.press('2');
+    await see(second.term, '并行任务数 5');
+    async function setLimit(value) {
+      await first.term.press('Enter', 'Home', 'Delete', 'Delete');
+      await first.term.write(`\x1b[200~${value}\x1b[201~`);
+      await first.term.press('Enter');
+    }
+    await setLimit('16');
+    await see(second.term, '并行任务数 16');
+    await setLimit('1');
+    await see(second.term, '并行任务数 1');
+    for (const invalid of ['0', '17', '1.5']) {
+      await setLimit(invalid);
+      await see(first.term, '请输入 1–16 的整数');
+      await see(second.term, '并行任务数 1');
+      await first.term.press('Escape');
+    }
+    await first.quit();
+    await second.quit();
+    await service.process.stop();
+    const restarted = await headless(bin, fx);
+    const final = session('TUI-A15.limit.restarted');
+    await final.run(bin, ['interactive', '--connect', restarted.address, '--token', restarted.token]);
+    await see(final.term, '项目');
+    await final.term.press('2');
+    await see(final.term, '并行任务数 1');
+    await final.quit();
+  });
+});

@@ -1,9 +1,10 @@
 //! 验证登录 Token 并生成个人云配置。
 
-use super::list::{ListOptions, list_personal};
+use super::list::ListPages;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
+use crate::models::entry::{Target, ThumbnailMode};
 use crate::{info, protocol};
 
 /// 解析登录 Token，通过读取云端根目录验证凭据，再返回配置。
@@ -25,18 +26,20 @@ pub(crate) async fn login_with_route_url(
         .resolve_personal_cloud_host_at(config.as_ref(), route_url)
         .await?;
     config.set_cloud_host(host);
-    let options = ListOptions {
-        page_size: 10,
-        ..ListOptions::default()
+    let validated = async {
+        let mut pages = ListPages::new(
+            config.as_ref(),
+            &client,
+            &Target::Path("/".into()),
+            10,
+            ThumbnailMode::None,
+        )
+        .await?;
+        pages.next_page().await
     };
-    list_personal(
-        config.as_ref(),
-        &client,
-        crate::models::entry::Target::Path("/".into()),
-        options,
-    )
-    .await
-    .map_err(|error| error.context("登录校验失败"))?;
+    validated
+        .await
+        .map_err(|error| error.context("登录校验失败"))?;
     Ok(config.into_inner())
 }
 

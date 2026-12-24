@@ -18,9 +18,20 @@ pub struct ListResult {
     /// 规范化后的云端目录路径。直接按非根目录 ID 列出时为 None。
     pub path: Option<String>,
     /// 该目录直属条目的总数。
-    pub total: i32,
+    pub total: Option<i32>,
+    /// 当前页后还有可读取的条目。
+    pub has_more: bool,
     /// 本次返回的条目。
     pub items: Vec<Entry>,
+}
+
+impl IntoIterator for ListResult {
+    type Item = Entry;
+    type IntoIter = std::vec::IntoIter<Entry>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.into_iter()
+    }
 }
 
 /// 列表分页参数，默认返回第一页的至多 100 条。
@@ -113,6 +124,7 @@ impl ListPagesOptions {
 pub struct ListPages<'a> {
     listing: PersonalClient<'a>,
     parent: String,
+    path: Option<String>,
     cursor: DirectoryCursor,
     options: ListPageOptions,
     mode: ThumbnailMode,
@@ -142,25 +154,34 @@ impl<'a> ListPages<'a> {
         Ok(Self {
             listing,
             parent,
+            path: match target {
+                Target::Path(path) => Some(path.clone()),
+                Target::Id(id) if id == protocol::ROOT_FILE_ID => Some("/".into()),
+                Target::Id(_) => None,
+            },
             cursor: DirectoryCursor::default(),
             options: ListPageOptions { size, thumbnails },
             mode,
         })
     }
 
-    /// 最多发起一次分页请求。空页仍可能有后续页，返回 None 或错误后停止。
-    pub async fn next_page(&mut self) -> Result<Option<Vec<Entry>>, ClientError> {
+    /// 最多发起一次分页请求。空页仍可能有后续页，失败后可重试原页。
+    pub async fn next_page(&mut self) -> Result<Option<ListResult>, ClientError> {
         let page = self
             .cursor
-            .next_page(&self.listing, &self.parent, self.options)
+            .next_mapped(&self.listing, &self.parent, self.options, |items| {
+                items
+                    .into_iter()
+                    .map(|item| entry::map_entry(item, self.mode))
+                    .collect()
+            })
             .await?;
-        page.map(|items| {
-            items
-                .into_iter()
-                .map(|item| entry::map_entry(item, self.mode))
-                .collect()
-        })
-        .transpose()
+        Ok(page.map(|(items, has_more)| ListResult {
+            path: self.path.clone(),
+            items,
+            has_more,
+            total: None,
+        }))
     }
 }
 
@@ -180,8 +201,13 @@ pub(crate) async fn list_personal(
     let mut items = Vec::new();
     while let Some(page) = pages.next_page().await? {
         let offset = start.saturating_sub(total);
-        total += page.len();
-        items.extend(page.into_iter().skip(offset).take(page_size - items.len()));
+        total += page.items.len();
+        items.extend(
+            page.items
+                .into_iter()
+                .skip(offset)
+                .take(page_size - items.len()),
+        );
     }
     debug!("云端目录列表读取完成 count={} total={}", items.len(), total);
     Ok(ListResult {
@@ -189,7 +215,10 @@ pub(crate) async fn list_personal(
             Target::Path(path) => Some(path),
             Target::Id(_) => None,
         },
-        total: i32::try_from(total).map_err(|_| ClientError::Api("目录条目数超过范围".into()))?,
+        has_more: start.saturating_add(items.len()) < total,
+        total: Some(
+            i32::try_from(total).map_err(|_| ClientError::Api("目录条目数超过范围".into()))?,
+        ),
         items,
     })
 }
@@ -224,7 +253,8 @@ pub(crate) async fn list_recursive(
         .into_iter()
         .map(|(path, items)| ListResult {
             path: Some(path),
-            total: items.len() as i32,
+            total: Some(items.len() as i32),
+            has_more: false,
             items,
         })
         .collect())

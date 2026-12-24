@@ -1,0 +1,417 @@
+use super::{
+    App, Choice, Dialog, Draft, Field, Filter, Item, Page, PickPurpose, Request, Status, View,
+    paths::cloud_resolve,
+};
+use crate::protocol::{Action, Decision, Operation, Scope, Write};
+impl App {
+    pub(super) fn text_input(&mut self, title: &'static str, field: Field, value: String) {
+        let at = value.len();
+        self.dialogs.push(Dialog::Input {
+            title,
+            value,
+            at,
+            field,
+        });
+    }
+
+    pub(super) fn dialog(
+        &mut self,
+        title: impl Into<String>,
+        lines: Vec<String>,
+        buttons: Vec<(&'static str, Choice)>,
+        danger: bool,
+    ) {
+        self.dialogs.push(Dialog::Text {
+            title: title.into(),
+            lines,
+            buttons,
+            button: 0,
+            danger,
+        });
+    }
+
+    pub(super) fn close_dialog(&mut self) {
+        if let Some(Dialog::Review { plan, .. }) = self.dialogs.pop() {
+            self.outgoing.push(Request::Discard(plan.id));
+        }
+    }
+
+    pub(super) fn request_exit(&mut self) {
+        let tasks = self
+            .tasks
+            .iter()
+            .filter(|task| {
+                matches!(
+                    task.status,
+                    Status::Waiting | Status::Running | Status::Paused
+                )
+            })
+            .count();
+        let rules = self.rules.iter().filter(|rule| !rule.paused).count();
+        if tasks + rules == 0 {
+            self.quit = true;
+            return;
+        }
+        self.dialog(
+            "离开交互模式",
+            vec![
+                format!("{tasks} 个排队、在途或已暂停任务，{rules} 条启用规则。"),
+                "离开后服务会继续运行。".into(),
+            ],
+            vec![("返回", Choice::Close), ("离开", Choice::Exit)],
+            false,
+        );
+    }
+
+    pub(super) fn activate(&mut self, index: usize) {
+        match self.dialogs.last() {
+            Some(Dialog::Text { buttons, .. }) => {
+                if let Some((_, choice)) = buttons.get(index) {
+                    let choice = choice.clone();
+                    self.choose(choice);
+                }
+            }
+            Some(Dialog::Review { .. }) if index == 0 => self.close_dialog(),
+            Some(Dialog::Review { .. }) if index == 1 => self.choose(Choice::Commit),
+            _ => {}
+        }
+    }
+
+    fn choose(&mut self, choice: Choice) {
+        match choice {
+            Choice::Close => self.close_dialog(),
+            Choice::Exit => self.quit = true,
+            Choice::Commit => {
+                let Some(Dialog::Review {
+                    plan, decisions, ..
+                }) = self.dialogs.pop()
+                else {
+                    return;
+                };
+                self.write(Write::Commit {
+                    plan: plan.id,
+                    decisions,
+                });
+            }
+            Choice::Write(write) => {
+                self.close_dialog();
+                if matches!(
+                    write,
+                    Write::Control {
+                        action: Action::Forget,
+                        ..
+                    }
+                ) {
+                    self.close_dialog();
+                }
+                self.write(write);
+            }
+            Choice::Operation(op, items) => {
+                self.close_dialog();
+                self.operation(op, items);
+            }
+            other => {
+                if !matches!(other, Choice::TaskTarget(_) | Choice::TaskForget(_)) {
+                    self.close_dialog();
+                }
+                self.special_choice(other);
+            }
+        }
+    }
+
+    pub(super) fn input_submit(&mut self) {
+        let Some(Dialog::Input { value, field, .. }) = self.dialogs.pop() else {
+            return;
+        };
+        let value = value.trim().to_string();
+        match field {
+            Field::Path => {
+                let path = cloud_resolve(&self.cwd_cloud(), &value);
+                self.navigate(View::Directory(path), None);
+            }
+            Field::Search { scoped } => {
+                if value.is_empty() {
+                    self.text_input("搜索关键词", Field::Search { scoped }, value);
+                    self.message = "请输入搜索关键词".into();
+                } else {
+                    let path = if scoped { self.cwd_cloud() } else { "/".into() };
+                    self.navigate(
+                        View::Search {
+                            path,
+                            keyword: value,
+                        },
+                        None,
+                    );
+                }
+            }
+            Field::PickerPath => self.picker_locate(&value),
+            Field::UploadPath => self.upload_paths(&value),
+            Field::Name(mut draft) => {
+                if !valid_name(&value) {
+                    self.text_input("输入名称", Field::Name(draft), value);
+                    self.message = "请输入单个名称，不能包含路径分隔符".into();
+                } else {
+                    draft.target = if draft.op == Operation::Mkdir {
+                        cloud_resolve(&draft.target, &value)
+                    } else {
+                        value
+                    };
+                    self.prepare(draft);
+                }
+            }
+            Field::Parallel => match value.parse::<u8>() {
+                Ok(limit) if (1..=16).contains(&limit) => self.write(Write::SetLimit {
+                    limit,
+                    revision: self.revision,
+                }),
+                _ => {
+                    self.text_input("并行任务数（1–16）", Field::Parallel, value);
+                    self.message = "请输入 1–16 的整数".into();
+                }
+            },
+            Field::RuleName(mut rule) => {
+                if value.is_empty() {
+                    self.text_input("规则名称", Field::RuleName(rule), value);
+                    self.message = "请输入规则名称".into();
+                } else {
+                    rule.name = value;
+                    self.text_input("运行间隔（分钟）", Field::RuleInterval(rule), "15".into());
+                }
+            }
+            Field::RuleInterval(mut rule) => match value.parse::<u32>() {
+                Ok(minutes) if minutes > 0 => {
+                    rule.interval_minutes = minutes;
+                    self.text_input(
+                        "排除项（每行一项，可留空）",
+                        Field::RuleExcludes(rule),
+                        String::new(),
+                    );
+                }
+                _ => {
+                    self.text_input("运行间隔（分钟）", Field::RuleInterval(rule), value);
+                    self.message = "请输入正整数分钟".into();
+                }
+            },
+            Field::RuleExcludes(mut rule) => {
+                rule.excludes = value
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                self.picker(
+                    PickPurpose::RuleLocal(rule),
+                    View::Local(self.initial_local()),
+                );
+            }
+            Field::DecisionName { row } => {
+                if !valid_name(&value) {
+                    self.text_input("输入另存名称", Field::DecisionName { row }, value);
+                    self.message = "请输入单个名称，不能包含路径分隔符".into();
+                } else if let Some(Dialog::Review { decisions, .. }) = self.dialogs.last_mut()
+                    && let Some(decision) = decisions.get_mut(row)
+                {
+                    *decision = Decision::Rename(value);
+                }
+            }
+        }
+    }
+
+    pub(super) fn operation(&mut self, op: Operation, sources: Vec<Item>) {
+        if !self.ready() {
+            return;
+        }
+        if op != Operation::Mkdir
+            && (sources.is_empty()
+                || sources
+                    .iter()
+                    .any(|source| source.id.is_empty() || source.path == "/"))
+        {
+            self.message = "请先选择可唯一定位的条目".into();
+            return;
+        }
+        let mut draft = Draft {
+            op,
+            sources,
+            target: self.cwd_cloud(),
+        };
+        match draft.op {
+            Operation::Mkdir | Operation::Rename => {
+                let name = if draft.op == Operation::Rename {
+                    draft.sources[0].name.clone()
+                } else {
+                    String::new()
+                };
+                self.text_input("输入名称", Field::Name(draft), name);
+            }
+            Operation::Copy | Operation::Move => {
+                self.picker(PickPurpose::Draft(draft), View::Directory("/".into()))
+            }
+            Operation::Download => {
+                let location = if self.download.is_empty() {
+                    self.initial_local()
+                } else {
+                    self.download.clone()
+                };
+                self.picker(PickPurpose::Draft(draft), View::Local(location));
+            }
+            Operation::Restore | Operation::Purge => {
+                draft.target.clear();
+                self.prepare(draft);
+            }
+            _ => self.prepare(draft),
+        }
+    }
+
+    pub(super) fn review_decision(&mut self) {
+        let Some(Dialog::Review {
+            plan,
+            decisions,
+            cursor,
+            ..
+        }) = self.dialogs.last_mut()
+        else {
+            return;
+        };
+        let index = cursor.index;
+        let Some(row) = plan.rows.get(index) else {
+            return;
+        };
+        let current = &decisions[index];
+        let position = row
+            .choices
+            .iter()
+            .position(|choice| std::mem::discriminant(choice) == std::mem::discriminant(current));
+        let next = position.map_or(0, |position| position + 1);
+        match row
+            .choices
+            .get(next)
+            .or_else(|| row.choices.first())
+            .cloned()
+        {
+            Some(Decision::Rename(_)) => {
+                let name = row.source.name.clone();
+                self.text_input("输入另存名称", Field::DecisionName { row: index }, name);
+            }
+            Some(decision) => decisions[index] = decision,
+            None => {}
+        }
+    }
+
+    pub(super) fn retarget_review(&mut self) {
+        let Some(Dialog::Review {
+            draft,
+            retargetable: true,
+            ..
+        }) = self.dialogs.last()
+        else {
+            return;
+        };
+        let draft = draft.clone();
+        let query = match draft.op {
+            Operation::Upload | Operation::Copy | Operation::Move => {
+                View::Directory(draft.target.clone())
+            }
+            Operation::Download => View::Local(draft.target.clone()),
+            _ => return,
+        };
+        self.close_dialog();
+        self.picker(PickPurpose::Retarget(draft), query);
+    }
+
+    pub(super) fn back_review(&mut self) {
+        let Some(Dialog::Review {
+            draft,
+            retargetable: true,
+            ..
+        }) = self.dialogs.last()
+        else {
+            return;
+        };
+        if draft.op != Operation::Upload {
+            return;
+        }
+        let draft = draft.clone();
+        self.close_dialog();
+        self.picker(PickPurpose::Source, View::Local(self.initial_local()));
+        if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
+            picker.selected = draft.sources;
+            picker.cloud_target = Some(draft.target);
+        }
+    }
+
+    pub(super) fn special_choice(&mut self, choice: Choice) {
+        match choice {
+            Choice::NewRule(upload) => self.new_rule(upload),
+            Choice::Job(job) => self.job_info(job),
+            Choice::JobTasks(job) => {
+                self.set_page(Page::Transfers);
+                self.transfer_scope = Some(job);
+                self.rule_scope = None;
+                self.filter = Filter::All;
+                self.transfer = Default::default();
+            }
+            Choice::RuleTasks(rule) => {
+                self.set_page(Page::Transfers);
+                self.rule_scope = Some(rule);
+                self.transfer_scope = None;
+                self.filter = Filter::All;
+                self.transfer = Default::default();
+            }
+            Choice::LocateRule(rule) => {
+                self.set_page(Page::Sync);
+                if let Some(index) = self.rules.iter().position(|item| item.id == rule) {
+                    self.sync.index = index;
+                }
+            }
+            Choice::RuleDelete(rule) => self.confirm_control(
+                "删除同步规则",
+                "删除后停止调度，已存在的文件和待核查记录保留。".into(),
+                Scope::Rule(rule.id),
+                Action::Delete,
+                rule.revision,
+            ),
+            Choice::TaskCancel(task) => self.confirm_control(
+                "取消任务",
+                format!("任务：{}。服务会核查已提交的步骤。", task.name),
+                Scope::Task(task.id),
+                Action::Cancel,
+                task.revision,
+            ),
+            Choice::TaskForget(task) => self.confirm_control(
+                "结束跟踪",
+                "结果将保留为未确认，服务停止跟踪此任务。".into(),
+                Scope::Task(task.id),
+                Action::Forget,
+                task.revision,
+            ),
+            Choice::JobCancel(job) => self.confirm_control(
+                "取消批次",
+                format!("批次：{job}。服务会核查已提交的步骤。"),
+                Scope::Job(job),
+                Action::Cancel,
+                self.revision,
+            ),
+            Choice::TaskTarget(task) => {
+                let mut buttons = vec![("关闭", Choice::Close)];
+                let target = if task.target.is_empty() {
+                    "实际落点尚未确认".into()
+                } else {
+                    buttons.push(("复制路径", Choice::CopyPath(task.target.clone())));
+                    task.target
+                };
+                self.dialog("任务目标", vec![target], buttons, false);
+            }
+            Choice::CopyPath(path) => self.clipboard = Some(path),
+            Choice::ReviewConflict(task) => self.prepare_conflict(task),
+            _ => {}
+        }
+    }
+}
+
+fn valid_name(value: &str) -> bool {
+    !value.is_empty()
+        && !matches!(value, "." | "..")
+        && !value.contains(['/', '\\'])
+        && !value.chars().any(char::is_control)
+}

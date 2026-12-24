@@ -1,0 +1,178 @@
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use anyhow::Result;
+use rusqlite::{Transaction, params};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{
+    paths::Guard,
+    protocol::{Decision, Item, Operation, PlanRow, RuleSpec},
+    store::{Store, now},
+};
+
+mod batch;
+mod control;
+mod execute;
+pub(crate) mod plan;
+mod plan_read;
+mod record;
+mod recover;
+mod request;
+mod scheduler;
+
+#[derive(Clone)]
+pub(crate) struct Queue {
+    pub(crate) store: Store,
+    guard: Guard,
+    runtime: Arc<Mutex<Runtime>>,
+    stopping: Arc<AtomicBool>,
+}
+#[derive(Default)]
+struct Runtime {
+    plans: HashMap<String, Preview>,
+    active_account: Option<String>,
+    active: HashMap<String, Arc<Progress>>,
+    active_groups: usize,
+    last_sync: bool,
+    scanning: bool,
+}
+#[derive(Default)]
+struct Progress(std::sync::atomic::AtomicU64);
+
+#[derive(Clone)]
+struct Preview {
+    account: String,
+    session: String,
+    expires: i64,
+    rows: Vec<(PlanRow, Step)>,
+    rule: Option<RuleSpec>,
+    conflict: Option<ConflictPreview>,
+}
+
+#[derive(Clone)]
+struct ConflictPreview {
+    task: String,
+    task_revision: u64,
+    rule: String,
+    rule_revision: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct Step {
+    pub(crate) op: Operation,
+    pub(crate) source: Item,
+    pub(crate) target: String,
+    pub(crate) parent: Option<usize>,
+    pub(crate) decision: Decision,
+    pub(crate) hash: Option<String>,
+    pub(crate) destination_id: Option<String>,
+    pub(crate) existing_id: Option<String>,
+    pub(crate) existing_hash: Option<String>,
+    pub(crate) root_local: Option<PathBuf>,
+    pub(crate) root_cloud: Option<String>,
+    pub(crate) root_cloud_id: Option<String>,
+    pub(crate) root_local_id: Option<String>,
+    pub(crate) relative: Option<String>,
+    pub(crate) verified: bool,
+    pub(crate) note: Option<String>,
+}
+
+#[derive(Clone)]
+struct Work {
+    job: String,
+    id: String,
+    rule: Option<String>,
+    step: Step,
+    state: String,
+    attempt: i64,
+}
+
+impl Queue {
+    pub(crate) fn open(db: &Path, guard: Guard) -> Result<Self> {
+        let store = Store::open(db)?;
+        store.write(|tx| {
+            tx.execute_batch("
+                UPDATE items SET state=CASE
+                    WHEN EXISTS(SELECT 1 FROM effects e WHERE e.account=items.account AND e.job=items.job AND e.item=items.id AND e.attempt=items.attempt) THEN 'recheck'
+                    WHEN control='pause' THEN 'paused'
+                    WHEN control='cancel' THEN 'cancelled'
+                    ELSE 'waiting' END,
+                    revision=revision+1
+                WHERE state='running';
+                UPDATE items SET state='recheck',revision=revision+1 WHERE state='checking';"
+            )?;
+            Ok(())
+        })?;
+        Ok(Self {
+            store,
+            guard,
+            runtime: Arc::new(Mutex::new(Runtime::default())),
+            stopping: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
+    pub(crate) fn stop(&self) {
+        self.stopping.store(true, Ordering::Release);
+        self.suspend();
+    }
+
+    pub(crate) fn suspend(&self) {
+        if let Ok(mut runtime) = self.runtime.lock() {
+            runtime.active_account = None;
+            runtime.plans.clear();
+        }
+    }
+
+    pub(crate) fn discard_session(&self, session: &str) {
+        if let Ok(mut runtime) = self.runtime.lock() {
+            runtime.plans.retain(|_, plan| plan.session != session);
+        }
+    }
+
+    pub(crate) fn guard(&self) -> &Guard {
+        &self.guard
+    }
+
+    pub(crate) fn accepting(&self, account: &str) -> bool {
+        !self.stopping.load(Ordering::Acquire)
+            && self
+                .runtime
+                .lock()
+                .is_ok_and(|runtime| runtime.active_account.as_deref() == Some(account))
+    }
+}
+
+pub(crate) fn insert_job(
+    tx: &Transaction<'_>,
+    account: &str,
+    rule: Option<&str>,
+    steps: &[Step],
+) -> Result<String> {
+    let job = Uuid::new_v4().to_string();
+    tx.execute("INSERT INTO jobs(account,id,rule,priority,created) VALUES (?1,?2,?3,(SELECT COALESCE(MAX(priority),0)+1 FROM jobs WHERE account=?1),?4)", params![account, job, rule, now()])?;
+    let ids: Vec<_> = steps.iter().map(|_| Uuid::new_v4().to_string()).collect();
+    for (index, step) in steps.iter().enumerate() {
+        let initial = if step.decision == Decision::Skip && !step.verified {
+            "skipped"
+        } else {
+            "waiting"
+        };
+        tx.execute("INSERT INTO items(account,job,id,ordinal,priority,parent,step,state,detail) VALUES (?1,?2,?3,?4,?4,?5,?6,?7,?8)",
+            params![account, job, ids[index], index, step.parent.map(|parent| &ids[parent]), serde_json::to_string(step)?, initial, step.note])?;
+    }
+    Ok(job)
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod control_tests;

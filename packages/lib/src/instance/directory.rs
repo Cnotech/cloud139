@@ -128,3 +128,19 @@ impl PersonalDrive<'_> {
         .await
     }
 }
+
+impl PersonalDrive<'_> {
+    /// 查询原批量任务的逐项结果。该方法只提交状态查询。
+    pub async fn query_batch(
+        self,
+        task_id: &str,
+        sources: &[String],
+        operation: &str,
+    ) -> Result<Vec<crate::execution::BatchItem>, ClientError> {
+        use crate::client::api::personal::client::{ListingRetry, PersonalClient};
+        let personal =
+            PersonalClient::connect(self.client.config(), &self.client.http, ListingRetry::None)
+                .await?;
+        personal.poll_batch(task_id, sources, operation, true).await
+    }
+}

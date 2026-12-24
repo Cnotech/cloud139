@@ -194,3 +194,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 13.26 | `async_api_test` 编译检查异步接口的 Send 约束，测试共享类型及零超时拒绝。 `connection_reuse_test` 核对复用连接。 `client_progress_test` 核对上传、下载、同步进度与失败回调，检查 `upload` 和 `download` 返回实际云端和本地路径。 `client_operations_test` 核对个人云操作和本地路径前置检查，验证 `mkdir_all` 只在新建目标时返回 true，`upload::UploadOptions` 默认使用 `ConflictPolicy::Reject`。用目录测试的 `ordinary_multipart_upload_preserves_server_selected_name_and_never_trashes` 核对 `upload_with_options` 返回云端分配的实际名称，同名文件允许提交时仍不回收旧文件。用 `client_operations_test` 中的 `sync_preview` 和 `reserved_sync_names` 用例核对预览不传输、不写入、不触发操作回调，确认后复用原扫描结果。检查计划文件数、总字节数及校验与跳过的区别。存在冲突时，逐项预览、摘要和报告都不计入已取消的清理操作。 |
 
 阶段 13 可以单独运行。缺少断言时记为待补用例，已有源码行为说明也不能作为测试已通过的证据。
+
+## 终端交互
+
+使用[交互模式回归](interactive.md)中的 `offline-tui` 专用构建和回环模拟服务执行 A01–A15。执行前确认状态目录、配置和日志均属于本轮夹具。

@@ -1,0 +1,442 @@
+use super::{
+    App, Dialog, Draft, Field, Item, Listing, PickPurpose, Picker, Row, RuleSpec, View,
+    picker_parent,
+    service_path::{insert_source, service_name, service_parent, service_resolve},
+};
+use crate::protocol::Operation;
+
+impl App {
+    pub(super) fn navigate(&mut self, query: View, anchor: Option<String>) {
+        if !self.ready() {
+            return;
+        }
+        let id = self.next_id();
+        let old = std::mem::replace(&mut self.files, Listing::new(id, query));
+        self.back.push(old);
+        self.files.anchor = anchor;
+        self.browse(id, 1);
+    }
+
+    pub(super) fn up_files(&mut self) {
+        if let Some(old) = self.back.pop() {
+            self.files = old;
+            if self.files.stale {
+                self.refresh_files();
+                return;
+            }
+            // 旧响应可能已在当前视图切换期间被丢弃。
+            let pending = self.files.pending.take();
+            if let Some(page) = pending {
+                self.browse(self.files.id, page);
+            }
+        } else if let View::Directory(path) = &self.files.query
+            && path != "/"
+        {
+            let query = View::Directory(cloud_parent(path));
+            let id = self.next_id();
+            self.files = Listing::new(id, query);
+            self.browse(id, 1);
+        }
+    }
+
+    pub(super) fn initial_local(&self) -> String {
+        if self.local {
+            std::env::current_dir()
+                .ok()
+                .and_then(|path| path.into_os_string().into_string().ok())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        }
+    }
+
+    pub(super) fn cwd_cloud(&self) -> String {
+        match &self.files.query {
+            View::Directory(path) => path.clone(),
+            View::Search { .. } => self
+                .back
+                .iter()
+                .rev()
+                .find_map(|listing| match &listing.query {
+                    View::Directory(path) => Some(path.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| "/".into()),
+            _ => "/".into(),
+        }
+    }
+
+    pub(super) fn picker(&mut self, purpose: PickPurpose, query: View) {
+        if !self.ready() {
+            return;
+        }
+        let id = self.next_id();
+        let title = match purpose {
+            PickPurpose::Source => "选择服务主机上的来源",
+            _ if matches!(query, View::Local(_)) => "选择服务主机上的目录",
+            _ => "选择云端目录",
+        };
+        let cloud_target = (matches!(purpose, PickPurpose::Source)
+            && self.page == super::Page::Files
+            && matches!(self.files.query, View::Directory(_)))
+        .then(|| self.cwd_cloud());
+        self.dialogs.push(Dialog::Picker(Box::new(Picker {
+            title,
+            listing: Listing::new(id, query),
+            purpose,
+            selected: Vec::new(),
+            cloud_target,
+        })));
+        self.browse(id, 1);
+    }
+
+    fn picker_navigate(&mut self, query: View) {
+        let id = self.next_id();
+        if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
+            picker.listing = Listing::new(id, query);
+            self.browse(id, 1);
+        }
+    }
+
+    pub(super) fn picker_open(&mut self) {
+        let Some(Dialog::Picker(picker)) = self.dialogs.last() else {
+            return;
+        };
+        let local = matches!(picker.listing.query, View::Local(_));
+        match picker
+            .listing
+            .row(picker.listing.cursor.index, picker_parent(picker))
+        {
+            Some(Row::Parent) => self.picker_up(),
+            Some(Row::More) => self.browse(picker.listing.id, picker.listing.page + 1),
+            Some(Row::Entry(item)) if item.dir => {
+                let query = if local {
+                    View::Local(item.path.clone())
+                } else {
+                    View::Directory(item.path.clone())
+                };
+                self.picker_navigate(query);
+            }
+            Some(Row::Entry(_)) => self.picker_check(),
+            None if picker.listing.error.is_some() => {
+                self.browse(picker.listing.id, picker.listing.page + 1)
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn picker_up(&mut self) {
+        let Some(Dialog::Picker(picker)) = self.dialogs.last() else {
+            return;
+        };
+        let path = &picker.listing.path;
+        if matches!(picker.listing.query, View::Local(_)) {
+            if let Some(parent) = service_parent(path) {
+                self.picker_navigate(View::Local(parent.to_string()));
+            }
+        } else if path != "/" {
+            self.picker_navigate(View::Directory(cloud_parent(path)));
+        }
+    }
+
+    pub(super) fn picker_path(&mut self) {
+        if let Some(Dialog::Picker(picker)) = self.dialogs.last() {
+            self.text_input("定位目录", Field::PickerPath, picker.listing.path.clone());
+        }
+    }
+
+    pub(super) fn picker_locate(&mut self, value: &str) {
+        let Some(Dialog::Picker(picker)) = self.dialogs.last() else {
+            return;
+        };
+        if matches!(picker.listing.query, View::Local(_)) {
+            if let Some(path) = service_resolve(&picker.listing.path, value) {
+                self.picker_navigate(View::Local(path));
+            } else {
+                self.message = "请输入服务主机上的目录路径".into();
+            }
+        } else {
+            let path = cloud_resolve(&picker.listing.path, value);
+            self.picker_navigate(View::Directory(path));
+        }
+    }
+
+    pub(super) fn picker_check(&mut self) {
+        let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() else {
+            return;
+        };
+        if !matches!(picker.purpose, PickPurpose::Source) {
+            return;
+        }
+        let Some(item) = picker.listing.focused(picker_parent(picker)).cloned() else {
+            return;
+        };
+        if let Some(index) = picker
+            .selected
+            .iter()
+            .position(|source| source.path == item.path)
+        {
+            picker.selected.remove(index);
+        } else {
+            insert_source(&mut picker.selected, item);
+        }
+    }
+
+    pub(super) fn picker_target(&mut self) {
+        let Some(Dialog::Picker(picker)) = self.dialogs.last() else {
+            return;
+        };
+        if picker.is_source() {
+            let target = picker
+                .cloud_target
+                .clone()
+                .unwrap_or_else(|| self.cwd_cloud());
+            self.picker(PickPurpose::PickerTarget, View::Directory(target));
+        }
+    }
+
+    pub(super) fn picker_confirm(&mut self) {
+        let Some(Dialog::Picker(picker)) = self.dialogs.last() else {
+            return;
+        };
+        if picker.listing.page == 0 || picker.listing.path.is_empty() {
+            self.message = "请先等待目录验证成功".into();
+            return;
+        }
+        if picker.is_source() && picker.selected.is_empty() {
+            self.message = "请先勾选上传来源".into();
+            return;
+        }
+        if picker.is_source() && picker.cloud_target.is_none() {
+            self.picker_target();
+            return;
+        }
+        let Some(Dialog::Picker(picker)) = self.dialogs.pop() else {
+            return;
+        };
+        let path = picker.listing.path;
+        match picker.purpose {
+            PickPurpose::Source => self.prepare(Draft {
+                op: Operation::Upload,
+                sources: picker.selected,
+                target: picker.cloud_target.unwrap_or_else(|| "/".into()),
+            }),
+            PickPurpose::Draft(mut draft) | PickPurpose::Retarget(mut draft) => {
+                draft.target = path;
+                self.prepare(draft);
+            }
+            PickPurpose::DefaultDownload => {
+                self.download = path;
+                self.message = "已更新本次会话的下载目录".into();
+            }
+            PickPurpose::PickerTarget => {
+                if let Some(Dialog::Picker(source)) = self.dialogs.last_mut() {
+                    source.cloud_target = Some(path);
+                }
+            }
+            PickPurpose::RuleLocal(mut rule) => {
+                rule.local = path;
+                self.picker(
+                    PickPurpose::RuleCloud(rule),
+                    View::Directory(self.cwd_cloud()),
+                );
+            }
+            PickPurpose::RuleCloud(mut rule) => {
+                rule.cloud = path;
+                let target = if rule.upload {
+                    rule.cloud.clone()
+                } else {
+                    rule.local.clone()
+                };
+                self.prepare(Draft {
+                    op: Operation::Sync(rule),
+                    sources: Vec::new(),
+                    target,
+                });
+            }
+        }
+    }
+
+    pub(super) fn new_rule(&mut self, upload: bool) {
+        let rule = RuleSpec {
+            name: String::new(),
+            local: String::new(),
+            cloud: "/".into(),
+            upload,
+            interval_minutes: 15,
+            excludes: Vec::new(),
+        };
+        self.text_input("规则名称", Field::RuleName(rule), String::new());
+    }
+
+    pub(super) fn upload_paths(&mut self, text: &str) {
+        let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() else {
+            return;
+        };
+        let base = &picker.listing.path;
+        match parse_paths(text, self.local) {
+            Ok(paths) => {
+                for path in paths {
+                    let Some(path) = service_resolve(base, &path) else {
+                        self.message = "请先选择目录，或输入服务主机上的绝对路径".into();
+                        continue;
+                    };
+                    insert_source(
+                        &mut picker.selected,
+                        Item {
+                            name: service_name(&path).to_string(),
+                            path,
+                            ..Item::default()
+                        },
+                    );
+                }
+            }
+            Err(error) => self.message = error.into(),
+        }
+    }
+
+    #[cfg(windows)]
+    pub(in crate::tui) fn windows_paths(&mut self, value: &str) {
+        if !self.local {
+            self.message = "请按 u 选择服务主机上的文件，跨机拖入不会上传".into();
+            return;
+        }
+        let valid = parse_paths(value, true).is_ok_and(|paths| {
+            paths
+                .iter()
+                .all(|path| super::service_path::windows_absolute(path))
+        });
+        if valid {
+            self.pasted_paths(value);
+        } else {
+            self.message = "无法识别拖入路径，请按 u 选择上传来源".into();
+        }
+    }
+
+    pub(super) fn pasted_paths(&mut self, value: &str) {
+        if !self.ready() {
+            return;
+        }
+        if !self.local {
+            self.message = "请按 u 选择服务主机上的文件，跨机拖入不会上传".into();
+            return;
+        }
+        if parse_paths(value, true).is_err() {
+            self.message = "路径格式不明确，请按 u 选择来源".into();
+            return;
+        }
+        let initial = self.initial_local();
+        self.picker(PickPurpose::Source, View::Local(initial));
+        self.upload_paths(value);
+    }
+}
+
+pub(super) fn cloud_parent(path: &str) -> String {
+    path.trim_end_matches('/')
+        .rsplit_once('/')
+        .map(|(parent, _)| if parent.is_empty() { "/" } else { parent })
+        .unwrap_or("/")
+        .into()
+}
+
+pub(super) fn cloud_resolve(base: &str, value: &str) -> String {
+    let joined = if value.starts_with('/') {
+        value.to_string()
+    } else {
+        format!("{base}/{value}")
+    };
+    let mut parts = Vec::new();
+    for part in joined.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    format!("/{}", parts.join("/"))
+}
+
+pub(super) fn parse_paths(value: &str, allow_uri: bool) -> Result<Vec<String>, &'static str> {
+    let mut paths = Vec::new();
+    for line in value.lines() {
+        let mut rest = line.trim();
+        while !rest.is_empty() {
+            if matches!(rest.chars().next(), Some('\'' | '"')) {
+                let quote = rest.chars().next().unwrap_or('"');
+                let tail = &rest[1..];
+                let end = tail.find(quote).ok_or("路径引号未闭合")?;
+                paths.push(parse_path(&tail[..end], allow_uri)?);
+                rest = tail[end + 1..].trim();
+                if !rest.is_empty() && !rest.starts_with(['\'', '"']) {
+                    return Err("混合路径格式，请每行输入一个路径");
+                }
+            } else {
+                if rest.split_whitespace().skip(1).any(|word| {
+                    word.starts_with('/')
+                        || word.starts_with("file://")
+                        || word.as_bytes().get(1) == Some(&b':')
+                }) {
+                    return Err("多个未加引号的路径，请每行输入一个路径");
+                }
+                paths.push(parse_path(&rest.replace("\\ ", " "), allow_uri)?);
+                break;
+            }
+        }
+    }
+    if paths.is_empty() {
+        Err("请至少输入一个路径")
+    } else {
+        Ok(paths)
+    }
+}
+
+fn parse_path(value: &str, allow_uri: bool) -> Result<String, &'static str> {
+    if value.is_empty() || value.chars().any(char::is_control) {
+        return Err("路径为空或含控制字符");
+    }
+    let Some(uri) = value.strip_prefix("file://") else {
+        return if value.contains("://") {
+            Err("仅支持本机文件路径")
+        } else {
+            Ok(value.to_string())
+        };
+    };
+    if !allow_uri {
+        return Err("远程客户端请输入服务主机的路径");
+    }
+    let path = if uri.starts_with('/') {
+        uri
+    } else {
+        uri.strip_prefix("localhost/")
+            .map(|_| &uri["localhost".len()..])
+            .ok_or("仅支持本机文件 URI")?
+    };
+    if path.starts_with("//") || path.contains(['?', '#']) {
+        return Err("文件 URI 包含远端地址或额外字段");
+    }
+    let mut bytes = path.as_bytes().iter().copied();
+    let mut decoded = Vec::new();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let high = bytes.next().and_then(|byte| char::from(byte).to_digit(16));
+            let low = bytes.next().and_then(|byte| char::from(byte).to_digit(16));
+            match (high, low) {
+                (Some(high), Some(low)) => decoded.push((high * 16 + low) as u8),
+                _ => return Err("文件 URI 转义无效"),
+            }
+        } else {
+            decoded.push(byte);
+        }
+    }
+    let path = String::from_utf8(decoded).map_err(|_| "文件 URI 不是 UTF-8")?;
+    if path.chars().any(char::is_control) {
+        return Err("文件 URI 含控制字符");
+    }
+    if cfg!(windows) && path.as_bytes().get(2) == Some(&b':') {
+        Ok(path[1..].to_string())
+    } else {
+        Ok(path)
+    }
+}

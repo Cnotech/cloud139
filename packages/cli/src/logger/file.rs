@@ -1,5 +1,5 @@
 use crate::cli::{Cli, Commands};
-use crate::config::paths::config_paths;
+use crate::config::store_for_path;
 use anyhow::{Context, Result, ensure};
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -62,7 +62,12 @@ fn same_file(left: &Path, right: &Path) -> bool {
 }
 
 fn protected_paths(cli: &Cli) -> Vec<(PathBuf, bool, &'static str)> {
-    let mut paths: Vec<_> = config_paths(cli.config.as_deref())
+    let mut paths: Vec<_> =
+        if matches!(&cli.command, Commands::Interactive(args) if args.connect.is_some()) {
+            Vec::new()
+        } else {
+            store_for_path(cli.config.as_deref()).candidates().to_vec()
+        }
         .into_iter()
         .map(|path| (path, false, "配置文件"))
         .collect();

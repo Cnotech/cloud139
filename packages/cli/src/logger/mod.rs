@@ -53,6 +53,7 @@ macro_rules! debug {
     };
 }
 
+static QUIET_STATUS: OnceLock<bool> = OnceLock::new();
 static STRUCTURED: OnceLock<bool> = OnceLock::new();
 
 pub(crate) fn set_format(format: crate::cli::OutputFormat) {
@@ -74,6 +75,9 @@ pub(crate) fn init(cli: &Cli) -> anyhow::Result<()> {
         LOG_FILE.set(Mutex::new(Some(BufWriter::new(file)))).ok();
     }
     init_verbose(&cli.verbose);
+    QUIET_STATUS
+        .set(matches!(&cli.command, crate::cli::Commands::Interactive(args) if !args.server))
+        .ok();
     init_core_logger();
     Ok(())
 }
@@ -94,7 +98,9 @@ pub(crate) fn status(color: &str, level: &str, message: std::fmt::Arguments<'_>)
         };
         writeln!(file, "ts_ms={timestamp} {level} {message}")
     });
-    write_status(color, level, message);
+    if !QUIET_STATUS.get().copied().unwrap_or(false) || level == "error" {
+        write_status(color, level, message);
+    }
 }
 
 fn prefix(level: &str) -> Option<(&str, &'static str)> {

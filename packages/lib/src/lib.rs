@@ -66,6 +66,8 @@
 mod client;
 pub mod config;
 pub mod error;
+/// 写入意图、回执和安全停点。
+pub mod execution;
 mod instance;
 mod models;
 pub mod progress;
@@ -75,6 +77,7 @@ mod utils;
 
 pub use client::auth;
 pub use config::account::Config;
+pub use config::store::ConfigStore;
 pub use error::{client::ClientError, config::ConfigError};
 pub use instance::{Cloud139, Cloud139Builder, PersonalDrive, StorageQuota};
 pub use models::entry::{Entry, EntryKind, EntryRef, Thumbnails};
@@ -101,7 +104,7 @@ pub mod upload {
 /// 下载到本地、打开文件流和读取字节区间。
 pub mod download {
     pub use crate::models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
-    pub use crate::services::download::DownloadOptions;
+    pub use crate::services::download::{DownloadOptions, FileVersion};
 }
 
 /// 移入回收站的选项和待确认的操作。

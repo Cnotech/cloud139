@@ -88,7 +88,7 @@ pub(crate) struct ResolvedEntry {
     pub entry: Entry,
 }
 
-pub(super) async fn resolve_entry(
+pub(crate) async fn resolve_entry(
     listing: &PersonalClient<'_>,
     target: Target,
 ) -> Result<ResolvedEntry, ClientError> {

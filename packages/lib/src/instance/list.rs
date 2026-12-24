@@ -36,8 +36,8 @@ impl<'a> PersonalDrive<'a> {
     /// ```no_run
     /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
     /// let mut pages = cloud.list_pages("/").await?;
-    /// while let Some(items) = pages.next_page().await? {
-    ///     for item in items {
+    /// while let Some(page) = pages.next_page().await? {
+    ///     for item in page.items {
     ///         println!("{}", item.name);
     ///     }
     /// }

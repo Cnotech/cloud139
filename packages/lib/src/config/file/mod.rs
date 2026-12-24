@@ -1,16 +1,21 @@
 #[cfg(unix)]
 mod unix;
+#[cfg(all(unix, test))]
+pub(in crate::config) use unix::fail_next_directory_sync_for_test;
 #[cfg(windows)]
 mod windows;
 
 #[cfg(windows)]
-use self::windows::{canonicalize, read_to_string};
+pub(super) use self::windows::canonicalize;
+#[cfg(windows)]
+use self::windows::open_config;
 use crate::config::Config;
 use crate::error::ConfigError;
 use std::fs;
 #[cfg(unix)]
-use std::fs::{canonicalize, read_to_string};
-use std::io::{self, Write};
+pub(super) use std::fs::canonicalize;
+
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 impl Config {
@@ -37,7 +42,7 @@ impl Config {
 
     /// 原子替换调用方指定的 TOML 文件。并发的读改写由调用方协调。
     pub fn save_to(&self, path: &Path) -> Result<(), ConfigError> {
-        save_atomically(self, &prepare_save_path(path)?, true)
+        save_atomically(self, &prepare_save_path(path)?, true).map(|_| ())
     }
 }
 
@@ -60,17 +65,66 @@ pub(super) fn prepare_save_path(path: &Path) -> Result<PathBuf, ConfigError> {
     Ok(canonicalize(parent)?.join(name))
 }
 
-/// 读取已经加锁的配置文件原文。
+/// 读取配置文件原文。
 pub(super) fn read_config(path: &Path) -> io::Result<String> {
-    read_to_string(path)
+    let ConfigVersion::Existing { content, .. } = read_version(path)? else {
+        return Err(io::ErrorKind::NotFound.into());
+    };
+    String::from_utf8(content)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.utf8_error()))
 }
+
+/// 文件版本只在内存中参与比较，禁止输出凭据原文。
+#[derive(PartialEq, Eq)]
+pub(in crate::config) enum ConfigVersion {
+    Missing,
+    Existing {
+        content: Vec<u8>,
+        identity: (u64, u64),
+    },
+}
+
+pub(in crate::config) fn read_version(path: &Path) -> io::Result<ConfigVersion> {
+    #[cfg(unix)]
+    let file = fs::File::open(path);
+    #[cfg(windows)]
+    let file = open_config(path);
+    match file {
+        Ok(mut file) => read_open_version(&mut file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(ConfigVersion::Missing),
+        Err(error) => Err(error),
+    }
+}
+
+pub(in crate::config) fn read_open_version(file: &mut fs::File) -> io::Result<ConfigVersion> {
+    let identity = file_identity(file)?;
+    let mut content = Vec::new();
+    file.read_to_end(&mut content)?;
+    Ok(ConfigVersion::Existing { content, identity })
+}
+
+#[cfg(unix)]
+fn file_identity(file: &fs::File) -> io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "配置路径不是普通文件",
+        ));
+    }
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+#[cfg(windows)]
+use self::windows::file_identity;
 
 /// 在准备好的路径上原子写入配置，按需拒绝覆盖。
 pub(super) fn save_atomically(
     config: &Config,
     path: &Path,
     overwrite: bool,
-) -> Result<(), ConfigError> {
+) -> Result<ConfigVersion, ConfigError> {
     let content =
         toml::to_string_pretty(config).map_err(|err| ConfigError::TomlSer(Box::new(err)))?;
     let parent = path
@@ -84,9 +138,13 @@ pub(super) fn save_atomically(
     unix::restrict_permissions(temp.as_file())?;
     temp.write_all(content.as_bytes())?;
     temp.as_file().sync_all()?;
+    let identity = file_identity(temp.as_file())?;
     #[cfg(unix)]
     unix::persist(temp, path, parent, overwrite)?;
     #[cfg(windows)]
     windows::persist(temp, path, overwrite)?;
-    Ok(())
+    Ok(ConfigVersion::Existing {
+        content: content.into_bytes(),
+        identity,
+    })
 }

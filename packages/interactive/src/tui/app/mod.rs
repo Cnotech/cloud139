@@ -1,0 +1,473 @@
+mod details;
+mod dialogs;
+mod input;
+mod network;
+mod pages;
+mod paths;
+mod rates;
+mod service_path;
+
+use std::{collections::HashSet, time::Instant};
+
+use crossterm::event::KeyCode;
+use ratatui::layout::Rect;
+
+use crate::protocol::{
+    Account, Decision, Draft, Item, Plan, Request, Rule, RuleSpec, State, Status, Task, View,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Page {
+    #[default]
+    Files,
+    Transfers,
+    Sync,
+    Trash,
+    Settings,
+}
+
+impl Page {
+    pub(super) const ALL: [Self; 5] = [
+        Self::Files,
+        Self::Transfers,
+        Self::Sync,
+        Self::Trash,
+        Self::Settings,
+    ];
+
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::Files => "我的文件",
+            Self::Transfers => "传输",
+            Self::Sync => "同步",
+            Self::Trash => "回收站",
+            Self::Settings => "设置",
+        }
+    }
+
+    fn shift(self, amount: isize) -> Self {
+        Self::ALL[(self as isize + amount).rem_euclid(Self::ALL.len() as isize) as usize]
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Cursor {
+    pub index: usize,
+    pub top: usize,
+}
+
+impl Cursor {
+    fn shift(&mut self, delta: isize, count: usize) {
+        self.index = self
+            .index
+            .saturating_add_signed(delta)
+            .min(count.saturating_sub(1));
+    }
+
+    pub(super) fn fit(&mut self, count: usize, height: usize) {
+        self.index = self.index.min(count.saturating_sub(1));
+        if height > 0 {
+            self.top = self
+                .top
+                .min(self.index)
+                .max(self.index.saturating_sub(height - 1));
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Listing {
+    pub id: u64,
+    pub query: View,
+    pub path: String,
+    pub items: Vec<Item>,
+    pub checked: HashSet<String>,
+    pub cursor: Cursor,
+    pub more: bool,
+    pub page: u32,
+    pub total: Option<u64>,
+    pub pending: Option<u32>,
+    pub error: Option<String>,
+    pub stale: bool,
+    pub updated: Option<chrono::DateTime<chrono::Utc>>,
+    anchor: Option<String>,
+    restoring: HashSet<String>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Row<'a> {
+    Parent,
+    Entry(&'a Item),
+    More,
+}
+
+impl Listing {
+    fn new(id: u64, query: View) -> Self {
+        let path = match &query {
+            View::Directory(path) | View::Local(path) | View::Search { path, .. } => path.clone(),
+            View::Trash => String::new(),
+        };
+        Self {
+            id,
+            query,
+            path,
+            items: Vec::new(),
+            checked: HashSet::new(),
+            cursor: Cursor::default(),
+            more: false,
+            page: 0,
+            total: None,
+            pending: None,
+            error: None,
+            stale: false,
+            updated: None,
+            anchor: None,
+            restoring: HashSet::new(),
+        }
+    }
+
+    pub(super) fn count(&self, parent: bool) -> usize {
+        self.items.len() + usize::from(parent) + usize::from(self.more)
+    }
+
+    pub(super) fn row(&self, index: usize, parent: bool) -> Option<Row<'_>> {
+        if parent && index == 0 {
+            return Some(Row::Parent);
+        }
+        let index = index - usize::from(parent);
+        if let Some(item) = self.items.get(index) {
+            Some(Row::Entry(item))
+        } else if self.more && index == self.items.len() {
+            Some(Row::More)
+        } else {
+            None
+        }
+    }
+
+    fn focused(&self, parent: bool) -> Option<&Item> {
+        match self.row(self.cursor.index, parent) {
+            Some(Row::Entry(item)) => Some(item),
+            _ => None,
+        }
+    }
+
+    fn selection(&self, parent: bool) -> Vec<Item> {
+        if self.stale {
+            Vec::new()
+        } else if self.checked.is_empty() {
+            self.focused(parent).cloned().into_iter().collect()
+        } else {
+            self.items
+                .iter()
+                .filter(|item| self.checked.contains(&item.id))
+                .cloned()
+                .collect()
+        }
+    }
+
+    fn toggle(&mut self, parent: bool) {
+        let Some(id) = self
+            .focused(parent)
+            .map(|item| item.id.clone())
+            .filter(|id| !id.is_empty())
+        else {
+            return;
+        };
+        if !self.checked.remove(&id) {
+            self.checked.insert(id);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Hit {
+    Nav(Page),
+    NavArea,
+    Body,
+    Key(KeyCode),
+    Row(usize),
+    Check(usize),
+    PickerRow(usize),
+    PickerCheck(usize),
+    DialogButton(usize),
+    PlanRow(usize),
+}
+
+pub(super) struct Picker {
+    pub title: &'static str,
+    pub listing: Listing,
+    purpose: PickPurpose,
+    pub selected: Vec<Item>,
+    pub cloud_target: Option<String>,
+}
+
+#[derive(Clone)]
+enum PickPurpose {
+    Source,
+    PickerTarget,
+    Draft(Draft),
+    Retarget(Draft),
+    DefaultDownload,
+    RuleLocal(RuleSpec),
+    RuleCloud(RuleSpec),
+}
+
+#[derive(Clone)]
+pub(super) enum Field {
+    Path,
+    Search { scoped: bool },
+    PickerPath,
+    UploadPath,
+    Name(Draft),
+    Parallel,
+    RuleName(RuleSpec),
+    RuleInterval(RuleSpec),
+    RuleExcludes(RuleSpec),
+    DecisionName { row: usize },
+}
+
+#[derive(Clone)]
+pub(super) enum Choice {
+    Close,
+    Exit,
+    Write(crate::protocol::Write),
+    Operation(crate::protocol::Operation, Vec<Item>),
+    NewRule(bool),
+    Job(String),
+    JobTasks(String),
+    LocateRule(String),
+    RuleTasks(String),
+    RuleDelete(Rule),
+    TaskCancel(Task),
+    TaskForget(Task),
+    ReviewConflict(Task),
+    TaskTarget(Task),
+    CopyPath(String),
+    JobCancel(String),
+    Commit,
+}
+
+pub(super) enum Dialog {
+    Text {
+        title: String,
+        lines: Vec<String>,
+        buttons: Vec<(&'static str, Choice)>,
+        button: usize,
+        danger: bool,
+    },
+    Input {
+        title: &'static str,
+        value: String,
+        at: usize,
+        field: Field,
+    },
+    Picker(Box<Picker>),
+    Review {
+        draft: Draft,
+        plan: Plan,
+        retargetable: bool,
+        decisions: Vec<Decision>,
+        cursor: Cursor,
+        button: usize,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Filter {
+    All,
+    Upload,
+    Download,
+    Sync,
+    Unknown,
+    Done,
+}
+
+impl Filter {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::All => "全部",
+            Self::Upload => "上传",
+            Self::Download => "下载",
+            Self::Sync => "同步",
+            Self::Unknown => "待处理",
+            Self::Done => "已完成",
+        }
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::All => Self::Upload,
+            Self::Upload => Self::Download,
+            Self::Download => Self::Sync,
+            Self::Sync => Self::Unknown,
+            Self::Unknown => Self::Done,
+            Self::Done => Self::All,
+        }
+    }
+
+    fn matches(self, task: &Task) -> bool {
+        match self {
+            Self::All => true,
+            Self::Upload => {
+                matches!(task.op, crate::protocol::Operation::Upload) && task.rule.is_none()
+            }
+            Self::Download => {
+                matches!(task.op, crate::protocol::Operation::Download) && task.rule.is_none()
+            }
+            Self::Sync => task.rule.is_some(),
+            Self::Unknown => task.status == Status::Unknown || sync_conflict(task),
+            Self::Done => task.status == Status::Done,
+        }
+    }
+}
+
+struct PendingPreview {
+    draft: Draft,
+    abandoned: bool,
+    retargetable: bool,
+}
+
+pub(super) struct App {
+    pub page: Page,
+    pub nav: bool,
+    pub wide: bool,
+    pub small: bool,
+    pub color: bool,
+    pub emoji: bool,
+    pub connected: bool,
+    pub peer: String,
+    pub account: Account,
+    pub message: String,
+    pub login_message: String,
+    pub qr: Option<Vec<String>>,
+    pub quota: Option<(u64, u64)>,
+    pub files: Listing,
+    back: Vec<Listing>,
+    pub trash: Listing,
+    pub tasks: Vec<Task>,
+    pub rates: rates::Rates,
+    pub rules: Vec<Rule>,
+    pub transfer: Cursor,
+    pub sync: Cursor,
+    pub settings: Cursor,
+    pub filter: Filter,
+    pub transfer_scope: Option<String>,
+    pub rule_scope: Option<String>,
+    pub revision: u64,
+    pub limit: u8,
+    pub download: String,
+    pub dialogs: Vec<Dialog>,
+    pub hits: Vec<(Rect, Hit)>,
+    pub quit: bool,
+    pub clipboard: Option<String>,
+    pub fatal: Option<String>,
+    pub login_running: bool,
+    pub tools: Option<usize>,
+    epoch: Option<u64>,
+    local: bool,
+    next_view: u64,
+    outgoing: Vec<Request>,
+    preparing: Option<PendingPreview>,
+    last_click: Option<(Hit, Instant)>,
+}
+
+impl App {
+    pub(super) fn new(local: bool) -> Self {
+        Self {
+            page: Page::Files,
+            nav: false,
+            wide: false,
+            small: false,
+            color: !env_flag("NO_COLOR"),
+            emoji: !env_flag("NO_EMOJI"),
+            connected: false,
+            peer: String::new(),
+            account: Account::Missing,
+            message: "正在连接…".into(),
+            login_message: String::new(),
+            qr: None,
+            quota: None,
+            files: Listing::new(1, View::Directory("/".into())),
+            back: Vec::new(),
+            trash: Listing::new(2, View::Trash),
+            tasks: Vec::new(),
+            rates: rates::Rates::default(),
+            rules: Vec::new(),
+            transfer: Cursor::default(),
+            sync: Cursor::default(),
+            settings: Cursor::default(),
+            filter: Filter::All,
+            transfer_scope: None,
+            rule_scope: None,
+            revision: 0,
+            limit: 5,
+            download: String::new(),
+            dialogs: Vec::new(),
+            hits: Vec::new(),
+            quit: false,
+            clipboard: None,
+            fatal: None,
+            login_running: false,
+            tools: None,
+            epoch: None,
+            local,
+            next_view: 3,
+            outgoing: Vec::new(),
+            preparing: None,
+            last_click: None,
+        }
+    }
+
+    pub(super) fn take_requests(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.outgoing)
+    }
+
+    pub(super) fn ready(&self) -> bool {
+        self.connected && self.account == Account::Ready
+    }
+
+    pub(super) fn has_parent(&self) -> bool {
+        !self.back.is_empty()
+            || matches!(&self.files.query, View::Search { .. })
+            || matches!(&self.files.query, View::Directory(path) if path != "/")
+    }
+
+    pub(super) fn filtered_tasks(&self) -> impl Iterator<Item = &Task> {
+        self.tasks.iter().filter(|task| {
+            self.filter.matches(task)
+                && self
+                    .transfer_scope
+                    .as_ref()
+                    .is_none_or(|job| task.job == *job)
+                && self
+                    .rule_scope
+                    .as_ref()
+                    .is_none_or(|rule| task.rule.as_ref() == Some(rule))
+        })
+    }
+}
+
+impl Picker {
+    pub(super) fn is_source(&self) -> bool {
+        matches!(self.purpose, PickPurpose::Source)
+    }
+}
+
+pub(super) fn picker_parent(picker: &Picker) -> bool {
+    let path = &picker.listing.path;
+    if matches!(picker.listing.query, View::Local(_)) {
+        service_path::service_parent(path).is_some()
+    } else {
+        !path.is_empty() && path != "/"
+    }
+}
+
+pub(super) fn sync_conflict(task: &Task) -> bool {
+    task.status == Status::Skipped
+        && task.rule.is_some()
+        && (task.detail.starts_with("目标已存在") || task.detail.starts_with("目标端已变化"))
+}
+
+fn env_flag(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|value| !value.is_empty())
+}

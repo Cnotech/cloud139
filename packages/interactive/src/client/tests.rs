@@ -1,0 +1,112 @@
+use super::*;
+use crate::protocol::{State, Write};
+use tokio::net::TcpListener;
+
+fn snapshot(revision: u64, epoch: u64, account: Account) -> Update {
+    Update {
+        revision,
+        epoch,
+        event: Event::Snapshot {
+            epoch,
+            account,
+            state: State {
+                limit: 5,
+                revision,
+                tasks: Vec::new(),
+                rules: Vec::new(),
+            },
+        },
+    }
+}
+
+#[tokio::test]
+async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()> {
+    timeout(Duration::from_secs(5), async {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let (tx, mut events) = mpsc::channel(16);
+        let (commands, mut rx) = mpsc::channel(4);
+        let mut ids = BTreeSet::new();
+        for round in 1..=2 {
+            let client = TcpStream::connect(listener.local_addr()?).await?;
+            let (mut peer, _) = listener.accept().await?;
+            let receive = session(client, &tx, &mut rx, false, &mut ids);
+            let drive = async {
+                wire::send(
+                    &mut peer,
+                    &snapshot(1, 0, Account::Invalid("正在核验".into())),
+                )
+                .await?;
+                assert!(matches!(
+                    events.recv().await,
+                    Some(Event::Connected { local: false, .. })
+                ));
+                assert!(matches!(
+                    events.recv().await,
+                    Some(Event::Snapshot { epoch: 0, .. })
+                ));
+                wire::send(&mut peer, &snapshot(2, round, Account::Ready)).await?;
+                assert!(matches!(
+                    events.recv().await,
+                    Some(Event::Snapshot {
+                        account: Account::Ready,
+                        ..
+                    })
+                ));
+                // 重复和迟到的快照不应使页面回到未登录状态。
+                wire::send(&mut peer, &snapshot(2, 0, Account::Missing)).await?;
+                wire::send(&mut peer, &snapshot(1, 0, Account::Missing)).await?;
+                wire::send(
+                    &mut peer,
+                    &Update {
+                        epoch: round,
+                        revision: 3,
+                        event: Event::Heartbeat,
+                    },
+                )
+                .await?;
+                if round == 1 {
+                    commands
+                        .send(Request::Write {
+                            id: "request".into(),
+                            write: Write::SetLimit {
+                                limit: 2,
+                                revision: 2,
+                            },
+                        })
+                        .await?;
+                    let cmd: Command = wire::read(&mut peer).await?;
+                    assert!(matches!(cmd.request, Request::Write { .. }));
+                } else {
+                    let cmd: Command = wire::read(&mut peer).await?;
+                    assert_eq!(cmd.epoch, 2);
+                    assert!(matches!(cmd.request,Request::Lookup(id) if id=="request"));
+                    let receipt = Event::Receipt {
+                        id: "request".into(),
+                        message: "已接收".into(),
+                    };
+                    wire::send(
+                        &mut peer,
+                        &Update {
+                            revision: 4,
+                            epoch: 2,
+                            event: receipt,
+                        },
+                    )
+                    .await?;
+                    assert!(matches!(events.recv().await, Some(Event::Receipt { .. })));
+                    // 跳号后必须重新取快照，不把新内容混入已有状态。
+                    wire::send(&mut peer, &snapshot(6, round, Account::Ready)).await?;
+                }
+                drop(peer);
+                Ok::<_, anyhow::Error>(())
+            };
+            let (result, exercise) = tokio::join!(receive, drive);
+            exercise?;
+            assert!(result.is_err());
+            assert!(events.try_recv().is_err());
+            assert_eq!(ids.len(), if round == 1 { 1 } else { 0 });
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await?
+}

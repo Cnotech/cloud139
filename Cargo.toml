@@ -1,5 +1,5 @@
 [workspace]
-members = ["packages/cli", "packages/lib"]
+members = ["packages/cli", "packages/interactive", "packages/lib"]
 default-members = ["packages/cli"]
 resolver = "3"
 
@@ -9,3 +9,4 @@ readme = "README.md"
 
 [workspace.dependencies]
 cloud139 = { path = "packages/lib", version = "6.0.0" }
+cloud139-interactive = { path = "packages/interactive", version = "6.0.0" }

@@ -4,6 +4,7 @@ use crate::client::api::personal::transfer::put_upload_part;
 use crate::client::api::upload::UploadFile;
 use crate::client::http::HttpClientWrapper;
 use crate::error::ClientError;
+use crate::execution::{self, Event, Receipt, Step};
 use crate::models::upload::{PersonalPartInfo, UploadLayout};
 use crate::progress::Progress;
 use crate::protocol;
@@ -54,6 +55,12 @@ pub(in crate::services) async fn transfer_to_parent(
         tokio::task::spawn_blocking(move || crate::utils::crypto::calc_file_sha256(path))
             .await
             .map_err(|error| ClientError::background(error).context("计算文件哈希失败"))??;
+    execution::emit(Event::Intent(Step::Upload {
+        parent: parent_file_id.into(),
+        name: file_name.into(),
+        size: file_size as u64,
+        sha256: content_hash.clone(),
+    }))?;
     let response = personal
         .create_upload(UploadFile {
             local_path,
@@ -69,6 +76,10 @@ pub(in crate::services) async fn transfer_to_parent(
         size: file_size as u64,
         sha256: content_hash,
     };
+    execution::emit(Event::Receipt(Receipt::Upload {
+        id: receipt.id.clone(),
+        completed: response.pending.is_none(),
+    }))?;
     if let Some(pending) = response.pending {
         crate::debug!("开始上传分片");
         if let Some(pb) = &pb {
@@ -177,6 +188,7 @@ pub(super) async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), Cl
             .await?
         };
         for i in batch_start..batch_end {
+            execution::emit(Event::Check)?;
             let (offset, read_size) = layout.part_offset_and_size(i);
             let part_number = (i + 1) as i32;
             crate::debug!("正在上传分片 part={}/{}", part_number, part_count);
@@ -229,14 +241,25 @@ pub(super) async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), Cl
     // 完成上传用同一 fileId + uploadId + 内容哈希提交。重放本身是幂等的，
     // 但服务端没有把这个语义写进契约：重试用尽后先只读复核文件是否已提交，
     // 确认已提交就按成功继续，确认不了才按失败报告（下一轮同步重传）。
-    let completed = with_client_retries(UPLOAD_RETRIES, UPLOAD_BACKOFF_SECS, || async {
+    execution::emit(Event::Intent(Step::CompleteUpload {
+        parent: parent_file_id.into(),
+        id: file_id.into(),
+        size: file_size as u64,
+        sha256: content_hash.into(),
+    }))?;
+    let retries = if execution::managed() {
+        0
+    } else {
+        UPLOAD_RETRIES
+    };
+    let completed = with_client_retries(retries, UPLOAD_BACKOFF_SECS, || async {
         personal
             .complete_upload(file_id, upload_id, content_hash)
             .await
     })
     .await;
     match completed {
-        Ok(()) => Ok(()),
+        Ok(()) => execution::emit(Event::Receipt(Receipt::Done)),
         Err(error) => {
             // 业务码明确拒绝说明服务端没有提交，不需要复核；其它失败（网络、超时、
             // 重放后的会话不存在等）结果不确定，先只读复核再决定。
@@ -251,7 +274,7 @@ pub(super) async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), Cl
                 .await;
             if confirmed {
                 crate::warn!("完成上传结果不确定，只读复核确认已提交 file_id={file_id}");
-                Ok(())
+                execution::emit(Event::Receipt(Receipt::Done))
             } else {
                 Err(error)
             }

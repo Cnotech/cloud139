@@ -1,0 +1,183 @@
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    ClientOptions,
+    paths::Paths,
+    protocol::{
+        Account, Event, Request,
+        wire::{self, Authenticate, Command, Update, Welcome},
+    },
+    server::discovery,
+};
+use anyhow::{Context, Result, bail, ensure};
+use std::collections::BTreeSet;
+use tokio::{
+    net::TcpStream,
+    sync::mpsc,
+    time::{Duration, sleep, timeout},
+};
+
+pub(crate) struct Link {
+    pub commands: mpsc::Sender<Request>,
+    pub events: mpsc::Receiver<Event>,
+}
+
+pub(crate) fn connect(options: ClientOptions) -> Link {
+    let (commands, rx) = mpsc::channel(32);
+    let (tx, events) = mpsc::channel(64);
+    tokio::spawn(async move {
+        tokio::select! {
+            _=tx.closed()=>{},
+            result=run(options,rx,&tx)=>if let Err(e)=result { let _=tx.send(Event::Fatal(e.to_string())).await; },
+        }
+    });
+    Link { commands, events }
+}
+
+async fn run(
+    options: ClientOptions,
+    mut rx: mpsc::Receiver<Request>,
+    tx: &mpsc::Sender<Event>,
+) -> Result<()> {
+    // 显式连接绝不访问账号文件，也不根据 IP 猜测路径归属。
+    let paths = if options.connect.is_some() {
+        None
+    } else {
+        Some(Paths::new(options.config.clone())?)
+    };
+    let mut first = true;
+    let mut pending = BTreeSet::new();
+    loop {
+        let result = timeout(Duration::from_secs(15), open(&options, paths.as_ref())).await;
+        match result {
+            Ok(Ok(stream)) => {
+                first = false;
+                // 不重放断线期间积压的修改。只保留已尝试发送、尚未确认的请求号。
+                while rx.try_recv().is_ok() {}
+                let _ = session(stream, tx, &mut rx, paths.is_some(), &mut pending).await;
+                tx.send(Event::Disconnected("连接已断开，正在重新连接…".into()))
+                    .await?;
+            }
+            Ok(Err(e)) if first => return Err(e),
+            Err(_) if first => bail!("连接超时，请检查服务地址与端口"),
+            _ => {
+                tx.send(Event::Disconnected(
+                    "重连失败，正在重试，请检查服务或最新连接命令".into(),
+                ))
+                .await?;
+            }
+        }
+        sleep(Duration::from_secs(2)).await;
+    }
+}
+
+async fn open(options: &ClientOptions, paths: Option<&Paths>) -> Result<TcpStream> {
+    let (address, token, instance) = if let Some(paths) = paths {
+        let rec = discovery::automatic(paths, options.log_path.as_deref()).await?;
+        (rec.address, rec.token, Some(rec.instance))
+    } else {
+        (
+            options.connect.clone().context("缺少服务地址")?,
+            options.token.clone().context("缺少连接令牌")?,
+            None,
+        )
+    };
+    let mut stream = TcpStream::connect(&address)
+        .await
+        .context("无法连接后台服务，请检查地址和端口")?;
+    stream.set_nodelay(true)?;
+    wire::send(
+        &mut stream,
+        &Authenticate {
+            version: wire::VERSION,
+            token,
+        },
+    )
+    .await
+    .context("发送认证请求失败")?;
+    let welcome: Welcome = wire::read(&mut stream)
+        .await
+        .map_err(|_| anyhow::anyhow!("认证失败，请核对最新连接命令"))?;
+    ensure!(
+        welcome.version == wire::VERSION && instance.is_none_or(|id| id == welcome.instance),
+        "服务实例或协议版本已变化，请重试"
+    );
+    Ok(stream)
+}
+
+async fn session(
+    stream: TcpStream,
+    tx: &mpsc::Sender<Event>,
+    rx: &mut mpsc::Receiver<Request>,
+    local: bool,
+    pending: &mut BTreeSet<String>,
+) -> Result<()> {
+    let peer = stream.peer_addr()?.to_string();
+    let (mut reader, mut writer) = stream.into_split();
+    let mut epoch = None;
+    let mut revision = 0;
+    let mut recovering = true;
+    loop {
+        // 保留同一个读取 future，发送请求时不能丢弃已读到的半帧。
+        // TCP 半开连接不会立即返回 EOF。连续缺失心跳时禁写，走重新认证和回执查询。
+        let reading = timeout(Duration::from_secs(20), wire::read::<Update>(&mut reader));
+        tokio::pin!(reading);
+        let update = loop {
+            tokio::select! {
+                result = &mut reading => break result??,
+                request = rx.recv(), if epoch.is_some() => {
+                    let Some(request) = request else {return Ok(())};
+                    if let Request::Write {id,..} = &request {
+                        pending.insert(id.clone());
+                    }
+                    let command = Command {epoch:epoch.unwrap(), request};
+                    timeout(Duration::from_secs(10),wire::send(&mut writer,&command)).await??;
+                }
+            }
+        };
+        if update.revision <= revision {
+            continue;
+        }
+        ensure!(update.revision == revision + 1, "事件序号不连续");
+        revision = update.revision;
+        if matches!(update.event, Event::Heartbeat) {
+            continue;
+        }
+        if let Event::Snapshot {
+            epoch: next,
+            account,
+            ..
+        } = &update.event
+        {
+            ensure!(*next == update.epoch, "快照代次无效");
+            if epoch.is_none() {
+                tx.send(Event::Connected {
+                    peer: peer.clone(),
+                    local,
+                })
+                .await?;
+            }
+            if epoch != Some(*next) {
+                while rx.try_recv().is_ok() {}
+            }
+            epoch = Some(*next);
+            if recovering && *account == Account::Ready {
+                recovering = false;
+                for id in pending.iter() {
+                    let command = Command {
+                        epoch: *next,
+                        request: Request::Lookup(id.clone()),
+                    };
+                    timeout(Duration::from_secs(10), wire::send(&mut writer, &command)).await??;
+                }
+            }
+        }
+        if Some(update.epoch) == epoch {
+            if let Event::Receipt { id, .. } = &update.event {
+                pending.remove(id);
+            }
+            tx.send(update.event).await?;
+        }
+    }
+}

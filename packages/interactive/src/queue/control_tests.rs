@@ -1,0 +1,302 @@
+use std::path::Path;
+
+use anyhow::Result;
+use rusqlite::params;
+
+use super::{Decision, Guard, Item, Operation, Queue, Step, insert_job, now, plan, scheduler};
+use crate::protocol::{Action, Scope, Status, Write};
+
+const ACCOUNT: &str = "虚构甲";
+
+fn open(path: &Path) -> Result<Queue> {
+    Queue::open(&path.join("queue.sqlite3"), Guard::new(vec![])?)
+}
+
+fn step(name: &str, parent: Option<usize>) -> Step {
+    plan::basic(
+        Operation::Upload,
+        Item {
+            name: name.into(),
+            dir: name == "parent",
+            ..Item::default()
+        },
+        format!("/{name}"),
+        parent,
+    )
+}
+
+fn seed(queue: &Queue, account: &str, steps: &[Step]) -> Result<String> {
+    queue.store.write(|tx| insert_job(tx, account, None, steps))
+}
+
+fn control(queue: &Queue, request: &str, scope: Scope, action: Action) -> Result<String> {
+    let state = queue.state(ACCOUNT)?;
+    let revision = match &scope {
+        Scope::Task(id) => {
+            state
+                .tasks
+                .iter()
+                .find(|task| task.id == *id)
+                .unwrap()
+                .revision
+        }
+        _ => state.revision,
+    };
+    queue.write(
+        ACCOUNT,
+        "会话",
+        request,
+        Write::Control {
+            scope,
+            action,
+            revision,
+        },
+    )
+}
+
+fn set_phase(queue: &Queue, job: &str, ordinal: usize, phase: &str, control: &str) -> Result<()> {
+    queue.store.write(|tx| {
+        tx.execute(
+            "UPDATE items SET state=?4, control=?5 WHERE account=?1 AND job=?2 AND ordinal=?3",
+            params![ACCOUNT, job, ordinal, phase, control],
+        )?;
+        Ok(())
+    })
+}
+
+fn item_phases(queue: &Queue, job: &str) -> Result<Vec<(String, String)>> {
+    queue.store.read(|conn| {
+        let mut rows = conn.prepare(
+            "SELECT state,control FROM items WHERE account=?1 AND job=?2 ORDER BY ordinal",
+        )?;
+        let phases = rows.query_map(params![ACCOUNT, job], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(phases.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
+fn retain(queue: &Queue) -> Result<()> {
+    queue.store.write(|tx| scheduler::sweep(tx, ACCOUNT))
+}
+
+#[test]
+fn control_orders_waiting_tasks_and_keeps_cancellation_sticky() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let queue = open(directory.path())?;
+    let job = seed(&queue, ACCOUNT, &[step("a", None), step("b", None)])?;
+    let other = seed(&queue, "虚构乙", &[step("c", None)])?;
+    assert_ne!(job, other);
+    let original = queue.state(ACCOUNT)?;
+    let a = Scope::Task(original.tasks[0].id.clone());
+    let b = Scope::Task(original.tasks[1].id.clone());
+    control(&queue, "移动", b.clone(), Action::Up)?;
+    assert_eq!(queue.state(ACCOUNT)?.tasks[0].name, "b");
+    let pause = Write::Control {
+        scope: a.clone(),
+        action: Action::Pause,
+        revision: queue.state(ACCOUNT)?.tasks[1].revision,
+    };
+    let receipt = queue.write(ACCOUNT, "会话", "暂停", pause.clone())?;
+    assert_eq!(queue.write(ACCOUNT, "会话", "暂停", pause)?, receipt);
+    assert_eq!(queue.state(ACCOUNT)?.tasks[1].status, Status::Paused);
+    assert!(control(&queue, "禁止移动", a.clone(), Action::Up).is_err());
+    control(&queue, "恢复", a.clone(), Action::Resume)?;
+    assert_eq!(queue.state(ACCOUNT)?.tasks[1].status, Status::Waiting);
+
+    set_phase(&queue, &job, 0, "running", "run")?;
+    control(&queue, "取消", a.clone(), Action::Cancel)?;
+    control(&queue, "晚到的暂停", a.clone(), Action::Pause)?;
+    control(&queue, "晚到的恢复", a, Action::Resume)?;
+    control(&queue, "取消等待项", b, Action::Cancel)?;
+    assert_eq!(
+        item_phases(&queue, &job)?,
+        [
+            ("running".into(), "cancel".into()),
+            ("cancelled".into(), "cancel".into())
+        ]
+    );
+    assert_eq!(queue.state("虚构乙")?.tasks[0].status, Status::Waiting);
+    Ok(())
+}
+
+#[test]
+fn retry_requeues_failed_items_and_waits_for_their_dependencies() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let queue = open(directory.path())?;
+    let job = seed(
+        &queue,
+        ACCOUNT,
+        &[
+            step("parent", None),
+            step("child", Some(0)),
+            step("grandchild", Some(1)),
+            step("complete", None),
+            step("unknown", None),
+        ],
+    )?;
+    set_phase(&queue, &job, 0, "failed", "run")?;
+    set_phase(&queue, &job, 3, "done", "run")?;
+    set_phase(&queue, &job, 4, "unknown", "run")?;
+    retain(&queue)?;
+    assert_eq!(item_phases(&queue, &job)?[1].0, "blocked");
+    assert_eq!(item_phases(&queue, &job)?[2].0, "blocked");
+    control(&queue, "重试失败", Scope::Job(job.clone()), Action::Retry)?;
+    assert_eq!(
+        item_phases(&queue, &job)?
+            .into_iter()
+            .map(|entry| entry.0)
+            .collect::<Vec<_>>(),
+        ["waiting", "blocked", "blocked", "done", "unknown"]
+    );
+
+    set_phase(&queue, &job, 0, "done", "run")?;
+    retain(&queue)?;
+    assert_eq!(item_phases(&queue, &job)?[1].0, "waiting");
+    assert_eq!(item_phases(&queue, &job)?[2].0, "blocked");
+    set_phase(&queue, &job, 1, "done", "run")?;
+    retain(&queue)?;
+    assert_eq!(item_phases(&queue, &job)?[2].0, "waiting");
+    Ok(())
+}
+
+#[test]
+fn reboot_checks_durable_intents_before_honoring_cancellation() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let queue = open(directory.path())?;
+    let job = seed(
+        &queue,
+        ACCOUNT,
+        &[
+            step("intent", None),
+            step("paused", None),
+            step("safe", None),
+            step("cancel", None),
+        ],
+    )?;
+    set_phase(&queue, &job, 0, "running", "cancel")?;
+    set_phase(&queue, &job, 1, "running", "pause")?;
+    set_phase(&queue, &job, 2, "running", "run")?;
+    set_phase(&queue, &job, 3, "running", "cancel")?;
+    queue.store.write(|tx| {
+        tx.execute("INSERT INTO effects(account,job,item,attempt,sequence,intent)
+            SELECT account,job,id,attempt,1,?3 FROM items WHERE account=?1 AND job=?2 AND ordinal=0",
+            params![ACCOUNT,job,r#"{"Mkdir":{"parent":"/","name":"intent"}}"#])?;
+        Ok(())
+    })?;
+    drop(queue);
+    let restored = open(directory.path())?;
+    assert_eq!(
+        item_phases(&restored, &job)?
+            .into_iter()
+            .map(|entry| entry.0)
+            .collect::<Vec<_>>(),
+        ["recheck", "paused", "waiting", "cancelled"]
+    );
+    Ok(())
+}
+
+#[test]
+fn history_cleanup_preserves_recent_unresolved_baselines_and_request_receipts() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let queue = open(directory.path())?;
+    let file = directory.path().join("user-file.txt");
+    std::fs::write(&file, b"keep")?;
+    let mut published = step("published", None);
+    published.target = file.to_string_lossy().into_owned();
+    let old = seed(&queue, ACCOUNT, &[published.clone()])?;
+    let recent = seed(&queue, ACCOUNT, &[published])?;
+    let unknown = seed(&queue, ACCOUNT, &[step("unknown", None)])?;
+    let paused = seed(&queue, ACCOUNT, &[step("paused", None)])?;
+    let skipped = seed(
+        &queue,
+        ACCOUNT,
+        &[Step {
+            decision: Decision::Skip,
+            ..step("skipped", None)
+        }],
+    )?;
+    set_phase(&queue, &old, 0, "done", "run")?;
+    set_phase(&queue, &recent, 0, "done", "run")?;
+    set_phase(&queue, &unknown, 0, "unknown", "run")?;
+    set_phase(&queue, &paused, 0, "paused", "pause")?;
+    let unknown_item = queue
+        .state(ACCOUNT)?
+        .tasks
+        .iter()
+        .find(|task| task.job == unknown)
+        .unwrap()
+        .id
+        .clone();
+    queue.store.write(|tx| {
+        tx.execute("INSERT INTO rules(account,id,version,definition,next_run) VALUES(?1,'rule',1,'{}',0)", [ACCOUNT])?;
+        tx.execute("INSERT INTO baselines(account,rule,version,path,source,destination,confirmed) VALUES(?1,'rule',1,'file','old','destination',0)", [ACCOUNT])?;
+        tx.execute("INSERT INTO effects(account,job,item,attempt,sequence,intent) VALUES (?1,?2,?3,0,1,'{}')",
+            params![ACCOUNT,unknown,unknown_item])?;
+        tx.execute("INSERT INTO requests(account,id,fingerprint,job) VALUES(?1,'prior','receipt',?2)", params![ACCOUNT,old])?;
+        tx.execute("UPDATE jobs SET finished=?2 WHERE account=?1 AND id IN (?3,?4,?5)",
+            params![ACCOUNT,now()-31*24*60*60,old,unknown,paused])?;
+        tx.execute("UPDATE jobs SET finished=?2 WHERE account=?1 AND id=?3",params![ACCOUNT,now()-29*24*60*60,recent])?;
+        Ok(())
+    })?;
+    queue.store.write(|tx| {
+        // 历史数据可使用旧时间戳，只有真正结束的批次才可清理。
+        scheduler::sweep(tx, ACCOUNT)?;
+        Ok(())
+    })?;
+    assert!(item_phases(&queue, &old)?.is_empty());
+    assert_eq!(item_phases(&queue, &recent)?[0].0, "done");
+    assert_eq!(item_phases(&queue, &paused)?[0].0, "paused");
+    assert_eq!(item_phases(&queue, &unknown)?[0].0, "unknown");
+    assert!(queue.lookup(ACCOUNT, "prior")?.contains("历史已清除"));
+
+    queue.store.write(|tx| {
+        super::control::control(tx, ACCOUNT, &Scope::All, Action::Clear, 0)?;
+        super::control::control(tx, ACCOUNT, &Scope::Task(unknown_item), Action::Forget, 0)?;
+        let old_baseline: String = tx.query_row(
+            "SELECT source FROM baselines WHERE account=?1",
+            [ACCOUNT],
+            |row| row.get(0),
+        )?;
+        assert_eq!(old_baseline, "old");
+        let effects: u64 = tx.query_row(
+            "SELECT COUNT(*) FROM effects WHERE account=?1",
+            [ACCOUNT],
+            |row| row.get(0),
+        )?;
+        assert_eq!(effects, 1);
+        let visible: Vec<String> = tx
+            .prepare("SELECT job FROM items WHERE account=?1 AND tracking=1 ORDER BY state")?
+            .query_map([ACCOUNT], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        assert_eq!(visible, [paused, skipped]);
+        Ok(())
+    })?;
+    assert_eq!(std::fs::read(file)?, b"keep");
+    Ok(())
+}
+
+#[test]
+fn pausing_a_batch_keeps_an_individually_retried_item_undispatchable() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let queue = open(directory.path())?;
+    let job = seed(&queue, ACCOUNT, &[step("failed", None)])?;
+    set_phase(&queue, &job, 0, "failed", "run")?;
+    control(&queue, "暂停批次", Scope::Job(job.clone()), Action::Pause)?;
+    let task = queue.state(ACCOUNT)?.tasks[0].id.clone();
+    control(
+        &queue,
+        "暂停中重试",
+        Scope::Task(task.clone()),
+        Action::Retry,
+    )?;
+    assert!(
+        queue
+            .store
+            .read(|conn| scheduler::works(conn, ACCOUNT))?
+            .is_empty()
+    );
+    control(&queue, "恢复批次", Scope::Job(job), Action::Resume)?;
+    let ready = queue.store.read(|conn| scheduler::works(conn, ACCOUNT))?;
+    assert_eq!(ready.len(), 1);
+    assert_eq!(ready[0].id, task);
+    Ok(())
+}

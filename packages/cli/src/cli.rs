@@ -1,5 +1,6 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use cloud139::sync::MAX_JOBS;
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -40,6 +41,8 @@ pub(crate) enum OutputFormat {
 
 #[derive(Subcommand)]
 pub(crate) enum Commands {
+    /// 浏览个人云，或启动独立交互服务
+    Interactive(InteractiveArgs),
     /// 扫码或使用 Token 登录并保存配置
     ///
     /// 优先更新当前目录已有的 cloud139rc.toml，否则保存到 ~/.config/cloud139/cloud139rc.toml。
@@ -76,6 +79,7 @@ pub(crate) enum Commands {
 impl Commands {
     pub(crate) fn name(&self) -> &'static str {
         match self {
+            Self::Interactive(_) => "interactive",
             Self::Login(_) => "login",
             Self::Quota => "quota",
             Self::Ls(_) => "ls",
@@ -321,4 +325,35 @@ pub(crate) struct UploadArgs {
         help = "允许上传同名文件，由云端为新文件分配名称。文件与目录同名时会报错"
     )]
     pub(crate) force: bool,
+}
+
+#[derive(Parser)]
+#[command(
+    after_help = "示例\n  cloud139 interactive\n  cloud139 interactive --server\n  cloud139 interactive --connect 127.0.0.1:12345 --token TOKEN"
+)]
+pub(crate) struct InteractiveArgs {
+    /// 启动不需要终端的交互服务
+    #[arg(long, conflicts_with = "connect")]
+    pub(crate) server: bool,
+
+    /// 连接指定交互服务
+    #[arg(
+        long,
+        value_name = "HOST:PORT",
+        requires = "token",
+        conflicts_with = "config"
+    )]
+    pub(crate) connect: Option<String>,
+
+    /// 服务监听地址，默认为 127.0.0.1
+    #[arg(long, requires = "server", value_name = "ADDR")]
+    pub(crate) bind: Option<IpAddr>,
+
+    /// 服务监听端口，默认由系统分配
+    #[arg(long, requires = "server", value_parser = clap::value_parser!(u16).range(1..))]
+    pub(crate) port: Option<u16>,
+
+    /// 连接令牌。服务端省略时自动生成
+    #[arg(long, value_name = "TOKEN")]
+    pub(crate) token: Option<String>,
 }

@@ -1,0 +1,320 @@
+use super::{
+    Backend,
+    account::{self, Identity},
+    browse,
+};
+use crate::protocol::{
+    Account, Event, Request, View,
+    wire::{self, Command, Update},
+};
+use anyhow::{Result, ensure};
+use std::{collections::BTreeMap, time::Duration};
+use tokio::{
+    net::TcpStream,
+    sync::{mpsc, watch},
+    task::JoinSet,
+    time::{MissedTickBehavior, interval, timeout},
+};
+
+type Views = BTreeMap<u64, (View, mpsc::Sender<u32>, tokio::task::AbortHandle)>;
+
+// 只回收未确认的预览。已持久化的任务与连接生命周期无关。
+struct Plans(crate::queue::Queue, String);
+
+impl Drop for Plans {
+    fn drop(&mut self) {
+        self.0.discard_session(&self.1);
+    }
+}
+
+pub(super) async fn serve(
+    socket: TcpStream,
+    backend: Backend,
+    mut identity: watch::Receiver<Identity>,
+    id: String,
+) -> Result<()> {
+    let (mut reader, mut writer) = socket.into_split();
+    let mut io = JoinSet::new();
+    let (input, mut requests) = mpsc::channel(16);
+    io.spawn(async move {
+        while let Ok(command) = wire::read::<Command>(&mut reader).await {
+            if input.send(command).await.is_err() {
+                break;
+            }
+        }
+    });
+    let (outbox, mut updates) = mpsc::channel::<Update>(16);
+    io.spawn(async move {
+        while let Some(update) = updates.recv().await {
+            if !matches!(
+                timeout(Duration::from_secs(10), wire::send(&mut writer, &update)).await,
+                Ok(Ok(()))
+            ) {
+                break;
+            }
+        }
+    });
+    let mut revision = 0;
+    let mut plans = Plans(backend.queue.clone(), String::new());
+    let mut epoch = None;
+    let mut pulse = interval(Duration::from_millis(350));
+    pulse.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let mut last = None;
+    let mut last_sent = tokio::time::Instant::now();
+    let mut views = Views::new();
+    let mut tasks = JoinSet::new();
+    let mut scans = JoinSet::<Event>::new();
+    let mut qr: Option<mpsc::Receiver<Event>> = None;
+    let mut login = JoinSet::<Result<account::ConfigStoreLogin>>::new();
+    let (mut tx, mut events) = mpsc::channel::<Event>(32);
+    loop {
+        let user = identity.borrow_and_update().clone();
+        let reset = epoch != Some(user.epoch);
+        if reset {
+            tasks.abort_all();
+            login = JoinSet::new();
+            qr = None;
+            scans = JoinSet::new();
+            plans = Plans(backend.queue.clone(), format!("{id}/{}", user.epoch));
+            views.clear();
+            (tx, events) = mpsc::channel(32);
+            epoch = Some(user.epoch);
+        }
+        let scope = &plans.1;
+        let event = if reset {
+            None
+        } else {
+            tokio::select! {
+                biased;
+                _ = io.join_next() => break,
+                result = identity.changed() => { result?; continue; }
+                req = requests.recv() => {
+                    let Some(cmd) = req else { break };
+                    if cmd.epoch != user.epoch {
+                        Some(Event::Error("账号已变化，请刷新后重试".into()))
+                    } else {
+                        match cmd.request {
+                            Request::CancelPrepare => {
+                                scans = JoinSet::new();
+                                backend.queue.discard_session(scope);
+                                Some(Event::PrepareCancelled)
+                            }
+                            draft @ (Request::Prepare(_) | Request::PrepareConflict {..}) if user.cloud.is_some() => {
+                                scans = JoinSet::new();
+                                scans.spawn(preview(backend.queue.clone(), user, scope.clone(), draft));
+                                continue;
+                            }
+                            Request::LoginCancel => {
+                                qr = None;
+                                login = JoinSet::new();
+                                Some(Event::Login { url: None, message: "扫码已取消".into() })
+                            }
+                            Request::LoginStart if matches!(user.status, Account::Missing | Account::Expired) => {
+                                login = JoinSet::new();
+                                let (tx, progress) = mpsc::channel(4);
+                                qr = Some(progress);
+                                login.spawn(start_login(backend.clone(), tx));
+                                continue;
+                            }
+                            _ if user.cloud.is_none() => Some(Event::Error("请先登录".into())),
+                            request => {
+                                dispatch(request, &backend, &user, scope, &mut views, &mut tasks, &tx)?;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                event = async {
+                    match &mut qr {
+                        Some(rx) => rx.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if event.is_none() { qr = None; continue; }
+                    event
+                }
+                done = scans.join_next(), if !scans.is_empty() => {
+                    Some(done.unwrap().unwrap_or_else(|_| Event::Error("预览被中断，请重试".into())))
+                }
+                done = login.join_next(), if !login.is_empty() => {
+                    qr = None;
+                    let message = match done {
+                        Some(Ok(Ok(attempt))) => match attempt.save() {
+                            Ok(_) => "已登录，正在核验账号",
+                            Err(_) => "配置已变化或写入失败，请重试",
+                        },
+                        Some(Ok(Err(error))) if error.is::<LoginBusy>() => "另一终端正在扫码，请稍后重试",
+                        _ => "登录失败或二维码已过期，请刷新重试",
+                    };
+                    Some(Event::Login { url: None, message: message.into() })
+                }
+                _ = tasks.join_next(), if !tasks.is_empty() => continue,
+                event = events.recv() => event,
+                _ = pulse.tick() => None,
+            }
+        };
+        if identity.borrow().epoch != user.epoch {
+            continue;
+        }
+        let event = if let Some(event) = event {
+            event
+        } else {
+            let state = backend.queue.state(&user.key)?;
+            let fingerprint = serde_json::to_vec(&state)?;
+            if !reset && last.as_ref() == Some(&fingerprint) {
+                if last_sent.elapsed() < Duration::from_secs(5) {
+                    continue;
+                }
+                Event::Heartbeat
+            } else {
+                last = Some(fingerprint);
+                Event::Snapshot {
+                    epoch: user.epoch,
+                    account: user.status,
+                    state,
+                }
+            }
+        };
+        revision += 1;
+        last_sent = tokio::time::Instant::now();
+        outbox
+            .try_send(Update {
+                revision,
+                epoch: user.epoch,
+                event,
+            })
+            .map_err(|_| anyhow::anyhow!("会话读取过慢，请重连"))?;
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
+struct LoginBusy;
+
+impl std::fmt::Display for LoginBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("另一终端正在扫码")
+    }
+}
+impl std::error::Error for LoginBusy {}
+
+async fn start_login(
+    backend: Backend,
+    tx: mpsc::Sender<Event>,
+) -> Result<account::ConfigStoreLogin> {
+    let _permit = timeout(Duration::from_millis(200), backend.login.acquire())
+        .await
+        .map_err(|_| LoginBusy)??;
+    account::login(&backend.config, tx).await
+}
+
+async fn preview(
+    queue: crate::queue::Queue,
+    user: Identity,
+    scope: String,
+    request: Request,
+) -> Event {
+    let Some(cloud) = user.cloud else {
+        return Event::Error("请先登录".into());
+    };
+    let plan = match request {
+        Request::Prepare(mut draft) => {
+            if browse::identify(&cloud, &mut draft).await.is_err() {
+                return Event::Error("搜索结果无法唯一定位或已变化，请进入所在目录刷新".into());
+            }
+            queue.prepare(&user.key, &scope, cloud, draft).await
+        }
+        Request::PrepareConflict { task } => {
+            queue
+                .prepare_conflict(&user.key, &scope, cloud, &task)
+                .await
+        }
+        _ => unreachable!(),
+    };
+    match plan {
+        Ok(plan) => Event::Preview(plan),
+        Err(e) => Event::Error(format!("预览失败，{e}")),
+    }
+}
+
+fn dispatch(
+    request: Request,
+    backend: &Backend,
+    user: &Identity,
+    session: &str,
+    views: &mut Views,
+    tasks: &mut JoinSet<()>,
+    tx: &mpsc::Sender<Event>,
+) -> Result<()> {
+    let cloud = user.cloud.clone().unwrap();
+    let queue = backend.queue.clone();
+    let key = user.key.clone();
+    let tx = tx.clone();
+    ensure!(tasks.len() < 64, "会话请求过多");
+    match request {
+        Request::Browse { view, query, page } => {
+            if !views.contains_key(&view) {
+                if views.len() >= 32
+                    && let Some((_, (_, _, handle))) = views.pop_first()
+                {
+                    handle.abort();
+                }
+                let (send, recv) = mpsc::channel(2);
+                let handle = tasks.spawn(browse::serve(
+                    view,
+                    query.clone(),
+                    cloud,
+                    backend.guard.clone(),
+                    recv,
+                    tx.clone(),
+                ));
+                views.insert(view, (query.clone(), send, handle));
+            }
+            let (original, send, _) = &views[&view];
+            if *original != query || send.is_closed() {
+                tx.try_send(Event::PageError {
+                    view,
+                    message: "目录视图已变化，请刷新".into(),
+                })?;
+            } else {
+                let _ = send.try_send(page);
+            }
+        }
+        Request::Quota => {
+            tasks.spawn(async move {
+                #[cfg(not(feature = "offline-tui"))]
+                let result = cloud.quota().await;
+                #[cfg(feature = "offline-tui")]
+                let result = cloud.quota_at(&account::mock().unwrap_or_default()).await;
+                if let Ok(q) = result {
+                    let _ = tx
+                        .send(Event::Quota {
+                            used: q.used_bytes,
+                            total: q.total_bytes,
+                        })
+                        .await;
+                }
+            });
+        }
+        Request::Prepare(_) | Request::PrepareConflict { .. } | Request::CancelPrepare => {
+            unreachable!()
+        }
+        Request::Discard(plan) => queue.discard(&key, session, &plan)?,
+        Request::Write { id, write } => {
+            let message = queue
+                .write(&key, session, &id, write)
+                .unwrap_or_else(|e| format!("没有提交，{e}"));
+            tx.try_send(Event::Receipt { id, message })?;
+        }
+        Request::Lookup(id) => {
+            let message = queue
+                .lookup(&key, &id)
+                .unwrap_or_else(|_| "没有找到回执，请重新预览，未重复提交".into());
+            tx.try_send(Event::Receipt { id, message })?;
+        }
+        Request::LoginStart | Request::LoginCancel => {
+            tx.try_send(Event::Error("当前账号无法发起扫码".into()))?;
+        }
+    }
+    Ok(())
+}

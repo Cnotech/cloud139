@@ -16,6 +16,26 @@ pub struct StorageQuota {
 }
 
 impl Cloud139 {
+    /// 由用户服务校验当前凭据并返回域标识。不要将该标识写入日志。
+    pub async fn account_domain(&self) -> Result<&str, ClientError> {
+        self.account_domain_at(protocol::USER_ORIGIN).await
+    }
+
+    /// 向指定的受信任用户服务验证身份。此端点会收到账号凭据。
+    pub async fn account_domain_at(&self, origin: &str) -> Result<&str, ClientError> {
+        let user = UserClient {
+            http: &self.http,
+            origin,
+            authorization: &self.config.authorization,
+        };
+        let id = user.domain_id().await?;
+        let _ = self.user_domain_id.set(id.clone());
+        if self.user_domain_id.get() != Some(&id) {
+            return Err(ClientError::api("用户域标识发生变化，请重新登录".into()));
+        }
+        Ok(self.user_domain_id.get().unwrap())
+    }
+
     /// 查询账号的统一云空间容量。单文件上传限制由服务端另行判断。
     ///
     /// 首次查询时获取用户域标识，后续调用与客户端克隆复用该标识。
@@ -24,7 +44,8 @@ impl Cloud139 {
         self.quota_at(protocol::USER_ORIGIN).await
     }
 
-    async fn quota_at(&self, origin: &str) -> Result<StorageQuota, ClientError> {
+    /// 在指定的受信任用户服务上查询容量。此端点会收到账号凭据。
+    pub async fn quota_at(&self, origin: &str) -> Result<StorageQuota, ClientError> {
         let user = UserClient {
             http: &self.http,
             origin,

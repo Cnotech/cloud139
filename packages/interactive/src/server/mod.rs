@@ -1,0 +1,193 @@
+mod account;
+mod browse;
+pub(crate) mod discovery;
+mod session;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    ServerOptions,
+    paths::{Guard, Paths},
+    protocol::wire,
+    queue::Queue,
+};
+use anyhow::{Context, Result, ensure};
+use discovery::{Owner, Record};
+use std::{
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    path::PathBuf,
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{
+    net::TcpListener,
+    sync::{Semaphore, watch},
+    task::JoinSet,
+    time::{Instant, timeout},
+};
+use uuid::Uuid;
+
+/// 已绑定监听端口并持有配置实例锁的服务。
+pub struct Server {
+    listener: TcpListener,
+    record: Arc<Record>,
+    backend: Backend,
+    _owner: Owner,
+}
+
+#[derive(Clone)]
+struct Backend {
+    config: PathBuf,
+    guard: Guard,
+    queue: Queue,
+    login: Arc<Semaphore>,
+}
+
+/// 初始化用户私有状态，绑定端口并发布连接信息。此时尚未接收客户端。
+pub async fn start_server(options: ServerOptions) -> Result<Server> {
+    #[cfg(feature = "offline-tui")]
+    account::mock()?;
+    let paths = Paths::new(options.config.clone())?;
+    bind(options, paths).await
+}
+
+async fn bind(options: ServerOptions, paths: Paths) -> Result<Server> {
+    let token = options.token.unwrap_or_else(|| Uuid::new_v4().to_string());
+    ensure!(
+        !token.trim().is_empty() && token.len() <= 4096 && !token.chars().any(char::is_control),
+        "连接令牌无效"
+    );
+    let mut owner = Owner::acquire(&paths)?;
+    let guard = paths.guard(
+        options
+            .log_path
+            .or_else(|| std::env::var_os("CLOUD139_PARENT_LOG").map(PathBuf::from)),
+    )?;
+    let queue = Queue::open(&paths.data.join("tasks.sqlite3"), guard.clone())?;
+    let listener = TcpListener::bind(SocketAddr::new(options.bind, options.port))
+        .await
+        .context("监听失败，请检查地址和端口是否被占用")?;
+    let mut addr = listener.local_addr()?;
+    if addr.ip().is_unspecified() {
+        addr.set_ip(if addr.is_ipv4() {
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        } else {
+            IpAddr::V6(Ipv6Addr::LOCALHOST)
+        });
+    }
+    let record = Record {
+        address: addr.to_string(),
+        token,
+        instance: Uuid::new_v4().to_string(),
+        pid: std::process::id(),
+    };
+    owner.publish(&record)?;
+    Ok(Server {
+        listener,
+        record: Arc::new(record),
+        backend: Backend {
+            config: paths.config,
+            queue,
+            guard,
+            login: Arc::new(Semaphore::new(1)),
+        },
+        _owner: owner,
+    })
+}
+
+fn quote(token: &str) -> String {
+    if token
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        && !token.starts_with('-')
+    {
+        return token.into();
+    }
+    #[cfg(windows)]
+    let token = token.replace('\'', "''");
+    #[cfg(not(windows))]
+    let token = token.replace('\'', "'\\''");
+    format!("'{token}'")
+}
+
+impl Server {
+    /// 生成可复制的连接命令，其中含有访问令牌，只允许在就绪时输出一次。
+    pub fn command(&self) -> String {
+        let sep = if self.record.token.starts_with('-') {
+            "="
+        } else {
+            " "
+        };
+        format!(
+            "cloud139 interactive --connect {} --token{sep}{}",
+            self.record.address,
+            quote(&self.record.token)
+        )
+    }
+    /// 驱动账号管理、任务调度与连接处理。零会话时继续运行。
+    pub async fn run(self) -> Result<()> {
+        // 重启后即使登录顺序相同，也不能沿用上一实例的视图与选择。
+        let mut initial = account::initial();
+        initial.epoch =
+            (Uuid::parse_str(&self.record.instance)?.as_u128() as u64) & ((1 << 48) - 1);
+        let (tx, rx) = watch::channel(initial);
+        let mut worker = JoinSet::new();
+        worker.spawn(account::monitor(
+            self.backend.config.clone(),
+            self.backend.queue.clone(),
+            tx,
+        ));
+        let mut sessions = JoinSet::new();
+        let mut window = Instant::now();
+        let mut attempts = 0;
+        loop {
+            tokio::select! {
+                _ = worker.join_next() => anyhow::bail!("账号管理任务已意外结束"),
+                _ = sessions.join_next(), if !sessions.is_empty() => {}
+                accepted = self.listener.accept() => {
+                    let (stream, _) = accepted?;
+                    if window.elapsed() >= Duration::from_secs(1) {
+                        attempts = 0;
+                        window = Instant::now();
+                    }
+                    attempts += 1;
+                    if attempts > 32 || sessions.len() >= 64 {
+                        continue;
+                    }
+                    sessions.spawn(authenticate(
+                        stream, self.record.clone(), self.backend.clone(), rx.clone(),
+                    ));
+                }
+            }
+        }
+    }
+}
+
+async fn authenticate(
+    mut stream: tokio::net::TcpStream,
+    record: Arc<Record>,
+    backend: Backend,
+    identity: watch::Receiver<account::Identity>,
+) -> Result<()> {
+    stream.set_nodelay(true)?;
+    let auth = timeout(Duration::from_secs(5), wire::auth(&mut stream)).await??;
+    ensure!(
+        auth.version == wire::VERSION && auth.token == record.token,
+        "认证失败"
+    );
+    let session = Uuid::new_v4().to_string();
+    let welcome = wire::Welcome {
+        instance: record.instance.clone(),
+        session: session.clone(),
+        version: wire::VERSION,
+        capabilities: vec!["personal_new".into()],
+    };
+    timeout(Duration::from_secs(5), wire::send(&mut stream, &welcome)).await??;
+    session::serve(stream, backend, identity, session).await
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.backend.queue.stop();
+    }
+}

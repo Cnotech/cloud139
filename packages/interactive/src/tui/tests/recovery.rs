@@ -1,0 +1,176 @@
+use super::*;
+use crate::protocol::{Action, Scope};
+
+fn task(status: Status) -> Task {
+    Task {
+        op: Operation::Remove,
+        id: "task".into(),
+        job: "job".into(),
+        rule: None,
+        name: "工程目录".into(),
+        source: "/工程目录".into(),
+        target: "/旧工程目录".into(),
+        status,
+        bytes: 0,
+        total: None,
+        detail: "写入结果待核实".into(),
+        revision: 7,
+    }
+}
+
+#[test]
+fn pending_task_actions_use_current_item_and_never_repeat_original_write() {
+    let mut app = online(true);
+    snapshot(&mut app, 1, Account::Ready, vec![task(Status::Unknown)]);
+    app.take_requests();
+    key(&mut app, KeyCode::Char('2'));
+    assert!(!app.toolbar().iter().any(|(key, _)| *key == 'c'));
+    key(&mut app, KeyCode::Enter);
+    let terminal = render(&mut app, 80, 24);
+    let visible = cells(&terminal);
+    assert!(visible.contains("结果尚未确认"));
+    assert!(visible.contains("写入结果待核实"));
+
+    click(&mut app, Hit::DialogButton(2));
+    let terminal = render(&mut app, 80, 24);
+    assert!(cells(&terminal).contains("/旧工程目录"));
+    assert!(app.take_requests().is_empty());
+    key(&mut app, KeyCode::Esc);
+    let terminal = render(&mut app, 80, 24);
+    assert!(cells(&terminal).contains("任务详情"));
+
+    click(&mut app, Hit::DialogButton(3));
+    let requests = app.take_requests();
+    assert!(matches!(requests.as_slice(),
+        [Request::Write { write: Write::Control { scope: Scope::Task(id), action: Action::Recheck, revision: 7 }, .. }]
+        if id == "task"
+    ));
+
+    key(&mut app, KeyCode::Enter);
+    render(&mut app, 80, 24);
+    click(&mut app, Hit::DialogButton(4));
+    key(&mut app, KeyCode::Enter);
+    assert!(app.take_requests().is_empty());
+    assert!(matches!(app.dialogs.last(), Some(Dialog::Text { title, .. }) if title == "任务详情"));
+    render(&mut app, 80, 24);
+    click(&mut app, Hit::DialogButton(4));
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Enter);
+    let requests = app.take_requests();
+    assert!(matches!(requests.as_slice(),
+        [Request::Write { write: Write::Control { scope: Scope::Task(id), action: Action::Forget, revision: 7 }, .. }]
+        if id == "task"
+    ));
+    assert!(app.dialogs.is_empty());
+}
+
+#[test]
+fn folder_removal_confirms_scope_and_invalidates_older_views_after_completion() {
+    let mut app = online(true);
+    let root = app.files.id;
+    let folder = Item {
+        id: "dir".into(),
+        name: "工程目录".into(),
+        path: "/工程目录".into(),
+        dir: true,
+        ..Item::default()
+    };
+    page(&mut app, root, 1, vec![folder.clone(), item(1)], false);
+    app.take_requests();
+
+    key(&mut app, KeyCode::Char(' '));
+    key(&mut app, KeyCode::Delete);
+    let requests = app.take_requests();
+    assert!(
+        matches!(requests.as_slice(), [Request::Prepare(Draft { op: Operation::Remove, sources, .. })] if sources == std::slice::from_ref(&folder))
+    );
+    app.receive(Event::Preview(Plan {
+        id: "remove".into(),
+        summary: "确认范围 1 项".into(),
+        rows: vec![PlanRow {
+            source: folder.clone(),
+            target: folder.path.clone(),
+            note: String::new(),
+            decision: Decision::Apply,
+            choices: vec![Decision::Apply],
+        }],
+    }));
+    let terminal = render(&mut app, 80, 24);
+    assert!(cells(&terminal).contains("回收1个目录及其子项"));
+    key(&mut app, KeyCode::Enter);
+    assert!(matches!(app.take_requests().as_slice(), [Request::Discard(id)] if id == "remove"));
+
+    key(&mut app, KeyCode::Enter);
+    let child = app.files.id;
+    app.take_requests();
+    page(&mut app, child, 1, Vec::new(), false);
+    snapshot(&mut app, 1, Account::Ready, vec![task(Status::Done)]);
+    assert!(
+        matches!(app.take_requests().as_slice(), [Request::Browse { query: View::Directory(path), page: 1, .. }, Request::Quota] if path == "/工程目录")
+    );
+    key(&mut app, KeyCode::Backspace);
+    let refreshed = app.files.id;
+    assert_ne!(root, refreshed);
+    assert!(app.files.stale);
+    assert!(
+        matches!(app.take_requests().as_slice(), [Request::Browse { view, query: View::Directory(path), page: 1 }] if *view == refreshed && path == "/")
+    );
+    page(&mut app, refreshed, 1, vec![item(1)], false);
+    assert!(!app.files.stale);
+    assert!(app.files.checked.is_empty());
+    assert_eq!(app.files.items, vec![item(1)]);
+}
+
+#[test]
+fn queue_toolbar_controls_all_and_waiting_batch_reorders_by_batch_id() {
+    let mut app = online(true);
+    snapshot(&mut app, 1, Account::Ready, vec![task(Status::Waiting)]);
+    app.take_requests();
+    key(&mut app, KeyCode::Char('2'));
+    key(&mut app, KeyCode::Char('x'));
+    key(&mut app, KeyCode::Enter);
+    assert!(app.take_requests().is_empty());
+
+    key(&mut app, KeyCode::Char('x'));
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Enter);
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Write {
+            write: Write::Control {
+                scope: Scope::All,
+                action: Action::Cancel,
+                ..
+            },
+            ..
+        }]
+    ));
+
+    key(&mut app, KeyCode::Enter);
+    render(&mut app, 80, 24);
+    click(&mut app, Hit::DialogButton(1));
+    let terminal = render(&mut app, 80, 24);
+    assert!(cells(&terminal).contains("提前批次"));
+    click(&mut app, Hit::DialogButton(5));
+    assert!(matches!(app.take_requests().as_slice(),
+        [Request::Write { write: Write::Control { scope: Scope::Job(id), action: Action::Up, .. }, .. }]
+        if id == "job"
+    ));
+}
+
+#[test]
+fn unknown_target_displays_only_available_location_evidence() {
+    let mut app = online(true);
+    let mut unresolved = task(Status::Unknown);
+    unresolved.target.clear();
+    snapshot(&mut app, 1, Account::Ready, vec![unresolved]);
+    app.take_requests();
+    key(&mut app, KeyCode::Char('2'));
+    key(&mut app, KeyCode::Enter);
+    render(&mut app, 80, 24);
+    click(&mut app, Hit::DialogButton(2));
+    let terminal = render(&mut app, 80, 24);
+    assert!(cells(&terminal).contains("实际落点尚未确认"));
+    assert!(!cells(&terminal).contains("复制路径"));
+    assert!(app.take_requests().is_empty());
+}

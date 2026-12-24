@@ -19,18 +19,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Check release tag
         run: |
-          version=$(cargo metadata --locked --no-deps --format-version 1 |
-            jq -er '.packages[] | select(.name == "cloud139") | .version')
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "发布标签必须与库版本 v$version 一致" >&2
-            exit 1
-          fi
+          for package in cloud139 cloud139-interactive cloud139-cli; do
+            package_id=$(cargo pkgid --locked -p "$package")
+            version=${package_id##*@}
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "发布标签必须与 $package 版本 v$version 一致" >&2
+              exit 1
+            fi
+          done
       - run: cargo test --workspace --locked
       - run: cargo doc --locked --no-deps -p cloud139 --no-default-features
         env:
           RUSTDOCFLAGS: -D warnings
-      - name: Verify both crates before publishing
-        run: cargo publish --dry-run --locked -p cloud139 -p cloud139-cli --registry crates-io
+      - name: Verify all three crates before publishing
+        run: cargo publish --dry-run --locked -p cloud139 -p cloud139-interactive -p cloud139-cli --registry crates-io
       - name: Test the packaged library and install the packaged CLI
         run: bash scripts/check-crate-consumer.sh
 
@@ -199,15 +201,25 @@ jobs:
         if: env.HAS_PUBLISH_TOKEN != 'true'
         id: auth
         uses: rust-lang/crates-io-auth-action@v1
-      # verify 已对同一提交的两个包执行完整发布演练，上传时跳过重复编译。
+      # verify 已对同一提交的三个包执行完整发布演练，上传时跳过重复编译。
       - name: Publish to crates.io
         run: cargo publish --locked --no-verify -p "$PACKAGE" --registry crates-io
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
 
-  # 等库进入索引后再发布 CLI。失败时可单独重跑 CLI 发布任务。
-  publish-cli:
+  # 按依赖顺序发布，每步等待上游包进入索引。
+  publish-interactive:
     needs: publish-library
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions: *publish-permissions
+    env:
+      PACKAGE: cloud139-interactive
+      HAS_PUBLISH_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    steps: *publish-steps
+
+  publish-cli:
+    needs: publish-interactive
     runs-on: ubuntu-latest
     environment: crates-io
     permissions: *publish-permissions

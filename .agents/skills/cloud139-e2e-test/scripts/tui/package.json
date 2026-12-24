@@ -1,0 +1,7 @@
+{
+  "name": "cloud139-tui-tests",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "dependencies": { "@microsoft/tui-test": "0.1.2" }
+}

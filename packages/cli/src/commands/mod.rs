@@ -1,6 +1,7 @@
 mod cp;
 mod delete;
 mod download;
+pub(crate) mod interactive;
 mod list;
 mod login;
 mod mkdir;
@@ -12,14 +13,12 @@ mod sync;
 mod upload;
 
 use crate::cli::{Commands, OutputFormat};
-use crate::config::paths::config_paths;
-use crate::config::write::refresh_saved_token;
+use crate::config::store_for_path;
 use crate::presentation::Present;
 use crate::presentation::console::Console;
 use crate::presentation::progress::transfer::Transfers;
-use cloud139::auth::RefreshOptions;
-use cloud139::{ClientError, Cloud139, Config, ConfigError, ConflictPolicy};
-use std::path::{Path, PathBuf};
+use cloud139::{ClientError, Cloud139, Config, ConfigError, ConfigStore, ConflictPolicy};
+use std::path::Path;
 
 fn conflict_policy(force: bool) -> ConflictPolicy {
     if force {
@@ -33,17 +32,26 @@ fn conflict_policy(force: bool) -> ConflictPolicy {
 pub(crate) async fn execute(
     command: Commands,
     config_path: Option<&Path>,
+    log_path: Option<&Path>,
     console: Console,
     transfers: &Transfers,
 ) -> anyhow::Result<()> {
     // 调度任务包含各子命令的 Future，放到堆上避免占用主线程的大量栈空间。
-    let result = Box::pin(dispatch(command, config_path, console.format, transfers)).await?;
+    let result = Box::pin(dispatch(
+        command,
+        config_path,
+        log_path,
+        console.format,
+        transfers,
+    ))
+    .await?;
     result.present(console, transfers)
 }
 
 async fn dispatch(
     command: Commands,
     config_path: Option<&Path>,
+    log_path: Option<&Path>,
     format: OutputFormat,
     transfers: &Transfers,
 ) -> anyhow::Result<Box<dyn Present>> {
@@ -51,15 +59,21 @@ async fn dispatch(
         return Ok(Box::new(login::execute(args, format, config_path).await?));
     }
 
-    let paths = config_paths(config_path);
-    let loaded = Config::load_from_candidates(&paths);
-    if let Ok((config, _)) = &loaded {
+    if let Commands::Interactive(args) = command {
+        return Ok(Box::new(
+            interactive::execute(args, config_path, log_path).await?,
+        ));
+    }
+
+    let store = store_for_path(config_path);
+    let loaded = store.load();
+    if let Ok(config) = &loaded {
         config.require_personal()?;
     }
 
     // Future 在命令参数通过前置检查后才会开始续期。
     let client = async {
-        let account = Cloud139::new(prepare_config(loaded).await?)?;
+        let account = Cloud139::new(prepare_config(&store, loaded).await?)?;
         let transfers = transfers.clone();
         Ok::<_, ClientError>(account.with_progress(move |path, bytes| transfers.make(path, bytes)))
     };
@@ -100,25 +114,30 @@ async fn dispatch(
                 sync::execute(args, request, client.await?.personal(), format, transfers).await?,
             )
         }
-        Commands::Login(_) => unreachable!("登录已单独处理"),
+        Commands::Login(_) | Commands::Interactive(_) => unreachable!("命令已单独处理"),
     };
     Ok(result)
 }
 
 async fn prepare_config(
-    loaded: Result<(Config, PathBuf), ConfigError>,
+    store: &ConfigStore,
+    loaded: Result<Config, ConfigError>,
 ) -> Result<Config, ClientError> {
-    let (config, path) = loaded?;
+    let config = loaded?;
     if !config.is_token_refresh_due() {
         return Ok(config);
     }
 
-    match refresh_saved_token(&path, RefreshOptions::default()).await {
+    match store.refresh_if_due().await {
         Err(ClientError::UnsupportedStorage) => return Err(ClientError::UnsupportedStorage),
-        Err(err) => crate::warn!("自动续期检查失败: {err}"),
-        Ok(()) => {}
+        Err(ClientError::Config(cloud139::ConfigError::Busy)) => {
+            crate::warn!("自动续期跳过（继续使用现有 Token）: 配置正在被另一个进程更新")
+        }
+        Err(ClientError::Config(err)) => crate::warn!("自动续期检查失败: {err}"),
+        Err(err) => crate::warn!("自动续期失败（继续使用现有 Token）: {err}"),
+        Ok(config) => return Ok(config),
     }
-    let config = Config::load_from_path(&path)?;
+    let config = store.load()?;
     config.require_personal()?;
     Ok(config)
 }

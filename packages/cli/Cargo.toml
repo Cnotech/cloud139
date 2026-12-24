@@ -10,8 +10,12 @@ version.workspace = true
 edition = "2024"
 rust-version = "1.88"
 
+[features]
+offline-tui = ["cloud139-interactive/offline-tui"]
+
 [dependencies]
-cloud139 = { workspace = true, features = ["cli-support"] }
+cloud139.workspace = true
+cloud139-interactive.workspace = true
 clap = { version = "4.6", features = ["derive"] }
 anstream = "1"
 chrono = { version = "0.4", default-features = false, features = ["now"] }
@@ -20,19 +24,15 @@ thiserror = "2.0"
 tokio = { version = "1.51", features = ["macros", "rt-multi-thread", "signal", "time"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1"
-directories = "5"
 indicatif = "0.17"
 console = "0.15"
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
 log = "0.4"
 
 [target.'cfg(unix)'.dependencies]
-fs2 = "0.4"
 rustix = { version = "1", features = ["termios"] }
 
 [target.'cfg(windows)'.dependencies]
-sha2 = "0.11"
-hex = "0.4"
 windows-sys = { version = "0.61", features = [
     "Win32_Security",
     "Win32_System_Console",

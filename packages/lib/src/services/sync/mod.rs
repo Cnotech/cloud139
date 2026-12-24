@@ -69,7 +69,7 @@ pub(crate) mod executor;
 mod local;
 pub(crate) mod paths;
 pub(crate) mod plan;
-mod publish;
+pub(crate) mod publish;
 mod remote;
 pub(crate) mod report;
 pub(crate) mod scan;

@@ -14,9 +14,9 @@ pub(super) use windows::ConfigLock;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::error::ConfigWriteError;
-    use crate::config::write::save_config;
-    use cloud139::Config;
+    use crate::Config;
+    use crate::ConfigError;
+    use crate::config::store::save_config;
     use std::fs;
 
     #[test]
@@ -35,7 +35,7 @@ mod tests {
         use std::time::{Duration, Instant};
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        save_config(&Config::default(), &path).unwrap();
+        save_config(&Config::default(), &path, None).unwrap();
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "config::lock::tests::lock_holder_child"])
             .env("CLOUD139_TEST_LOCK_PATH", &path)
@@ -51,7 +51,7 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(ready, "child did not acquire the config lock");
-        assert!(matches!(result, Err(ConfigWriteError::Busy)));
+        assert!(matches!(result, Err(ConfigError::Busy)));
         assert!(ConfigLock::acquire(&path).is_ok());
     }
 
@@ -60,12 +60,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let first = dir.path().join("first.toml");
         let second = dir.path().join("second.toml");
-        save_config(&Config::default(), &first).unwrap();
-        save_config(&Config::default(), &second).unwrap();
+        save_config(&Config::default(), &first, None).unwrap();
+        save_config(&Config::default(), &second, None).unwrap();
         let first_lock = ConfigLock::acquire(&first).unwrap();
         assert!(matches!(
             ConfigLock::acquire(&first),
-            Err(ConfigWriteError::Busy)
+            Err(ConfigError::Busy)
         ));
         let second_lock = ConfigLock::acquire(&second).unwrap();
         drop(first_lock);

@@ -1,7 +1,8 @@
-use crate::config::error::ConfigWriteError;
+use crate::ConfigError;
+use crate::config::file::{ConfigVersion, read_open_version};
 use fs2::FileExt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek};
+use std::io::{self, Seek};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -10,7 +11,7 @@ pub(in crate::config) struct ConfigLock {
 }
 
 impl ConfigLock {
-    pub(in crate::config) fn acquire(path: &Path) -> Result<Self, ConfigWriteError> {
+    pub(in crate::config) fn acquire(path: &Path) -> Result<Self, ConfigError> {
         // 另一个写入者可能在 open 与 flock 之间原子替换配置。
         // 有界重试，避免一直追逐被外部程序反复替换的文件。
         for _ in 0..16 {
@@ -19,10 +20,10 @@ impl ConfigLock {
                 return Ok(lock);
             }
         }
-        Err(ConfigWriteError::Busy)
+        Err(ConfigError::Busy)
     }
 
-    fn acquire_open_file(path: &Path, file: File) -> Result<Option<Self>, ConfigWriteError> {
+    fn acquire_open_file(path: &Path, file: File) -> Result<Option<Self>, ConfigError> {
         if !file.metadata()?.is_file() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "配置路径不是普通文件").into());
         }
@@ -35,53 +36,52 @@ impl ConfigLock {
         match result {
             Ok(()) => Ok(Some(lock)),
             Err(err) if err.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {
-                Err(ConfigWriteError::Busy)
+                Err(ConfigError::Busy)
             }
             Err(err) => Err(err.into()),
         }
     }
 
-    fn is_current(&self, path: &Path) -> Result<bool, ConfigWriteError> {
+    fn is_current(&self, path: &Path) -> Result<bool, ConfigError> {
         let current = fs::metadata(path)?;
         let locked = self.file.metadata()?;
         Ok(current.dev() == locked.dev() && current.ino() == locked.ino())
     }
 
-    pub(in crate::config) fn read_to_string(
+    pub(in crate::config) fn read_version(
         &mut self,
         path: &Path,
-    ) -> Result<String, ConfigWriteError> {
+    ) -> Result<ConfigVersion, ConfigError> {
         if !self.is_current(path)? {
-            return Err(ConfigWriteError::Changed);
+            return Err(ConfigError::Changed);
         }
         // 通过持锁句柄读取，也兼容会强制执行文件锁的文件系统。
         self.file.rewind()?;
-        let mut content = String::new();
-        self.file.read_to_string(&mut content)?;
+        let version = read_open_version(&mut self.file)?;
         if !self.is_current(path)? {
-            return Err(ConfigWriteError::Changed);
+            return Err(ConfigError::Changed);
         }
-        Ok(content)
+        Ok(version)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::write::save_config;
-    use cloud139::Config;
+    use crate::Config;
+    use crate::config::store::save_config;
 
     #[test]
     fn symlink_and_target_share_lock() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         let alias = dir.path().join("alias.toml");
-        save_config(&Config::default(), &path).unwrap();
+        save_config(&Config::default(), &path, None).unwrap();
         std::os::unix::fs::symlink(&path, &alias).unwrap();
         let _lock = ConfigLock::acquire(&path).unwrap();
         assert!(matches!(
             ConfigLock::acquire(&alias),
-            Err(ConfigWriteError::Busy)
+            Err(ConfigError::Busy)
         ));
     }
 
@@ -102,12 +102,11 @@ mod tests {
                 .is_none()
         );
         let mut current = ConfigLock::acquire(&path).unwrap();
-        assert_eq!(current.read_to_string(&path).unwrap(), "new");
+        assert!(
+            matches!(current.read_version(&path).unwrap(), ConfigVersion::Existing { content, .. } if content == b"new")
+        );
         drop(old_lock);
-        assert!(matches!(
-            ConfigLock::acquire(&path),
-            Err(ConfigWriteError::Busy)
-        ));
+        assert!(matches!(ConfigLock::acquire(&path), Err(ConfigError::Busy)));
     }
 
     #[test]
@@ -120,8 +119,8 @@ mod tests {
         fs::write(&replacement, "same").unwrap();
         fs::rename(replacement, &path).unwrap();
         assert!(matches!(
-            lock.read_to_string(&path),
-            Err(ConfigWriteError::Changed)
+            lock.read_version(&path),
+            Err(ConfigError::Changed)
         ));
     }
 }

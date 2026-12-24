@@ -85,6 +85,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.88.0
       - uses: swatinem/rust-cache@v2
       - run: cargo check --locked -p cloud139 --lib --no-default-features
+      - run: cargo check --locked -p cloud139-interactive
       - run: cargo check --locked -p cloud139-cli
 
   crate:
@@ -109,10 +110,13 @@ jobs:
           cargo doc --locked -p cloud139 --all-features --no-deps
       - name: Test the packaged library and install the packaged CLI
         run: bash scripts/check-crate-consumer.sh
-      - name: Find the latest stable 5.x baseline
+      - name: Find the latest stable release in the current major version
         id: baseline
         run: |
-          tag=$(git tag --list 'v5.*' --sort=-version:refname | awk '/^v5\.[0-9]+\.[0-9]+$/ {print; exit}')
+          version=$(cargo pkgid --locked -p cloud139)
+          version=${version##*@}
+          major=${version%%.*}
+          tag=$(git tag --list "v$major.*" --sort=-version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ {print; exit}')
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Check public API compatibility
         if: steps.baseline.outputs.tag != ''

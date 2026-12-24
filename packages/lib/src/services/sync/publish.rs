@@ -293,6 +293,82 @@ async fn confirm_uploaded_name(
     )))
 }
 
+pub(crate) async fn replace_confirmed_file(
+    config: PersonalConfig<&Config>,
+    client: &HttpClientWrapper,
+    local: &Path,
+    target: &str,
+    expected_id: &str,
+    expected_sha: &str,
+    pb: Option<Progress>,
+) -> Result<String, ClientError> {
+    let target = remote_path::normalize(target)?;
+    let (directory, name) = target
+        .rsplit_once('/')
+        .ok_or(ClientError::InvalidFilePath)?;
+    let directory = if directory.is_empty() { "/" } else { directory };
+    remote_path::validate_name(name)?;
+    let personal = PersonalClient::connect(config, client, SYNC_LIST_RETRY).await?;
+    let parent = dirs::directory_with_listing(&personal, directory).await?;
+    let old_matches = |items: &[PersonalEntry]| {
+        let mut matches = items
+            .iter()
+            .filter(|item| item.name.as_deref() == Some(name));
+        matches.next().is_some_and(|item| {
+            item.file_id.as_deref() == Some(expected_id)
+                && !item.is_folder()
+                && item.content_sha256().as_deref() == Some(expected_sha)
+        }) && matches.next().is_none()
+    };
+    let temporary = format!(
+        "{SYNC_UPLOAD_PREFIX}{}",
+        generate_rand_str(SYNC_UPLOAD_RANDOM_LEN)
+    );
+    let before = personal.list_files(&parent).await?;
+    if !old_matches(&before)
+        || before
+            .iter()
+            .any(|item| item.name.as_deref() == Some(&temporary))
+    {
+        return Err(ClientError::Other("云端替换目标身份或内容已变化".into()));
+    }
+    let uploaded = transfer_to_parent(
+        &personal,
+        local,
+        &parent,
+        &temporary,
+        upload_size(local).await?,
+        pb,
+    )
+    .await?;
+    let staged = uploaded.name.as_deref().unwrap_or(&temporary);
+    let files = confirm_uploaded_name(&personal, &parent, &uploaded.id, staged).await?;
+    if !old_matches(&files)
+        || before
+            .iter()
+            .any(|item| item.file_id.as_ref() == Some(&uploaded.id))
+    {
+        return Err(ClientError::Other(
+            "云端替换目标已变化，临时文件已保留".into(),
+        ));
+    }
+    dirs::confirm_directory(&personal, directory, &parent)
+        .await
+        .map_err(ClientError::from_anyhow)?;
+    let mut changed = false;
+    let installed = install_uploaded_file(
+        &personal,
+        &parent,
+        &uploaded.id,
+        name,
+        &files,
+        None,
+        &mut changed,
+    )
+    .await?;
+    Ok(remote_path::cloud_child_path(directory, &installed))
+}
+
 #[cfg(test)]
 mod tests {
     use super::install_uploaded_file;

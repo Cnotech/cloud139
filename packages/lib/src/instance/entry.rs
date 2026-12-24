@@ -45,3 +45,18 @@ impl PersonalDrive<'_> {
         .await
     }
 }
+
+impl PersonalDrive<'_> {
+    /// 按原条目标识查找当前绝对路径，只读操作。
+    pub async fn locate_entry(self, id: &str) -> Result<String, ClientError> {
+        use crate::client::api::personal::client::{ListingRetry, PersonalClient};
+        let listing =
+            PersonalClient::connect(self.client.config(), &self.client.http, ListingRetry::None)
+                .await?;
+        Ok(
+            entry::resolve_entry(&listing, Target::new(EntryRef::Id(id))?)
+                .await?
+                .path,
+        )
+    }
+}

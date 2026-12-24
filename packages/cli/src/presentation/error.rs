@@ -1,6 +1,5 @@
 //! 将命令错误转换为终端诊断，保留原始错误链供入口判断退出状态。
 use super::output::upload;
-use crate::config::error::ConfigWriteError;
 use crate::error::CommandContext;
 use cloud139::{ClientError, ConfigError};
 use std::io;
@@ -19,7 +18,7 @@ pub(crate) fn report(error: &anyhow::Error, config: Option<&Path>) {
         if let Some(hint) = diagnostics.hint(cause) {
             crate::logger::hint(hint);
         }
-    } else if let Some(ConfigWriteError::File(cause)) = error.downcast_ref::<ConfigWriteError>() {
+    } else if let Some(cause) = error.downcast_ref::<ConfigError>() {
         crate::error!(
             "无法保存登录配置{}  ·  {}",
             diagnostics.config_path(),

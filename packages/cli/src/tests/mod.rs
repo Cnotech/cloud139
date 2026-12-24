@@ -4,7 +4,6 @@ mod commands_args_test_extended;
 mod commands_cli_test;
 mod commands_list_test;
 mod commands_test;
-mod config_atomic_test;
 mod config_extended_test;
 mod config_startup_test;
 mod config_test;

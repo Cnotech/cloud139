@@ -1,0 +1,252 @@
+use super::file::{ConfigVersion, read_version, save_atomically};
+use super::lock::ConfigLock;
+use super::paths;
+use crate::auth::{RefreshOptions, refresh_token_if_due};
+use crate::{ClientError, Config, ConfigError};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// 选择并管理一份账号配置文件。
+pub struct ConfigStore {
+    candidates: Vec<PathBuf>,
+    startup_error: Option<Arc<io::Error>>,
+    use_defaults: bool,
+    path: OnceLock<PathBuf>,
+    version: Mutex<Option<ConfigVersion>>,
+}
+
+impl Default for ConfigStore {
+    fn default() -> Self {
+        Self::from_paths(paths::candidates(), true)
+    }
+}
+
+impl ConfigStore {
+    /// 使用指定配置路径。相对路径以调用时的工作目录为基准。
+    pub fn new(path: impl AsRef<Path>) -> Self {
+        let path = path.as_ref();
+        Self::from_paths(std::path::absolute(path).map(|path| vec![path]), false)
+    }
+
+    fn from_paths(paths: io::Result<Vec<PathBuf>>, use_defaults: bool) -> Self {
+        let (candidates, startup_error) = match paths {
+            Ok(paths) => (paths, None),
+            Err(error) => (Vec::new(), Some(Arc::new(error))),
+        };
+        Self {
+            candidates,
+            startup_error,
+            use_defaults,
+            path: OnceLock::new(),
+            version: Mutex::new(None),
+        }
+    }
+
+    /// 按读取优先级返回候选路径。
+    pub fn candidates(&self) -> &[PathBuf] {
+        &self.candidates
+    }
+
+    /// 固定并返回配置文件的规范化路径。查询路径不创建任何文件。
+    pub fn path(&self) -> Result<&Path, ConfigError> {
+        if let Some(path) = self.path.get() {
+            return Ok(path);
+        }
+        let _version = self.version.lock().unwrap();
+        self.bind()
+    }
+
+    fn bind(&self) -> Result<&Path, ConfigError> {
+        if let Some(path) = self.path.get() {
+            return Ok(path);
+        }
+        let (path, _, _) = self.select()?;
+        Ok(self.path.get_or_init(|| path))
+    }
+
+    fn select(&self) -> Result<(PathBuf, bool, bool), ConfigError> {
+        if let Some(error) = &self.startup_error {
+            return Err(io::Error::new(error.kind(), Arc::clone(error)).into());
+        }
+        let local = &self.candidates[0];
+        for path in self.candidates() {
+            match path.symlink_metadata() {
+                Ok(_) => return Ok((paths::normalize(path)?, true, path != local)),
+                Err(error) if missing(&error) => {}
+                // 用户目录的父路径不是目录，无法在这个位置首次创建配置。
+                Err(error) if path != local && error.kind() == io::ErrorKind::NotADirectory => {
+                    return Ok((paths::normalize(local)?, false, false));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let preferred = self.candidates.last().unwrap();
+        match paths::normalize(preferred) {
+            Err(error) if preferred != local && error.kind() == io::ErrorKind::NotADirectory => {
+                Ok((paths::normalize(local)?, false, false))
+            }
+            result => Ok((result?, false, self.candidates.len() > 1)),
+        }
+    }
+
+    /// 读取已选配置，并记录读取时的版本供随后保存时复核。
+    pub fn load(&self) -> Result<Config, ConfigError> {
+        let mut version = self.version.lock().unwrap();
+        let path = self.bind()?;
+        let current = read_version(path)?;
+        let config = match &current {
+            ConfigVersion::Existing { content, .. } => parse_config(content),
+            ConfigVersion::Missing => Err(ConfigError::NotFound),
+        };
+        *version = Some(current);
+        config
+    }
+
+    /// 在锁内复核读取版本并原子保存，返回实际配置路径。
+    pub fn save(&self, config: &Config) -> Result<PathBuf, ConfigError> {
+        let mut version = self.version.lock().unwrap();
+        let (path, exists, use_user_directory) = match self.path.get() {
+            Some(path) => (path.clone(), true, false),
+            None => self.select()?,
+        };
+        if self.use_defaults && !exists && !use_user_directory {
+            crate::warn!(
+                "无法使用用户配置目录，尝试保存到当前目录 {}",
+                path.display()
+            );
+        }
+        let result = save_config(config, &path, version.as_ref());
+        let (path, saved) = match result {
+            Ok(saved) => (path, saved),
+            Err(ConfigError::Io(error))
+                if self.path.get().is_none()
+                    && !exists
+                    && use_user_directory
+                    && path.symlink_metadata().is_err_and(|error| missing(&error)) =>
+            {
+                let local = paths::normalize(&self.candidates[0])?;
+                crate::warn!(
+                    "无法新建用户配置 {}（{error}），尝试保存到当前目录 {}",
+                    path.display(),
+                    local.display()
+                );
+                self.path.get_or_init(|| local.clone());
+                // 首次保存回退期间不能覆盖由其他进程刚创建的本地配置。
+                let saved = save_config(config, &local, Some(&ConfigVersion::Missing))?;
+                (local, saved)
+            }
+            Err(error) => {
+                self.path.get_or_init(|| path);
+                return Err(error);
+            }
+        };
+        self.path.get_or_init(|| path.clone());
+        *version = Some(saved);
+        Ok(path)
+    }
+
+    /// 按需续期，并返回重新校验后的配置。
+    pub async fn refresh_if_due(&self) -> Result<Config, ClientError> {
+        self.refresh_if_due_with_options(RefreshOptions::default())
+            .await
+    }
+
+    /// 按需续期，允许指定受信的续期服务及请求超时。
+    pub async fn refresh_if_due_with_options(
+        &self,
+        options: RefreshOptions<'_>,
+    ) -> Result<Config, ClientError> {
+        let config = self.load()?;
+        config.require_personal()?;
+        if !config.is_token_refresh_due() {
+            return Ok(config);
+        }
+
+        let path = self.path()?;
+        let mut lock = ConfigLock::acquire(path).map_err(config_missing)?;
+        let original = lock.read_version(path).map_err(config_missing)?;
+        let ConfigVersion::Existing { content, .. } = &original else {
+            return Err(ConfigError::NotFound.into());
+        };
+        let config = parse_config(content)?;
+        let Some(updated) = refresh_token_if_due(&config, options).await? else {
+            return Ok(config);
+        };
+        if lock.read_version(path).map_err(config_changed)? != original {
+            return Err(ConfigError::Changed.into());
+        }
+        save_atomically(&updated, path, true)?;
+        drop(lock);
+        let config = self.load()?;
+        config.require_personal()?;
+        crate::debug!("已将续期后的 Token 写回配置 path={}", path.display());
+        Ok(config)
+    }
+}
+
+fn parse_config(content: &[u8]) -> Result<Config, ConfigError> {
+    let text = std::str::from_utf8(content)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    Config::from_toml(text)
+}
+
+fn missing(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound
+}
+
+fn config_missing(error: ConfigError) -> ConfigError {
+    match error {
+        ConfigError::Io(ref io) if missing(io) => ConfigError::NotFound,
+        _ => error,
+    }
+}
+
+fn config_changed(error: ConfigError) -> ConfigError {
+    match config_missing(error) {
+        ConfigError::NotFound => ConfigError::Changed,
+        error => error,
+    }
+}
+
+pub(super) fn save_config(
+    config: &Config,
+    path: &Path,
+    expected: Option<&ConfigVersion>,
+) -> Result<ConfigVersion, ConfigError> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "配置路径缺少父目录"))?;
+    std::fs::create_dir_all(parent)?;
+    for _ in 0..16 {
+        let result = match ConfigLock::acquire(path) {
+            Ok(mut lock) => {
+                let current = lock.read_version(path)?;
+                if expected.is_some_and(|expected| *expected != current) {
+                    return Err(ConfigError::Changed);
+                }
+                save_atomically(config, path, current != ConfigVersion::Missing)
+            }
+            // Unix 用配置文件本身加锁，缺失时直接使用禁止覆盖的原子创建。
+            Err(ConfigError::Io(ref error)) if missing(error) => {
+                if expected.is_some_and(|expected| *expected != ConfigVersion::Missing) {
+                    return Err(ConfigError::Changed);
+                }
+                save_atomically(config, path, false)
+            }
+            Err(error) => return Err(error),
+        };
+        match result {
+            Err(ConfigError::Io(ref error)) if error.kind() == io::ErrorKind::AlreadyExists => {
+                if expected.is_some() {
+                    return Err(ConfigError::Changed);
+                }
+            }
+            result => return result,
+        }
+    }
+    Err(ConfigError::Busy)
+}
+
+#[cfg(test)]
+mod tests;

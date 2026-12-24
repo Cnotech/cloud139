@@ -34,6 +34,10 @@ pub(crate) fn safe_local(path: &Path) -> Result<(), ClientError> {
             return Err(invalid("本地路径不允许 .."));
         }
         current.push(component);
+        // Windows 驱动器与 UNC 前缀需要连同根分隔符一起查询。
+        if matches!(component, std::path::Component::Prefix(_)) {
+            continue;
+        }
         match std::fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_symlink() => {
                 return Err(invalid(format!("拒绝符号链接: {}", current.display())));
@@ -102,4 +106,22 @@ pub(crate) fn check_destination_collisions<'a>(
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_windows_path_checks_root_and_children() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let canonical = root.path().canonicalize()?;
+        safe_local(&canonical.join("新文件.txt"))?;
+
+        let existing = canonical.join("已有文件.txt");
+        std::fs::write(&existing, b"fixture")?;
+        safe_local(&existing)?;
+        assert!(safe_local(&existing.join("子项目.txt")).is_err());
+        Ok(())
+    }
 }

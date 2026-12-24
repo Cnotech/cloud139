@@ -23,10 +23,22 @@ impl PersonalDrive<'_> {
         path: impl Into<EntryRef<'r>> + Send,
         options: SearchOptions,
     ) -> Result<SearchPage, ClientError> {
+        self.search_at(protocol::ROUTE_POLICY_URL, keyword, path, options)
+            .await
+    }
+
+    /// 通过指定的受信任路由查询搜索服务。路由和返回的服务地址均会收到账号凭据。
+    pub async fn search_at<'r>(
+        self,
+        route: &str,
+        keyword: &str,
+        path: impl Into<EntryRef<'r>> + Send,
+        options: SearchOptions,
+    ) -> Result<SearchPage, ClientError> {
         search::search(
             self.client.config(),
             &self.client.http,
-            protocol::ROUTE_POLICY_URL,
+            route,
             keyword,
             path.into(),
             options,

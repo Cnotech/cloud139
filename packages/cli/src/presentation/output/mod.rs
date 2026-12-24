@@ -1,6 +1,7 @@
 pub(crate) mod cp;
 pub(crate) mod delete;
 pub(crate) mod download;
+pub(crate) mod interactive;
 pub(crate) mod list;
 pub(crate) mod login;
 pub(crate) mod mkdir;

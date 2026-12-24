@@ -14,7 +14,77 @@ use crate::models::entry::Target;
 use crate::progress::{ProgressFactory, complete_progress};
 use crate::utils::path::safe_local;
 use crate::utils::remote_path;
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+
+/// 预览时记录的本地文件身份和 SHA-256。替换前重新检查。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileVersion {
+    /// 文件系统对象及版本标识。
+    pub identity: String,
+    /// 文件的预览内容摘要。
+    pub sha256: String,
+}
+
+impl FileVersion {
+    /// 读取可与同一个本地文件交叉检查的元数据。
+    pub fn from_metadata(metadata: &std::fs::Metadata) -> std::io::Result<Self> {
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "目标不是普通文件",
+            ));
+        }
+        #[cfg(unix)]
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            format!(
+                "{}:{}:{}:{}:{}",
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+                metadata.len()
+            )
+        };
+        #[cfg(not(unix))]
+        let identity = format!(
+            "{:?}:{:?}:{}",
+            metadata.created()?,
+            metadata.modified()?,
+            metadata.len()
+        );
+        Ok(Self {
+            identity,
+            sha256: String::new(),
+        })
+    }
+
+    fn verify(&self, path: &Path) -> Result<(), ClientError> {
+        use std::io::Read;
+        let before = Self::from_metadata(&path.symlink_metadata()?)?;
+        if before.identity != self.identity {
+            return Err(invalid("下载目标身份已变化"));
+        }
+        let mut file = std::fs::File::open(path)?;
+        let mut hash = Sha256::new();
+        let mut buffer = vec![0; 65536];
+        loop {
+            let count = file.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            hash.update(&buffer[..count]);
+        }
+        let after = Self::from_metadata(&path.symlink_metadata()?)?;
+        if after.identity != self.identity || hex::encode(hash.finalize()) != self.sha256 {
+            return Err(invalid("下载目标内容已变化"));
+        }
+        Ok(())
+    }
+}
+
+tokio::task_local! { static REPLACEMENT: FileVersion; }
 
 /// 下载的保存位置和目录处理方式。
 #[derive(Clone, Copy, Debug, Default)]
@@ -26,6 +96,7 @@ pub struct DownloadOptions<'a> {
     pub recursive: bool,
     /// 将本地路径直接用作目标，适用于将目录内容下载到已有目录。
     pub exact_destination: bool,
+    pub(crate) replacement: Option<&'a FileVersion>,
 }
 
 impl<'a> DownloadOptions<'a> {
@@ -42,6 +113,13 @@ impl<'a> DownloadOptions<'a> {
     #[must_use]
     pub fn with_recursive(mut self) -> Self {
         self.recursive = true;
+        self
+    }
+
+    /// 仅在现有文件仍与预览时身份和摘要一致时发布替换。用于受管执行。
+    #[must_use]
+    pub fn with_replacement(mut self, version: &'a FileVersion) -> Self {
+        self.replacement = Some(version);
         self
     }
 
@@ -120,7 +198,12 @@ async fn download_by_id(
         path.to_owned()
     };
     let pb = progress.and_then(|make| make(name.unwrap_or("云端文件"), 0));
-    let result = write_download(link, &local, pb.clone(), None).await;
+    let operation = write_download(link, &local, pb.clone(), None);
+    let result = if let Some(replacement) = options.replacement {
+        REPLACEMENT.scope(replacement.clone(), operation).await
+    } else {
+        operation.await
+    };
     complete_progress(pb.as_ref(), result.is_ok());
     result.map(|_| local)
 }
@@ -132,6 +215,9 @@ pub(crate) async fn download(
     options: DownloadOptions<'_>,
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<PathBuf, ClientError> {
+    if options.recursive && options.replacement.is_some() {
+        return Err(invalid("文件版本授权仅支持单文件下载"));
+    }
     let local = match &remote {
         Target::Path(path) => {
             if path == "/" && !options.recursive {
@@ -172,12 +258,19 @@ pub(crate) async fn download(
 
     let size = entry.size.and_then(|n| i64::try_from(n).ok());
     let pb = progress.and_then(|make| make(&target.path, entry.size.unwrap_or_default()));
-    let result = if options.exact_destination {
-        download_to_path(&personal, &entry.id, &local, pb.clone(), size)
-            .await
-            .map(|_| local)
+    let operation = async {
+        if options.exact_destination {
+            download_to_path(&personal, &entry.id, &local, pb.clone(), size)
+                .await
+                .map(|_| local)
+        } else {
+            download_personal(&personal, &target.path, &entry.id, &local, pb.clone(), size).await
+        }
+    };
+    let result = if let Some(replacement) = options.replacement {
+        REPLACEMENT.scope(replacement.clone(), operation).await
     } else {
-        download_personal(&personal, &target.path, &entry.id, &local, pb.clone(), size).await
+        operation.await
     };
     complete_progress(pb.as_ref(), result.is_ok());
     result

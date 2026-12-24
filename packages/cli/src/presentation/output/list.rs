@@ -53,11 +53,11 @@ impl Present for ListOutput {
     }
 }
 
-fn render_list(result: &ListResult, pagination: Option<(i32, i32)>) -> std::io::Result<()> {
+fn render_list(result: &ListResult, pagination: Option<(i32, i32)>) -> anyhow::Result<()> {
     Table {
         directory: result.path.as_deref(),
         keyword: "",
-        total: result.total as u64,
+        total: result.total.context("列表结果缺少总数")? as u64,
         pagination,
         items: result
             .items
@@ -71,7 +71,8 @@ fn render_list(result: &ListResult, pagination: Option<(i32, i32)>) -> std::io::
             })
             .collect(),
     }
-    .print()
+    .print()?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -119,7 +120,7 @@ fn list_json(
         path: path.to_owned(),
         page,
         page_size,
-        total: result.total,
+        total: result.total.context("列表结果缺少总数")?,
         items,
     })
 }
@@ -190,7 +191,7 @@ fn display_directory(
                 "list_directory",
                 json!({
                     "path": path,
-                    "total": result.total,
+                    "total": result.total.context("列表结果缺少总数")?,
                     "page": pagination.map(|(page, _)| page),
                     "page_size": pagination.map(|(_, size)| size)
                 }),

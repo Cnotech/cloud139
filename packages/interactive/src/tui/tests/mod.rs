@@ -1,0 +1,484 @@
+mod concurrency;
+mod download;
+mod recovery;
+mod upload;
+#[cfg(windows)]
+mod windows;
+
+use super::{
+    app::{App, Dialog, Hit, Page},
+    screen,
+};
+use crate::protocol::{
+    Account, Decision, Draft, Event, Item, Operation, Plan, PlanRow, Request, State, Status, Task,
+    View, Write,
+};
+use crossterm::event::{
+    Event as Input, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::{Terminal, backend::TestBackend, style::Color};
+
+fn key(app: &mut App, code: KeyCode) {
+    app.input(Input::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+}
+
+fn click(app: &mut App, target: Hit) {
+    let rect = app
+        .hits
+        .iter()
+        .find(|(_, hit)| *hit == target)
+        .expect("命中区域")
+        .0;
+    app.input(Input::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: rect.x,
+        row: rect.y,
+        modifiers: KeyModifiers::NONE,
+    }));
+}
+
+fn render(app: &mut App, width: u16, height: u16) -> Terminal<TestBackend> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| screen::draw(frame, app)).unwrap();
+    terminal
+}
+
+fn cells(terminal: &Terminal<TestBackend>) -> String {
+    let buffer = terminal.backend().buffer();
+    let mut text = String::new();
+    for y in 0..buffer.area.height {
+        for x in 0..buffer.area.width {
+            text.push_str(buffer[(x, y)].symbol());
+        }
+        text.push('\n');
+    }
+    // 宽字符的尾单元保留空格。
+    text.replace(' ', "")
+}
+
+fn snapshot(app: &mut App, epoch: u64, account: Account, tasks: Vec<Task>) {
+    app.receive(Event::Snapshot {
+        epoch,
+        account,
+        state: State {
+            limit: 5,
+            revision: 1,
+            tasks,
+            rules: vec![],
+        },
+    });
+}
+
+fn online(local: bool) -> App {
+    let mut app = App::new(local);
+    app.receive(Event::Connected {
+        peer: "127.0.0.1:37654".into(),
+        local,
+    });
+    snapshot(&mut app, 1, Account::Ready, Vec::new());
+    app
+}
+
+fn item(index: usize) -> Item {
+    Item {
+        id: format!("file-{index}"),
+        path: format!("/我的文件{index}.txt"),
+        name: format!("我的文件{index}.txt"),
+        dir: false,
+        size: Some(0),
+        modified: Some(0),
+        remaining_days: None,
+    }
+}
+
+fn page(app: &mut App, view: u64, page: u32, items: Vec<Item>, more: bool) {
+    app.receive(Event::Page {
+        view,
+        path: "/".into(),
+        page,
+        items,
+        more,
+        total: None,
+    });
+}
+
+#[test]
+fn pagination_retains_selection_and_only_submits_explicit_next_page() {
+    let mut app = online(true);
+    let view = app.files.id;
+    let startup = app.take_requests();
+    assert!(matches!(
+        &startup[..],
+        [Request::Browse { page: 1, .. }, Request::Quota]
+    ));
+    page(&mut app, view, 1, (0..100).map(item).collect(), true);
+    key(&mut app, KeyCode::Char(' '));
+    key(&mut app, KeyCode::End);
+    assert!(app.take_requests().is_empty());
+    key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(&app.take_requests()[..], [Request::Browse { view: request_view, page: 2, .. }] if *request_view == view)
+    );
+    app.receive(Event::PageError {
+        view,
+        message: "超时".into(),
+    });
+    assert_eq!(app.files.items.len(), 100);
+    assert!(app.files.checked.contains("file-0"));
+    assert_eq!(app.files.cursor.index, 100);
+    let _ = render(&mut app, 80, 24);
+    click(&mut app, Hit::Row(100));
+    assert!(matches!(
+        &app.take_requests()[..],
+        [Request::Browse { page: 2, .. }]
+    ));
+    page(&mut app, view, 2, (100..200).map(item).collect(), true);
+    assert_eq!(app.files.items.len(), 200);
+    assert_eq!(app.files.cursor.index, 100);
+    key(&mut app, KeyCode::End);
+    key(&mut app, KeyCode::Enter);
+    assert!(matches!(
+        &app.take_requests()[..],
+        [Request::Browse { page: 3, .. }]
+    ));
+    page(&mut app, view, 3, (200..230).map(item).collect(), false);
+    assert_eq!(app.files.items.len(), 230);
+    assert!(app.files.checked.contains("file-0"));
+    assert!(!app.files.more);
+}
+
+#[test]
+fn refresh_failure_preserves_previous_rows_and_rejects_old_responses() {
+    let mut app = online(true);
+    let previous = app.files.id;
+    page(&mut app, previous, 1, vec![item(1)], true);
+    key(&mut app, KeyCode::Char(' '));
+    key(&mut app, KeyCode::Char('r'));
+    let view = app.files.id;
+    assert_ne!(view, previous);
+    page(&mut app, previous, 2, vec![item(2)], false);
+    assert_eq!(app.files.items, vec![item(1)]);
+    app.receive(Event::PageError {
+        view,
+        message: "超时".into(),
+    });
+    assert_eq!(app.files.items, vec![item(1)]);
+    assert_eq!(app.files.cursor.index, 0);
+    app.take_requests();
+    key(&mut app, KeyCode::Char('d'));
+    assert!(app.dialogs.is_empty());
+    key(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(&app.take_requests()[..], [Request::Browse { view: retry, page: 1, .. }] if *retry == view)
+    );
+    page(&mut app, view, 1, vec![item(1), item(3)], false);
+    assert!(app.files.checked.contains("file-1"));
+    assert!(!app.files.stale);
+}
+
+#[test]
+fn cancel_preview_and_account_change_prevent_stale_submission() {
+    let mut app = online(true);
+    let view = app.files.id;
+    page(&mut app, view, 1, vec![item(0)], false);
+    app.take_requests();
+    key(&mut app, KeyCode::Delete);
+    assert!(matches!(
+        &app.take_requests()[..],
+        [Request::Prepare(Draft {
+            op: Operation::Remove,
+            ..
+        })]
+    ));
+    key(&mut app, KeyCode::Esc);
+    assert!(matches!(&app.take_requests()[..], [Request::CancelPrepare]));
+    let plan = Plan {
+        id: "old".into(),
+        rows: vec![],
+        summary: "已生成".into(),
+    };
+    app.receive(Event::Preview(plan));
+    assert!(app.dialogs.is_empty());
+    assert!(matches!(&app.take_requests()[..], [Request::Discard(id)] if id == "old"));
+    app.receive(Event::PrepareCancelled);
+    key(&mut app, KeyCode::Delete);
+    assert!(matches!(&app.take_requests()[..], [Request::Prepare(_)]));
+    let plan = Plan {
+        id: "new".into(),
+        rows: vec![],
+        summary: "已生成".into(),
+    };
+    app.receive(Event::Preview(plan));
+    assert!(matches!(
+        app.dialogs.last(),
+        Some(Dialog::Review { button: 0, .. })
+    ));
+    snapshot(&mut app, 2, Account::Ready, vec![]);
+    key(&mut app, KeyCode::Enter);
+    assert!(
+        !app.take_requests()
+            .iter()
+            .any(|req| matches!(req, Request::Write { .. }))
+    );
+}
+
+#[test]
+fn destructive_review_defaults_to_cancel_and_only_commits_once() {
+    let mut app = online(true);
+    let view = app.trash.id;
+    key(&mut app, KeyCode::Char('4'));
+    page(
+        &mut app,
+        view,
+        1,
+        vec![Item {
+            remaining_days: Some(0),
+            ..item(1)
+        }],
+        false,
+    );
+    app.take_requests();
+    key(&mut app, KeyCode::Delete);
+    key(&mut app, KeyCode::Delete);
+    let requests = app.take_requests();
+    assert!(matches!(
+        &requests[..],
+        [Request::Prepare(Draft {
+            op: Operation::Purge,
+            ..
+        })]
+    ));
+    let plan = Plan {
+        id: "purge-1".into(),
+        summary: "准备永久删除".into(),
+        rows: vec![PlanRow {
+            source: item(1),
+            target: "/".into(),
+            note: String::new(),
+            decision: Decision::Apply,
+            choices: vec![Decision::Apply],
+        }],
+    };
+    app.receive(Event::Preview(plan.clone()));
+    let terminal = render(&mut app, 100, 30);
+    assert!(cells(&terminal).contains("永久删除后无法恢复"));
+    key(&mut app, KeyCode::Enter);
+    assert!(matches!(&app.take_requests()[..], [Request::Discard(id)] if id == "purge-1"));
+    key(&mut app, KeyCode::Delete);
+    app.take_requests();
+    app.receive(Event::Preview(plan));
+    key(&mut app, KeyCode::Delete);
+    assert!(app.take_requests().is_empty());
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(&app.take_requests()[..], [Request::Write { write: Write::Commit { plan, decisions }, .. }] if plan == "purge-1" && decisions == &[Decision::Apply])
+    );
+}
+
+#[test]
+fn remote_paste_never_resolves_client_paths_and_forms_treat_text_as_data() {
+    let mut app = online(false);
+    app.take_requests();
+    app.input(Input::Paste("C:\\Same\\中文 文件.txt\n".into()));
+    assert!(app.dialogs.is_empty());
+    assert!(app.take_requests().is_empty());
+    key(&mut app, KeyCode::Char('u'));
+    assert!(
+        matches!(&app.take_requests()[..], [Request::Browse { query: View::Local(path), .. }] if path.is_empty())
+    );
+    key(&mut app, KeyCode::Char('e'));
+    app.input(Input::Paste("qpr中文".into()));
+    assert!(
+        matches!(app.dialogs.last(), Some(Dialog::Input { value, .. }) if value.ends_with("qpr中文"))
+    );
+    assert!(app.take_requests().is_empty());
+    assert!(!app.quit);
+}
+
+#[test]
+fn display_handles_size_layout_and_100_percent_without_confirmed_status() {
+    let mut app = online(true);
+    let view = app.files.id;
+    let invalid = Item {
+        path: "/测试\u{1b}名.txt".into(),
+        ..item(2)
+    };
+    page(&mut app, view, 1, vec![invalid], false);
+    for (width, height) in [(80, 24), (100, 30), (120, 36)] {
+        app.color = false;
+        app.emoji = false;
+        let terminal = render(&mut app, width, height);
+        let found = cells(&terminal);
+        assert!(found.contains("1970-01-0108:00:00"));
+        assert!(found.contains("0B"));
+        assert!(found.contains(r"/测试\u{1b}名.txt"));
+        assert!(!found.contains('📁'));
+        assert!(
+            terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .all(|cell| cell.fg == Color::Reset)
+        );
+    }
+    let task = Task {
+        op: Operation::Upload,
+        id: "t".into(),
+        job: "j".into(),
+        rule: None,
+        name: "测试任务".into(),
+        source: "/来源".into(),
+        target: "/目标".into(),
+        status: Status::Running,
+        bytes: 123,
+        total: Some(123),
+        detail: String::new(),
+        revision: 1,
+    };
+    snapshot(&mut app, 1, Account::Ready, vec![task]);
+    key(&mut app, KeyCode::Char('2'));
+    let terminal = render(&mut app, 100, 30);
+    let text = cells(&terminal);
+    assert!(text.contains("[进行中]"));
+    assert!(text.contains("100%"));
+    assert!(text.contains("并行任务数5"));
+    key(&mut app, KeyCode::Char('q'));
+    assert!(!app.quit);
+    assert!(matches!(
+        app.dialogs.last(),
+        Some(Dialog::Text { button: 0, .. })
+    ));
+}
+
+#[test]
+fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
+    let mut app = App::new(true);
+    let screen = render(&mut app, 80, 24);
+    assert!(cells(&screen).contains("正在连接"));
+    app.receive(Event::Connected {
+        peer: "127.0.0.1:1234".into(),
+        local: true,
+    });
+    snapshot(&mut app, 1, Account::Missing, vec![]);
+    snapshot(&mut app, 1, Account::Missing, vec![]);
+    assert!(matches!(&app.take_requests()[..], [Request::LoginStart]));
+    app.receive(Event::Login {
+        url: Some("https://localhost/simulation".into()),
+        message: "请扫码".into(),
+    });
+    let screen = render(&mut app, 80, 24);
+    assert!(cells(&screen).contains("请扫码"));
+    assert!(cells(&screen).contains('█'));
+    assert!(!cells(&screen).contains("localhost/simulation"));
+    app.receive(Event::Disconnected("断线".into()));
+    assert_eq!(app.page, Page::Files);
+    assert!(app.qr.is_none());
+}
+
+#[test]
+fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
+    let mut app = online(true);
+    let task = Task {
+        op: Operation::Download,
+        id: "conflict".into(),
+        job: "sync-job".into(),
+        rule: Some("rule".into()),
+        name: "冲突文件.txt".into(),
+        source: "/同步/冲突文件.txt".into(),
+        target: "C:\\同步\\冲突文件.txt".into(),
+        status: Status::Skipped,
+        bytes: 0,
+        total: Some(4),
+        detail: "目标端已变化或证据不足，已保留两端文件".into(),
+        revision: 2,
+    };
+    app.take_requests();
+    snapshot(&mut app, 1, Account::Ready, vec![task]);
+    key(&mut app, KeyCode::Char('2'));
+    key(&mut app, KeyCode::Enter);
+    let screen = render(&mut app, 100, 30);
+    let visible = cells(&screen);
+    assert!(visible.contains("来源：/同步/冲突文件.txt"));
+    assert!(visible.contains("目标：C:\\同步\\冲突文件.txt"));
+    assert!(visible.contains("处理同步冲突"));
+    click(&mut app, Hit::DialogButton(2));
+    assert!(
+        matches!(&app.take_requests()[..], [Request::PrepareConflict { task }] if task == "conflict")
+    );
+    app.receive(Event::Preview(Plan {
+        id: "fresh-conflict".into(),
+        summary: "预览已复核当前目标版本".into(),
+        rows: vec![PlanRow {
+            source: item(1),
+            target: "C:\\同步\\冲突文件.txt".into(),
+            note: "目标有独立改动".into(),
+            decision: Decision::Skip,
+            choices: vec![Decision::Skip, Decision::Overwrite],
+        }],
+    }));
+    assert!(matches!(
+        app.dialogs.last(),
+        Some(Dialog::Review {
+            button: 0,
+            retargetable: false,
+            ..
+        })
+    ));
+    key(&mut app, KeyCode::Char(' '));
+    assert!(app.take_requests().is_empty());
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Enter);
+    assert!(matches!(&app.take_requests()[..],
+        [Request::Write { write: Write::Commit { plan, decisions }, .. }]
+        if plan == "fresh-conflict" && decisions == &[Decision::Overwrite]
+    ));
+}
+
+#[test]
+fn search_location_loads_only_the_pages_needed_and_returns_to_search() {
+    let mut app = online(true);
+    let view = app.files.id;
+    page(&mut app, view, 1, Vec::new(), false);
+    app.take_requests();
+    key(&mut app, KeyCode::Char('/'));
+    app.input(Input::Paste("报告".into()));
+    key(&mut app, KeyCode::Enter);
+    let search = app.files.id;
+    assert!(
+        matches!(&app.take_requests()[..], [Request::Browse { query: View::Search { keyword, .. }, .. }] if keyword == "报告")
+    );
+    let result = Item {
+        id: "search:temp:1".into(),
+        path: "/项目/报告.txt".into(),
+        name: "报告.txt".into(),
+        ..Item::default()
+    };
+    page(&mut app, search, 1, vec![result.clone()], false);
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Char(' '));
+    key(&mut app, KeyCode::Char('l'));
+    let location = app.files.id;
+    assert!(
+        matches!(&app.take_requests()[..], [Request::Browse { view, query: View::Directory(path), page: 1 }] if *view == location && path == "/项目")
+    );
+    page(&mut app, location, 1, vec![item(1)], true);
+    assert!(
+        matches!(&app.take_requests()[..], [Request::Browse { view, page: 2, .. }] if *view == location)
+    );
+    let actual = Item {
+        id: "actual-id".into(),
+        ..result
+    };
+    page(&mut app, location, 2, vec![actual.clone()], true);
+    assert!(app.take_requests().is_empty());
+    assert_eq!(app.files.cursor.index, 2);
+    assert_eq!(app.files.items[1], actual);
+    key(&mut app, KeyCode::Backspace);
+    assert_eq!(app.files.id, search);
+    assert_eq!(app.files.cursor.index, 1);
+    assert!(app.files.checked.contains("search:temp:1"));
+}

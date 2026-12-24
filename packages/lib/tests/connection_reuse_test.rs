@@ -47,7 +47,7 @@ async fn client_reuses_connection_across_list_calls() {
         cfg
     })
     .unwrap();
-    assert_eq!(client.personal().list("/").await.unwrap().total, 0);
+    assert_eq!(client.personal().list("/").await.unwrap().total, Some(0));
     let mut options = ListOptions::default();
     options.page_size = 2;
     assert_eq!(
@@ -58,7 +58,7 @@ async fn client_reuses_connection_across_list_calls() {
             .await
             .unwrap()
             .total,
-        0
+        Some(0)
     );
     server.join().unwrap();
 }

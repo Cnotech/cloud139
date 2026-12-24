@@ -19,6 +19,20 @@ pub(super) fn persist(
     } else {
         temp.persist_noclobber(path).map_err(|err| err.error)?;
     }
+    #[cfg(test)]
+    if FAIL_NEXT_DIRECTORY_SYNC.with(|fail| fail.replace(false)) {
+        return Err(io::Error::other("模拟目录同步失败"));
+    }
     // 同步目录，保证重命名的目录项也被持久化。
     File::open(parent)?.sync_all()
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_NEXT_DIRECTORY_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(in crate::config) fn fail_next_directory_sync_for_test() {
+    FAIL_NEXT_DIRECTORY_SYNC.with(|fail| fail.set(true));
 }

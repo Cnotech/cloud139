@@ -2,7 +2,7 @@
 
 ## 代码边界
 
-- `packages/cli`（`cloud139-cli`）负责参数、配置文件选择和凭据续期写回、输出及退出码。每个子命令在 `commands/` 下保留独立适配器，别名复用同一适配器。库 `packages/lib`（`cloud139`）负责认证、协议和文件操作，通过显式配置或路径接收输入。见[项目结构](docs/structure.md)。
+- `packages/cli`（`cloud139-cli`）负责参数、输出及退出码。每个子命令在 `commands/` 下保留独立适配器，别名复用同一适配器。`packages/interactive`（`cloud139-interactive`）负责终端客户端、后台服务、任务队列和单向同步调度。库 `packages/lib`（`cloud139`）负责认证、协议和文件操作，通过 `ConfigStore` 管理配置选择、原子保存和凭据续期写回。见[项目结构](docs/structure.md)。
 - 每个子命令适配器返回独立的结果结构体，在 `presentation/output/` 的同名模块中实现 `Present`。命令内部的多种结果状态可用私有枚举表示。所有结果和预览由 `commands/mod.rs` 统一调用 `result.present(console, transfers)` 输出，适配器不直接打印或调用展示函数。登录和删除确认等交互由 `presentation/prompt/` 处理，实时传输进度由 `presentation/progress/` 显示。
 - 库的认证、文件操作和同步公开接口使用 `Result<T, ClientError>`，常规配置读写使用 `Result<T, ConfigError>`。`anyhow::Result` 可用于库内部和 CLI，转换成公开错误时保留原始错误链。`--force`、`--recursive` 等命令行提示由 CLI 生成。
 - CLI 和库的操作入口仅支持个人云 `personal_new`。入口校验配置，内部复用已校验的配置；需要前置校验的命令在凭据续期和远端操作前检查参数。

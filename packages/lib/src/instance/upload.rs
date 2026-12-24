@@ -74,3 +74,33 @@ impl PersonalDrive<'_> {
         .await
     }
 }
+
+impl PersonalDrive<'_> {
+    /// 用临时上传和旧文件备份替换指定云端普通文件。
+    /// 只有当前目标仍具有预览时的标识、名称和摘要才授权替换。
+    pub async fn replace_uploaded_file(
+        self,
+        local: &Path,
+        target: &str,
+        expected_id: &str,
+        expected_sha256: &str,
+    ) -> Result<String, ClientError> {
+        let size = upload::upload_size(local).await? as u64;
+        let progress = self
+            .client
+            .progress_factory()
+            .and_then(|make| make(target, size));
+        let result = crate::services::sync::publish::replace_confirmed_file(
+            self.client.config(),
+            &self.client.http,
+            local,
+            target,
+            expected_id,
+            expected_sha256,
+            progress.clone(),
+        )
+        .await;
+        crate::progress::complete_progress(progress.as_ref(), result.is_ok());
+        result
+    }
+}

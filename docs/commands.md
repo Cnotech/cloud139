@@ -34,7 +34,7 @@ HTTP mock 测试需要监听本地回环端口。依赖已缓存时，可以给 
 
 推送到 `main` 时，如果远端已有任意 Git 标签指向本次推送的提交，Unit Tests 工作流只检查标签，跳过后续任务。手动发布时可用 `git push --atomic origin HEAD refs/tags/vX.Y.Z` 同时推送当前分支和本次标签，避免分支先到达而重复运行测试。PR 仍照常检查。
 
-[持续集成](../.github/workflows/ut.yml) 会用 Rust 1.88 分别检查库和 CLI，在稳定版检查公开文档、默认特性、打包后的下游项目和 CLI 安装。首次打出稳定版 `v5.x.y` 标签后，后续改动将通过 [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks-action) 与最新稳定版 5.x 标签比较。`cli-support` 仅供 CLI 协调配置文件锁和写回，默认关闭。
+[持续集成](../.github/workflows/ut.yml) 会用 Rust 1.88 分别检查个人云库、交互库和 CLI，在稳定版检查公开文档、默认特性、打包后的下游项目和 CLI 安装。已有当前主版本的稳定版标签时，通过 [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks-action) 与该主版本的最新稳定版比较。
 
 使用 [bump-version 技能](../.agents/skills/bump-version/SKILL.md) 升级版本时，AI 会在本地对比升级前的版本标签与当前提交，把中文摘要和完整变更链接写入版本提交正文。手动发布时也可以沿用此格式。提交标题须为 `chore: bump version to vX.Y.Z`，版本号与标签一致，正文以 `## 更新内容` 开头，包含至少一条以 `- ` 开头的要点。整个正文都会公开显示。未匹配此格式时，工作流使用 GitHub 自动生成的发布说明。
 

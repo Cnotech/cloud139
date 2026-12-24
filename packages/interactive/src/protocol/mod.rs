@@ -1,0 +1,209 @@
+use serde::{Deserialize, Serialize};
+pub(crate) mod wire;
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct Item {
+    pub id: String,
+    pub path: String,
+    pub name: String,
+    pub dir: bool,
+    pub size: Option<u64>,
+    pub modified: Option<i64>,
+    pub remaining_days: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Operation {
+    Upload,
+    Download,
+    Mkdir,
+    Rename,
+    Copy,
+    Move,
+    Remove,
+    Restore,
+    Purge,
+    Sync(RuleSpec),
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RuleSpec {
+    pub name: String,
+    pub local: String,
+    pub cloud: String,
+    pub upload: bool,
+    pub interval_minutes: u32,
+    pub excludes: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Draft {
+    pub op: Operation,
+    pub sources: Vec<Item>,
+    pub target: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Decision {
+    Apply,
+    Skip,
+    KeepBoth,
+    Rename(String),
+    Overwrite,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlanRow {
+    pub source: Item,
+    pub target: String,
+    pub note: String,
+    pub decision: Decision,
+    pub choices: Vec<Decision>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Plan {
+    pub id: String,
+    pub rows: Vec<PlanRow>,
+    pub summary: String,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Status {
+    Waiting,
+    Running,
+    Paused,
+    Failed,
+    Unknown,
+    Done,
+    Cancelled,
+    Skipped,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Task {
+    pub op: Operation,
+    pub id: String,
+    pub job: String,
+    pub rule: Option<String>,
+    pub name: String,
+    pub source: String,
+    pub target: String,
+    pub status: Status,
+    pub bytes: u64,
+    pub total: Option<u64>,
+    pub detail: String,
+    pub revision: u64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Rule {
+    pub id: String,
+    pub spec: RuleSpec,
+    pub paused: bool,
+    pub detail: String,
+    pub revision: u64,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Action {
+    Pause,
+    Resume,
+    Cancel,
+    Retry,
+    Up,
+    Down,
+    Recheck,
+    Forget,
+    Clear,
+    RunNow,
+    Delete,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum Scope {
+    All,
+    Job(String),
+    Task(String),
+    Rule(String),
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum Write {
+    Commit {
+        plan: String,
+        decisions: Vec<Decision>,
+    },
+    Control {
+        scope: Scope,
+        action: Action,
+        revision: u64,
+    },
+    SetLimit {
+        limit: u8,
+        revision: u64,
+    },
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct State {
+    pub limit: u8,
+    pub revision: u64,
+    pub tasks: Vec<Task>,
+    pub rules: Vec<Rule>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum View {
+    Directory(String),
+    Search { path: String, keyword: String },
+    Trash,
+    Local(String),
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum Request {
+    LoginStart,
+    LoginCancel,
+    Quota,
+    Browse { view: u64, query: View, page: u32 },
+    Prepare(Draft),
+    PrepareConflict { task: String },
+    CancelPrepare,
+    Discard(String),
+    Write { id: String, write: Write },
+    Lookup(String),
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Account {
+    Missing,
+    Ready,
+    Invalid(String),
+    Expired,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum Event {
+    Heartbeat,
+    Connected {
+        peer: String,
+        local: bool,
+    },
+    Disconnected(String),
+    Fatal(String),
+    Snapshot {
+        epoch: u64,
+        account: Account,
+        state: State,
+    },
+    Login {
+        url: Option<String>,
+        message: String,
+    },
+    Quota {
+        used: u64,
+        total: u64,
+    },
+    Page {
+        view: u64,
+        path: String,
+        page: u32,
+        items: Vec<Item>,
+        more: bool,
+        total: Option<u64>,
+    },
+    PageError {
+        view: u64,
+        message: String,
+    },
+    Preview(Plan),
+    PrepareCancelled,
+    Receipt {
+        id: String,
+        message: String,
+    },
+    Error(String),
+}

@@ -4,6 +4,7 @@ use crate::client::api::response::{
     format_api_error, is_mutation_successful, is_response_successful, json_api_error,
 };
 use crate::error::{ApiError, ClientError};
+use crate::execution::{self, BatchItem, Event, Receipt, Step};
 use crate::protocol;
 use crate::utils::retry::with_client_retries;
 use serde_json::{Value, json};
@@ -25,6 +26,11 @@ impl PersonalClient<'_> {
         if let Some(target) = target {
             body["toParentFileId"] = json!(target);
         }
+        execution::emit(Event::Intent(Step::Batch {
+            operation: operation.into(),
+            sources: ids.to_vec(),
+            target: target.map(str::to_owned),
+        }))?;
         let response: Value = self.request(endpoint, &body).await?;
         if !is_response_successful(&response) {
             return Err(json_api_error(
@@ -47,13 +53,29 @@ impl PersonalClient<'_> {
                 ))
             })?;
 
-        timeout(TASK_TIMEOUT, self.wait_for_batch(task_id, ids, operation))
+        execution::emit(Event::Receipt(Receipt::Batch(task_id.into())))?;
+        self.poll_batch(task_id, ids, operation, execution::managed())
             .await
-            .map_err(|error| {
-                ClientError::Io(io::Error::new(io::ErrorKind::TimedOut, error)).context(format!(
-                    "等待{operation}任务超时，请检查云端状态，避免重复提交"
-                ))
-            })?
+            .map(drop)
+    }
+
+    pub(crate) async fn poll_batch(
+        &self,
+        task_id: &str,
+        ids: &[String],
+        operation: &str,
+        managed: bool,
+    ) -> Result<Vec<BatchItem>, ClientError> {
+        timeout(
+            TASK_TIMEOUT,
+            self.wait_for_batch(task_id, ids, operation, managed),
+        )
+        .await
+        .map_err(|error| {
+            ClientError::Io(io::Error::new(io::ErrorKind::TimedOut, error)).context(format!(
+                "等待{operation}任务超时，请检查云端状态，避免重复提交"
+            ))
+        })?
     }
 
     async fn wait_for_batch(
@@ -61,7 +83,8 @@ impl PersonalClient<'_> {
         task_id: &str,
         ids: &[String],
         operation: &str,
-    ) -> Result<(), ClientError> {
+        managed: bool,
+    ) -> Result<Vec<BatchItem>, ClientError> {
         let query = json!({"taskId": task_id});
         let mut delay = Duration::from_millis(100);
         loop {
@@ -83,12 +106,72 @@ impl PersonalClient<'_> {
                     "无法确认{operation}结果，请检查云端状态，避免重复提交"
                 ))
             })?;
-            if batch_finished(&response["data"], task_id, ids, operation)? {
-                return Ok(());
+            let data = &response["data"];
+            if managed {
+                if let Some(results) = batch_items(data, task_id, ids) {
+                    execution::emit(Event::Receipt(Receipt::BatchResults(results.clone())))?;
+                    if execution::managed()
+                        && results.iter().any(|result| *result != BatchItem::Done)
+                    {
+                        return Err(ClientError::api("批量操作未全部确认成功".into()));
+                    }
+                    return Ok(results);
+                }
+            } else if batch_finished(data, task_id, ids, operation)? {
+                return Ok(vec![BatchItem::Done; ids.len()]);
             }
             delay = (delay * 2).min(Duration::from_secs(2));
         }
     }
+}
+
+fn batch_items(data: &Value, task_id: &str, ids: &[String]) -> Option<Vec<BatchItem>> {
+    let info = &data["taskInfo"];
+    if info["taskId"] == task_id && info["status"] == "Running" {
+        return None;
+    }
+    let status = info["status"].as_str();
+    let known = info["taskId"] == task_id
+        && matches!(status, Some("Succeed" | "Failed" | "PartialSucceed"));
+    let items = data["batchFileResults"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let results = ids
+        .iter()
+        .map(|id| {
+            if !known {
+                return BatchItem::Unknown;
+            }
+            let mut matches = items.iter().filter(|item| item["fileId"] == id.as_str());
+            let Some(item) = matches.next() else {
+                return BatchItem::Unknown;
+            };
+            if matches.next().is_some() {
+                return BatchItem::Unknown;
+            }
+            match item["errCode"].as_str() {
+                Some(SUCCESS_CODE)
+                    if item["success"] != false
+                        && status != Some("Failed")
+                        && !(status == Some("Succeed")
+                            && info["code"]
+                                .as_str()
+                                .is_some_and(|code| code != SUCCESS_CODE)) =>
+                {
+                    BatchItem::Done
+                }
+                Some(code)
+                    if code != SUCCESS_CODE
+                        && item["success"] != true
+                        && status != Some("Succeed") =>
+                {
+                    BatchItem::Failed
+                }
+                _ => BatchItem::Unknown,
+            }
+        })
+        .collect();
+    Some(results)
 }
 
 fn batch_finished(

@@ -29,6 +29,15 @@ impl QrLogin {
         Self::start_with(WebClient::new()?).await
     }
 
+    /// 在指定的受信任服务上发起扫码。公钥、扫码与路由均由此服务提供。
+    pub async fn start_at(origin: &str) -> Result<Self, ClientError> {
+        let mut client = WebClient::new()?;
+        client.web_origin = origin.to_owned();
+        client.user_origin = origin.to_owned();
+        client.route_url = format!("{origin}/user/route/qryRoutePolicy");
+        Self::start_with(client).await
+    }
+
     async fn start_with(mut client: WebClient) -> Result<Self, ClientError> {
         client.get_key().await?;
         Ok(Self {

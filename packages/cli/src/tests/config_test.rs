@@ -1,4 +1,3 @@
-use crate::config;
 use cloud139::Config;
 
 use std::fs;
@@ -107,23 +106,4 @@ fn test_default_values() {
     assert_eq!(config.personal_cloud_host, None);
     assert_eq!(config.refresh_token, None);
     assert_eq!(config.token_expire_time, None);
-}
-
-#[test]
-fn test_config_path_default() {
-    let path = &config::paths::config_paths(None)[0];
-    assert!(path.ends_with("cloud139rc.toml"));
-}
-
-#[test]
-fn test_global_config_path_contains_config_dir() {
-    let paths = config::paths::config_paths(None);
-    if let Some(base) = directories::BaseDirs::new() {
-        assert_eq!(
-            paths[1],
-            base.home_dir().join(".config/cloud139/cloud139rc.toml")
-        );
-    } else {
-        assert_eq!(paths.len(), 1);
-    }
 }

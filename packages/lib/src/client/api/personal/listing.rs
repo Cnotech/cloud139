@@ -46,15 +46,35 @@ impl DirectoryCursor {
         parent_id: &str,
         options: ListPageOptions,
     ) -> Result<Option<Vec<PersonalEntry>>, ClientError> {
-        let Some(cursor) = self.next.take() else {
+        self.next_mapped(client, parent_id, options, Ok)
+            .await
+            .map(|page| page.map(|(items, _)| items))
+    }
+
+    pub(crate) async fn next_mapped<T>(
+        &mut self,
+        client: &PersonalClient<'_>,
+        parent_id: &str,
+        options: ListPageOptions,
+        map: impl FnOnce(Vec<PersonalEntry>) -> Result<T, ClientError> + Send,
+    ) -> Result<Option<(T, bool)>, ClientError> {
+        let Some(cursor) = self.next.as_deref() else {
             return Ok(None);
         };
-        if !self.seen.insert(cursor.clone()) {
+        let page = client.page(parent_id, cursor, options).await?;
+        let next = page.next_page_cursor.filter(|next| !next.is_empty());
+        if next
+            .as_ref()
+            .is_some_and(|next| next == cursor || self.seen.contains(next))
+        {
             return Err(ClientError::Api("分页游标重复，已停止列目录".into()));
         }
-        let page = client.page(parent_id, &cursor, options).await?;
-        self.next = page.next_page_cursor.filter(|next| !next.is_empty());
-        Ok(Some(page.items))
+        let items = map(page.items)?;
+        // 解析与条目映射成功后才推进，取消或可重试失败保留原游标。
+        self.seen.insert(cursor.to_owned());
+        let has_more = next.is_some();
+        self.next = next;
+        Ok(Some((items, has_more)))
     }
 }
 

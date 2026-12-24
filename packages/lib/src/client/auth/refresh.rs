@@ -186,10 +186,13 @@ async fn request_refresh(
             status.as_u16(),
         )));
     }
-    parse_refresh_response(&text)
+    parse_refresh_response(&text, token)
 }
 
-fn parse_refresh_response(text: &str) -> Result<RefreshedToken, ClientError> {
+fn parse_refresh_response(
+    text: &str,
+    submitted_token: &str,
+) -> Result<RefreshedToken, ClientError> {
     #[derive(Deserialize)]
     #[serde(rename = "root")]
     struct RefreshResp {
@@ -207,12 +210,25 @@ fn parse_refresh_response(text: &str) -> Result<RefreshedToken, ClientError> {
         .map_err(|_| ClientError::Other("无法解析 Token 续期响应".into()))?;
 
     if refresh_resp.return_code != protocol::TOKEN_REFRESH_SUCCESS_CODE {
+        let code = refresh_resp.return_code.as_str();
+        let code = (!code.is_empty()
+            && code.len() <= 16
+            && code.bytes().all(|value| value.is_ascii_digit())
+            && code != submitted_token
+            && code != refresh_resp.token)
+            .then_some(code);
+        let mut description = refresh_resp.desc;
+        for credential in [submitted_token, &refresh_resp.token] {
+            if !credential.is_empty() {
+                description = description.replace(credential, "[凭据已隐藏]");
+            }
+        }
         return Err(ClientError::Api(crate::error::ApiError::new(
             format!(
-                "续期 Token 失败 code={} desc={}",
-                refresh_resp.return_code, refresh_resp.desc
+                "续期 Token 失败 code={} desc={description}",
+                code.unwrap_or("unknown")
             ),
-            Some(&refresh_resp.return_code),
+            code,
         )));
     }
 

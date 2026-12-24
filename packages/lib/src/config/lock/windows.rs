@@ -1,5 +1,6 @@
-use crate::config::error::ConfigWriteError;
-use cloud139::config::cli_support::{prepare_save_path, read_config};
+use crate::ConfigError;
+use crate::config::file::{ConfigVersion, read_version};
+use crate::config::paths::normalize;
 use sha2::{Digest, Sha256};
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -14,8 +15,8 @@ pub(in crate::config) struct ConfigLock {
     worker: Option<JoinHandle<()>>,
 }
 
-fn mutex_name(path: &Path) -> Result<String, ConfigWriteError> {
-    let path = prepare_save_path(path)?;
+fn mutex_name(path: &Path) -> Result<String, ConfigError> {
+    let path = normalize(path)?;
     // canonicalize 解析符号链接、相对路径及已有文件的路径别名。
     // 大小写归一避免首次创建前后因拼写大小写不同而使用不同互斥量。
     let normalized = path.to_string_lossy().to_lowercase();
@@ -26,7 +27,7 @@ fn mutex_name(path: &Path) -> Result<String, ConfigWriteError> {
 }
 
 impl ConfigLock {
-    pub(in crate::config) fn acquire(path: &Path) -> Result<Self, ConfigWriteError> {
+    pub(in crate::config) fn acquire(path: &Path) -> Result<Self, ConfigError> {
         let name = mutex_name(path)?;
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let (release_tx, release_rx) = mpsc::channel();
@@ -60,11 +61,11 @@ impl ConfigLock {
         }
     }
 
-    pub(in crate::config) fn read_to_string(
+    pub(in crate::config) fn read_version(
         &mut self,
         path: &Path,
-    ) -> Result<String, ConfigWriteError> {
-        Ok(read_config(path)?)
+    ) -> Result<ConfigVersion, ConfigError> {
+        Ok(read_version(path)?)
     }
 }
 
@@ -81,7 +82,7 @@ impl Drop for ConfigLock {
 struct MutexOwner(OwnedHandle);
 
 impl MutexOwner {
-    fn acquire(name: &str) -> Result<Self, ConfigWriteError> {
+    fn acquire(name: &str) -> Result<Self, ConfigError> {
         let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
         // SAFETY: 名称以 NUL 结尾且在调用期间有效；不继承句柄。
         let raw = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
@@ -93,7 +94,7 @@ impl MutexOwner {
         // SAFETY: 句柄有效；零超时保持原有的非阻塞行为。
         match unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) } {
             WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Self(handle)),
-            WAIT_TIMEOUT => Err(ConfigWriteError::Busy),
+            WAIT_TIMEOUT => Err(ConfigError::Busy),
             _ => Err(io::Error::last_os_error().into()),
         }
     }
@@ -133,10 +134,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         let lock = ConfigLock::acquire(&path).unwrap();
-        assert!(matches!(
-            ConfigLock::acquire(&path),
-            Err(ConfigWriteError::Busy)
-        ));
+        assert!(matches!(ConfigLock::acquire(&path), Err(ConfigError::Busy)));
         thread::spawn(move || drop(lock)).join().unwrap();
         assert!(ConfigLock::acquire(&path).is_ok());
         assert!(fs::read_dir(dir.path()).unwrap().next().is_none());

@@ -1,0 +1,214 @@
+use anyhow::{Context, Result, bail, ensure};
+#[cfg(not(feature = "offline-tui"))]
+use directories::BaseDirs;
+use sha2::{Digest, Sha256};
+use std::{
+    fs, io,
+    path::{Component, Path, PathBuf},
+};
+
+#[cfg(windows)]
+mod windows;
+
+pub(crate) struct Paths {
+    pub config: PathBuf,
+    pub runtime: PathBuf,
+    pub data: PathBuf,
+}
+
+impl Paths {
+    pub fn new(config: Option<PathBuf>) -> Result<Self> {
+        #[cfg(feature = "offline-tui")]
+        let config = Some(config.unwrap_or_else(|| PathBuf::from("cloud139rc.toml")));
+        let store = config.map(cloud139::ConfigStore::new).unwrap_or_default();
+        let config = store.path()?.to_owned();
+        let key = hex::encode(Sha256::digest(
+            identity(&config).as_os_str().as_encoded_bytes(),
+        ));
+        #[cfg(not(feature = "offline-tui"))]
+        let root = {
+            let base = BaseDirs::new().context("无法确定服务状态目录")?;
+            base.state_dir()
+                .unwrap_or_else(|| base.data_local_dir())
+                .join("cloud139")
+        };
+        #[cfg(feature = "offline-tui")]
+        let root = PathBuf::from(
+            std::env::var_os("CLOUD139_TUI_HOME").context("离线构建要求独立状态目录")?,
+        )
+        .join("cloud139");
+        let runtime = root.join("run").join(&key);
+        let data = root.join("state").join(key);
+        for dir in [&runtime, &data] {
+            private_dir(dir)?;
+        }
+        Ok(Self {
+            config,
+            runtime,
+            data,
+        })
+    }
+
+    pub fn guard(&self, log: Option<PathBuf>) -> Result<Guard> {
+        let mut protected = vec![
+            self.config.clone(),
+            self.runtime.parent().unwrap().to_owned(),
+            self.data.parent().unwrap().to_owned(),
+            // 对直接可读的文件另做文件身份比较，避免硬链接绕过目录检查。
+            self.runtime.join("discovery.json"),
+            self.data.join("tasks.sqlite3"),
+            self.data.join("tasks.sqlite3-wal"),
+            self.data.join("tasks.sqlite3-shm"),
+        ];
+        if let Some(path) = log {
+            protected.push(std::path::absolute(path)?);
+        }
+        Guard::new(protected)
+    }
+}
+
+fn private_dir(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+        let meta = dir.symlink_metadata()?;
+        // 只比较当前进程的有效用户，不更改调用者已有目录的权限。
+        ensure!(
+            meta.is_dir() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
+            "服务目录权限不安全，请限制为当前用户"
+        );
+    }
+    #[cfg(windows)]
+    {
+        fs::create_dir_all(dir)?;
+        use std::os::windows::fs::MetadataExt;
+        let meta = dir.symlink_metadata()?;
+        ensure!(
+            meta.is_dir() && meta.file_attributes() & 0x400 == 0,
+            "服务目录不能是重解析点"
+        );
+        windows::restrict(dir)?;
+    }
+    Ok(())
+}
+
+fn identity(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_owned()
+    }
+}
+
+// 未创建的下载目标按最近存在的祖先解析；不能跨过损坏的符号链接。
+fn resolve(path: &Path) -> Result<PathBuf> {
+    ensure!(
+        path.is_absolute()
+            && !path
+                .components()
+                .any(|part| matches!(part, Component::ParentDir)),
+        "请选择不含上级跳转的绝对路径"
+    );
+    let mut suffix = Vec::new();
+    let mut p = path;
+    loop {
+        match p.canonicalize() {
+            Ok(mut real) => {
+                real.extend(suffix.into_iter().rev());
+                return Ok(real);
+            }
+            Err(err)
+                if err.kind() == io::ErrorKind::NotFound
+                    && p.symlink_metadata()
+                        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound) =>
+            {
+                suffix.push(p.file_name().context("无法定位目录")?);
+                p = p.parent().context("无法定位目录")?;
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Guard(Vec<PathBuf>);
+
+impl Guard {
+    pub fn new(protected: Vec<PathBuf>) -> Result<Self> {
+        Ok(Self(
+            protected
+                .iter()
+                .map(|p| resolve(p))
+                .collect::<Result<_>>()?,
+        ))
+    }
+
+    pub fn check(&self, path: &Path, recursive: bool) -> Result<PathBuf> {
+        let real = resolve(path)?;
+        let normalized = identity(&real);
+        #[cfg(windows)]
+        for c in real.components() {
+            if let Component::Normal(name) = c {
+                let name = name.to_string_lossy();
+                ensure!(
+                    !name.contains(':') && !name.ends_with([' ', '.']),
+                    "不支持设备名或路径别名"
+                );
+            }
+        }
+        for blocked in &self.0 {
+            let target = identity(blocked);
+            if normalized.starts_with(&target)
+                || recursive && target.starts_with(&normalized)
+                || (real.is_file() && blocked.is_file() && same_file::is_same_file(&real, blocked)?)
+            {
+                bail!("不能选择账号配置、后台状态、日志或包含这些文件的目录")
+            }
+        }
+        Ok(real)
+    }
+
+    pub fn home(&self) -> Result<PathBuf> {
+        #[cfg(feature = "offline-tui")]
+        return std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .context("缺少离线用户目录");
+        #[cfg(not(feature = "offline-tui"))]
+        BaseDirs::new()
+            .map(|base| base.home_dir().to_owned())
+            .context("无法确定服务主机用户目录")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn protects_files_aliases_and_future_targets() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let config = dir.path().join("secret");
+        fs::write(&config, b"fake")?;
+        let alias = dir.path().join("alias");
+        fs::hard_link(&config, &alias)?;
+        let guard = Guard::new(vec![config.clone(), dir.path().join("state")])?;
+        assert!(guard.check(&config, false).is_err());
+        assert!(guard.check(&alias, false).is_err());
+        assert!(guard.check(dir.path(), true).is_err());
+        assert!(guard.check(&dir.path().join("state/db"), false).is_err());
+        assert!(
+            guard
+                .check(&dir.path().join("other/../secret"), false)
+                .is_err()
+        );
+        guard.check(dir.path(), false)?;
+        guard.check(&dir.path().join("safe/file"), true)?;
+        Ok(())
+    }
+}

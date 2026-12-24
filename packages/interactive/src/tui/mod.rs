@@ -1,0 +1,113 @@
+mod app;
+mod screen;
+mod terminal;
+#[cfg(windows)]
+mod windows_drop;
+
+#[cfg(test)]
+mod tests;
+
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+
+use crate::{ClientOptions, Exit, client};
+
+pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
+    let local = options.connect.is_none();
+    let mut terminal = terminal::Session::enter().context("无法初始化交互终端")?;
+    let mut app = app::App::new(local);
+    terminal.draw(&mut app).context("无法绘制交互界面")?;
+    let mut link = client::connect(options);
+    let interrupt = tokio::signal::ctrl_c();
+    tokio::pin!(interrupt);
+    let mut tick = tokio::time::interval(Duration::from_millis(16));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    #[cfg(windows)]
+    let mut windows_drop = windows_drop::WindowsDrop::default();
+    let mut dirty = false;
+    let mut open = true;
+    loop {
+        tokio::select! {
+            result = &mut interrupt => {
+                result.context("无法监听中断信号")?;
+                return Ok(Exit::Interrupted);
+            }
+            response = link.events.recv(), if open => {
+                match response {
+                    Some(response) => {
+                        app.receive(response);
+                        if let Some(error) = app.fatal.clone() {
+                            terminal.draw(&mut app).context("无法绘制交互界面")?;
+                            anyhow::bail!("{error}");
+                        }
+                    },
+                    None => {
+                        open = false;
+                        if app.fatal.is_none() {
+                            app.disconnected("连接已关闭");
+                        }
+                    }
+                }
+                dirty = true;
+            }
+            _ = tick.tick() => {
+                // 每轮限制输入数量，使连续滚动时网络与绘制也能及时运行。
+                for _ in 0..32 {
+                    if !event::poll(Duration::ZERO).context("无法读取终端事件")? {
+                        break;
+                    }
+                    let input = event::read().context("无法读取终端事件")?;
+                    if let Event::Key(key) = input {
+                        if key.kind == KeyEventKind::Release {
+                            continue;
+                        }
+                        if matches!(key.code, KeyCode::Char('c' | 'C'))
+                            && key.modifiers.contains(KeyModifiers::CONTROL)
+                        {
+                            return Ok(Exit::Interrupted);
+                        }
+                    }
+                    if matches!(input, Event::Resize(..)) {
+                        terminal.draw(&mut app).context("无法绘制交互界面")?;
+                    } else {
+                        #[cfg(windows)]
+                        windows_drop.input(&mut app, input, std::time::Instant::now());
+                        #[cfg(not(windows))]
+                        app.input(input);
+                    }
+                    if app.quit {
+                        return Ok(Exit::Quit);
+                    }
+                    dirty = true;
+                }
+                #[cfg(windows)]
+                {
+                    dirty |= windows_drop.flush(&mut app, std::time::Instant::now());
+                    if app.quit {
+                        return Ok(Exit::Quit);
+                    }
+                }
+            }
+        }
+        for request in app.take_requests() {
+            if let Err(error) = link.commands.try_send(request) {
+                app.send_failed(error.into_inner());
+                dirty = true;
+            }
+        }
+        if let Some(path) = app.clipboard.take() {
+            app.message = if terminal.copy_path(path).is_ok() {
+                "已向终端请求复制路径".into()
+            } else {
+                "终端无法复制路径，可从详情中选择".into()
+            };
+            dirty = true;
+        }
+        if dirty {
+            terminal.draw(&mut app).context("无法绘制交互界面")?;
+            dirty = false;
+        }
+    }
+}
