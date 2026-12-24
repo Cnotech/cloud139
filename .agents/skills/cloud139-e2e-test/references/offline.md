@@ -45,6 +45,8 @@ cargo test --locked --offline -p cloud139 --lib personal_pc_test
 
 ## 删除确认
 
+运行 `cargo test --locked --offline -p cloud139-cli --bin cloud139 console_confirmation`，核对独立 Shift 事件和紧随其后的按键。Windows ConPTY 下用本地 mock 实际按 Shift + Y，单独按住 Shift 时仍等待输入，收到 Y 后才确认。Shift + N 或回车取消，Shift 后按 Ctrl+C 退出 130，取消和中断均无回收请求。单发字符 `Y` 或通过管道输入不能替代组合键检查。
+
 用 `client_operations_test` 中的 `copy_` 用例核对任务提交一次、查询瞬时失败重试、进度满仍等待终态、缺少任务 ID 和超时返回错误。用 `trash_test` 核对还原和永久删除都等待全批成功。用 `rm_resolves_once_before_confirmation_and_only_trashes_on_approval` 检查每次只解析一次路径，管道按整行匹配，`-y` 与 `--yes` 跳过询问。用 `cli_delete_checks_directory_before_confirmation_and_cancels_on_eof` 验证缺少 `-r` 的目录和不存在的目标在询问前报错，EOF 取消不回收。用 `prepared_removal_keeps_the_confirmed_id_when_the_path_is_reused` 验证同名替换后只提交原 ID。用 `invalid_command_arguments_are_rejected_before_token_refresh` 检查根别名在续期和询问前被拒绝。
 
 在本地 mock 中用伪终端连接 stdin、stderr，设置 28、48、80 列。看到 `[y/N]` 就发送 `y` 或 `Y`，不发回车。检查目录路径后以灰色显示“· 包含全部子目录和文件”，空间不足时整段提示换行并与路径左对齐。核对长路径换行、确认框全部擦除后才打印成功、仅一次回收请求。单发 `n`、回车均取消，Ctrl+C 退出码 130，三者均不请求回收。取消时检查终端显示“🚫 已取消删除”，重定向 stderr 后取消行只显示“已取消删除”。检查终端恢复正常输入和回显。`NO_EMOJI=1` 隐藏图标，`NO_COLOR=1` 关闭配色。

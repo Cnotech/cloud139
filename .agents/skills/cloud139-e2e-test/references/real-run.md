@@ -116,6 +116,8 @@ python3 "$TOOL" compare "$LOCAL/manifests/tree.json" "$LOCAL/manifests/actual-tr
 
 `--log-file` 每次新建文件。运行器在本轮的 `$REPO/logs/cloud139-e2e-*` 中为每条命令分配独立路径，避免并行覆盖。传输和同步夹具放在临时工作目录，目录列表等命令输出可保存在 `$LOCAL/logs`。
 
+对 [10.2、10.9、10.12](mutations.md) 的 `PURPOSE=case` 回收命令，运行器将匹配本次目标的成功行写入 `cmd-*/invocation.json` 的 `rm_stdout`，汇总后也可在 `analysis.json` 的 `invocations` 中核对。分析结果中的 `missing_rm_stdout` 表示缺少成功行，`unexpected_rm_stdout` 表示内容不符。两者均需核查，不能仅凭退出码 0 判定回收成功。其他命令不额外采集终端输出。
+
 根据用例的路径层级、分页和实际读写步骤预先登记请求上限。包装器通过 `REQUEST_LIMITS` 接收以空格分隔的 `ENDPOINT=N` 或 `PHASE:ENDPOINT=N`。例如，`execute:/file/list=0` 限制未变化校验的执行阶段，`/file/batchCopy=1` 限制一次批量复制的写请求。命令内部的 `/task/get` 属于只读查询，计入被测命令的请求量，单独统计，不能计入批量写请求次数。自定义运行器可重复传 `--request-limit`。
 
 等所有阶段的 CLI 调用结束，包括清理与最后一次轮询，再运行汇总脚本。

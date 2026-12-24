@@ -100,11 +100,21 @@ fn read_key() -> anyhow::Result<bool> {
 
 #[cfg(not(unix))]
 fn read_key() -> anyhow::Result<bool> {
+    let term = Term::stderr();
+    read_console_answer(|| term.read_key_raw())
+}
+
+#[cfg(any(not(unix), test))]
+fn read_console_answer(mut next: impl FnMut() -> io::Result<console::Key>) -> anyhow::Result<bool> {
     use console::Key;
-    match Term::stderr().read_key_raw()? {
-        Key::Char('y' | 'Y') => Ok(true),
-        Key::CtrlC => Err(CommandExit::new(130, "操作已中断").into()),
-        _ => Ok(false),
+    loop {
+        match next()? {
+            // Windows 控制台可能在大写字母之前单独送达 Shift 按下事件。
+            Key::Shift => continue,
+            Key::Char('y' | 'Y') => return Ok(true),
+            Key::CtrlC => return Err(CommandExit::new(130, "操作已中断").into()),
+            _ => return Ok(false),
+        }
     }
 }
 
@@ -170,6 +180,33 @@ fn panel(path: &str, directory: bool, rows: usize, columns: usize, color: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use console::Key;
+
+    #[test]
+    fn console_confirmation_skips_shift_until_the_first_answer() {
+        for (keys, expected) in [
+            (vec![Key::Char('y')], true),
+            (vec![Key::Char('Y')], true),
+            (vec![Key::Shift, Key::Char('Y')], true),
+            (vec![Key::Shift, Key::Shift, Key::Char('N')], false),
+            (vec![Key::Shift, Key::Enter], false),
+            (vec![Key::Char('x'), Key::Char('y')], false),
+            (vec![Key::Unknown, Key::Char('Y')], false),
+        ] {
+            let mut keys = keys.into_iter();
+            assert_eq!(
+                read_console_answer(|| Ok(keys.next().unwrap())).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn console_confirmation_preserves_interrupt_after_shift() {
+        let mut keys = [Key::Shift, Key::CtrlC].into_iter();
+        let error = read_console_answer(|| Ok(keys.next().unwrap())).unwrap_err();
+        assert_eq!(error.downcast_ref::<CommandExit>().unwrap().code(), 130);
+    }
 
     #[test]
     fn single_line_prompt_only_decorates_terminal_text() {

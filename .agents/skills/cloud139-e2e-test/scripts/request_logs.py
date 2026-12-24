@@ -16,6 +16,7 @@ import time
 
 COMMANDS = {"login", "quota", "ls", "search", "upload", "download", "rm", "mkdir", "mv", "cp", "rename", "sync"}
 CASE_LABEL = re.compile(r"[a-zA-Z0-9_.-]+")
+RM_SUCCESS_CASES = {"10.2", "10.9", "10.12"}
 
 
 def save_json(path, value):
@@ -45,13 +46,24 @@ def invoke(args, argv, *, stdout=None):
     }
     path = directory / "invocation.json"
     save_json(path, metadata)
-    # 参数可能含登录凭据，只交给被测进程。保留原有的 stdout 和 stderr。
+    # 仅采集三个回收用例的结果行，保持确认使用的 stdin、stderr 连接原终端。
+    capture_rm = args.purpose == "case" and args.case in RM_SUCCESS_CASES and argv[0] == "rm"
     result = subprocess.run(
         [args.bin, "--config", args.config, "--log-file", str(directory / "cli.log"), *argv],
-        stdout=stdout,
+        stdout=subprocess.PIPE if capture_rm else stdout,
     )
     metadata["exit"] = result.returncode if result.returncode >= 0 else 128 - result.returncode
+    if capture_rm:
+        # 只归档与本次目标完全匹配的成功行，避免将意外输出或凭据写入台账。
+        expected = f"已移入回收站  {argv[-1]}".encode()
+        if result.stdout in (expected + b"\n", expected + b"\r\n"):
+            metadata["rm_stdout"] = result.stdout.decode().rstrip("\r\n")
+        elif result.stdout:
+            metadata["rm_stdout_mismatch"] = True
     save_json(path, metadata)
+    if capture_rm:
+        sys.stdout.buffer.write(result.stdout)
+        sys.stdout.buffer.flush()
     return metadata["exit"], result.stdout
 
 
@@ -125,6 +137,8 @@ def read_case(directory, metadata, merged, endpoint_stats, findings):
 
     if metadata["exit"] != metadata["expected_exit"]:
         flag("unexpected_exit", expected=metadata["expected_exit"], actual=metadata["exit"])
+    if metadata["case"] in RM_SUCCESS_CASES and metadata["command"] == "rm" and not metadata.get("rm_stdout"):
+        flag("unexpected_rm_stdout" if metadata.get("rm_stdout_mismatch") else "missing_rm_stdout")
 
     counts = Counter()
     levels = Counter()
