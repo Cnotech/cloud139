@@ -24,16 +24,7 @@ pub(crate) async fn resolve_id(
 }
 
 pub(super) fn root() -> Entry {
-    Entry {
-        id: protocol::ROOT_FILE_ID.into(),
-        name: "/".into(),
-        kind: EntryKind::Folder,
-        size: None,
-        modified: None,
-        thumbnails: Thumbnails::default(),
-        content_hash: None,
-        content_hash_algorithm: None,
-    }
+    Entry::new(protocol::ROOT_FILE_ID, "/", EntryKind::Folder)
 }
 
 pub(super) fn map_entry(item: PersonalEntry, mode: ThumbnailMode) -> Result<Entry, ClientError> {

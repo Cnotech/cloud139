@@ -1,5 +1,7 @@
 //! 验证同一组公开接口的路径、条目和原始 ID 输入。
-use cloud139::{ClientError, Cloud139, Config, EntryRef, OpenFileOptions, RemoveOptions};
+use cloud139::{
+    ClientError, Cloud139, Config, Entry, EntryKind, EntryRef, OpenFileOptions, RemoveOptions,
+};
 use httpmock::{Mock, prelude::*};
 use serde_json::{Value, json};
 
@@ -16,6 +18,26 @@ fn list<'a>(server: &'a MockServer, parent: &str, items: Value) -> Mock<'a> {
             .json_body_includes(json!({"parentFileId":parent}).to_string());
         then.json_body(json!({"success":true,"data":{"items":items}}));
     })
+}
+
+#[test]
+fn entries_can_be_constructed_offline_with_optional_metadata() {
+    let mut file = Entry::new("file-id", String::from("a.txt"), EntryKind::File);
+    assert_eq!(EntryRef::from(&file), EntryRef::Id("file-id"));
+    assert_eq!(file.name, "a.txt");
+    assert!(file.is_file());
+    assert_eq!(file.size, None);
+    assert_eq!(file.modified, None);
+    assert!(file.thumbnails.is_empty());
+    assert_eq!(file.content_hash, None);
+    assert_eq!(file.content_hash_algorithm, None);
+
+    file.size = Some(1024);
+    assert_eq!(file.size, Some(1024));
+
+    let folder = Entry::new(String::from("dir-id"), "docs", EntryKind::Folder);
+    assert!(folder.is_folder());
+    assert_eq!(EntryRef::from(&folder), EntryRef::Id("dir-id"));
 }
 
 #[tokio::test]

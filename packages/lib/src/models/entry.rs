@@ -76,6 +76,22 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// 在本地构造文件或目录条目，缩略图为空，其余可选元数据均为 `None`。
+    ///
+    /// 此方法不校验 ID 或访问云端。将条目传给云端操作时，请使用同一账号下的真实 ID。
+    pub fn new(id: impl Into<String>, name: impl Into<String>, kind: EntryKind) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            size: None,
+            modified: None,
+            thumbnails: Thumbnails::default(),
+            content_hash: None,
+            content_hash_algorithm: None,
+        }
+    }
+
     /// 是否为普通文件。
     pub fn is_file(&self) -> bool {
         self.kind == EntryKind::File
