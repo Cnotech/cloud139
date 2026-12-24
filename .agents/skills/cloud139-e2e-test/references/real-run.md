@@ -32,24 +32,25 @@ set "NO_COLOR="
 if /i "%TERM%"=="dumb" set "TERM="
 ```
 
-`REPO` 指向发起测试的仓库根目录，`BIN` 指向待测二进制，两者均使用已核对的绝对路径。需要构建时运行 `cargo build --locked --release`。Windows 使用 Git Bash，设 `MSYS_NO_PATHCONV=1`，云端路径用 `/`。
+`REPO` 指向发起测试的仓库根目录，`BIN` 指向待测二进制，两者均使用已核对的绝对路径。需要构建时运行 `cargo build --locked --release`。Windows 使用 Git Bash，执行 `export MSYS_NO_PATHCONV=1`，云端路径用 `/`，`REPO` 和 `BIN` 用 `cygpath -am` 转成 `C:/...` 形式。
 
 ```bash
-RUN_ID=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+RUN_ID=$(node -p 'require("node:crypto").randomUUID().replaceAll("-", "")')
 LOCAL=$(mktemp -d "${TMPDIR:-/tmp}/cloud139-e2e-${RUN_ID}.XXXXXX")
-LOCAL=$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve(strict=True))' "$LOCAL")
+LOCAL=$(cd "$LOCAL" && pwd -P)
+if command -v cygpath >/dev/null; then LOCAL=$(cygpath -am "$LOCAL"); fi
 CLOUD="/cloud139-e2e-${RUN_ID}-personal"
 CONFIG="$LOCAL/profile/cloud139rc.toml"
 FIX="$LOCAL/fixtures"
-TOOL="$REPO/.agents/skills/cloud139-e2e-test/scripts/fixture_tool.py"
-REQUEST_LOGS="$REPO/.agents/skills/cloud139-e2e-test/scripts/request_logs.py"
+TOOL="$REPO/.agents/skills/cloud139-e2e-test/scripts/fixture_tool.mjs"
+REQUEST_LOGS="$REPO/.agents/skills/cloud139-e2e-test/scripts/request_logs.mjs"
 mkdir -p "$REPO/logs"
 LOG_DIR=$(mktemp -d "$REPO/logs/cloud139-e2e-${RUN_ID}.XXXXXX")
 mkdir -p "$LOCAL/home" "$LOCAL/profile" "$LOCAL/logs" "$LOCAL/manifests" "$LOCAL/downloads" "$LOCAL/work"
 chmod 700 "$LOCAL" "$LOCAL/profile"
-python3 "$TOOL" init "$FIX"
+node "$TOOL" init "$FIX"
 for fixture in tree paged empty zero jobs; do
-    python3 "$TOOL" manifest "$FIX/$fixture" --output "$LOCAL/manifests/$fixture.json"
+    node "$TOOL" manifest "$FIX/$fixture" --output "$LOCAL/manifests/$fixture.json"
 done
 cd "$LOCAL/work"
 c139() {
@@ -60,13 +61,13 @@ c139() {
         options+=(--request-limit "$limit")
     done
     env HOME="$LOCAL/home" XDG_CONFIG_HOME="$LOCAL/home/.config" USERPROFILE="$LOCAL/home" \
-        python3 "$REQUEST_LOGS" run --directory "$LOG_DIR" --bin "$BIN" --config "$CONFIG" \
+        node "$REQUEST_LOGS" run --directory "$LOG_DIR" --bin "$BIN" --config "$CONFIG" \
         --case "${CASE_ID:?请登记用例编号}" --purpose "${PURPOSE:-case}" \
         --expected-exit "${EXPECTED_EXIT:-0}" "${options[@]}" -- "$@"
 }
 check_root() {
     env HOME="$LOCAL/home" XDG_CONFIG_HOME="$LOCAL/home/.config" USERPROFILE="$LOCAL/home" \
-        python3 "$REQUEST_LOGS" check-root --directory "$LOG_DIR" --bin "$BIN" --config "$CONFIG" \
+        node "$REQUEST_LOGS" check-root --directory "$LOG_DIR" --bin "$BIN" --config "$CONFIG" \
         --case "${CASE_ID:?请登记用例编号}" --name "${CLOUD#/}" --expect "$1"
 }
 ```
@@ -106,13 +107,13 @@ unset REQUEST_LIMITS
 - 本轮子树外只允许登录校验和对本轮 UUID 的根目录查重、收尾确认。发现共享状态冲突或来源不明的对象时暂停相关阶段。
 
 ```bash
-python3 "$TOOL" manifest "$LOCAL/downloads/actual-tree" --output "$LOCAL/manifests/actual-tree.json"
-python3 "$TOOL" compare "$LOCAL/manifests/tree.json" "$LOCAL/manifests/actual-tree.json"
+node "$TOOL" manifest "$LOCAL/downloads/actual-tree" --output "$LOCAL/manifests/actual-tree.json"
+node "$TOOL" compare "$LOCAL/manifests/tree.json" "$LOCAL/manifests/actual-tree.json"
 ```
 
 ## 日志收集与分析
 
-用例表里的 `c139` 命令继承当前用例的 `CASE_ID`。被测命令登记 `PURPOSE=case`，准备、轮询、核验和清理分别登记 `PURPOSE=setup/poll/verify/cleanup`。例如，用来测试分页的 `ls` 是被测命令，用来确认上传结果的 `ls` 是核验。预期失败的命令登记 `EXPECTED_EXIT`，例如 `CASE_ID=2.6 EXPECTED_EXIT=1 c139 ls "$CLOUD/s02/not-created"`。自定义运行器也调用 `request_logs.py run`，使用同一个 `LOG_DIR`。运行器登记用例、用途、命令名、退出码和请求预算，保留 CLI 的 stdout 和 stderr。
+用例表里的 `c139` 命令继承当前用例的 `CASE_ID`。被测命令登记 `PURPOSE=case`，准备、轮询、核验和清理分别登记 `PURPOSE=setup/poll/verify/cleanup`。例如，用来测试分页的 `ls` 是被测命令，用来确认上传结果的 `ls` 是核验。预期失败的命令登记 `EXPECTED_EXIT`，例如 `CASE_ID=2.6 EXPECTED_EXIT=1 c139 ls "$CLOUD/s02/not-created"`。自定义运行器也调用 `node request_logs.mjs run`，使用同一个 `LOG_DIR`。运行器登记用例、用途、命令名、退出码和请求预算，保留 CLI 的 stdout 和 stderr。
 
 `--log-file` 每次新建文件。运行器在本轮的 `$REPO/logs/cloud139-e2e-*` 中为每条命令分配独立路径，避免并行覆盖。传输和同步夹具放在临时工作目录，目录列表等命令输出可保存在 `$LOCAL/logs`。
 
@@ -123,7 +124,7 @@ python3 "$TOOL" compare "$LOCAL/manifests/tree.json" "$LOCAL/manifests/actual-tr
 等所有阶段的 CLI 调用结束，包括清理与最后一次轮询，再运行汇总脚本。
 
 ```bash
-python3 "$REQUEST_LOGS" analyze --directory "$LOG_DIR"
+node "$REQUEST_LOGS" analyze --directory "$LOG_DIR"
 ```
 
 脚本将全部命令日志写入 `combined.log`，并在 `analysis.json` 中只分析 `PURPOSE=case`。报告前核对台账和日志覆盖。对每条被测命令，优先核对各端点的请求总数与预算，检查逐文件重复列举、重复写入和异常重试。没有预设预算时，按用例的目录分页、路径解析和写入前后复核逐项解释请求。将预期拒绝、已恢复的重试和异常分开。P95 和每秒峰值辅助定位，服务端限流以 HTTP 429 等实际证据确认。

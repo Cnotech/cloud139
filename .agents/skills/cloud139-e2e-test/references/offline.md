@@ -2,7 +2,7 @@
 
 使用虚构凭据、临时配置和只监听回环地址的 mock。运行前审查所选测试的请求目标。需要网络获取依赖时单独处理，缓存就绪后给 Cargo 加 `--locked --offline`。此选项只控制 Cargo 下载，测试的网络访问需另行隔离。若使用代理限制外连，在测试进程中将 HTTP、HTTPS 和 ALL_PROXY 指向不可用的回环端口，只让 localhost、127.0.0.1、::1 直连。
 
-缓存就绪后，用 `cargo test --workspace --locked --offline` 跑全量 Rust 回归，包含等待真实 90 秒空闲超时的本地 mock 用例。另运行下方的 Python 脚本测试和 13.23 的终端检查。定向回归可把用例表中的测试名作为 Cargo 过滤条件。仅报告实际运行并命中相关断言的用例。
+缓存就绪后，用 `cargo test --workspace --locked --offline` 跑全量 Rust 回归，包含等待真实 90 秒空闲超时的本地 mock 用例。另运行下方的 Node.js 脚本测试和 13.23 的终端检查。定向回归可把用例表中的测试名作为 Cargo 过滤条件。仅报告实际运行并命中相关断言的用例。
 
 手动执行离线 CLI 用例时，通过[统一日志运行器](real-run.md#日志收集与分析)采集日志。运行器始终传入独立的 `--config`。需要省略该参数的用例 1.4 由 Cargo 测试直接启动 CLI 子进程，测试夹具负责隔离配置和输出。
 
@@ -14,7 +14,7 @@ cargo test --locked --offline -p cloud139-cli --test storage_support_test
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test boundaries::
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test ndjson_sync_limits
 cargo test --locked --offline -p cloud139 --lib services::upload::transfer::tests
-python3 -B .agents/skills/cloud139-e2e-test/scripts/test_request_logs.py
+node --test .agents/skills/cloud139-e2e-test/scripts/*.test.mjs
 cargo test --locked --offline -p cloud139-cli --test sync_retry_test
 cargo test --locked --offline -p cloud139-cli --test log_file_test
 cargo test --locked --offline -p cloud139 --lib api_path_paging_test
@@ -132,7 +132,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 用例 | 覆盖与定位 |
 | --- | --- |
 | 13.1 | [directory_operations_test](../../../../packages/cli/tests/directory_operations_test.rs) 的 `root_mutations_are_rejected_for_personal_storage_without_network` 检查路径根别名；`server_root_id_alias_is_rejected_before_delete_or_rename` 检查服务端根 ID 与实际变更请求。[api_path_paging_test](../../../../packages/lib/src/tests/api_path_paging_test.rs) 核对库内路径查找拒绝根 ID 子项。 |
-| 13.2 | `listing_validates_pagination_and_export_errors` 核对普通 `ls -p 0`、`ls -s 0` 返回 2，诊断与搜索一致且不带路径，续期和远程请求均为零，越过末页保留总数，递归忽略分页参数，导出父目录缺失时报错。`recursive_listing_limits_directory_depth` 和 `recursive_listing_limits_total_entries` 核对深度 256、总条目 100,000 时成功，分别增加 1 后返回 1 且无部分 JSON。`test_request_logs.py` 用虚构分页验证根目录查重和清理确认。 |
+| 13.2 | `listing_validates_pagination_and_export_errors` 核对普通 `ls -p 0`、`ls -s 0` 返回 2，诊断与搜索一致且不带路径，续期和远程请求均为零，越过末页保留总数，递归忽略分页参数，导出父目录缺失时报错。`recursive_listing_limits_directory_depth` 和 `recursive_listing_limits_total_entries` 核对深度 256、总条目 100,000 时成功，分别增加 1 后返回 1 且无部分 JSON。`request_logs.test.mjs` 用虚构分页验证根目录查重和清理确认，同时核对回收结果归档、请求预算和峰值。`fixture_tool.test.mjs` 核对夹具内容、空目录、同长度文件的哈希差异和符号链接拒绝。 |
 | 13.3 | [pagination_cursor_guard_test](../../../../packages/lib/src/tests/pagination_cursor_guard_test.rs) 与目录用例中的 `recursive_listing_collects_all_pages_empty_dirs_and_detects_cycles`、`ordinary_ls_rejects_cursor_cycles` 覆盖分页游标和目录循环。`failed_or_missing_listing_data_is_never_treated_as_empty` 核对失败或缺数据的列表。[列表请求测试](../../../../packages/lib/tests/list_thumbnails_test.rs) 的 `recursive_and_default_lists_skip_thumbnails_including_lookup` 核对默认列表、递归列表和路径查找均不请求缩略图。 |
 | 13.4 | [remote_path_test](../../../../packages/lib/src/tests/remote_path_test.rs) 的 `normalizes_root_aliases_and_checks_names`，以及目录用例的 `malicious_names_and_local_kind_conflicts_fail_before_writes`、`symlinks_in_upload_and_download_are_rejected` 及大小写、Unicode 冲突用例。检查绝对路径、穿越、Windows 设备名、链接和类型冲突。记录平台条件，核对临时根外及受保护文件未被覆盖。 |
 | 13.5 | 目录用例覆盖上传部分失败、批量条目失败、分页重试与断连、下载大小不符、失败列表和上传回执缺失。看 `upload_and_batch_errors_propagate_partial_failure`、`recursive_upload_retries_the_failed_page_without_replaying_writes` 和 `recursive_download_validates_listed_size_without_content_length`。确认已完成部分、重试范围和错误结果。用 `upload_failures_keep_each_path_and_its_own_hint` 核对本地源路径只在汇总行出现一次，每个失败文件各占一行，共同建议只出现一次，混合冲突分别提示。用 `directory_conflicts_never_suggest_force_even_when_already_supplied` 核对目录冲突只指出实际目标，不追加源路径或建议使用 `--force`。另跑 `directory_upload_continues_after_file_failure_but_stops_on_directory_failure`。文件失败后继续，stderr 汇总成功 2 个、失败 1 个。建目录失败后停止，不提交后续文件。两者退出码均为 1。 |
