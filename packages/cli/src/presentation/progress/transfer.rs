@@ -372,6 +372,36 @@ mod tests {
     use crate::cli::OutputFormat;
     use indicatif::ProgressBar;
 
+    #[test]
+    fn directory_download_keeps_overall_progress_across_batch_callbacks() {
+        let transfers = Transfers::new(Console::new(OutputFormat::Text, "download"), false);
+        let bar = ProgressBar::hidden();
+        transfers.registry.lock().unwrap().display =
+            Some(Display::hidden_for_test(bar.clone(), false));
+        let check_percent = |expected: u8| {
+            assert_eq!(transfers.registry.lock().unwrap().draw(), Some(expected));
+            assert!(bar.message().contains(&format!("{expected}%")));
+        };
+
+        let first = transfers.make("a", 4).unwrap();
+        first.set_batch(2, Some(10));
+        first.inc(4);
+        check_percent(40);
+        first.finish();
+        check_percent(40);
+
+        let second = transfers.make("dir/b", 6).unwrap();
+        second.set_batch(2, Some(10));
+        second.reset();
+        second.set_length(6);
+        check_percent(40);
+        second.inc(3);
+        check_percent(70);
+        second.inc(3);
+        second.finish();
+        check_percent(100);
+    }
+
     #[tokio::test]
     async fn batch_keeps_one_display_between_files_until_success_or_failure() {
         for (command, total, fail) in [
@@ -404,7 +434,9 @@ mod tests {
                         }
                     }
                     let second = transfers.make("b", 10).unwrap();
-                    transfers.registry.lock().unwrap().draw();
+                    second.set_batch(2, total);
+                    let percent = transfers.registry.lock().unwrap().draw();
+                    assert_eq!(percent, total.map(|_| 50));
                     if fail {
                         second.fail();
                         Err(())
