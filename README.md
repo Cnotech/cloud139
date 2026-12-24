@@ -29,7 +29,7 @@ cloud139 --version
 cloud139 login qrcode
 ```
 
-用中国移动云盘 App 或微信扫码，二维码有效期为 5 分钟。终端会根据窗口大小排版，检测到扫码后收起二维码，提示在手机上确认。请勿分享二维码或终端截图。
+用中国移动云盘 App 或微信扫码并确认，二维码有效期为 5 分钟。
 
 #### 方式二：Token 登录
 
@@ -53,7 +53,7 @@ cloud139 login -t "<TOKEN>"
 | 查看账号云空间容量和使用率 | `cloud139 quota` |
 | 创建目录 | `cloud139 mkdir -p /backup/photos` |
 | 列出目录 | `cloud139 ls /backup` |
-| 搜索整个个人云 | `cloud139 search pdf` |
+| 搜索全局 | `cloud139 search pdf` |
 | 搜索指定目录及子目录 | `cloud139 search -p 1 -s 50 .pdf /backup` |
 | 上传文件到已有云端目录 | `cloud139 upload ./photo.jpg /backup/photos/` |
 | 上传时指定云端文件名 | `cloud139 upload ./photo.jpg /backup/cover.jpg` |
@@ -74,7 +74,7 @@ cloud139 login -t "<TOKEN>"
 | `-v, --verbose <级别>` | `info` | `info` 显示结果和必要诊断，`debug` 额外显示调试日志。此选项放在子命令前。|
 | `--log-file <路径>` | 不写文件 | 写入调试日志 |
 
-设置环境变量 `NO_COLOR=1` 关闭颜色，`NO_EMOJI=1` 关闭装饰性图标。详见[日志与输出](https://github.com/Cnotech/cloud139/blob/main/docs/logging.md#标准输出格式)。
+配置环境变量 `NO_COLOR=1` 关闭颜色，`NO_EMOJI=1` 关闭装饰性图标。详见[日志与输出](https://github.com/Cnotech/cloud139/blob/main/docs/logging.md#标准输出格式)。
 
 ## 配置文件
 
@@ -88,7 +88,7 @@ cloud139 login -t "<TOKEN>"
 
 ```toml
 [dependencies]
-cloud139 = "5"
+cloud139 = " 6"
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
