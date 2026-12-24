@@ -226,12 +226,12 @@ pub(crate) async fn list_recursive(
 ) -> Result<Vec<ListResult>, ClientError> {
     use super::directory as dirs;
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
-    let entry::TreeEntry { path: root, entry } = entry::resolve_entry(&listing, target).await?;
+    let entry::ResolvedEntry { path: root, entry } = entry::resolve_entry(&listing, target).await?;
     let id = dirs::require_directory(entry, &root)?;
     let entries = dirs::tree_with_listing(&listing, root.clone(), id).await?;
     let mut grouped = std::collections::BTreeMap::<String, Vec<Entry>>::new();
     grouped.insert(root, vec![]);
-    for entry::TreeEntry { path, entry } in entries {
+    for entry::ResolvedEntry { path, entry } in entries {
         let (parent, _) = path.rsplit_once('/').ok_or(ClientError::InvalidFilePath)?;
         if entry.is_folder() {
             grouped.entry(path.clone()).or_default();

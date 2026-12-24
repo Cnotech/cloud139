@@ -1,6 +1,6 @@
 //! 下载个人云文件和目录到本地。
 
-use super::entry::{self, TreeEntry};
+use super::entry::{self, ResolvedEntry};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::api::personal::transfer::DownloadLink;
 use crate::client::http::HttpClientWrapper;
@@ -450,14 +450,14 @@ enum DownloadProgress<'a> {
 
 async fn download_entry(
     personal: &PersonalClient<'_>,
-    target: TreeEntry,
+    target: ResolvedEntry,
     local: &Path,
     recursive: bool,
     exact_destination: bool,
     progress: DownloadProgress<'_>,
 ) -> Result<PathBuf, ClientError> {
     use super::directory as dirs;
-    let TreeEntry {
+    let ResolvedEntry {
         path: remote,
         entry,
     } = target;
@@ -504,7 +504,7 @@ async fn download_entry(
     let mut files = plan.iter().filter(|(node, _)| node.entry.is_file());
     let count = files.clone().count();
     let total = files.try_fold(0u64, |sum, (node, _)| sum.checked_add(node.entry.size?));
-    for (TreeEntry { path, entry }, relative) in plan {
+    for (ResolvedEntry { path, entry }, relative) in plan {
         let dest = local.join(relative);
         crate::utils::path::check_local_path(&dest).await?;
         if entry.is_folder() {
@@ -537,10 +537,10 @@ async fn download_entry(
 }
 
 fn plan_directory_download(
-    entries: Vec<TreeEntry>,
+    entries: Vec<ResolvedEntry>,
     remote: &str,
     root: &Path,
-) -> Result<Vec<(TreeEntry, PathBuf)>, ClientError> {
+) -> Result<Vec<(ResolvedEntry, PathBuf)>, ClientError> {
     let mut plan = Vec::with_capacity(entries.len());
     // 写入文件前检查所有目标路径。
     for node in entries {

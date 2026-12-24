@@ -72,7 +72,7 @@ pub(super) async fn resolve_path(
 
 /// 带有完整路径的云端条目。
 #[derive(Debug)]
-pub(crate) struct TreeEntry {
+pub(crate) struct ResolvedEntry {
     pub path: String,
     pub entry: Entry,
 }
@@ -80,15 +80,15 @@ pub(crate) struct TreeEntry {
 pub(super) async fn resolve_entry(
     listing: &PersonalClient<'_>,
     target: Target,
-) -> Result<TreeEntry, ClientError> {
+) -> Result<ResolvedEntry, ClientError> {
     match target {
-        Target::Path(path) => Ok(TreeEntry {
+        Target::Path(path) => Ok(ResolvedEntry {
             entry: resolve_path(listing, &path).await?,
             path,
         }),
         Target::Id(id) => {
             let found = listing.locate(&id).await?;
-            Ok(TreeEntry {
+            Ok(ResolvedEntry {
                 path: found.path,
                 entry: map_entry(found.item, ThumbnailMode::None)?,
             })

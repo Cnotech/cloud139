@@ -1,5 +1,5 @@
 //! 云端路径解析、目录遍历、复制和移动。
-use super::entry::{self, TreeEntry};
+use super::entry::{self, ResolvedEntry};
 use super::list::ThumbnailMode;
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::api::personal::listing::PathLookupCache;
@@ -147,7 +147,7 @@ pub(super) async fn tree_with_listing(
     listing: &PersonalClient<'_>,
     root: String,
     root_id: String,
-) -> Result<Vec<TreeEntry>, ClientError> {
+) -> Result<Vec<ResolvedEntry>, ClientError> {
     let mut pending = vec![(root, root_id, 0usize)];
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
@@ -166,7 +166,7 @@ pub(super) async fn tree_with_listing(
             if entry.is_folder() {
                 pending.push((child.clone(), entry.id.clone(), depth + 1));
             }
-            entries.push(TreeEntry { path: child, entry });
+            entries.push(ResolvedEntry { path: child, entry });
             if entries.len() > 100_000 {
                 return Err(crate::error::invalid("目录条目超过安全上限 100000"));
             }
@@ -353,7 +353,7 @@ pub(crate) async fn list_children_for_test(
 pub(crate) async fn list_tree_for_test(
     config: &Config,
     root: &str,
-) -> Result<Vec<TreeEntry>, ClientError> {
+) -> Result<Vec<ResolvedEntry>, ClientError> {
     let config = PersonalConfig::new(config)?;
     let client = HttpClientWrapper::new()?;
     let listing = PersonalClient::connect(config, &client, ListingRetry::None).await?;

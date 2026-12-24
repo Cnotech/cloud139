@@ -1,6 +1,6 @@
 //! 将云端条目移入回收站。
 
-use super::entry::{TreeEntry, resolve_entry};
+use super::entry::{ResolvedEntry, resolve_entry};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
@@ -39,7 +39,7 @@ pub(crate) async fn prepare<'a>(
     recursive: bool,
 ) -> Result<PendingRemoval<'a>, ClientError> {
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
-    let TreeEntry { path, entry } = resolve_entry(&personal, target).await?;
+    let ResolvedEntry { path, entry } = resolve_entry(&personal, target).await?;
     if entry.is_folder() && !recursive {
         return Err(ClientError::RecursiveRemoveRequired);
     }
