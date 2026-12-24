@@ -13,6 +13,8 @@ cargo test --workspace --locked --no-fail-fast
 
 `cargo build` 默认构建 CLI 及其依赖的库，加 `--release` 构建发布版本，可执行文件位于 `target/release/`。CI 在 Linux、macOS 和 Windows 的 stable 工具链上运行 Clippy 与工作区测试。Linux 还运行 `bash scripts/check-rust-file-length.sh`，对超过 500 行的 Rust 源文件发出告警，跳过各包的 `src/tests/`。见 [CI 工作流](../.github/workflows/ut.yml)。
 
+如果 Release 或 Unit Tests 首次运行失败，[macOS 自动重试工作流](../.github/workflows/retry-macos.yml)会检查被取消的 `macos-latest` 任务。只有未分配运行器、未执行任何步骤，且 GitHub 注解确认因容量不足无法接单时，才会单独重跑该任务。每次符合条件的失败后依次等待 3、10、30 分钟，最多重试 3 次。等待期间手动重跑会停止自动重试。编译失败、测试失败和手动取消不会触发重试。
+
 ## 定向验证
 
 ```sh
