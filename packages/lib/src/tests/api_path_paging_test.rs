@@ -184,7 +184,7 @@ async fn listing_preserves_page_size_and_thumbnails_across_partial_wire_pages() 
             ListOptions {
                 page: 2,
                 page_size: 2,
-                thumbnails: crate::ThumbnailMode::WithOriginal,
+                thumbnails: crate::models::entry::ThumbnailMode::WithOriginal,
             },
         )
         .await

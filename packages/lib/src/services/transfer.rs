@@ -1,5 +1,9 @@
 //! 个人云内的批量复制和移动。
-use super::{conflict::check_conflict, directory::require_directory, entry};
+use super::{
+    conflict::{ConflictPolicy, check_conflict},
+    directory::require_directory,
+    entry,
+};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::api::personal::listing::PathLookupCache;
 use crate::client::http::HttpClientWrapper;
@@ -33,14 +37,14 @@ fn check_id(expected: Option<&str>, actual: &str) -> Result<(), ClientError> {
 
 /// 向云端提交批量复制或移动任务。
 ///
-/// `force` 允许在源和目标的同名条目都是文件时提交任务，涉及目录的同名冲突会报错。
+/// `ConflictPolicy::AllowFileConflict` 允许在源和目标的同名条目都是文件时提交任务，涉及目录的同名冲突会报错。
 /// 所有源条目均由云端确认完成后才返回成功。
 pub(crate) async fn transfer(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
     sources: &[EntryRef<'_>],
     target: EntryRef<'_>,
-    force: bool,
+    policy: ConflictPolicy,
     kind: TransferKind,
 ) -> Result<(), ClientError> {
     if sources.is_empty() {
@@ -132,7 +136,7 @@ pub(crate) async fn transfer(
                 name,
                 entry.is_folder(),
                 conflict.is_folder(),
-                force,
+                policy,
             )?;
         }
         ids.push(entry.id);

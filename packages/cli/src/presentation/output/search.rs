@@ -8,7 +8,7 @@ use crate::presentation::format::table::{Row, Table};
 use crate::presentation::progress::transfer::Transfers;
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use cloud139::{EntryKind, SearchEntry, SearchPage};
+use cloud139::{EntryKind, search::SearchEntry, search::SearchPage};
 use serde::Serialize;
 
 #[derive(Serialize)]

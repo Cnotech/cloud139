@@ -1,5 +1,7 @@
 //! 列表参数、签名地址及公开元数据。
-use cloud139::{ClientError, Cloud139, Config, ListOptions, ListPagesOptions, ThumbnailMode};
+use cloud139::{
+    ClientError, Cloud139, Config, list::ListOptions, list::ListPagesOptions, list::ThumbnailMode,
+};
 use httpmock::prelude::*;
 use serde_json::json;
 

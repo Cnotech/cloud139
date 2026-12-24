@@ -1,4 +1,4 @@
-use cloud139::{ClientError, Cloud139, Config, SearchOptions};
+use cloud139::{ClientError, Cloud139, Config, search::SearchOptions};
 
 #[tokio::test]
 async fn search_validates_parameters_before_route_lookup() {

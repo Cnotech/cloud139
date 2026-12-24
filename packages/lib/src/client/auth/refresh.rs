@@ -181,7 +181,7 @@ async fn request_refresh(
     }
     let text = result.map_err(ClientError::http)?;
     if let Some(status) = status.filter(|s| !s.is_success()) {
-        return Err(ClientError::Api(crate::ApiError::status(
+        return Err(ClientError::Api(crate::error::ApiError::status(
             "续期服务响应状态异常".into(),
             status.as_u16(),
         )));
@@ -207,7 +207,7 @@ fn parse_refresh_response(text: &str) -> Result<RefreshedToken, ClientError> {
         .map_err(|_| ClientError::Other("无法解析 Token 续期响应".into()))?;
 
     if refresh_resp.return_code != protocol::TOKEN_REFRESH_SUCCESS_CODE {
-        return Err(ClientError::Api(crate::ApiError::new(
+        return Err(ClientError::Api(crate::error::ApiError::new(
             format!(
                 "续期 Token 失败 code={} desc={}",
                 refresh_resp.return_code, refresh_resp.desc

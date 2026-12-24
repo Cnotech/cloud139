@@ -2,7 +2,7 @@ use crate::cli::DownloadArgs;
 use crate::error::CommandContext;
 use crate::presentation::output::download::DownloadOutput;
 use anyhow::Context;
-use cloud139::{ClientError, DownloadOptions, EntryRef, PersonalDrive};
+use cloud139::{ClientError, EntryRef, PersonalDrive, download::DownloadOptions};
 use std::path::Path;
 
 impl DownloadArgs {
@@ -42,7 +42,7 @@ pub(super) async fn execute(
         return Ok(DownloadOutput::url(url));
     }
     let path = cloud
-        .download_with_destination(&args.remote_path, args.download_options())
+        .download_with_options(&args.remote_path, args.download_options())
         .await
         .with_context(|| context(&args))?;
     Ok(DownloadOutput::completed(

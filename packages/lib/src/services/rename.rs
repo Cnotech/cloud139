@@ -1,6 +1,6 @@
 //! 在原目录中重命名云端条目。
 
-use super::conflict::check_conflict;
+use super::conflict::{ConflictPolicy, check_conflict};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
@@ -10,13 +10,13 @@ use crate::utils::remote_path;
 
 /// 在原目录中将 `source` 重命名为 `target`。`target` 是单个名称。
 ///
-/// `force` 允许在两个文件同名时提交重命名。涉及目录的同名冲突会报错。
+/// `ConflictPolicy::AllowFileConflict` 允许在两个文件同名时提交重命名。涉及目录的同名冲突会报错。
 pub(crate) async fn rename(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
     source: Target,
     target: &str,
-    force: bool,
+    policy: ConflictPolicy,
 ) -> Result<bool, ClientError> {
     remote_path::validate_name(target).map_err(|error| error.context("远程新名称无效"))?;
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
@@ -56,7 +56,7 @@ pub(crate) async fn rename(
             target,
             entry.is_folder(),
             conflict.is_folder(),
-            force,
+            policy,
         )?;
     }
     let id = entry.file_id.ok_or(ClientError::InvalidFilePath)?;

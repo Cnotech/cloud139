@@ -3,7 +3,7 @@ use crate::error::ClientError;
 use crate::models::entry::{EntryRef, Target};
 use crate::models::stream::{OpenFileOptions, OpenedFile};
 use crate::services::download::{self, DownloadOptions, stream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 impl PersonalDrive<'_> {
     /// 获取单个云端文件的下载直链，不请求文件内容。链接可能包含临时签名，请勿记录到日志。
@@ -29,7 +29,7 @@ impl PersonalDrive<'_> {
     ///
     /// ```no_run
     /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
-    /// use cloud139::OpenFileOptions;
+    /// use cloud139::download::OpenFileOptions;
     /// use futures_util::StreamExt;
     ///
     /// let options = OpenFileOptions::range(2..=5);
@@ -52,12 +52,12 @@ impl PersonalDrive<'_> {
         stream::open_file(self.client.config(), &self.client.http, remote, options).await
     }
 
-    /// 将单个云端文件下载到指定位置，成功后替换已有的可写同名文件。
+    /// 将单个云端文件下载到指定位置，成功后替换已有的可写同名文件并返回实际路径。
     pub async fn download<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,
         local: impl AsRef<Path>,
-    ) -> Result<(), ClientError> {
+    ) -> Result<PathBuf, ClientError> {
         let options = DownloadOptions {
             local_path: Some(local.as_ref()),
             ..DownloadOptions::default()
@@ -65,7 +65,7 @@ impl PersonalDrive<'_> {
         self.download_with_options(remote, options).await
     }
 
-    /// 下载云端文件或目录至本地，可指定路径或根据云端路径推导。
+    /// 下载云端文件或目录，返回指定或推导出的实际本地路径。
     ///
     /// 按 ID 下载单个文件时，未指定本地文件名则使用下载响应中的文件名，缺失或不安全时返回错误。
     /// 递归下载保留空目录，失败前已完成的条目会保留。
@@ -73,18 +73,7 @@ impl PersonalDrive<'_> {
         self,
         remote: impl Into<EntryRef<'r>> + Send,
         options: DownloadOptions<'_>,
-    ) -> Result<(), ClientError> {
-        self.download_with_destination(remote, options)
-            .await
-            .map(|_| ())
-    }
-
-    /// 下载并返回实际保存的文件路径或目录路径。
-    pub async fn download_with_destination<'r>(
-        self,
-        remote: impl Into<EntryRef<'r>> + Send,
-        options: DownloadOptions<'_>,
-    ) -> Result<std::path::PathBuf, ClientError> {
+    ) -> Result<PathBuf, ClientError> {
         download::download(
             self.client.config(),
             &self.client.http,

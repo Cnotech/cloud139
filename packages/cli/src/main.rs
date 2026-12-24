@@ -9,7 +9,7 @@ mod presentation;
 
 use clap::Parser;
 use cli::{Cli, Commands};
-use cloud139::error::ClientError;
+use cloud139::ClientError;
 use error::CommandExit;
 use presentation::console::Console;
 use presentation::progress::transfer::Transfers;

@@ -12,11 +12,20 @@ use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
-use crate::instance::UploadOptions;
 use crate::progress::{Progress, ProgressFactory, complete_progress};
-use crate::services::conflict::check_conflict;
+use crate::services::conflict::{ConflictPolicy, check_conflict};
 use crate::utils::{path::safe_local, remote_path};
 use std::path::Path;
+
+/// 上传目录的布局和同名文件处理方式。
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct UploadOptions {
+    /// 同名文件处理策略，默认拒绝冲突。
+    pub conflict: ConflictPolicy,
+    /// 上传目录时只包含目录下的条目。默认也包含源目录本身。
+    pub contents_only: bool,
+}
 
 pub(crate) async fn upload_path(
     config: PersonalConfig<&Config>,
@@ -48,7 +57,16 @@ pub(crate) async fn upload_path(
     crate::debug!("已读取本地文件大小 size_bytes={}", file_size);
 
     let pb = progress.and_then(|make| make(file_name, file_size as u64));
-    upload_personal_file(config, client, local, remote, file_name, options.force, pb).await
+    upload_personal_file(
+        config,
+        client,
+        local,
+        remote,
+        file_name,
+        options.conflict,
+        pb,
+    )
+    .await
 }
 
 pub(crate) async fn upload_size(path: &Path) -> Result<i64, ClientError> {
@@ -74,7 +92,7 @@ async fn upload_personal_file(
     local_path: &Path,
     remote_path: &str,
     file_name: &str,
-    force: bool,
+    policy: ConflictPolicy,
     pb: Option<Progress>,
 ) -> Result<String, ClientError> {
     let result = async {
@@ -84,7 +102,7 @@ async fn upload_personal_file(
         let remote = remote_path::normalize(remote_path)?;
         let listing = PersonalClient::connect(config, client, ListingRetry::DIRECTORY).await?;
         let target =
-            resolve_file_target(&listing, &remote, directory_only, file_name, force).await?;
+            resolve_file_target(&listing, &remote, directory_only, file_name, policy).await?;
         let saved = upload_to_parent(
             &listing,
             local_path,
@@ -113,7 +131,7 @@ async fn resolve_file_target<'a>(
     remote: &'a str,
     directory_only: bool,
     local_name: &'a str,
-    force: bool,
+    policy: ConflictPolicy,
 ) -> Result<FileTarget<'a>, ClientError> {
     let missing_directory = |path: &str, error| match error {
         ClientError::FileNotFound => ClientError::UploadDirectoryNotFound {
@@ -142,7 +160,7 @@ async fn resolve_file_target<'a>(
             existing => {
                 // 已经查过目标名称，直接用父目录 ID 创建文件，无需再列目录或改名。
                 if let Some(item) = existing {
-                    check_conflict(directory, name, false, item.is_folder(), force)?;
+                    check_conflict(directory, name, false, item.is_folder(), policy)?;
                 }
                 return Ok(FileTarget {
                     parent_id,
@@ -161,7 +179,7 @@ async fn resolve_file_target<'a>(
             .iter()
             .filter(|item| item.name.as_deref() == Some(local_name))
             .map(|item| item.is_folder()),
-        force,
+        policy,
     )?;
     Ok(FileTarget {
         parent_id,
@@ -174,10 +192,10 @@ fn check_upload_conflicts(
     directory: &str,
     name: &str,
     same_name_entries: impl IntoIterator<Item = bool>,
-    force: bool,
+    policy: ConflictPolicy,
 ) -> Result<(), ClientError> {
     for folder in same_name_entries {
-        check_conflict(directory, name, false, folder, force)?;
+        check_conflict(directory, name, false, folder, policy)?;
     }
     Ok(())
 }
@@ -220,7 +238,7 @@ pub(super) fn log_uploaded(name: &str) {
 /// 将单个本地文件上传到已有的 `remote_path` 目录，使用指定的 `file_name`。
 ///
 /// `file_size` 必须为非负数，传输使用重新读取的文件大小。
-/// `force` 允许云端为同名新文件分配名称，遇到同名目录仍会报错。
+/// `ConflictPolicy::AllowFileConflict` 允许云端为同名新文件分配名称，遇到同名目录仍会报错。
 #[cfg(test)]
 pub(crate) async fn upload_file_for_test(
     config: &Config,
@@ -228,7 +246,7 @@ pub(crate) async fn upload_file_for_test(
     remote_path: &str,
     file_name: &str,
     file_size: i64,
-    force: bool,
+    policy: ConflictPolicy,
     pb: Option<Progress>,
 ) -> Result<(), ClientError> {
     let config = PersonalConfig::new(config)?;
@@ -241,7 +259,7 @@ pub(crate) async fn upload_file_for_test(
         local_path,
         remote_path,
         file_name,
-        force,
+        policy,
         pb,
     )
     .await

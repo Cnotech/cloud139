@@ -55,7 +55,7 @@ impl<'a> PersonalDrive<'a> {
     ///
     /// ```no_run
     /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
-    /// use cloud139::{ListPagesOptions, ThumbnailMode};
+    /// use cloud139::list::{ListPagesOptions, ThumbnailMode};
     ///
     /// let options = ListPagesOptions::default()
     ///     .with_page_size(50)

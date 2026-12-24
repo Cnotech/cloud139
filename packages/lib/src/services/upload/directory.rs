@@ -1,12 +1,15 @@
+use super::UploadOptions;
 use super::{log_uploaded, upload_size, upload_to_parent};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
-use crate::error::{ClientError, UploadFailure, UploadIncomplete, invalid};
-use crate::instance::UploadOptions;
+use crate::error::{
+    ClientError, invalid,
+    upload::{UploadFailure, UploadIncomplete},
+};
 use crate::models::sync_item::{FileEntry, SyncEntryKind};
 use crate::progress::{ProgressFactory, complete_progress};
-use crate::services::conflict::check_conflict;
+use crate::services::conflict::{ConflictPolicy, check_conflict};
 use crate::services::directory as dirs;
 use crate::services::local_scan::scan_source;
 use crate::services::path_filter::path_and_ancestors;
@@ -44,7 +47,7 @@ pub(super) async fn upload_personal_tree(
         local,
         &root,
         entries,
-        options.force,
+        options.conflict,
         progress,
     )
     .await?;
@@ -73,7 +76,7 @@ async fn upload_directory_entries(
     local: &Path,
     root: &str,
     entries: Vec<FileEntry>,
-    force: bool,
+    policy: ConflictPolicy,
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<(), ClientError> {
     if root == "/" && entries.is_empty() {
@@ -153,7 +156,7 @@ async fn upload_directory_entries(
             };
             if let Some(&folder) = names.get(name) {
                 let remote = remote_path::cloud_child_path(root, parent);
-                check_conflict(&remote, name, false, folder, force)?;
+                check_conflict(&remote, name, false, folder, policy)?;
             }
             match upload_to_parent(&listing, &path, parent_id, name, size, pb.clone()).await {
                 Ok(saved_name) => {

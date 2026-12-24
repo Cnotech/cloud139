@@ -1,4 +1,4 @@
-use cloud139::{Cloud139, Config};
+use cloud139::{ClientError, Cloud139, Config, ConflictPolicy};
 use httpmock::prelude::*;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -131,6 +131,42 @@ async fn rapid_upload_needs_no_input_and_creation_is_never_retried() {
         }
         created.assert_calls(1);
     }
+}
+
+#[tokio::test]
+async fn stream_conflict_policy_only_allows_same_name_files() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[
+            {"fileId":"old","name":"x","type":"file"},
+            {"fileId":"dir","name":"docs","type":"folder"}
+        ]}}));
+    });
+    let create = server.mock(|when, then| {
+        when.method(POST).path("/file/create");
+        then.json_body(json!({"success":true,"data":{"fileId":"new","rapidUpload":true}}));
+    });
+    let mut config = Config::default();
+    config.personal_cloud_host = Some(server.base_url());
+    let account = Cloud139::new(config).unwrap();
+    let cloud = account.personal();
+    let hash = hex::encode(Sha256::digest(b"abc"));
+    let upload = |path, policy| cloud.upload_stream(path, &b"abc"[..], 3, &hash, policy);
+
+    assert!(matches!(
+        upload("/x", ConflictPolicy::default()).await,
+        Err(ClientError::Context { source, .. }) if matches!(*source, ClientError::ForceRequired)
+    ));
+    assert!(matches!(
+        upload("/docs", ConflictPolicy::AllowFileConflict).await,
+        Err(ClientError::DirectoryConflict { .. })
+    ));
+    create.assert_calls(0);
+    upload("/x", ConflictPolicy::AllowFileConflict)
+        .await
+        .unwrap();
+    create.assert_calls(1);
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@ use crate::presentation::console::Console;
 use crate::presentation::error::{Diagnostics, with_subject};
 use crate::presentation::operation::completed;
 use crate::presentation::progress::transfer::Transfers;
-use cloud139::UploadIncomplete;
+use cloud139::upload::UploadIncomplete;
 
 pub(crate) struct UploadOutput {
     pub(crate) path: String,

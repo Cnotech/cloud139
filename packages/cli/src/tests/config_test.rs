@@ -1,5 +1,5 @@
 use crate::config;
-use cloud139::config::Config;
+use cloud139::Config;
 
 use std::fs;
 use std::path::PathBuf;

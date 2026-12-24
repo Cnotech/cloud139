@@ -24,11 +24,42 @@ CLI 使用显式的 `--config` 路径，省略时先查找当前目录，配置�
 | 位置 | 职责 |
 | --- | --- |
 | [`src/config/`](../packages/lib/src/config/) | TOML 读写、原子保存和个人云配置校验 |
+| [`src/error/`](../packages/lib/src/error/) | 客户端和配置错误、云端诊断和目录上传失败明细 |
 | [`src/instance/`](../packages/lib/src/instance/) | 公开客户端，复用配置及传输进度工厂 |
 | [`src/client/`](../packages/lib/src/client/) 和 [`src/protocol.rs`](../packages/lib/src/protocol.rs) | 认证、HTTP 与签名、个人云请求和协议常量 |
 | [`src/services/`](../packages/lib/src/services/) | 文件和目录操作、传输与同步 |
 | [`src/models/`](../packages/lib/src/models/) | 请求响应模型、文件条目、同步计划和结果所用类型 |
 | [`src/progress.rs`](../packages/lib/src/progress.rs) | 库与宿主之间的传输进度接口 |
+
+### 公开 API 与迁移
+
+[`lib.rs`](../packages/lib/src/lib.rs) 定义公开导入路径。客户端、账号配置、常用错误、条目和冲突策略从 `cloud139` 根导入。业务类型从下表的模块导入。文件操作仍由 `PersonalDrive` 提供。
+
+| 导入路径 | 类型 |
+| --- | --- |
+| `cloud139` | `Cloud139`、`Cloud139Builder`、`PersonalDrive`、`Config`、`ClientError`、`ConfigError`、`StorageQuota`、`Entry`、`EntryRef`、`EntryKind`、`Thumbnails`、`ConflictPolicy` |
+| `cloud139::error` | `ApiError`、`ConfigParseError` |
+| `cloud139::list` | `ListOptions`、`ListResult`、`ListPages`、`ListPagesOptions`、`ThumbnailMode` |
+| `cloud139::search` | `SearchOptions`、`SearchEntry`、`SearchPage` |
+| `cloud139::upload` | `UploadOptions`、`UploadFailure`、`UploadIncomplete` |
+| `cloud139::download` | `DownloadOptions`、`OpenFileOptions`、`OpenedFile`、`ByteRange`、`ContentRange` |
+| `cloud139::remove` | `RemoveOptions`、`PendingRemoval` |
+| `cloud139::trash` | `TrashListOptions`、`TrashEntry`、`TrashPage` |
+
+以下变更需要在升级主版本时修改调用方。旧方法和旧导入路径均不保留别名。
+
+| 旧调用 | 新调用与返回值 |
+| --- | --- |
+| `copy`、`move_entries` | `cp`、`mv`，源参数仍为 `&[EntryRef<'_>]` |
+| `copy_with_options`、`move_entries_with_options` | `cp_with_options`、`mv_with_options`，最后一个参数为 `ConflictPolicy` |
+| `entry_ref.resolve_id(drive)` | `drive.resolve_id(entry_ref)` |
+| `upload_with_destination`、`download_with_destination` | `upload_with_options`、`download_with_options`，与 `upload`、`download` 一样分别返回实际云端路径 `String` 和本地路径 `PathBuf` |
+| `mkdir_all_with_status` | `mkdir_all`，仅本次新建目标目录时返回 `true` |
+| `rename_if_changed` | `rename_with_options`，与 `rename` 一样返回是否提交了改名请求 |
+
+用 `ConflictPolicy::Reject` 替换默认的 `ConflictOptions`，用 `ConflictPolicy::AllowFileConflict` 允许同名普通文件提交。后者不保证覆盖，涉及目录的同名冲突仍会报错。`rename_with_options` 和 `upload_stream` 直接接收该枚举，路径上传将 `UploadOptions.force` 改为 `UploadOptions.conflict`。只关心成功与否的调用方可以用 `.await?;` 忽略返回值。
+
+### 内部实现
 
 - 调用方用 crate 根的 `Cloud139` 管理账号配置、HTTP 连接池和进度工厂，通过 `client.personal()` 取得借用客户端的 `PersonalDrive` 访问个人云文件和同步操作，通过 `auth` 和 `sync` 使用认证和同步类型。传输进度类型位于 `progress`。协议、请求模型和路径工具的实现位于内部模块。
 - `Cloud139::quota` 通过 `client::api::quota` 查询账号统一云空间。客户端及其克隆共享按需获取的用户域标识，每次调用重新读取容量。上传和同步不会自动查询容量。

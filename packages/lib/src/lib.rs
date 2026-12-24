@@ -34,7 +34,7 @@
 //! let entry = cloud.metadata("/docs/a.txt").await?;
 //! let url = cloud.download_url(&entry).await?;
 //! let stream = cloud.open_file(EntryRef::Id(&entry.id)).await?;
-//! cloud.copy(&[(&entry).into(), "/docs/b.txt".into()], "/backup").await?;
+//! cloud.cp(&[(&entry).into(), "/docs/b.txt".into()], "/backup").await?;
 //! # Ok(()) }
 //! ```
 //!
@@ -49,8 +49,10 @@
 //! - [`PersonalDrive::list_pages`] 按需翻页。用 [`PersonalDrive::list_pages_with_options`] 自定义每页条目数和缩略图规格。
 //! - 用 [`PersonalDrive::metadata`] 或列表获取 [`Entry`] 后，可直接传给 [`PersonalDrive::open_file`]。
 //! - [`PersonalDrive::search`] 按名称搜索指定目录及子目录中的文件和目录。
+//! - [`PersonalDrive::cp`] 和 [`PersonalDrive::mv`] 批量复制或移动条目，默认拒绝同名冲突。需要允许文件同名时，使用 [`PersonalDrive::cp_with_options`] 或 [`PersonalDrive::mv_with_options`] 并传入 [`ConflictPolicy::AllowFileConflict`]。
+//! - [`PersonalDrive::upload`] 返回实际云端路径，[`PersonalDrive::download`] 返回实际本地路径。更多选项见 [`upload::UploadOptions`] 和 [`download::DownloadOptions`]。
 //! - [`PersonalDrive::upload_stream`] 可上传已知长度和摘要的异步字节流。
-//! - [`PersonalDrive::list_with_options`] 可通过 [`ThumbnailMode`] 请求临时缩略图地址。
+//! - [`PersonalDrive::list_with_options`] 可通过 [`list::ThumbnailMode`] 请求临时缩略图地址。
 //! - [`PersonalDrive::list_trash`] 分页查看回收站，可按条目标识还原或永久删除。
 //! - [`PersonalDrive::download_url`] 只获取单个文件的下载直链，不读取文件内容。
 //! - [`PersonalDrive::open_file`] 和 [`PersonalDrive::open_file_with_options`] 无需落盘即可读取文件或字节区间。
@@ -72,22 +74,45 @@ mod services;
 mod utils;
 
 pub use client::auth;
-pub use config::Config;
-pub use error::{
-    ApiError, ClientError, ConfigError, ConfigParseError, UploadFailure, UploadIncomplete,
-};
-pub use instance::{
-    Cloud139, Cloud139Builder, ConflictOptions, PersonalDrive, RemoveOptions, StorageQuota,
-    UploadOptions,
-};
-pub use models::entry::{Entry, EntryKind, EntryRef, ThumbnailMode, Thumbnails};
-pub use models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
-pub use services::delete::PendingRemoval;
-pub use services::download::DownloadOptions;
-pub use services::list::{ListOptions, ListPages, ListPagesOptions, ListResult};
-pub use services::search::{SearchEntry, SearchOptions, SearchPage};
+pub use config::account::Config;
+pub use error::{client::ClientError, config::ConfigError};
+pub use instance::{Cloud139, Cloud139Builder, PersonalDrive, StorageQuota};
+pub use models::entry::{Entry, EntryKind, EntryRef, Thumbnails};
+pub use services::conflict::ConflictPolicy;
 pub use services::sync;
-pub use services::trash::{TrashEntry, TrashListOptions, TrashPage};
+
+/// 普通列表、游标翻页和缩略图请求。
+pub mod list {
+    pub use crate::models::entry::ThumbnailMode;
+    pub use crate::services::list::{ListOptions, ListPages, ListPagesOptions, ListResult};
+}
+
+/// 按名称搜索的选项和分页结果。
+pub mod search {
+    pub use crate::services::search::{SearchEntry, SearchOptions, SearchPage};
+}
+
+/// 上传选项和目录上传的失败明细。
+pub mod upload {
+    pub use crate::error::upload::{UploadFailure, UploadIncomplete};
+    pub use crate::services::upload::UploadOptions;
+}
+
+/// 下载到本地、打开文件流和读取字节区间。
+pub mod download {
+    pub use crate::models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
+    pub use crate::services::download::DownloadOptions;
+}
+
+/// 移入回收站的选项和待确认的操作。
+pub mod remove {
+    pub use crate::services::delete::{PendingRemoval, RemoveOptions};
+}
+
+/// 回收站条目、查询选项和分页结果。
+pub mod trash {
+    pub use crate::services::trash::{TrashEntry, TrashListOptions, TrashPage};
+}
 
 pub(crate) use utils::logger::{debug, error, info, step, success, warn};
 

@@ -1,5 +1,5 @@
 //! 回收站公开接口、游标与永久删除的边界。
-use cloud139::{ClientError, Cloud139, Config, EntryKind, TrashListOptions};
+use cloud139::{ClientError, Cloud139, Config, EntryKind, trash::TrashListOptions};
 use httpmock::prelude::*;
 use serde_json::{Value, json};
 

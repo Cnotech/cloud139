@@ -9,7 +9,7 @@ pub(super) async fn execute(
     cloud: PersonalDrive<'_>,
 ) -> anyhow::Result<MkdirOutput> {
     let created = if args.parents {
-        cloud.mkdir_all_with_status(&args.path).await
+        cloud.mkdir_all(&args.path).await
     } else {
         cloud.mkdir(&args.path).await.map(|()| true)
     }

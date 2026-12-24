@@ -106,7 +106,7 @@ pub(super) fn open_response(
             (Some(range), Some(length))
         }
         status => {
-            return Err(ClientError::Api(crate::ApiError::status(
+            return Err(ClientError::Api(crate::error::ApiError::status(
                 format!("下载内容响应状态异常: HTTP {}", status.as_u16()),
                 status.as_u16(),
             )));

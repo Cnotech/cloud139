@@ -1,7 +1,6 @@
-use cloud139::config::Config;
 use cloud139::progress::{Progress, TransferProgress};
 use cloud139::sync::{SyncEndpoint, SyncOptions, SyncPlanOptions, SyncRequest};
-use cloud139::{Cloud139, DownloadOptions};
+use cloud139::{Cloud139, Config, download::DownloadOptions};
 use httpmock::prelude::*;
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -98,8 +97,8 @@ async fn one_progress_factory_serves_upload_download_and_sync() -> anyhow::Resul
     });
     let cloud = client.personal();
 
-    cloud.upload(&source, "/").await?;
-    cloud.download("/remote.bin", &saved).await?;
+    assert_eq!(cloud.upload(&source, "/").await?, "/upload.bin");
+    assert_eq!(cloud.download("/remote.bin", &saved).await?, saved);
     assert_eq!(cloud.list("/").await?.items[0].name, "remote.bin");
     assert_eq!(files.lock().unwrap().len(), 2, "列表不会创建进度对象");
 

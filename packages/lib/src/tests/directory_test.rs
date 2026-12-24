@@ -162,23 +162,23 @@ async fn transfer_rejects_duplicate_names_and_moves_into_the_source_parent() {
     let cloud = account.personal();
 
     assert!(matches!(
-        cloud.copy(&[], "/dest").await,
+        cloud.cp(&[], "/dest").await,
         Err(ClientError::NoSourceFiles)
     ));
     let error = cloud
-        .copy_with_options(
+        .cp_with_options(
             &["/left/note.txt".into(), "/right/note.txt".into()],
             "/dest",
-            crate::ConflictOptions::allow_file_conflict(),
+            crate::ConflictPolicy::AllowFileConflict,
         )
         .await
         .unwrap_err();
     assert!(error.to_string().contains("多个源条目同名"), "{error}");
     let error = cloud
-        .move_entries_with_options(
+        .mv_with_options(
             &["/left/note.txt".into()],
             "/left",
-            crate::ConflictOptions::allow_file_conflict(),
+            crate::ConflictPolicy::AllowFileConflict,
         )
         .await
         .unwrap_err();

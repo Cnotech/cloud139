@@ -2,7 +2,10 @@ use cloud139::sync::{
     FileOperation, SyncAction, SyncEndpoint, SyncOptions, SyncOutcome, SyncPlanOptions,
     SyncRequest, SyncTarget,
 };
-use cloud139::{ClientError, Cloud139, Config, DownloadOptions, RemoveOptions, UploadOptions};
+use cloud139::{
+    ClientError, Cloud139, Config, ConflictPolicy, download::DownloadOptions,
+    remove::RemoveOptions, upload::UploadOptions,
+};
 use httpmock::{Mock, prelude::*};
 use serde_json::{Value, json};
 use std::fs;
@@ -66,7 +69,7 @@ async fn copy_retries_only_the_query_and_waits_past_full_progress() {
     });
     client(&server)
         .personal()
-        .copy(&["/a".into()], "/dir")
+        .cp(&["/a".into()], "/dir")
         .await
         .unwrap();
     submit.assert_calls(1);
@@ -90,7 +93,7 @@ async fn copy_does_not_replay_an_unconfirmed_submission() {
         assert!(
             client(&server)
                 .personal()
-                .copy(&["/a".into()], "/dir")
+                .cp(&["/a".into()], "/dir")
                 .await
                 .is_err()
         );
@@ -111,7 +114,7 @@ async fn copy_reports_an_unknown_task_without_resubmitting() {
     });
     let error = client(&server)
         .personal()
-        .copy(&["/a".into()], "/dir")
+        .cp(&["/a".into()], "/dir")
         .await
         .unwrap_err();
     assert_eq!(error.api_code(), Some("04000002"));
@@ -132,7 +135,7 @@ async fn copy_timeout_keeps_the_submitted_task_pending() {
         );
     });
     let account = client(&server);
-    let copy = tokio::spawn(async move { account.personal().copy(&["/a".into()], "/dir").await });
+    let copy = tokio::spawn(async move { account.personal().cp(&["/a".into()], "/dir").await });
     tokio::time::timeout(Duration::from_secs(5), async {
         while query.calls_async().await == 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -173,10 +176,10 @@ async fn mkdir_status_uses_the_existing_lookup_and_creation_check() {
     });
     let account = client(&server);
     let drive = account.personal();
-    assert!(drive.mkdir_all_with_status("/docs").await.unwrap());
+    assert!(drive.mkdir_all("/docs").await.unwrap());
     root.assert_calls(2);
-    assert!(!drive.mkdir_all_with_status("/docs/").await.unwrap());
-    assert!(!drive.mkdir_all_with_status("/").await.unwrap());
+    assert!(!drive.mkdir_all("/docs/").await.unwrap());
+    assert!(!drive.mkdir_all("/").await.unwrap());
     root.assert_calls(3);
     create.assert_calls(1);
 }
@@ -291,7 +294,7 @@ async fn default_move_rejects_a_conflict_and_recursive_remove_requires_opt_in() 
     let cloud = account.personal();
 
     assert!(matches!(
-        cloud.move_entries(&["/note.txt".into()], "/docs").await,
+        cloud.mv(&["/note.txt".into()], "/docs").await,
         Err(ClientError::Context { message, source, .. })
             if message == "远程目标文件 /docs/note.txt" && matches!(*source, ClientError::ForceRequired)
     ));
@@ -372,11 +375,13 @@ async fn local_preflight_and_empty_upload_finish_before_sending_requests() {
     ));
     assert!(!missing.exists());
     let mut options = UploadOptions::default();
+    assert_eq!(options.conflict, ConflictPolicy::Reject);
     options.contents_only = true;
-    cloud
+    let saved = cloud
         .upload_with_options(local.path(), "/", options)
         .await
         .unwrap();
+    assert_eq!(saved, "/");
     requests.assert_calls(0);
 }
 

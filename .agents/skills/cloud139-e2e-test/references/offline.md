@@ -187,10 +187,10 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 | 用例 | 目标与断言 |
 | --- | --- |
-| 13.24 | `list_thumbnails_test` 核对缩略图规格及签名地址脱敏、惰性分页和结束条件、`metadata` 与结构化业务错误。用 `entry_ref_test` 核对文件和目录的 `Entry.id`、根目录标识 `/`、列表缺少有效 ID 或类型时报错，以及 `resolve_id` 复用已有 ID 时零请求。删除和取直链的 `EntryRef::validate_non_root` 预检应在本地拒绝根路径别名、根 ID 和无效 ID。 |
+| 13.24 | `list_thumbnails_test` 核对缩略图规格及签名地址脱敏、惰性分页和结束条件、`metadata` 与结构化业务错误。用 `entry_ref_test` 核对文件和目录的 `Entry.id`、根目录标识 `/`、列表缺少有效 ID 或类型时报错，以及 `PersonalDrive::resolve_id` 复用已有 ID 时零请求。删除和取直链的 `EntryRef::validate_non_root` 预检应在本地拒绝根路径别名、根 ID 和无效 ID。 |
 | 13.24a | `entry_ref_test` 用 `&Entry` 或 `EntryRef::Id` 调用 `list`、`open_file_with_options`、`download_url` 和单文件下载。跳过祖先查询，按非根 ID 普通列目录时 `path` 为 `None`。每次取直链只请求一次 `getDownloadUrl`，不打开签名地址。按 ID 下载拒绝不安全的文件名。 |
-| 13.24b | `entry_ref_test` 核对按 ID 反查目录跨页命中即停、递归列表和下载保留空目录、删除确认路径和递归保护、改名冲突、混合路径与 ID 批量复制、拒绝移动到自身子目录或对同名替换条目提交操作。`search_test` 对路径和 ID 两种搜索范围都拒绝越界结果。 |
-| 13.25 | `open_file_test` 核对完整读取、字节区间、响应范围和长度、异常断流。 `upload_stream_test` 核对声明长度与 SHA-256、顺序分片、秒传不消费输入、错误请求不外发。 |
-| 13.26 | `async_api_test` 编译检查异步接口的 Send 约束，测试共享类型及零超时拒绝。 `connection_reuse_test` 核对复用连接。 `client_progress_test` 核对上传、下载、同步进度与失败回调。 `client_operations_test` 核对个人云操作和本地路径前置检查。用其中的 `sync_preview` 和 `reserved_sync_names` 用例核对预览不传输、不写入、不触发操作回调，确认后复用原扫描结果。检查计划文件数、总字节数及校验与跳过的区别。存在冲突时，逐项预览、摘要和报告都不计入已取消的清理操作。 |
+| 13.24b | `entry_ref_test` 核对按 ID 反查目录跨页命中即停、递归列表和下载保留空目录、删除确认路径和递归保护、改名提交时返回 true、同名不变时返回 false、`cp` 混合路径与 ID 批量复制、`mv` 拒绝移动到自身子目录、`cp` 拒绝对扫描后被同名替换的条目提交操作。`search_test` 对路径和 ID 两种搜索范围都拒绝越界结果。 |
+| 13.25 | `open_file_test` 核对完整读取、字节区间、响应范围和长度、异常断流。 `upload_stream_test` 核对声明长度与 SHA-256、顺序分片、秒传不消费输入、错误请求不外发。`ConflictPolicy` 默认拒绝同名，`AllowFileConflict` 仅允许文件与文件同名，遇到同名目录时不提交创建请求。 |
+| 13.26 | `async_api_test` 编译检查异步接口的 Send 约束，测试共享类型及零超时拒绝。 `connection_reuse_test` 核对复用连接。 `client_progress_test` 核对上传、下载、同步进度与失败回调，检查 `upload` 和 `download` 返回实际云端和本地路径。 `client_operations_test` 核对个人云操作和本地路径前置检查，验证 `mkdir_all` 只在新建目标时返回 true，`upload::UploadOptions` 默认使用 `ConflictPolicy::Reject`。用目录测试的 `ordinary_multipart_upload_preserves_server_selected_name_and_never_trashes` 核对 `upload_with_options` 返回云端分配的实际名称，同名文件允许提交时仍不回收旧文件。用 `client_operations_test` 中的 `sync_preview` 和 `reserved_sync_names` 用例核对预览不传输、不写入、不触发操作回调，确认后复用原扫描结果。检查计划文件数、总字节数及校验与跳过的区别。存在冲突时，逐项预览、摘要和报告都不计入已取消的清理操作。 |
 
 阶段 13 可以单独运行。缺少断言时记为待补用例，已有源码行为说明也不能作为测试已通过的证据。

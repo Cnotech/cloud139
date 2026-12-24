@@ -7,8 +7,8 @@ mod diagnostics;
 mod structured_output;
 
 use cloud139::{
-    ClientError, Cloud139, Config, ConflictOptions, DownloadOptions, ListOptions, RemoveOptions,
-    UploadOptions,
+    ClientError, Cloud139, Config, ConflictPolicy, download::DownloadOptions, list::ListOptions,
+    remove::RemoveOptions, upload::UploadOptions,
 };
 use serde_json::{Value, json};
 use std::{
@@ -1493,7 +1493,7 @@ async fn root_mutations_are_rejected_for_personal_storage_without_network() {
                 Cloud139::new(config.clone())
                     .unwrap()
                     .personal()
-                    .rename_with_options(root, "safe", conflict_options(false))
+                    .rename_with_options(root, "safe", ConflictPolicy::Reject)
                     .await,
                 Err(ClientError::CannotOperateOnRoot)
             ));
@@ -1501,7 +1501,7 @@ async fn root_mutations_are_rejected_for_personal_storage_without_network() {
                 Cloud139::new(config.clone())
                     .unwrap()
                     .personal()
-                    .copy_with_options(&[root.into()], "/dst", conflict_options(true))
+                    .cp_with_options(&[root.into()], "/dst", ConflictPolicy::AllowFileConflict)
                     .await,
                 Err(ClientError::CannotOperateOnRoot)
             ));
@@ -1509,7 +1509,7 @@ async fn root_mutations_are_rejected_for_personal_storage_without_network() {
                 Cloud139::new(config.clone())
                     .unwrap()
                     .personal()
-                    .move_entries_with_options(&[root.into()], "/dst", conflict_options(true))
+                    .mv_with_options(&[root.into()], "/dst", ConflictPolicy::AllowFileConflict)
                     .await,
                 Err(ClientError::CannotOperateOnRoot)
             ));
@@ -1525,7 +1525,7 @@ async fn rejects_self_and_descendant_with_force_before_requests() {
             Cloud139::new(config.clone())
                 .unwrap()
                 .personal()
-                .copy_with_options(&["/a".into()], target, conflict_options(true))
+                .cp_with_options(&["/a".into()], target, ConflictPolicy::AllowFileConflict)
                 .await
                 .unwrap_err()
                 .to_string()
@@ -1535,7 +1535,7 @@ async fn rejects_self_and_descendant_with_force_before_requests() {
             Cloud139::new(config.clone())
                 .unwrap()
                 .personal()
-                .move_entries_with_options(&["/a".into()], target, conflict_options(true))
+                .mv_with_options(&["/a".into()], target, ConflictPolicy::AllowFileConflict)
                 .await
                 .unwrap_err()
                 .to_string()
@@ -2247,7 +2247,7 @@ async fn upload_and_batch_errors_propagate_partial_failure() {
         Cloud139::new(server.config())
             .unwrap()
             .personal()
-            .copy_with_options(&["/src".into()], "/dest", conflict_options(false))
+            .cp_with_options(&["/src".into()], "/dest", ConflictPolicy::Reject)
             .await
             .is_err()
     );
@@ -2502,7 +2502,7 @@ async fn batch_copy_and_move_reuse_source_directory_pages() {
             Cloud139::new(server.config())
                 .unwrap()
                 .personal()
-                .move_entries_with_options(&sources, "/dest", conflict_options(false))
+                .mv_with_options(&sources, "/dest", ConflictPolicy::Reject)
                 .await
                 .unwrap();
             "/file/batchMove"
@@ -2510,7 +2510,7 @@ async fn batch_copy_and_move_reuse_source_directory_pages() {
             Cloud139::new(server.config())
                 .unwrap()
                 .personal()
-                .copy_with_options(&sources, "/dest", conflict_options(false))
+                .cp_with_options(&sources, "/dest", ConflictPolicy::Reject)
                 .await
                 .unwrap();
             "/file/batchCopy"
@@ -2570,7 +2570,11 @@ async fn rename_reads_each_parent_page_once_and_checks_later_conflicts() {
     let error = Cloud139::new(server.config())
         .unwrap()
         .personal()
-        .rename_with_options("/a/b/c/source.txt", "taken", conflict_options(true))
+        .rename_with_options(
+            "/a/b/c/source.txt",
+            "taken",
+            ConflictPolicy::AllowFileConflict,
+        )
         .await
         .unwrap_err();
     assert!(
@@ -2602,7 +2606,7 @@ async fn rename_reads_each_parent_page_once_and_checks_later_conflicts() {
     Cloud139::new(server.config())
         .unwrap()
         .personal()
-        .rename_with_options("/a/b/c/source.txt", "renamed.txt", conflict_options(false))
+        .rename_with_options("/a/b/c/source.txt", "renamed.txt", ConflictPolicy::Reject)
         .await
         .unwrap();
     let state = server.state.lock().unwrap();
@@ -2627,7 +2631,7 @@ async fn transfer_and_rename_preflight_types_conflicts_and_missing_sources() {
         Cloud139::new(server.config())
             .unwrap()
             .personal()
-            .copy_with_options(&["/src".into()], "/dest", conflict_options(true))
+            .cp_with_options(&["/src".into()], "/dest", ConflictPolicy::AllowFileConflict)
             .await
             .is_err()
     );
@@ -2635,7 +2639,7 @@ async fn transfer_and_rename_preflight_types_conflicts_and_missing_sources() {
         Cloud139::new(server.config())
             .unwrap()
             .personal()
-            .move_entries_with_options(&["/src".into()], "/file", conflict_options(true))
+            .mv_with_options(&["/src".into()], "/file", ConflictPolicy::AllowFileConflict)
             .await
             .is_err()
     );
@@ -2643,7 +2647,7 @@ async fn transfer_and_rename_preflight_types_conflicts_and_missing_sources() {
         Cloud139::new(server.config())
             .unwrap()
             .personal()
-            .rename_with_options("/src", "file", conflict_options(true))
+            .rename_with_options("/src", "file", ConflictPolicy::AllowFileConflict)
             .await
             .is_err()
     );
@@ -2651,7 +2655,7 @@ async fn transfer_and_rename_preflight_types_conflicts_and_missing_sources() {
         Cloud139::new(server.config())
             .unwrap()
             .personal()
-            .rename_with_options("/src", "../unsafe", conflict_options(true))
+            .rename_with_options("/src", "../unsafe", ConflictPolicy::AllowFileConflict)
             .await
             .is_err()
     );
@@ -2659,10 +2663,10 @@ async fn transfer_and_rename_preflight_types_conflicts_and_missing_sources() {
         Cloud139::new(server.config())
             .unwrap()
             .personal()
-            .copy_with_options(
+            .cp_with_options(
                 &["/src".into(), "/missing".into()],
                 "/dest",
-                conflict_options(true)
+                ConflictPolicy::AllowFileConflict
             )
             .await
             .is_err()
@@ -2672,19 +2676,19 @@ async fn transfer_and_rename_preflight_types_conflicts_and_missing_sources() {
     Cloud139::new(server.config())
         .unwrap()
         .personal()
-        .copy_with_options(&["/src".into()], "/dest", conflict_options(false))
+        .cp_with_options(&["/src".into()], "/dest", ConflictPolicy::Reject)
         .await
         .unwrap();
     Cloud139::new(server.config())
         .unwrap()
         .personal()
-        .move_entries_with_options(&["/src".into()], "/dest", conflict_options(false))
+        .mv_with_options(&["/src".into()], "/dest", ConflictPolicy::Reject)
         .await
         .unwrap();
     Cloud139::new(server.config())
         .unwrap()
         .personal()
-        .rename_with_options("/src", "renamed", conflict_options(false))
+        .rename_with_options("/src", "renamed", ConflictPolicy::Reject)
         .await
         .unwrap();
     assert_eq!(server.mutations().len(), 3);
@@ -2813,7 +2817,7 @@ async fn server_root_id_alias_is_rejected_before_delete_or_rename() {
         Cloud139::new(server.config())
             .unwrap()
             .personal()
-            .rename_with_options("/alias", "renamed", conflict_options(false))
+            .rename_with_options("/alias", "renamed", ConflictPolicy::Reject)
             .await
             .is_err()
     );
@@ -3686,12 +3690,13 @@ async fn ordinary_multipart_upload_preserves_server_selected_name_and_never_tras
         let temp = tempfile::tempdir().unwrap();
         let local = temp.path().join("report.txt");
         std::fs::write(&local, b"test content").unwrap();
-        Cloud139::new(config)
+        let saved = Cloud139::new(config)
             .unwrap()
             .personal()
             .upload_with_options(&local, "/", upload_options(force, false))
             .await
             .unwrap();
+        assert_eq!(saved, "/report-copy.txt");
         list.assert_calls(1);
         create.assert_calls(1);
         part.assert_calls(1);
@@ -3699,12 +3704,6 @@ async fn ordinary_multipart_upload_preserves_server_selected_name_and_never_tras
         rename.assert_calls(0);
         trash.assert_calls(0);
     }
-}
-
-fn conflict_options(force: bool) -> ConflictOptions {
-    let mut options = ConflictOptions::default();
-    options.allow_file_conflict = force;
-    options
 }
 
 fn remove_options(recursive: bool) -> RemoveOptions {
@@ -3715,7 +3714,9 @@ fn remove_options(recursive: bool) -> RemoveOptions {
 
 fn upload_options(force: bool, contents_only: bool) -> UploadOptions {
     let mut options = UploadOptions::default();
-    options.force = force;
+    if force {
+        options.conflict = ConflictPolicy::AllowFileConflict;
+    }
     options.contents_only = contents_only;
     options
 }

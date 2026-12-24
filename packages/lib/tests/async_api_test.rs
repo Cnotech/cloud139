@@ -14,7 +14,7 @@ fn check(
     config: Config,
     id: &str,
     entry: &cloud139::Entry,
-    mut pages: cloud139::ListPages<'_>,
+    mut pages: cloud139::list::ListPages<'_>,
 ) {
     let cloud = client.personal();
     assert_send(client.quota());
@@ -23,13 +23,13 @@ fn check(
     assert_send(cloud.open_file_with_options(reference, Default::default()));
     assert_send(cloud.open_file(entry));
     assert_send(cloud.download_url(reference));
-    assert_send(reference.resolve_id(cloud));
+    assert_send(cloud.resolve_id(reference));
     assert_send(cloud.resolve_id(entry));
     assert_send(cloud.metadata(reference));
     assert_send(cloud.list_pages(entry));
     assert_send(cloud.search("a", reference));
     assert_send(cloud.prepare_remove(reference, Default::default()));
-    assert_send(cloud.copy(&[reference, entry.into()], "/dir"));
+    assert_send(cloud.cp(&[reference, entry.into()], "/dir"));
     assert_send(cloud.list("/"));
     assert_send(cloud.list_pages("/"));
     assert_send(cloud.list_pages_with_options("/", Default::default()));
@@ -41,14 +41,13 @@ fn check(
     assert_send(cloud.upload("a", "/"));
     assert_send(cloud.mkdir("/a"));
     assert_send(cloud.mkdir_all("/a"));
-    assert_send(cloud.mkdir_all_with_status("/a"));
     assert_send(cloud.remove("/a"));
     assert_send(cloud.list_trash());
     assert_send(cloud.list_trash_with_options(Default::default()));
     assert_send(cloud.restore_from_trash(&[]));
     assert_send(cloud.purge_from_trash(&[]));
-    assert_send(cloud.copy(&[], "/b"));
-    assert_send(cloud.move_entries(&[], "/b"));
+    assert_send(cloud.cp(&[], "/b"));
+    assert_send(cloud.mv(&[], "/b"));
     assert_send(cloud.rename("/a", "b"));
     assert_send(cloud.sync(req));
     assert_send(plan.execute());

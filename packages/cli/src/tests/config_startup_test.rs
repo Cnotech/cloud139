@@ -1,9 +1,9 @@
 use crate::config::error::ConfigWriteError;
 use crate::config::write::{refresh_saved_token, save_config};
 use crate::error::CommandExit;
+use cloud139::ClientError;
+use cloud139::Config;
 use cloud139::auth::RefreshOptions;
-use cloud139::config::Config;
-use cloud139::error::ClientError;
 use httpmock::prelude::*;
 use std::path::PathBuf;
 use std::{fs, time::Duration};

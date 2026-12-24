@@ -1,6 +1,7 @@
 //! 验证同一组公开接口的路径、条目和原始 ID 输入。
 use cloud139::{
-    ClientError, Cloud139, Config, Entry, EntryKind, EntryRef, OpenFileOptions, RemoveOptions,
+    ClientError, Cloud139, Config, Entry, EntryKind, EntryRef, download::OpenFileOptions,
+    remove::RemoveOptions,
 };
 use httpmock::{Mock, prelude::*};
 use serde_json::{Value, json};
@@ -51,7 +52,7 @@ async fn id_and_root_resolution_are_local_and_invalid_targets_never_send_request
     let cloud = account.personal();
     let id = EntryRef::Id("private-id");
     id.validate_non_root().unwrap();
-    assert_eq!(id.resolve_id(cloud).await.unwrap(), "private-id");
+    assert_eq!(cloud.resolve_id(id).await.unwrap(), "private-id");
     assert!(!format!("{id:?}").contains("private-id"));
     for root in [EntryRef::Path("/abc/.."), EntryRef::Id("/")] {
         assert!(matches!(
@@ -72,7 +73,7 @@ async fn id_and_root_resolution_are_local_and_invalid_targets_never_send_request
             Err(ClientError::CannotOperateOnRoot)
         ));
         assert!(cloud.rename(root, "new").await.is_err());
-        assert!(cloud.move_entries(&[root], "/other").await.is_err());
+        assert!(cloud.mv(&[root], "/other").await.is_err());
     }
     for raw in ["", " ", "*", " id", "id\n", "a\0b"] {
         let bad = EntryRef::Id(raw);
@@ -80,7 +81,7 @@ async fn id_and_root_resolution_are_local_and_invalid_targets_never_send_request
         assert!(cloud.resolve_id(bad).await.is_err());
         assert!(cloud.download_url(bad).await.is_err());
         assert!(cloud.list_pages(bad).await.is_err());
-        assert!(cloud.copy(&["/a".into(), bad], "/target").await.is_err());
+        assert!(cloud.cp(&["/a".into(), bad], "/target").await.is_err());
     }
     calls.assert_calls(0);
 }
@@ -139,7 +140,10 @@ async fn entries_and_ids_skip_ancestors_and_urls_do_not_open_the_blob() {
         .unwrap();
     assert_eq!(file.try_next().await.unwrap().unwrap(), "bc");
     let temp = tempfile::tempdir().unwrap();
-    cloud.download(entry, temp.path()).await.unwrap();
+    assert_eq!(
+        cloud.download(entry, temp.path()).await.unwrap(),
+        temp.path().join("a")
+    );
     assert_eq!(std::fs::read(temp.path().join("a")).unwrap(), b"abcd");
     root.assert_calls(1);
     children.assert_calls(1);
@@ -270,19 +274,14 @@ async fn id_rename_and_mixed_batch_respect_conflicts_and_subtrees() {
     assert!(cloud.rename(a, "b.txt").await.is_err());
     assert!(
         !cloud
-            .rename_if_changed(a, "a.txt", Default::default())
+            .rename_with_options(a, "a.txt", Default::default())
             .await
             .unwrap()
     );
-    cloud.rename(a, "new").await.unwrap();
-    assert!(
-        cloud
-            .move_entries(&[dir], EntryRef::Id("child"))
-            .await
-            .is_err()
-    );
-    assert!(cloud.move_entries(&[a], EntryRef::Id("/")).await.is_err());
-    cloud.copy(&[a, "/b.txt".into()], dir).await.unwrap();
+    assert!(cloud.rename(a, "new").await.unwrap());
+    assert!(cloud.mv(&[dir], EntryRef::Id("child")).await.is_err());
+    assert!(cloud.mv(&[a], EntryRef::Id("/")).await.is_err());
+    cloud.cp(&[a, "/b.txt".into()], dir).await.unwrap();
     rename.assert_calls(1);
     copy.assert_calls(1);
     extra.assert_calls(0);
@@ -310,8 +309,11 @@ async fn recursive_id_operations_keep_paths_and_empty_folders() {
     assert_eq!(tree[0].items[0].id, "empty");
     assert_eq!(tree[1].path.as_deref(), Some("/docs/empty"));
     let dir = tempfile::tempdir().unwrap();
-    let options = cloud139::DownloadOptions::to_path(dir.path()).with_recursive();
-    cloud.download_with_options(id, options).await.unwrap();
+    let options = cloud139::download::DownloadOptions::to_path(dir.path()).with_recursive();
+    assert_eq!(
+        cloud.download_with_options(id, options).await.unwrap(),
+        dir.path()
+    );
     assert!(dir.path().join("empty").is_dir());
 }
 
@@ -369,7 +371,7 @@ async fn id_copy_rejects_a_replacement_at_the_same_path() {
     let account = client(&server);
     let error = account
         .personal()
-        .copy(&[EntryRef::Id("old")], "/docs")
+        .cp(&[EntryRef::Id("old")], "/docs")
         .await
         .unwrap_err();
     assert!(error.to_string().contains("标识已变更"));

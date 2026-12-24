@@ -1,4 +1,4 @@
-use cloud139::error::ConfigError;
+use cloud139::ConfigError;
 use std::io;
 use thiserror::Error;
 

@@ -16,7 +16,7 @@ mod tests {
     use super::*;
     use crate::config::error::ConfigWriteError;
     use crate::config::write::save_config;
-    use cloud139::config::Config;
+    use cloud139::Config;
     use std::fs;
 
     #[test]

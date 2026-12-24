@@ -12,9 +12,9 @@ use crate::{
     },
     config::{Config, personal::PersonalConfig},
     error::{ClientError, invalid},
-    instance::ConflictOptions,
     models::upload::UploadLayout,
     progress::{ProgressFactory, complete_progress},
+    services::conflict::ConflictPolicy,
     utils::{crypto::is_sha256_hex, remote_path},
 };
 use sha2::{Digest, Sha256};
@@ -25,7 +25,7 @@ pub(crate) struct StreamUpload<'a> {
     pub remote: &'a str,
     pub size: u64,
     pub sha256: &'a str,
-    pub options: ConflictOptions,
+    pub conflict: ConflictPolicy,
 }
 
 pub(crate) async fn upload_stream(
@@ -64,7 +64,7 @@ pub(crate) async fn upload_stream(
             .iter()
             .filter(|item| item.name.as_deref() == Some(name))
             .map(|item| item.is_folder()),
-        request.options.allow_file_conflict,
+        request.conflict,
     )?;
     let pb = progress.and_then(|make| make(name, request.size));
     let result = async {

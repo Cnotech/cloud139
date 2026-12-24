@@ -9,10 +9,7 @@ mod sync;
 mod trash;
 mod upload;
 
-pub use delete::RemoveOptions;
-pub use directory::ConflictOptions;
 pub use quota::StorageQuota;
-pub use upload::UploadOptions;
 
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};

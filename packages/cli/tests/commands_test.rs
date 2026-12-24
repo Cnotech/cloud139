@@ -1,4 +1,4 @@
-use cloud139::config::Config;
+use cloud139::Config;
 use httpmock::{Mock, prelude::*};
 use serde_json::{Value, json};
 use std::io::Write;

@@ -1,4 +1,4 @@
-use cloud139::config::Config;
+use cloud139::Config;
 use httpmock::prelude::*;
 use serde_json::json;
 use std::fs;

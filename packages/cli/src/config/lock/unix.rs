@@ -69,7 +69,7 @@ impl ConfigLock {
 mod tests {
     use super::*;
     use crate::config::write::save_config;
-    use cloud139::config::Config;
+    use cloud139::Config;
 
     #[test]
     fn symlink_and_target_share_lock() {

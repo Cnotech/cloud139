@@ -6,7 +6,7 @@ use crate::presentation::format::table::{Row, Table};
 use crate::presentation::progress::transfer::Transfers;
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use cloud139::{Entry, EntryKind, ListResult};
+use cloud139::{Entry, EntryKind, list::ListResult};
 use serde::Serialize;
 use serde_json::json;
 use std::fs;

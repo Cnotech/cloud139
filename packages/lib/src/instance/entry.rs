@@ -8,16 +8,6 @@ impl EntryRef<'_> {
     pub fn validate_non_root(self) -> Result<(), ClientError> {
         Target::non_root(self).map(|_| ())
     }
-
-    /// 将路径解析为同一账号下可复用的 ID。已有 ID 只校验格式，不访问云端或确认存在性。
-    pub async fn resolve_id(self, drive: PersonalDrive<'_>) -> Result<String, ClientError> {
-        entry::resolve_id(
-            drive.client.config(),
-            &drive.client.http,
-            Target::new(self)?,
-        )
-        .await
-    }
 }
 
 impl PersonalDrive<'_> {
@@ -34,7 +24,7 @@ impl PersonalDrive<'_> {
         .await
     }
 
-    /// 获取文件或目录的 ID。根目录返回 `/`。普通字符串按路径解析。
+    /// 获取文件或目录的 ID。根目录返回 `/`。普通字符串按路径解析。已有 ID 只校验格式，不访问云端。
     ///
     /// ```no_run
     /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
@@ -47,6 +37,11 @@ impl PersonalDrive<'_> {
         self,
         entry: impl Into<EntryRef<'a>> + Send,
     ) -> Result<String, ClientError> {
-        entry.into().resolve_id(self).await
+        entry::resolve_id(
+            self.client.config(),
+            &self.client.http,
+            Target::new(entry.into())?,
+        )
+        .await
     }
 }

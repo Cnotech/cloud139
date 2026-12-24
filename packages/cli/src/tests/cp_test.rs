@@ -1,9 +1,9 @@
 #![allow(dead_code)]
 
 use crate::cli::CpArgs;
+use cloud139::ClientError;
 use cloud139::Cloud139;
-use cloud139::config::Config;
-use cloud139::error::ClientError;
+use cloud139::Config;
 
 #[test]
 fn test_cp_args_validation_single_source() {

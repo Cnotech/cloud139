@@ -7,6 +7,21 @@ use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
 use crate::models::entry::{Entry, Target};
 
+/// 将云端条目移入回收站时的选项。
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct RemoveOptions {
+    /// 允许将目录及其内容一并移入回收站。
+    pub recursive: bool,
+}
+
+impl RemoveOptions {
+    /// 允许递归移除目录。
+    pub fn recursive() -> Self {
+        Self { recursive: true }
+    }
+}
+
 /// 已校验路径和递归权限的回收目标。放弃此值不会移除任何条目。
 #[must_use]
 pub struct PendingRemoval<'a> {

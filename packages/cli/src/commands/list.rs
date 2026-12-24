@@ -3,7 +3,7 @@ use crate::debug;
 use crate::error::{CommandContext, CommandExit};
 use crate::presentation::output::list::ListOutput;
 use anyhow::Context;
-use cloud139::{ListOptions, PersonalDrive};
+use cloud139::{PersonalDrive, list::ListOptions};
 
 pub(super) fn preflight(args: &ListArgs) -> Result<ListOptions, CommandExit> {
     let options = ListOptions::default()

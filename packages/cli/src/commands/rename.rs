@@ -2,16 +2,15 @@ use crate::cli::RenameArgs;
 use crate::error::CommandContext;
 use crate::presentation::output::rename::RenameOutput;
 use anyhow::Context;
-use cloud139::{ClientError, ConflictOptions, PersonalDrive};
+use cloud139::{ClientError, PersonalDrive};
 
 pub(super) async fn execute(
     args: RenameArgs,
     cloud: PersonalDrive<'_>,
 ) -> anyhow::Result<RenameOutput> {
-    let mut options = ConflictOptions::default();
-    options.allow_file_conflict = args.force;
+    let policy = super::conflict_policy(args.force);
     let changed = cloud
-        .rename_if_changed(&args.source, &args.target, options)
+        .rename_with_options(&args.source, &args.target, policy)
         .await
         .with_context(|| {
             CommandContext::new(format!("远程源路径 {}", args.source)).with_hint(hint)

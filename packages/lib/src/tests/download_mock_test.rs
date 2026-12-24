@@ -1,5 +1,5 @@
 mod download_path_tests {
-    use crate::DownloadOptions;
+    use crate::services::download::DownloadOptions;
     use std::path::Path;
 
     #[test]

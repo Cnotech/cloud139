@@ -2,17 +2,17 @@ use crate::cli::UploadArgs;
 use crate::error::CommandContext;
 use crate::presentation::output::upload::UploadOutput;
 use anyhow::Context;
-use cloud139::{ClientError, PersonalDrive, UploadOptions};
+use cloud139::{ClientError, PersonalDrive, upload::UploadOptions};
 
 pub(super) async fn execute(
     args: UploadArgs,
     cloud: PersonalDrive<'_>,
 ) -> anyhow::Result<UploadOutput> {
     let mut options = UploadOptions::default();
-    options.force = args.force;
+    options.conflict = super::conflict_policy(args.force);
     options.contents_only = args.local_path.ends_with(['/', '\\']);
     let path = cloud
-        .upload_with_destination(&args.local_path, &args.remote_path, options)
+        .upload_with_options(&args.local_path, &args.remote_path, options)
         .await
         .with_context(|| {
             CommandContext::new(format!("本地源路径 {}", args.local_path)).with_hint(hint)

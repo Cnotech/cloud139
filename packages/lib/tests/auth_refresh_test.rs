@@ -5,7 +5,7 @@ use httpmock::Method::POST;
 use httpmock::prelude::*;
 
 use cloud139::auth::{self as refresh, parse_login_token};
-use cloud139::config::{Config, TOKEN_REFRESH_THRESHOLD_MS};
+use cloud139::{Config, config::TOKEN_REFRESH_THRESHOLD_MS};
 
 const REFRESH_PATH: &str = "/tellin/authTokenRefresh.do";
 
@@ -198,7 +198,7 @@ async fn refresh_without_refresh_token_fails_without_request() {
     let error = refresh::refresh_token(&config, refresh_options(&server.url(REFRESH_PATH)))
         .await
         .unwrap_err();
-    assert!(matches!(error, cloud139::error::ClientError::TokenExpired));
+    assert!(matches!(error, cloud139::ClientError::TokenExpired));
     mock.assert_calls(0);
 }
 

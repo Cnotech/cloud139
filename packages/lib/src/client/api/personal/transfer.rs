@@ -128,7 +128,7 @@ impl PersonalClient<'_> {
             )
             .await?;
         if !response.base.success {
-            return Err(ClientError::Api(crate::ApiError::new(
+            return Err(ClientError::Api(crate::error::ApiError::new(
                 format_api_error(
                     "获取下载链接失败",
                     response.base.message.as_deref().unwrap_or("未知错误"),
@@ -204,7 +204,7 @@ pub(crate) async fn put_upload_part(
     let status = response.as_ref().ok().map(Response::status);
     if let Some(status) = status.filter(|status| *status != StatusCode::OK) {
         trace.record(Some(status), "http_error");
-        return Err(ClientError::Api(crate::ApiError::status(
+        return Err(ClientError::Api(crate::error::ApiError::status(
             format!("分片 {part_number} 上传失败: HTTP {}", status.as_u16()),
             status.as_u16(),
         )));

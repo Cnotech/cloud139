@@ -2,7 +2,7 @@ use crate::cli::SearchArgs;
 use crate::error::{CommandContext, CommandExit};
 use crate::presentation::output::search::SearchOutput;
 use anyhow::Context;
-use cloud139::{PersonalDrive, SearchOptions};
+use cloud139::{PersonalDrive, search::SearchOptions};
 
 pub(super) fn preflight(args: &SearchArgs) -> Result<SearchOptions, CommandExit> {
     let mut options = SearchOptions::default();

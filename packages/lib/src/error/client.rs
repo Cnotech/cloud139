@@ -1,6 +1,5 @@
-//! 库的错误类型与通用错误构造。
-
-use std::{error, fmt};
+use super::{config::ConfigError, upload::UploadIncomplete};
+use std::error;
 use thiserror::Error;
 
 /// 云端业务错误或协议错误。服务端未提供业务码时 code 为 None。
@@ -226,49 +225,6 @@ pub enum ClientError {
     },
 }
 
-/// 目录上传中单个文件的失败。
-#[derive(Debug, Error)]
-#[error("上传 {path} 失败；此前条目可能已完成: {error}")]
-#[non_exhaustive]
-pub struct UploadFailure {
-    /// 相对于源目录的文件路径。
-    pub path: String,
-    /// 文件操作失败的原因。
-    #[source]
-    pub error: ClientError,
-}
-
-/// 目录上传中部分文件失败。已上传的文件会保留。
-#[derive(Debug)]
-#[non_exhaustive]
-pub struct UploadIncomplete {
-    /// 成功上传的文件数。
-    pub uploaded: usize,
-    /// 每个失败文件及其原因。
-    pub failures: Vec<UploadFailure>,
-}
-
-impl fmt::Display for UploadIncomplete {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "目录上传未完成: 成功 {} 个，失败 {} 个",
-            self.uploaded,
-            self.failures.len()
-        )?;
-        for failure in &self.failures {
-            write!(f, "；{failure}")?;
-        }
-        Ok(())
-    }
-}
-
-impl error::Error for UploadIncomplete {
-    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-        self.failures.first().map(|failure| failure as _)
-    }
-}
-
 impl ClientError {
     fn causes(&self) -> impl Iterator<Item = &(dyn error::Error + 'static)> {
         std::iter::successors(Some(self as &(dyn error::Error + 'static)), |err| {
@@ -371,24 +327,6 @@ impl ClientError {
     }
 }
 
-/// 读取、解析或保存 TOML 配置时的错误。
-#[derive(Error, Debug)]
-#[non_exhaustive]
-pub enum ConfigError {
-    /// 文件或网络 IO 操作失败。
-    #[error("IO 错误: {0}")]
-    Io(#[from] std::io::Error),
-    /// 配置内容无效，诊断不包含原文。
-    #[error("TOML 解析错误: {0}")]
-    TomlDe(#[source] ConfigParseError),
-    /// 无法将配置写为 TOML。
-    #[error("TOML 序列化错误: {0}")]
-    TomlSer(#[source] Box<dyn error::Error + Send + Sync>),
-    /// 候选配置路径均不存在。
-    #[error("配置文件未找到")]
-    NotFound,
-}
-
 pub(crate) fn invalid(message: impl Into<String>) -> ClientError {
     ClientError::Other(message.into())
 }
@@ -399,48 +337,5 @@ impl ClientError {
     }
     pub(crate) fn background(error: tokio::task::JoinError) -> Self {
         Self::BackgroundTask(Box::new(error))
-    }
-}
-
-/// 脱敏的 TOML 错误位置。解析器的原始诊断可能包含整份配置，不能加入错误链。
-#[derive(Debug)]
-#[non_exhaustive]
-pub struct ConfigParseError {
-    /// 从 1 开始的行号。
-    pub line: Option<usize>,
-    /// 从 1 开始的字符列号。
-    pub column: Option<usize>,
-}
-
-impl fmt::Display for ConfigParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let (Some(line), Some(column)) = (self.line, self.column) {
-            write!(f, "第 {line} 行第 {column} 列，")?;
-        }
-        f.write_str("请检查配置语法、必填字段和字段类型")
-    }
-}
-impl error::Error for ConfigParseError {}
-
-impl ConfigError {
-    pub(crate) fn parse(text: &str, error: toml::de::Error) -> Self {
-        let Some(prefix) = error.span().and_then(|span| text.get(..span.start)) else {
-            return Self::TomlDe(ConfigParseError {
-                line: None,
-                column: None,
-            });
-        };
-        let line = prefix.bytes().filter(|b| *b == b'\n').count() + 1;
-        let column = prefix
-            .rsplit('\n')
-            .next()
-            .unwrap_or_default()
-            .chars()
-            .count()
-            + 1;
-        Self::TomlDe(ConfigParseError {
-            line: Some(line),
-            column: Some(column),
-        })
     }
 }

@@ -17,11 +17,17 @@ use crate::config::write::refresh_saved_token;
 use crate::presentation::Present;
 use crate::presentation::console::Console;
 use crate::presentation::progress::transfer::Transfers;
-use cloud139::Cloud139;
 use cloud139::auth::RefreshOptions;
-use cloud139::config::Config;
-use cloud139::error::{ClientError, ConfigError};
+use cloud139::{ClientError, Cloud139, Config, ConfigError, ConflictPolicy};
 use std::path::{Path, PathBuf};
+
+fn conflict_policy(force: bool) -> ConflictPolicy {
+    if force {
+        ConflictPolicy::AllowFileConflict
+    } else {
+        ConflictPolicy::Reject
+    }
+}
 
 /// 校验配置和命令参数，再续期并执行命令。
 pub(crate) async fn execute(

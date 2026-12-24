@@ -1,5 +1,5 @@
 //! 只使用回环地址验证 CDN 协议、错误和流式读取。
-use cloud139::{ClientError, Cloud139, Config, OpenFileOptions, OpenedFile};
+use cloud139::{ClientError, Cloud139, Config, download::OpenFileOptions, download::OpenedFile};
 use futures_util::{Stream, StreamExt};
 use httpmock::prelude::*;
 use serde_json::json;

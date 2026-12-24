@@ -1,5 +1,5 @@
 use cloud139::Config;
-use cloud139::error::ConfigError;
+use cloud139::ConfigError;
 use std::fs;
 
 #[test]

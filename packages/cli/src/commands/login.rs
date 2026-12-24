@@ -2,8 +2,8 @@ use crate::cli::{LoginArgs, LoginMethod, OutputFormat};
 use crate::error::CommandExit;
 use crate::presentation::output::login::LoginOutput;
 use crate::presentation::prompt::login;
+use cloud139::Config;
 use cloud139::auth::{self, QrLogin};
-use cloud139::config::Config;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
@@ -58,7 +58,7 @@ async fn save_after_verification(
 #[cfg(test)]
 mod tests {
     use super::save_after_verification;
-    use cloud139::error::ClientError;
+    use cloud139::ClientError;
     use std::{fs, future};
 
     #[tokio::test]

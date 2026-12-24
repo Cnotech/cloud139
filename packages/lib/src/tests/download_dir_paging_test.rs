@@ -1,7 +1,7 @@
 //! 下载前的「目标是不是目录」检查：按页找、命中即停。
 
 use crate::error::ClientError;
-use crate::{Cloud139, Config, DownloadOptions, EntryRef};
+use crate::{Cloud139, Config, EntryRef, services::download::DownloadOptions};
 use httpmock::Method::POST;
 use httpmock::prelude::*;
 use serde_json::json;

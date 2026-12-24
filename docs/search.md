@@ -134,7 +134,7 @@ NDJSON 沿用 [Console 事件结构](logging.md#标准输出格式)。成功时�
 ## 实现边界
 
 1. **CLI** 在 [cli.rs](../packages/cli/src/cli.rs) 增加 `Commands::Search(SearchArgs)` 和命令名。在 [commands/mod.rs](../packages/cli/src/commands/mod.rs) 中于 `client.await` 前调用 `commands/search.rs` 的参数检查。复用现有配置选择和续期写回。在 [logger/file.rs](../packages/cli/src/logger/file.rs) 将 `-o` 纳入日志路径冲突检查。由 `presentation/output/search.rs` 负责展示和导出。
-2. **库入口** 在 `instance/search.rs` 提供 `PersonalDrive::search(keyword, scope)` 和 `search_with_options(keyword, scope, options)`，均为异步方法，返回 `Result<SearchPage, ClientError>`。从 crate 根导出 `SearchOptions { page, page_size }`、`SearchPage { path, total, items }`、`SearchEntry { path, name, kind, size, modified }`。`scope` 接受路径、`&Entry` 或 `EntryRef::Id`。沿用 `EntryKind`。提供共用参数校验，直接调用库同样需校验。
+2. **库入口** 在 `instance/search.rs` 提供 `PersonalDrive::search(keyword, scope)` 和 `search_with_options(keyword, scope, options)`，均为异步方法，返回 `Result<SearchPage, ClientError>`。从 `cloud139::search` 导入 `SearchOptions { page, page_size }`、`SearchPage { path, total, items }`、`SearchEntry { path, name, kind, size, modified }`。`scope` 接受路径、`&Entry` 或 `EntryRef::Id`。沿用 `EntryKind`。提供共用参数校验，直接调用库同样需校验。
 3. **服务层** 在 `services/search.rs` 复用已校验的 `PersonalConfig`，仅支持 `personal_new`。[按路径](../packages/lib/src/client/api/personal/listing.rs) 查找目录时逐级解析。按 ID 指定范围时[从根目录分页查找](../packages/lib/src/client/api/personal/lookup.rs)，确认类型并获取用于校验搜索结果的完整路径。根目录跳过路径解析。一次只请求一页，无需逐条补查父目录。
 4. **协议层** 在 [route.rs](../packages/lib/src/client/api/route.rs) 复用路由查询，一次提取 `search` 和需要时的 `personal`。已配置的 `personal_cloud_host` 只用于目录解析。首版无需改配置文件，缺少搜索路由时明确报错。新增 `client/api/search.rs` 和 `models/search.rs`，复用 [signed_post](../packages/lib/src/client/http.rs) 与签名头构造逻辑，按搜索接口的顶层字段单独解码。请求日志只记固定端点和计数，省略关键词、账号、凭据和原始报文。
 
