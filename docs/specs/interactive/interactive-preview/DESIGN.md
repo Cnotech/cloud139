@@ -7,7 +7,7 @@
 从仓库根目录运行以下命令。
 
 ```sh
-cargo run --quiet --locked --manifest-path docs/interactive-preview/Cargo.toml
+cargo run --quiet --locked --manifest-path docs/specs/interactive/interactive-preview/Cargo.toml
 ```
 
 推荐使用支持真彩色和中文的等宽终端，网格设为 **100 × 30** 或 **120 × 36**。最小尺寸为 80 × 24。宽度不足 100 列时按 `←` 或 `m` 打开导航。若设置了 `NO_COLOR` 或 `NO_EMOJI`，可以在设置页恢复颜色或图标。
@@ -17,7 +17,7 @@ cargo run --quiet --locked --manifest-path docs/interactive-preview/Cargo.toml
 在仓库根目录执行以下命令，然后打开 [本地预览](http://127.0.0.1:13980/)。
 
 ```sh
-cd docs/interactive-preview
+cd docs/specs/interactive/interactive-preview
 npm ci
 npm start
 ```
@@ -60,7 +60,7 @@ npm start
 
 ### 下载保存目录
 
-在文件页按 `d` 或从文件操作菜单选择「下载到本地」。保存目录默认取 Ratatui 进程启动时的工作目录。在终端直接运行时，它是执行命令的目录。侧边预览的服务将工作目录设为 `docs/interactive-preview`。更改本次下载的路径只影响本次任务，「设置 → 下载目录」可修改当前会话的默认值。演示只创建模拟任务，不写入磁盘。
+在文件页按 `d` 或从文件操作菜单选择「下载到本地」。保存目录默认取 Ratatui 进程启动时的工作目录。在终端直接运行时，它是执行命令的目录。侧边预览的服务将工作目录设为 `docs/specs/interactive/interactive-preview`。更改本次下载的路径只影响本次任务，「设置 → 下载目录」可修改当前会话的默认值。演示只创建模拟任务，不写入磁盘。
 
 ### 上传文件和目录
 
