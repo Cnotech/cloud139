@@ -59,6 +59,7 @@ impl App {
             "同一弹窗内的按钮快捷键不能重复"
         );
         self.dialogs.push(Dialog::Text {
+            notice: None,
             title: title.into(),
             content,
             scroll: 0,
@@ -203,6 +204,7 @@ impl App {
         match choice {
             Choice::Close => self.close_dialog(),
             Choice::Record => self.open_record(),
+            Choice::CopyPath(path) => self.clipboard = Some(path),
             Choice::ExitClient => self.quit = Some(Quit::Client),
             Choice::AskShutdown => self.confirm_shutdown(self.exit_activity()),
             Choice::Shutdown => self.quit = Some(Quit::Server),
@@ -589,7 +591,6 @@ impl App {
                 };
                 self.dialog("任务目标", vec![target], buttons, false);
             }
-            Choice::CopyPath(path) => self.clipboard = Some(path),
             Choice::ReviewConflict(task) => self.prepare_conflict(task),
             _ => {}
         }

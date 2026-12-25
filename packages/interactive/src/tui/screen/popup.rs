@@ -110,6 +110,7 @@ impl Screen<'_, '_> {
                 buttons,
                 button,
                 danger,
+                notice,
             } => {
                 let actions: Vec<_> = buttons
                     .iter()
@@ -133,10 +134,18 @@ impl Screen<'_, '_> {
                     .collect();
                 let divider = self.actions(interior, &actions, Some(*button));
                 error_y = divider + 1;
-                let body = Rect {
+                let mut body = Rect {
                     height: divider - interior.y,
                     ..interior
                 };
+                if let Some(notice) = notice
+                    && body.height > 1
+                    && !self.submitting
+                    && app.dialog_error.is_none()
+                {
+                    body.height -= 1;
+                    self.notice(Rect::new(body.x, divider - 1, body.width, 1), notice);
+                }
                 if let Content::Message(lines) = content {
                     let confirm = *danger || title == "选择退出范围";
                     self.message(body, lines, scroll, confirm, *danger);

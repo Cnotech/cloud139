@@ -131,6 +131,7 @@ fn completed_dialog(task: Task) -> Dialog {
         revision: task.revision,
     };
     Dialog::Text {
+        notice: None,
         title: "任务详情".into(),
         content: Content::Task(Box::new(task)),
         scroll: 0,

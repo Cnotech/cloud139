@@ -345,6 +345,7 @@ pub(super) enum Dialog {
         buttons: Vec<(&'static str, Choice)>,
         button: usize,
         danger: bool,
+        notice: Option<Notice>,
     },
     Input {
         title: &'static str,
@@ -434,6 +435,21 @@ pub(super) struct Notice {
     pub text: String,
     pub kind: NoticeKind,
     expires: Instant,
+}
+
+impl Notice {
+    fn new(kind: NoticeKind, text: impl Into<String>) -> Self {
+        let seconds = if kind == NoticeKind::Success { 3 } else { 5 };
+        Self {
+            kind,
+            text: text.into(),
+            expires: Instant::now() + std::time::Duration::from_secs(seconds),
+        }
+    }
+
+    fn expire(slot: &mut Option<Self>, now: Instant) -> bool {
+        slot.take_if(|n| now >= n.expires).is_some()
+    }
 }
 
 pub(super) struct App {
@@ -559,19 +575,22 @@ impl App {
         {
             return;
         }
-        let seconds = if kind == NoticeKind::Success { 3 } else { 5 };
-        self.notice = Some(Notice {
-            kind,
-            text: text.into(),
-            expires: now + std::time::Duration::from_secs(seconds),
-        });
+        self.notice = Some(Notice::new(kind, text));
+    }
+
+    pub(super) fn copy_notice(&mut self, kind: NoticeKind, text: &str) {
+        if let Some(Dialog::Text { notice, .. }) = self.dialogs.last_mut() {
+            *notice = Some(Notice::new(kind, text));
+        }
     }
 
     pub(super) fn expire_notice(&mut self, now: Instant) -> bool {
-        let changed = self.files.tick_refresh(now) | self.trash.tick_refresh(now);
-        if self.notice.as_ref().is_some_and(|n| now >= n.expires) {
-            self.notice = None;
-            return true;
+        let mut changed = self.files.tick_refresh(now) | self.trash.tick_refresh(now);
+        changed |= Notice::expire(&mut self.notice, now);
+        for dialog in &mut self.dialogs {
+            if let Dialog::Text { notice, .. } = dialog {
+                changed |= Notice::expire(notice, now);
+            }
         }
         changed
     }

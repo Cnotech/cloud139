@@ -259,7 +259,14 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await see(term, '云端目录');
     await see(term, 'cloud:/项目');
     await frame(term, 'sync-detail');
-    await term.press('Escape');
+    await term.press('p');
+    await see(term, '已暂停同步规则');
+    await term.getByText('已启用').wait({ state: 'hidden' });
+    await term.press('Enter');
+    await see(term, 'p 启用规则');
+    await term.press('p');
+    await see(term, '已启用同步规则');
+    await term.getByText('已暂停').wait({ state: 'hidden' });
     await term.getByText('云端目录').wait({ state: 'hidden' });
     await term.press('q');
     await see(term, 'y 确认退出');
@@ -554,6 +561,11 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     const names = ['报告-001.txt', '报告-002.txt'];
     const chosen = await term.getByText('来源：/项目/' + names[0]).count() ? 0 : 1;
     await see(term, '来源：/项目/' + names[chosen]);
+    await term.press('c');
+    await see(term, '已向终端请求复制路径');
+    const copied = await frame(term, 'copy-path');
+    assert.match(copied, /c 复制路径/);
+    assert.ok(copied.indexOf('已向终端请求复制路径') < copied.indexOf('c 复制路径'));
     await term.press('Escape');
     await see(term, '任务详情');
     await term.press('Delete');
@@ -569,6 +581,7 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await see(term, 'y 移除');
     await term.press('y');
     await see(term, '已完成  1');
+    await see(term, '已移除任务记录');
     await see(term, names[1 - chosen]);
     assert.equal(await term.getByText(names[chosen]).count(), 0);
     await term.press('Enter', 'i');
@@ -578,6 +591,10 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await see(term, '任务详情');
     await term.press('Escape');
     await term.getByText('任务详情').wait({ state: 'hidden' });
+    await term.press('c');
+    await see(term, 'y 清除');
+    await term.press('y');
+    await see(term, '已清除已完成记录');
     for (const name of names) assert.equal(readFileSync(join(destination, name), 'utf8'), '12345678');
     assert.equal(fx.mock.requests.length, requests);
     await ui.quit();
@@ -1080,6 +1097,7 @@ test('TUI-A15.limit 两个客户端观察并行任务数并拒绝非法值', asy
     // 等两个客户端都应用新修订号。只匹配前缀会把 16 也当成 1。
     for (const value of ['16', '1']) {
       await setLimit(value);
+      await see(first.term, '并行任务数已调整为 ' + value);
       await first.term.getByText(`并行任务数\\s+${value} 个\\s+›`, { regex: true }).expect({ timeout: 10_000 });
       await second.term.getByText(`并行任务数 ${value}\\b`, { regex: true }).expect({ timeout: 10_000 });
     }

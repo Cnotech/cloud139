@@ -126,7 +126,7 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
             } else {
                 (app::NoticeKind::Error, "终端无法复制路径，可从详情中选择")
             };
-            app.notify(kind, text);
+            app.copy_notice(kind, text);
             dirty = true;
         }
         if dirty {

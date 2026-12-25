@@ -4,7 +4,7 @@ use super::{
     browse,
 };
 use crate::protocol::{
-    Account, Event, Operation, Request, View, Write,
+    Account, Action, Event, Operation, Request, Scope, View, Write,
     wire::{self, Command, Update},
 };
 use anyhow::{Result, ensure};
@@ -395,12 +395,11 @@ fn dispatch(
         }
         Request::Discard(plan) => queue.discard(&key, session, &plan)?,
         Request::Write { id, write } => {
-            let rename = matches!(write, Write::Rename { .. });
+            let feedback = write_feedback(&write);
             let result = crate::store::blocking(|| queue.write(&key, session, &id, write));
             let accepted = Some(result.is_ok());
             let message = match result {
-                Ok(_) if rename => "已提交重命名任务，按 2 查看进度".into(),
-                Ok(message) => message,
+                Ok(message) => feedback.unwrap_or(message),
                 Err(e) => format!("没有提交，{e}"),
             };
             tx.try_send(Event::Receipt {
@@ -424,4 +423,32 @@ fn dispatch(
         }
     }
     Ok(())
+}
+
+fn write_feedback(write: &Write) -> Option<String> {
+    match write {
+        Write::Rename { .. } => Some("已提交重命名任务，按 2 查看进度".into()),
+        Write::Commit { .. } => None,
+        Write::SetLimit { limit, .. } => Some(format!("并行任务数已调整为 {limit}")),
+        Write::Control { scope, action, .. } => Some(
+            match action {
+                Action::Pause if matches!(scope, Scope::Rule(_)) => "已暂停同步规则",
+                Action::Resume if matches!(scope, Scope::Rule(_)) => "已启用同步规则",
+                Action::Pause => "已提交暂停请求",
+                Action::Resume => "已提交继续请求",
+                Action::Cancel => "已提交取消请求",
+                Action::Retry => "已提交重试请求",
+                Action::Up => "已提交上移请求",
+                Action::Down => "已提交下移请求",
+                Action::Recheck => "已提交复查请求",
+                Action::Forget => "已结束跟踪",
+                Action::Release => "已解除占用",
+                Action::Clear if matches!(scope, Scope::Task(_)) => "已移除任务记录",
+                Action::Clear => "已清除已完成记录",
+                Action::RunNow => "已提交同步请求",
+                Action::Delete => "已删除同步规则",
+            }
+            .into(),
+        ),
+    }
 }
