@@ -70,6 +70,42 @@ fn automatic_refresh_keeps_rows_without_announcing_success() {
 }
 
 #[test]
+fn more_menu_keeps_copy_feedback_and_focus_until_closed() {
+    use super::super::app::NoticeKind;
+    for dir in [false, true] {
+        let mut app = online(true);
+        let id = app.files.id;
+        let target = Item {
+            dir,
+            path: format!("/{}/资料 1", "长目录".repeat(30)),
+            ..item(1)
+        };
+        page(&mut app, id, 1, vec![target.clone()], false);
+        app.take_requests();
+        key(&mut app, KeyCode::F(10));
+        render(&mut app, 80, 24);
+        if dir {
+            key(&mut app, KeyCode::Char('p'));
+        } else {
+            click(&mut app, Hit::DialogButton(2));
+        }
+        assert_eq!(app.clipboard.take().as_ref(), Some(&target.path));
+        app.copy_notice(NoticeKind::Error, "复制失败");
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(text.contains("›复制路径p") && text.contains("复制失败"));
+        assert!(text.contains("上传u") && text.contains("Esc关闭"));
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(app.clipboard.take().as_ref(), Some(&target.path));
+        app.copy_notice(NoticeKind::Success, "已向终端请求复制路径");
+        assert!(app.expire_notice(Instant::now() + Duration::from_secs(4)));
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(text.contains("更多操作") && !text.contains("已向终端请求复制路径"));
+        key(&mut app, KeyCode::Esc);
+        assert!(app.dialogs.is_empty() && app.notice.is_none() && app.take_requests().is_empty());
+    }
+}
+
+#[test]
 fn copy_feedback_expires_inside_task_details_without_closing_them() {
     let mut app = online(true);
     snapshot(

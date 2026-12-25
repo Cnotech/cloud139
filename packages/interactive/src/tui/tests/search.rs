@@ -21,6 +21,11 @@ fn search_location_loads_only_the_pages_needed_and_returns_to_search() {
     };
     page(&mut app, search, 1, vec![result.clone()], false);
     key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::F(10));
+    key(&mut app, KeyCode::Char('p'));
+    assert_eq!(app.clipboard.take().as_deref(), Some("/项目/报告.txt"));
+    assert!(app.take_requests().is_empty());
+    key(&mut app, KeyCode::Esc);
     key(&mut app, KeyCode::Char(' '));
     key(&mut app, KeyCode::Char('l'));
     let location = app.files.id;

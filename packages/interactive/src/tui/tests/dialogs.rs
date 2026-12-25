@@ -112,6 +112,7 @@ fn more_menu_separates_item_and_directory_actions() {
             "选中目录",
             "查看详情",
             "下载",
+            "复制路径p",
             "重命名",
             "移入回收站",
             "当前目录",
@@ -136,10 +137,64 @@ fn more_menu_separates_item_and_directory_actions() {
         key(&mut app, code);
     }
     render(&mut app, 80, 24);
-    click(&mut app, Hit::DialogButton(5));
+    click(&mut app, Hit::DialogButton(6));
     assert!(
         matches!(app.dialogs.last(), Some(Dialog::Picker(p)) if p.cloud_target.as_deref()==Some("/") && p.selected.is_empty())
     );
+}
+
+#[test]
+fn more_menu_copies_checked_paths_in_list_order_and_keeps_copy_to_separate() {
+    let mut app = online(true);
+    let id = app.files.id;
+    let dir = Item {
+        dir: true,
+        path: "/工作区/资料 夹".into(),
+        ..item(1)
+    };
+    let file = Item {
+        path: "/工作区/表格 2.txt".into(),
+        ..item(2)
+    };
+    page(
+        &mut app,
+        id,
+        1,
+        vec![dir.clone(), file.clone(), item(3)],
+        false,
+    );
+    app.take_requests();
+    for code in [Down, Char(' '), KeyCode::Up, Char(' '), Down, Down, F(10)] {
+        key(&mut app, code);
+    }
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("已选2项") && text.contains("复制路径p") && text.contains("复制到…c"));
+    key(&mut app, Char('p'));
+    assert_eq!(
+        app.clipboard.take().as_deref(),
+        Some("/工作区/资料 夹\n/工作区/表格 2.txt")
+    );
+    assert_eq!(app.files.checked.len(), 2);
+    assert_eq!(app.files.cursor.index, 2);
+    assert!(app.take_requests().is_empty());
+    key(&mut app, Char('c'));
+    assert!(matches!(app.dialogs.as_slice(), [Dialog::Picker(p)]
+        if matches!(&p.purpose, PickPurpose::Draft(draft)
+            if draft.op == Operation::Copy && draft.sources == [dir, file])));
+}
+
+#[test]
+fn more_menu_without_selected_items_does_not_copy_the_current_directory() {
+    let mut app = online(true);
+    let id = app.files.id;
+    page(&mut app, id, 1, vec![], false);
+    app.take_requests();
+    key(&mut app, F(10));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("当前目录") && !text.contains("复制路径"));
+    key(&mut app, Char('p'));
+    key(&mut app, Esc);
+    assert!(app.clipboard.is_none() && app.take_requests().is_empty());
 }
 
 #[test]

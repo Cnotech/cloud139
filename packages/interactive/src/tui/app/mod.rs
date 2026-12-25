@@ -369,6 +369,15 @@ pub(super) enum Dialog {
     },
 }
 
+impl Dialog {
+    fn notice_mut(&mut self) -> Option<&mut Option<Notice>> {
+        match self {
+            Self::Text { notice, .. } | Self::Files(FileMenu { notice, .. }) => Some(notice),
+            _ => None,
+        }
+    }
+}
+
 use crate::protocol::{Filter, Totals};
 impl Filter {
     pub(super) fn label(self) -> &'static str {
@@ -583,7 +592,7 @@ impl App {
     }
 
     pub(super) fn copy_notice(&mut self, kind: NoticeKind, text: &str) {
-        if let Some(Dialog::Text { notice, .. }) = self.dialogs.last_mut() {
+        if let Some(notice) = self.dialogs.last_mut().and_then(Dialog::notice_mut) {
             *notice = Some(Notice::new(kind, text));
         }
     }
@@ -591,10 +600,8 @@ impl App {
     pub(super) fn expire_notice(&mut self, now: Instant) -> bool {
         let mut changed = self.files.tick_refresh(now) | self.trash.tick_refresh(now);
         changed |= Notice::expire(&mut self.notice, now);
-        for dialog in &mut self.dialogs {
-            if let Dialog::Text { notice, .. } = dialog {
-                changed |= Notice::expire(notice, now);
-            }
+        for notice in self.dialogs.iter_mut().filter_map(Dialog::notice_mut) {
+            changed |= Notice::expire(notice, now);
         }
         changed
     }

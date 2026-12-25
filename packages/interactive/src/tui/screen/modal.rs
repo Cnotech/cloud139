@@ -125,7 +125,7 @@ impl Screen<'_, '_> {
             y += 1;
         }
         let inner = Rect::new(x, area.y + 2, w, area.height - 4);
-        self.actions(
+        let divider = self.actions(
             inner,
             &[super::actions::Action::new(
                 "Esc",
@@ -134,5 +134,8 @@ impl Screen<'_, '_> {
             )],
             (menu.selected == menu.actions.len()).then_some(0),
         );
+        if let Some(notice) = &menu.notice {
+            self.notice(Rect::new(x, divider - 1, w, 1), notice);
+        }
     }
 }

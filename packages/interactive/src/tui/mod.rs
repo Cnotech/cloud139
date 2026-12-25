@@ -124,7 +124,7 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
             let (kind, text) = if terminal.copy_path(path).is_ok() {
                 (app::NoticeKind::Success, "已向终端请求复制路径")
             } else {
-                (app::NoticeKind::Error, "终端无法复制路径，可从详情中选择")
+                (app::NoticeKind::Error, "未能向终端发送复制请求，请重试")
             };
             app.copy_notice(kind, text);
             dirty = true;

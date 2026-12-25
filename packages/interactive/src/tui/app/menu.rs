@@ -1,4 +1,4 @@
-use super::{App, Dialog, Item, View, paths::cloud_parent};
+use super::{App, Dialog, Item, Notice, View, paths::cloud_parent};
 use crate::protocol::Operation;
 use crossterm::event::KeyCode::{self, Char, Delete, F};
 
@@ -9,6 +9,7 @@ pub(in crate::tui) struct FileMenu {
     pub directory_start: usize,
     pub directory: String,
     pub actions: Vec<(&'static str, &'static str, KeyCode)>,
+    pub notice: Option<Notice>,
 }
 
 impl App {
@@ -20,6 +21,9 @@ impl App {
         }
         if !items.is_empty() {
             actions.push(("下载", "d", Char('d')));
+            if more {
+                actions.push(("复制路径", "p", Char('p')));
+            }
             if items.len() == 1 {
                 if search {
                     actions.push(("打开所在目录", "l", Char('l')));
@@ -44,17 +48,29 @@ impl App {
                 directory_start,
                 directory: self.cwd_cloud(),
                 actions,
+                notice: None,
             }));
         }
     }
 
     pub(super) fn activate_file(&mut self, index: usize) {
-        let Some(Dialog::Files(menu)) = self.dialogs.last() else {
+        let Some(Dialog::Files(menu)) = self.dialogs.last_mut() else {
             return;
         };
         let Some(&(_, _, code)) = menu.actions.get(index) else {
             return;
         };
+        if code == Char('p') {
+            menu.selected = index;
+            self.clipboard = Some(
+                menu.items
+                    .iter()
+                    .map(|item| item.path.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+            return;
+        }
         let Some(Dialog::Files(mut menu)) = self.dialogs.pop() else {
             return;
         };
