@@ -9,24 +9,23 @@ use super::{Progress, Queue, Work, batch, execute, plan};
 impl Queue {
     pub(crate) async fn tick(&self, account: &str, cloud: Cloud139) -> Result<()> {
         self.dispatch(account, &cloud)?;
-        let scan = {
-            let mut runtime = self
-                .runtime
-                .lock()
-                .map_err(|_| anyhow::anyhow!("任务队列不可用"))?;
-            if runtime.scanning || self.stopping.load(Ordering::Acquire) {
-                return Ok(());
-            }
-            runtime.scanning = true;
-            self.clone()
-        };
+        let mut runtime = self
+            .runtime
+            .lock()
+            .map_err(|_| anyhow::anyhow!("任务队列不可用"))?;
+        if runtime
+            .scan
+            .as_ref()
+            .is_some_and(|scan| !scan.is_finished())
+            || self.stopping.load(Ordering::Acquire)
+        {
+            return Ok(());
+        }
+        let scan = self.clone();
         let account = account.to_owned();
-        tokio::spawn(async move {
+        runtime.scan = Some(tokio::spawn(async move {
             let _ = crate::sync::tick(&scan, &account, cloud).await;
-            if let Ok(mut runtime) = scan.runtime.lock() {
-                runtime.scanning = false;
-            }
-        });
+        }));
         Ok(())
     }
 
@@ -38,6 +37,9 @@ impl Queue {
         if self.stopping.load(Ordering::Acquire) {
             return Ok(());
         }
+        while let Some(result) = runtime.jobs.try_join_next() {
+            result?;
+        }
         runtime.active_account = Some(account.into());
         let limit = usize::from(self.store.parallelism()?);
         let work = self.store.write(|tx| {
@@ -48,7 +50,7 @@ impl Queue {
             let mut running_sync = held.iter().any(|work| work.state == "running" && work.rule.is_some());
             entries.retain(|work| matches!(work.state.as_str(), "waiting" | "recheck"));
             let mut chosen = Vec::new();
-            while runtime.active_groups + chosen.len() < limit {
+            while runtime.jobs.len() + chosen.len() < limit {
                 let prefer_sync = if limit == 1 { !runtime.last_sync } else { !running_sync };
                 let eligible = |work: &Work| {
                     if work.state == "recheck" { return true; }
@@ -86,14 +88,13 @@ impl Queue {
         })?;
         for group in work {
             let progress = Arc::new(Progress::default());
-            runtime.active_groups += 1;
             for work in &group {
                 runtime.active.insert(work.id.clone(), progress.clone());
             }
             let queue = self.clone();
             let account = account.to_owned();
             let cloud = cloud.clone();
-            tokio::spawn(async move {
+            runtime.jobs.spawn(async move {
                 if group.len() == 1 {
                     execute::run(&queue, &account, cloud, &group[0], progress).await;
                 } else {
@@ -103,7 +104,6 @@ impl Queue {
                     for work in &group {
                         runtime.active.remove(&work.id);
                     }
-                    runtime.active_groups -= 1;
                 }
             });
         }

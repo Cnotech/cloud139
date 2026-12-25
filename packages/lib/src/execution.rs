@@ -96,3 +96,23 @@ pub(crate) fn emit(event: Event) -> Result<(), ClientError> {
         .try_with(|callback| callback(event))
         .unwrap_or(Ok(()))
 }
+
+/// 交互同步中发起目录请求的阶段，仅用于诊断。
+#[derive(Clone, Copy)]
+pub enum SyncPhase {
+    /// 生成计划。
+    Scan,
+    /// 执行及前置复核。
+    Execute,
+    /// 确认同步基线。
+    Confirm,
+}
+
+tokio::task_local! {
+    pub(crate) static SYNC_PHASE: (SyncPhase, bool);
+}
+
+/// 为当前任务内的列表请求标记同步阶段和方向，不混入并发的其他会话。
+pub async fn trace_sync<F: Future>(phase: SyncPhase, upload: bool, operation: F) -> F::Output {
+    SYNC_PHASE.scope((phase, upload), operation).await
+}

@@ -13,6 +13,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::BTreeSet;
 use tokio::{
+    io::AsyncWriteExt,
     net::TcpStream,
     sync::mpsc,
     time::{Duration, sleep, timeout},
@@ -21,6 +22,17 @@ use tokio::{
 pub(crate) struct Link {
     pub commands: mpsc::Sender<Request>,
     pub events: mpsc::Receiver<Event>,
+}
+
+impl Link {
+    /// 发完已排队的命令后半关闭连接。对端若无响应，也不能阻塞用户退出。
+    pub async fn close(mut self) {
+        drop(self.commands);
+        let _ = timeout(Duration::from_secs(1), async {
+            while self.events.recv().await.is_some() {}
+        })
+        .await;
+    }
 }
 
 pub(crate) fn connect(options: ClientOptions) -> Link {
@@ -56,6 +68,9 @@ async fn run(
                 // 不重放断线期间积压的修改。只保留已尝试发送、尚未确认的请求号。
                 while rx.try_recv().is_ok() {}
                 let _ = session(stream, tx, &mut rx, paths.is_some(), &mut pending).await;
+                if rx.is_closed() {
+                    return Ok(());
+                }
                 tx.send(Event::Disconnected("连接已断开，正在重新连接…".into()))
                     .await?;
             }
@@ -118,7 +133,7 @@ async fn session(
     let mut epoch = None;
     let mut revision = 0;
     let mut recovering = true;
-    loop {
+    'connected: loop {
         // 保留同一个读取 future，发送请求时不能丢弃已读到的半帧。
         // TCP 半开连接不会立即返回 EOF。连续缺失心跳时禁写，走重新认证和回执查询。
         let reading = timeout(Duration::from_secs(20), wire::read::<Update>(&mut reader));
@@ -127,7 +142,7 @@ async fn session(
             tokio::select! {
                 result = &mut reading => break result??,
                 request = rx.recv(), if epoch.is_some() => {
-                    let Some(request) = request else {return Ok(())};
+                    let Some(request) = request else {break 'connected};
                     if let Request::Write {id,..} = &request {
                         pending.insert(id.clone());
                     }
@@ -180,4 +195,8 @@ async fn session(
             tx.send(update.event).await?;
         }
     }
+    // 让服务端读到 EOF，等它释放本会话的读取任务并关闭写端。
+    writer.shutdown().await?;
+    tokio::io::copy(&mut reader, &mut tokio::io::sink()).await?;
+    Ok(())
 }

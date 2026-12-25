@@ -14,6 +14,12 @@ use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 
 use crate::{ClientOptions, Exit, client};
 
+// Unix 轮询后端在零超时时会直接返回，不检查终端描述符。
+#[cfg(unix)]
+const INPUT_TIMEOUT: Duration = Duration::from_millis(1);
+#[cfg(not(unix))]
+const INPUT_TIMEOUT: Duration = Duration::ZERO;
+
 pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
     let local = options.connect.is_none();
     let mut terminal = terminal::Session::enter().context("无法初始化交互终端")?;
@@ -55,7 +61,7 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
             _ = tick.tick() => {
                 // 每轮限制输入数量，使连续滚动时网络与绘制也能及时运行。
                 for _ in 0..32 {
-                    if !event::poll(Duration::ZERO).context("无法读取终端事件")? {
+                    if !event::poll(INPUT_TIMEOUT).context("无法读取终端事件")? {
                         break;
                     }
                     let input = event::read().context("无法读取终端事件")?;
@@ -77,17 +83,14 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                         #[cfg(not(windows))]
                         app.input(input);
                     }
-                    if app.quit {
-                        return Ok(Exit::Quit);
-                    }
                     dirty = true;
+                    if app.quit {
+                        break;
+                    }
                 }
                 #[cfg(windows)]
                 {
                     dirty |= windows_drop.flush(&mut app, std::time::Instant::now());
-                    if app.quit {
-                        return Ok(Exit::Quit);
-                    }
                 }
             }
         }
@@ -96,6 +99,19 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                 app.send_failed(error.into_inner());
                 dirty = true;
             }
+        }
+        if app.quit {
+            drop(terminal);
+            if app.connected {
+                tokio::select! {
+                    _ = link.close() => {}
+                    result = &mut interrupt => {
+                        result.context("无法监听中断信号")?;
+                        return Ok(Exit::Interrupted);
+                    }
+                }
+            }
+            return Ok(Exit::Quit);
         }
         if let Some(path) = app.clipboard.take() {
             app.message = if terminal.copy_path(path).is_ok() {

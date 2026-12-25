@@ -37,26 +37,26 @@ impl App {
     }
 
     pub(super) fn request_exit(&mut self) {
-        let tasks = self
-            .tasks
-            .iter()
-            .filter(|task| {
-                matches!(
-                    task.status,
-                    Status::Waiting | Status::Running | Status::Paused
-                )
-            })
-            .count();
+        let count = |status| {
+            self.tasks
+                .iter()
+                .filter(|task| task.status == status)
+                .count()
+        };
+        let running = count(Status::Running);
+        let waiting = count(Status::Waiting);
+        let paused = count(Status::Paused);
         let rules = self.rules.iter().filter(|rule| !rule.paused).count();
-        if tasks + rules == 0 {
+        if running + waiting + paused + rules == 0 {
             self.quit = true;
             return;
         }
         self.dialog(
             "离开交互模式",
             vec![
-                format!("{tasks} 个排队、在途或已暂停任务，{rules} 条启用规则。"),
-                "离开后服务会继续运行。".into(),
+                format!("进行中 {running} 项，排队 {waiting} 项，已暂停 {paused} 项。"),
+                format!("已启用 {rules} 条同步规则。"),
+                "仅离开当前界面，后台服务会继续运行。".into(),
             ],
             vec![("返回", Choice::Close), ("离开", Choice::Exit)],
             false,

@@ -36,7 +36,7 @@ pub(super) async fn serve(
     let (mut reader, mut writer) = socket.into_split();
     let mut io = JoinSet::new();
     let (input, mut requests) = mpsc::channel(16);
-    io.spawn(async move {
+    let input_task = io.spawn(async move {
         while let Ok(command) = wire::read::<Command>(&mut reader).await {
             if input.send(command).await.is_err() {
                 break;
@@ -86,8 +86,9 @@ pub(super) async fn serve(
         } else {
             tokio::select! {
                 biased;
-                _ = io.join_next() => break,
-                result = identity.changed() => { result?; continue; }
+                // 读端关闭后先处理完已经收到的命令，写端失败则直接断开。
+                _ = outbox.closed() => break,
+                result = identity.changed() => { if result.is_err() { break; } continue; }
                 req = requests.recv() => {
                     let Some(cmd) = req else { break };
                     if cmd.epoch != user.epoch {
@@ -185,6 +186,17 @@ pub(super) async fn serve(
             })
             .map_err(|_| anyhow::anyhow!("会话读取过慢，请重连"))?;
     }
+    // 仅收尾会话拥有的工作，已提交的队列任务仍由后台调度。
+    input_task.abort();
+    tasks.shutdown().await;
+    scans.shutdown().await;
+    login.shutdown().await;
+    drop(plans);
+    drop(outbox);
+    let _ = timeout(Duration::from_secs(1), async {
+        while io.join_next().await.is_some() {}
+    })
+    .await;
     Ok(())
 }
 

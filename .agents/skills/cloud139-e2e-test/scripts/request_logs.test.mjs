@@ -180,3 +180,17 @@ test('错误的请求预算在启动进程前被拒绝', t => {
   const result = run(t, '2.1', ['run', '--request-limit', '/file/list=-1', '--', 'ls'], []);
   assert.equal(result.code, 2);
 });
+
+test('交互同步按请求区分并发阶段，提前结束单独记录', t => {
+  const log = [
+    'ts_ms=1 debug 开始 API 请求 event=http_request_start request_id=1 endpoint=/file/list operation=sync phase=scan direction=upload',
+    'ts_ms=2 debug 开始 API 请求 event=http_request_start request_id=2 endpoint=/file/list operation=sync phase=confirm direction=download',
+    'ts_ms=3 debug 结束 API 请求 event=http_request_end request_id=2 endpoint=/file/list status=200 outcome=ok elapsed_ms=1',
+    'ts_ms=4 debug 结束 API 请求 event=http_request_end request_id=1 endpoint=/file/list status=- outcome=dropped elapsed_ms=3',
+  ];
+  const { dir } = run(t, 'A07', ['run', '--', 'interactive', '--server'], [{ log: log.join('\n') }]);
+  const report = analyze(dir);
+  assert.deepEqual(report.invocations[0].requests.map(r => [r.phase, r.direction, r.count]),
+    [['confirm', 'download', 1], ['scan', 'upload', 1]]);
+  assert.deepEqual(report.findings.map(f => f.kind), ['request_dropped']);
+});

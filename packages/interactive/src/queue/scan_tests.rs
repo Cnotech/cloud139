@@ -1,0 +1,153 @@
+use super::tests::{fake_cloud, fixture};
+use crate::protocol::{Decision, Draft, Operation, RuleSpec, Write};
+use anyhow::Result;
+use httpmock::prelude::*;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+
+#[tokio::test]
+async fn sync_scans_once_per_page_and_revalidates_before_baseline() -> Result<()> {
+    for upload in [true, false] {
+        let (temp, queue) = fixture();
+        let local = temp.path().join("local");
+        std::fs::create_dir(&local)?;
+        let server = MockServer::start();
+        let cloud = fake_cloud(&server);
+        let mut files = Vec::new();
+        for i in 0..4 {
+            let name = format!("{i}.txt");
+            std::fs::write(local.join(&name), b"aaaa")?;
+            files.push(json!({"fileId":format!("file-{i}"),"name":name,"type":"file","size":4,
+                "contentHashAlgorithm":"SHA256","contentHash":hex::encode(Sha256::digest(b"aaaa"))}));
+        }
+        let dir = |parent: &str, items: serde_json::Value| {
+            server.mock(|when, then| {
+                when.method(POST)
+                    .path("/file/list")
+                    .json_body_includes(json!({"parentFileId":parent}).to_string());
+                then.json_body(json!({"success":true,"data":{"items":items}}));
+            })
+        };
+        let root = dir("/", json!([{"fileId":"a-id","type":"folder","name":"a"}]));
+        let a = dir(
+            "a-id",
+            json!([{"fileId":"b-id","type":"folder","name":"b"}]),
+        );
+        let mut b = dir("b-id", json!(files));
+        let spec = RuleSpec {
+            name: "同步".into(),
+            local: local.display().to_string(),
+            cloud: "/a/b".into(),
+            upload,
+            interval_minutes: 15,
+            excludes: vec![],
+        };
+        let plan = queue
+            .prepare(
+                "甲",
+                "会话",
+                cloud.clone(),
+                Draft {
+                    op: Operation::Sync(spec),
+                    sources: vec![],
+                    target: String::new(),
+                },
+            )
+            .await?;
+        assert_eq!(plan.rows.len(), 4);
+        assert!(plan.rows.iter().all(|r| r.note == "两端 SHA-256 一致"));
+        root.assert_calls(1);
+        a.assert_calls(1);
+        b.assert_calls(1);
+        // 预览后改变其中一项，不能用旧快照为它写入基线。
+        b.delete();
+        files[0]["contentHash"] = json!(hex::encode(Sha256::digest(b"bbbb")));
+        let changed = dir("b-id", json!(files));
+        queue.write(
+            "甲",
+            "会话",
+            "保存",
+            Write::Commit {
+                plan: plan.id,
+                decisions: vec![Decision::Skip; 4],
+            },
+        )?;
+        queue.tick("甲", cloud).await?;
+        queue.drain().await?;
+        let paths = queue.store.read(|conn| {
+            let mut query = conn.prepare("SELECT path FROM baselines ORDER BY path")?;
+            Ok(query
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?)
+        })?;
+        assert_eq!(paths, ["1.txt", "2.txt", "3.txt"]);
+        root.assert_calls(9);
+        a.assert_calls(9);
+        changed.assert_calls(4);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn sync_nested_directories_use_ids_and_require_complete_pages() -> Result<()> {
+    let (temp, queue) = fixture();
+    let local = temp.path().join("local");
+    std::fs::create_dir_all(local.join("nested"))?;
+    std::fs::write(local.join("nested/item"), b"aaaa")?;
+    let server = MockServer::start();
+    let cloud = fake_cloud(&server);
+    let page = |parent: &str, cursor: &str, items: serde_json::Value, next: &str| {
+        server.mock(|when, then| {
+            when.method(POST).path("/file/list").json_body_includes(
+                json!({"parentFileId":parent,"pageInfo":{"pageCursor":cursor}}).to_string(),
+            );
+            then.json_body(json!({"success":true,"data":{"items":items,"nextPageCursor":next}}));
+        })
+    };
+    let root = page(
+        "/",
+        "",
+        json!([{"fileId":"dir","name":"nested","type":"folder"}]),
+        "",
+    );
+    let first = page("dir", "", json!([]), "more");
+    let mut last = page(
+        "dir",
+        "more",
+        json!([{"fileId":"file","name":"item","type":"file","size":4,
+        "contentHashAlgorithm":"SHA256","contentHash":hex::encode(Sha256::digest(b"aaaa"))}]),
+        "",
+    );
+    let spec = |upload| RuleSpec {
+        name: "同步".into(),
+        local: local.display().to_string(),
+        cloud: "/".into(),
+        upload,
+        interval_minutes: 15,
+        excludes: vec![],
+    };
+    for upload in [true, false] {
+        let rows = crate::sync::prepare(queue.guard(), cloud.personal(), &spec(upload)).await?;
+        assert_eq!(rows.len(), 2);
+        assert!(rows[1].1.verified);
+    }
+    root.assert_calls(2);
+    first.assert_calls(2);
+    last.assert_calls(2);
+    last.delete();
+    let cycle = page(
+        "dir",
+        "more",
+        json!([{"fileId":"dir","name":"cycle","type":"folder"}]),
+        "",
+    );
+    for upload in [true, false] {
+        assert!(
+            crate::sync::prepare(queue.guard(), cloud.personal(), &spec(upload))
+                .await
+                .is_err()
+        );
+    }
+    cycle.assert_calls(2);
+    Ok(())
+}

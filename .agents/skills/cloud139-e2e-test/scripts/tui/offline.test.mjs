@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { before } from 'node:test';
@@ -63,7 +63,11 @@ test('TUI-A10.interrupt 终端缩放与 Ctrl+C', async t => {
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '项目');
     await ui.term.resize(120, 36);
+    // 侧栏只在宽屏自动出现，确保缩放重绘已完成。
+    await see(ui.term, '>cloud139');
     await see(ui.term, '我的文件');
+    // 再次缩放后立即中断，覆盖按键和尺寸变化同时就绪的情况。
+    if (process.platform !== 'win32') await ui.term.resize(100, 30);
     await ui.term.press('Ctrl+C');
     await ui.waitExit();
   });
@@ -81,6 +85,85 @@ test('TUI-A01.connect 显式连接和错误令牌', async t => {
     await see(ui.term, '项目');
     await ui.quit();
     assert.equal(service.process.child.exitCode, null);
+  });
+});
+
+test('TUI-A07.quit 离开时收尾当前列表请求，其他终端仍可连接', async t => {
+  await runCase(t, { listingDelayMs: 1500 }, async (fx, session) => {
+    const log = join(fx.logs, 'service.log');
+    const service = await headless(bin, fx, ['--log-file', log]);
+    const args = ['interactive', '--connect', service.address, '--token', service.token];
+    const first = session('TUI-A07.quit');
+    await first.run(bin, args);
+    await until(() => fx.mock.requests.some(row => row.endpoint === '/file/list'), '收到列表请求');
+    await first.quit();
+    const lines = readFileSync(log, 'utf8').split('\n').filter(line => line.includes('endpoint=/file/list'));
+    assert.equal(lines.length, 2);
+    const id = /event=http_request_start request_id=(\d+) /.exec(lines[0])?.[1];
+    assert.ok(id);
+    assert.ok(lines[1].includes(`event=http_request_end request_id=${id} `));
+    assert.match(lines[1], /status=- .*outcome=dropped$/);
+    const second = session('TUI-A07.reconnect');
+    await second.run(bin, args);
+    await see(second.term, '项目');
+    await second.quit();
+    assert.equal(service.process.child.exitCode, null);
+    if (process.platform !== 'win32') {
+      const stopped = await service.process.stop();
+      assert.equal(stopped.code, 0);
+      assert.equal(stopped.signal, null);
+      const finished = readFileSync(log, 'utf8').split('\n').filter(line => line.includes('endpoint=/file/list'));
+      assert.equal(finished.length, 4);
+      assert.match(finished[3], /status=200 .*outcome=ok$/);
+    }
+  });
+});
+
+test('TUI-A07.transfer 确认离开与直接中断都保留已接收的下载', async t => {
+  await runCase(t, { holdDownloads: true }, async (fx, session) => {
+    const destination = join(fx.cwd, '后台下载');
+    mkdirSync(join(destination, '位置标记'), { recursive: true });
+    const service = await headless(bin, fx, ['--log-file', join(fx.logs, 'transfer.log')]);
+    const ui = session('TUI-A07.transfer');
+    const args = ['interactive', '-c', fx.config];
+    await ui.run(bin, args);
+    await see(ui.term, '项目');
+    await ui.term.press('Enter');
+    await see(ui.term, '报告-001.txt');
+    await ui.term.press('Home', 'Down', 'd');
+    await see(ui.term, '后台下载');
+    await ui.term.getByText('后台下载').click();
+    await see(ui.term, '位置标记');
+    await ui.term.getByText('正在加载…').wait({ state: 'hidden' });
+    await ui.term.press('F9');
+    await see(ui.term, '确认操作');
+    await ui.term.press('Right', 'Enter');
+    await until(() => fx.mock.activeDownloads() === 1, '下载正文在途');
+    await ui.term.press('2');
+    await see(ui.term, '进行中');
+    await ui.term.press('q');
+    await see(ui.term, '进行中 1 项');
+    await ui.term.press('Enter');
+    await ui.term.getByText('离开交互模式').wait({ state: 'hidden' });
+    await ui.term.press('q');
+    await see(ui.term, '后台服务会继续运行');
+    await ui.term.press('Right', 'Enter');
+    await ui.waitExit();
+    assert.equal(fx.mock.activeDownloads(), 1);
+    const next = session('TUI-A07.transfer.interrupt', 'client', 130);
+    await next.run(bin, args);
+    await see(next.term, '项目');
+    await next.term.press('Ctrl+C');
+    await next.waitExit();
+    assert.equal(fx.mock.activeDownloads(), 1);
+    // Unix 正常停机时允许已接收的下载在期限内发布。
+    const stopping = process.platform === 'win32' ? null : service.process.stop();
+    fx.mock.releaseDownloads();
+    if (stopping) assert.equal((await stopping).code, 0);
+    const file = join(destination, '报告-001.txt');
+    await until(() => existsSync(file), '离开后下载完成');
+    assert.equal(readFileSync(file, 'utf8'), '12345678');
+    assert.equal(fx.mock.requests.filter(row => row.endpoint === '/file/getDownloadUrl').length, 1);
   });
 });
 
@@ -143,6 +226,7 @@ test('TUI-A03.read 搜索与服务主机来源选择', async t => {
     await see(ui.term, '选择服务主机上的来源');
     await see(ui.term, '选择此文件.txt');
     await ui.term.press('Escape');
+    await ui.term.getByText('选择服务主机上的来源').wait({ state: 'hidden' });
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/search/SearchFile').length, 1);
     assert.ok(fx.mock.requests.every(row => !row.endpoint.startsWith('/file/getDownloadUrl')));
     await ui.quit();
@@ -264,19 +348,24 @@ test('TUI-A15.limit 两个客户端观察并行任务数并拒绝非法值', asy
     await second.term.press('2');
     await see(second.term, '并行任务数 5');
     async function setLimit(value) {
-      await first.term.press('Enter', 'Home', 'Delete', 'Delete');
+      await first.term.press('Enter');
+      await see(first.term, 'Enter 提交 · Esc 取消');
+      await first.term.press('Home', 'Delete', 'Delete');
       await first.term.write(`\x1b[200~${value}\x1b[201~`);
       await first.term.press('Enter');
     }
-    await setLimit('16');
-    await see(second.term, '并行任务数 16');
-    await setLimit('1');
-    await see(second.term, '并行任务数 1');
+    // 等两个客户端都应用新修订号。只匹配前缀会把 16 也当成 1。
+    for (const value of ['16', '1']) {
+      await setLimit(value);
+      await see(first.term, `并行任务数   ${value}  （1–16）`);
+      await second.term.getByText(`并行任务数 ${value}\\b`, { regex: true }).expect({ timeout: 10_000 });
+    }
     for (const invalid of ['0', '17', '1.5']) {
       await setLimit(invalid);
       await see(first.term, '请输入 1–16 的整数');
-      await see(second.term, '并行任务数 1');
+      await second.term.getByText('并行任务数 1\\b', { regex: true }).expect({ timeout: 10_000 });
       await first.term.press('Escape');
+      await first.term.getByText('Enter 提交 · Esc 取消').wait({ state: 'hidden' });
     }
     await first.quit();
     await second.quit();
@@ -286,7 +375,7 @@ test('TUI-A15.limit 两个客户端观察并行任务数并拒绝非法值', asy
     await final.run(bin, ['interactive', '--connect', restarted.address, '--token', restarted.token]);
     await see(final.term, '项目');
     await final.term.press('2');
-    await see(final.term, '并行任务数 1');
+    await final.term.getByText('并行任务数 1\\b', { regex: true }).expect({ timeout: 10_000 });
     await final.quit();
   });
 });

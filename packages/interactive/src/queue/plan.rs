@@ -65,7 +65,7 @@ pub(crate) async fn build_filtered(
     guard: &Guard,
     drive: PersonalDrive<'_>,
     draft: &Draft,
-    scope: Option<(&Path, &str, &[String])>,
+    scope: Option<&crate::sync::Scan<'_>>,
 ) -> Result<Vec<(PlanRow, Step)>> {
     let mut rows = Vec::new();
     let mut seen = HashSet::new();
@@ -102,9 +102,12 @@ pub(crate) async fn build_filtered(
         }
         Operation::Upload => {
             cloud_path(&draft.target)?;
-            let destination = metadata(drive, &draft.target)
-                .await?
-                .context("云端目标目录不存在")?;
+            let destination = match scope {
+                Some(scan) => scan.root.clone(),
+                None => metadata(drive, &draft.target)
+                    .await?
+                    .context("云端目标目录不存在")?,
+            };
             ensure!(destination.is_folder(), "目标路径不是目录");
             let mut work = VecDeque::new();
             let mut roots = Vec::<PathBuf>::new();
@@ -125,13 +128,13 @@ pub(crate) async fn build_filtered(
                 ));
             }
             while let Some((local, remote, prerequisite, parent_id)) = work.pop_front() {
-                if let Some((root, _, excludes)) = scope {
+                if let Some(scan) = scope {
                     let relative = local
-                        .strip_prefix(root)?
+                        .strip_prefix(scan.local)?
                         .to_str()
                         .context("本地相对路径不可表示")?
                         .replace('\\', "/");
-                    if crate::sync::excluded(excludes, &relative) {
+                    if crate::sync::excluded(&scan.spec.excludes, &relative) {
                         continue;
                     }
                 }
@@ -174,10 +177,10 @@ pub(crate) async fn build_filtered(
                         .await??,
                     );
                 }
-                let existing = if parent_id.is_some() {
-                    metadata(drive, &target).await?
-                } else {
-                    None
+                let existing = match (parent_id, scope) {
+                    (None, _) => None,
+                    (_, Some(scan)) => scan.entries.get(&target).cloned(),
+                    (_, None) => metadata(drive, &target).await?,
                 };
                 let (decision, choices, note) = match &existing {
                     Some(entry) if info.is_dir() && entry.is_folder() => (
@@ -221,22 +224,35 @@ pub(crate) async fn build_filtered(
             ensure!(root.is_dir(), "本地目标目录不存在");
             let root_id = crate::sync::local_identity(&root)?;
             let mut work = VecDeque::new();
-            for source in &draft.sources {
-                let source = resolve(drive, source).await?;
-                ensure!(source.path != "/", "请选择根目录下的条目");
-                work.push_back((source, root.clone(), None));
+            let mut directories = HashSet::new();
+            if let Some(scan) = scope {
+                directories.insert(scan.root.id.clone());
             }
-            while let Some((source, directory, prerequisite)) = work.pop_front() {
-                if let Some((_, root, excludes)) = scope {
-                    let relative = source
-                        .path
-                        .strip_prefix(root.trim_end_matches('/'))
+            for source in &draft.sources {
+                cloud_path(&source.path)?;
+                ensure!(source.path != "/", "请选择根目录下的条目");
+                let entry = match scope {
+                    Some(scan) => scan.entries.get(&source.path).cloned(),
+                    None => metadata(drive, &source.path).await?,
+                }
+                .context("云端源条目不存在")?;
+                ensure!(
+                    source.id.is_empty() || source.id == entry.id,
+                    "云端源标识已变化，请刷新"
+                );
+                work.push_back((source.path.clone(), entry, root.clone(), None));
+            }
+            while let Some((path, entry, directory, prerequisite)) = work.pop_front() {
+                if let Some(scan) = scope {
+                    let relative = path
+                        .strip_prefix(scan.spec.cloud.trim_end_matches('/'))
                         .context("源超出同步根边界")?
                         .trim_start_matches('/');
-                    if crate::sync::excluded(excludes, relative) {
+                    if crate::sync::excluded(&scan.spec.excludes, relative) {
                         continue;
                     }
                 }
+                let source = item(path, &entry);
                 local_name(&source.name)?;
                 let target = directory.join(&source.name);
                 ensure!(
@@ -248,10 +264,6 @@ pub(crate) async fn build_filtered(
                     seen.insert(local_key(target_str)),
                     "多个条目映射到相同的本地路径"
                 );
-                let entry = metadata(drive, &source.path)
-                    .await?
-                    .context("云端源条目已消失")?;
-                ensure!(entry.id == source.id, "云端源标识已变化");
                 let mut step = basic(
                     draft.op.clone(),
                     source.clone(),
@@ -307,9 +319,16 @@ pub(crate) async fn build_filtered(
                 }
                 let child = add(&mut rows, step, decision, choices, note)?;
                 if source.dir {
-                    for entry in list(drive, &source.path).await? {
+                    ensure!(
+                        directories.insert(source.id.clone()),
+                        "云端源存在重复目录标识"
+                    );
+                    ensure!(source.path.split('/').count() < 258, "云端源目录嵌套过深");
+                    for entry in list(drive, cloud139::EntryRef::Id(&source.id)).await? {
+                        name_ok(&entry.name)?;
                         work.push_back((
-                            item(join(&source.path, &entry.name), &entry),
+                            join(&source.path, &entry.name),
+                            entry,
                             target.clone(),
                             Some(child),
                         ));

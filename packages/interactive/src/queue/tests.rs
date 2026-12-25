@@ -9,7 +9,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-fn fixture() -> (tempfile::TempDir, Queue) {
+pub(super) fn fixture() -> (tempfile::TempDir, Queue) {
     let temporary = tempfile::tempdir().unwrap();
     let queue = Queue::open(
         &temporary.path().join("queue.sqlite3"),
@@ -19,7 +19,7 @@ fn fixture() -> (tempfile::TempDir, Queue) {
     (temporary, queue)
 }
 
-fn fake_cloud(mock: &MockServer) -> Cloud139 {
+pub(super) fn fake_cloud(mock: &MockServer) -> Cloud139 {
     let mut config = Config::default();
     config.personal_cloud_host = Some(mock.base_url());
     Cloud139::new(config).unwrap()

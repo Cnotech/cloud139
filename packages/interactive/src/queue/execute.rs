@@ -3,11 +3,12 @@ use super::{
     record::{control, evidence, record, writable},
     recover::{Recovery, recover},
 };
+use crate::protocol::Operation;
 use anyhow::{Context, Result, bail, ensure};
 use cloud139::{
     ClientError, Cloud139, ConflictPolicy, EntryRef, PersonalDrive,
     download::DownloadOptions,
-    execution::{self, BatchItem, Event, Receipt, Step as Effect},
+    execution::{self, BatchItem, Event, Receipt, Step as Effect, SyncPhase},
     progress::TransferProgress,
     remove::RemoveOptions,
     upload::UploadOptions,
@@ -40,6 +41,7 @@ pub(super) async fn run(
     work: &Work,
     progress: Arc<Progress>,
 ) {
+    let upload = matches!(work.step.op, Operation::Upload);
     let (state, detail, actual) = if work.state == "checking" {
         match recover(queue, account, cloud.personal(), work).await {
             Ok(Recovery::Done(actual)) => ("done", "已通过只读核查确认", actual),
@@ -54,14 +56,18 @@ pub(super) async fn run(
         let callback_queue = queue.clone();
         let callback_account = account.to_owned();
         let callback_work = work.clone();
-        let result = execution::scope(
+        let operation = execution::scope(
             move |event| {
                 record(&callback_queue, &callback_account, &callback_work, event)
                     .map_err(|_| ClientError::Other("写入未获许可或结果持久化失败".into()))
             },
             execute(queue, account, managed.personal(), work),
-        )
-        .await;
+        );
+        let result = if work.rule.is_some() {
+            execution::trace_sync(SyncPhase::Execute, upload, operation).await
+        } else {
+            operation.await
+        };
         match result {
             Ok(actual) => ("done", "已完成", actual),
             Err(_) => match evidence(queue, account, work) {
@@ -80,10 +86,14 @@ pub(super) async fn run(
         }
     };
     let baseline = if state == "done" && work.rule.is_some() {
-        crate::sync::confirmation(&queue.guard, cloud.personal(), &work.step, &actual)
-            .await
-            .ok()
-            .flatten()
+        execution::trace_sync(
+            SyncPhase::Confirm,
+            upload,
+            crate::sync::confirmation(&queue.guard, cloud.personal(), &work.step, &actual),
+        )
+        .await
+        .ok()
+        .flatten()
     } else {
         None
     };
@@ -113,7 +123,7 @@ async fn execute(
     drive: PersonalDrive<'_>,
     work: &Work,
 ) -> Result<Option<String>> {
-    use crate::protocol::{Decision, Operation};
+    use crate::protocol::Decision;
     let step = &work.step;
     writable(queue, account, work)?;
     if step.relative.is_some() {

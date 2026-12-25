@@ -41,7 +41,9 @@ function checkBudgets(metadata, requests, completed, hasLog, flag) {
       status = 'exceeded';
     } else if (!hasLog || metadata.exit === null) {
       status = 'unverified';
-    } else if (['scan', 'execute'].includes(phase) && !completed.has(phase)) {
+    } else if (metadata.command === 'interactive'
+      ? ['scan', 'execute', 'confirm'].includes(phase) && !requests.some(r => r.phase === phase)
+      : ['scan', 'execute'].includes(phase) && !completed.has(phase)) {
       flag('missing_budget_phase', limit);
       status = 'unverified';
     }
@@ -111,8 +113,11 @@ function readCase(invocation, metadata, log, stats, findings) {
       }
       seen.add(request_id);
       pending.set(request_id, endpoint);
-      const key = `${phase}\0${endpoint}`;
-      if (!groups.has(key)) groups.set(key, { phase, endpoint, timestamps: [] });
+      // 交互服务并发执行多个阶段，按请求自己的标记统计。
+      const requestPhase = event.operation === 'sync' ? event.phase ?? phase : phase;
+      const direction = event.direction;
+      const key = `${requestPhase}\0${endpoint}\0${direction ?? ''}`;
+      if (!groups.has(key)) groups.set(key, { phase: requestPhase, direction, endpoint, timestamps: [] });
       groups.get(key).timestamps.push(timestamp);
       if (!stats.has(endpoint)) {
         stats.set(endpoint, {
@@ -140,7 +145,9 @@ function readCase(invocation, metadata, log, stats, findings) {
       increment(data.status, status);
       increment(data.outcomes, outcome);
       data.durations.push(elapsed_ms);
-      if (status === '429' || outcome !== 'ok') {
+      if (outcome === 'dropped' && status === '-') {
+        flag('request_dropped', { endpoint, request_id, elapsed_ms });
+      } else if (status === '429' || outcome !== 'ok') {
         flag(status === '429' ? 'http_429' : 'request_failure',
           { endpoint, request_id, status, outcome, elapsed_ms });
       }
@@ -157,8 +164,8 @@ function readCase(invocation, metadata, log, stats, findings) {
     });
   }
   const requests = [...groups.keys()].sort().map(key => {
-    const { phase, endpoint, timestamps } = groups.get(key);
-    return { phase, endpoint, count: timestamps.length, peak_requests_in_one_second: peakPerSecond(timestamps) };
+    const { phase, direction, endpoint, timestamps } = groups.get(key);
+    return { phase, direction, endpoint, count: timestamps.length, peak_requests_in_one_second: peakPerSecond(timestamps) };
   });
   return {
     invocation, ...metadata,

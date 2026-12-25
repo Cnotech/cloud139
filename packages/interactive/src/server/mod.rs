@@ -126,6 +126,12 @@ impl Server {
     }
     /// 驱动账号管理、任务调度与连接处理。零会话时继续运行。
     pub async fn run(self) -> Result<()> {
+        self.run_until(std::future::pending()).await
+    }
+
+    /// 收到主机的正常停止信号后结束会话，限时等待已派发任务收尾。
+    pub async fn run_until(self, shutdown: impl Future<Output = ()>) -> Result<()> {
+        tokio::pin!(shutdown);
         // 重启后即使登录顺序相同，也不能沿用上一实例的视图与选择。
         let mut initial = account::initial();
         initial.epoch =
@@ -142,6 +148,7 @@ impl Server {
         let mut attempts = 0;
         loop {
             tokio::select! {
+                _ = &mut shutdown => break,
                 _ = worker.join_next() => anyhow::bail!("账号管理任务已意外结束"),
                 _ = sessions.join_next(), if !sessions.is_empty() => {}
                 accepted = self.listener.accept() => {
@@ -160,6 +167,20 @@ impl Server {
                 }
             }
         }
+        // 关闭身份广播使各会话进入清理流程，实例锁一直持有到任务收尾。
+        worker.shutdown().await;
+        let close_sessions = async {
+            if timeout(Duration::from_secs(2), async {
+                while sessions.join_next().await.is_some() {}
+            })
+            .await
+            .is_err()
+            {
+                sessions.shutdown().await;
+            }
+        };
+        let (_, result) = tokio::join!(close_sessions, self.backend.queue.drain());
+        result
     }
 }
 

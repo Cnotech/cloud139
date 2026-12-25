@@ -352,6 +352,15 @@ fn display_handles_size_layout_and_100_percent_without_confirmed_status() {
         app.dialogs.last(),
         Some(Dialog::Text { button: 0, .. })
     ));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("进行中1项"));
+    assert!(text.contains("后台服务会继续运行"));
+    key(&mut app, KeyCode::Enter);
+    assert!(!app.quit);
+    key(&mut app, KeyCode::Char('q'));
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Enter);
+    assert!(app.quit);
 }
 
 #[test]

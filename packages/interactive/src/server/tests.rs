@@ -328,3 +328,50 @@ async fn two_sessions_share_settings_and_refuse_old_account_writes() -> Result<(
     assert!(queue.lookup("bob", "old").is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn quit_only_closes_one_session_and_shutdown_releases_instance() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let layout = paths(temp.path());
+    std::fs::create_dir_all(&layout.runtime)?;
+    let server = bind(options(), layout).await?;
+    let record = server.record.clone();
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let handle = tokio::spawn(server.run_until(async {
+        let _ = stopped.await;
+    }));
+    let connect = || {
+        crate::client::connect(crate::ClientOptions {
+            log_path: None,
+            config: None,
+            connect: Some(record.address.clone()),
+            token: Some(record.token.clone()),
+        })
+    };
+    for _ in 0..2 {
+        let mut link = connect();
+        timeout(Duration::from_secs(3), async {
+            while let Some(event) = link.events.recv().await {
+                if matches!(
+                    event,
+                    Event::Snapshot {
+                        account: Account::Missing,
+                        ..
+                    }
+                ) {
+                    return;
+                }
+            }
+            panic!("服务意外断开");
+        })
+        .await?;
+        timeout(Duration::from_millis(900), link.close()).await?;
+        assert!(!handle.is_finished());
+    }
+    stop.send(()).unwrap();
+    timeout(Duration::from_secs(3), handle).await???;
+    assert!(!paths(temp.path()).runtime.join("discovery.json").exists());
+    let restarted = bind(options(), paths(temp.path())).await?;
+    assert_ne!(restarted.record.instance, record.instance);
+    Ok(())
+}

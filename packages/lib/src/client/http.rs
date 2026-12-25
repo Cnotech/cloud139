@@ -78,8 +78,24 @@ impl RequestTrace {
         static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
         let started = if log::log_enabled!(target: "cloud139::debug", log::Level::Debug) {
             let id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
+            let scope = if endpoint == protocol::LIST_FILES {
+                use crate::execution::{SYNC_PHASE, SyncPhase};
+                SYNC_PHASE
+                    .try_with(|(phase, upload)| {
+                        let phase = match phase {
+                            SyncPhase::Scan => "scan",
+                            SyncPhase::Execute => "execute",
+                            SyncPhase::Confirm => "confirm",
+                        };
+                        let direction = if *upload { "upload" } else { "download" };
+                        format!(" operation=sync phase={phase} direction={direction}")
+                    })
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
             debug!(
-                "开始 API 请求 event=http_request_start request_id={id} method={method} endpoint={endpoint}"
+                "开始 API 请求 event=http_request_start request_id={id} method={method} endpoint={endpoint}{scope}"
             );
             Some((id, Instant::now()))
         } else {
@@ -104,8 +120,12 @@ impl RequestTrace {
         self.record(status, outcome);
     }
 
-    pub(super) fn record(self, status: Option<StatusCode>, outcome: &'static str) {
-        if let Some((id, started)) = self.started {
+    pub(super) fn record(mut self, status: Option<StatusCode>, outcome: &'static str) {
+        self.emit_end(status, outcome);
+    }
+
+    fn emit_end(&mut self, status: Option<StatusCode>, outcome: &'static str) {
+        if let Some((id, started)) = self.started.take() {
             let status = status.map_or_else(|| "-".to_owned(), |code| code.as_u16().to_string());
             debug!(
                 "结束 API 请求 event=http_request_end request_id={id} method={} endpoint={} status={status} elapsed_ms={:.3} outcome={outcome}",
@@ -113,6 +133,16 @@ impl RequestTrace {
                 self.endpoint,
                 started.elapsed().as_secs_f64() * 1000.0
             );
+        }
+    }
+}
+
+impl Drop for RequestTrace {
+    fn drop(&mut self) {
+        // Future 提前销毁时只能确认本地停止等待，不能推断云端结果。
+        if self.started.is_some() {
+            self.emit_end(None, "dropped");
+            log::logger().flush();
         }
     }
 }

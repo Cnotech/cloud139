@@ -166,7 +166,10 @@ pub(crate) async fn trash_entries(drive: PersonalDrive<'_>, sources: &[Item]) ->
     Ok(found)
 }
 
-pub(crate) async fn list(drive: PersonalDrive<'_>, path: &str) -> Result<Vec<Entry>> {
+pub(crate) async fn list<'a>(
+    drive: PersonalDrive<'_>,
+    path: impl Into<cloud139::EntryRef<'a>> + Send,
+) -> Result<Vec<Entry>> {
     let mut pages = drive
         .list_pages(path)
         .await

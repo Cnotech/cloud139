@@ -1,6 +1,10 @@
 use anyhow::{Context, Result, ensure};
-use cloud139::PersonalDrive;
+use cloud139::{
+    Entry, EntryRef, PersonalDrive,
+    execution::{SyncPhase, trace_sync},
+};
 use rusqlite::Connection;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::{
@@ -183,7 +187,28 @@ pub(crate) fn excluded(patterns: &[String], relative: &str) -> bool {
         })
 }
 
+// 只在本次预览内复用，不能作为执行或写入基线的证据。
+pub(crate) struct Scan<'a> {
+    pub local: &'a Path,
+    pub spec: &'a RuleSpec,
+    pub root: Entry,
+    pub entries: HashMap<String, Entry>,
+}
+
 pub(crate) async fn prepare(
+    guard: &Guard,
+    drive: PersonalDrive<'_>,
+    spec: &RuleSpec,
+) -> Result<Vec<(PlanRow, Step)>> {
+    trace_sync(
+        SyncPhase::Scan,
+        spec.upload,
+        prepare_plan(guard, drive, spec),
+    )
+    .await
+}
+
+async fn prepare_plan(
     guard: &Guard,
     drive: PersonalDrive<'_>,
     spec: &RuleSpec,
@@ -195,7 +220,13 @@ pub(crate) async fn prepare(
         .context("同步云端根不存在")?;
     ensure!(cloud.is_folder(), "同步云端根不是目录");
     let local_text = local.to_str().context("无法无损表示本地根路径")?;
-    scan_destination(guard, drive, spec, &local).await?;
+    let mut scan = Scan {
+        local: &local,
+        spec,
+        root: cloud,
+        entries: HashMap::new(),
+    };
+    scan_destination(guard, drive, &mut scan).await?;
     let sources = if spec.upload {
         std::fs::read_dir(&local)?
             .map(|entry| {
@@ -213,11 +244,17 @@ pub(crate) async fn prepare(
             })
             .collect::<Result<Vec<_>>>()?
     } else {
-        plan::list(drive, &spec.cloud)
-            .await?
-            .iter()
-            .map(|entry| plan::item(plan::join(&spec.cloud, &entry.name), entry))
-            .collect()
+        let mut sources = Vec::new();
+        for entry in plan::list(drive, EntryRef::Id(&scan.root.id)).await? {
+            plan::name_ok(&entry.name)?;
+            let path = plan::join(&spec.cloud, &entry.name);
+            sources.push(plan::item(path.clone(), &entry));
+            ensure!(
+                scan.entries.insert(path, entry).is_none(),
+                "云端源存在同名条目"
+            );
+        }
+        sources
     };
     let sources: Vec<_> = sources
         .into_iter()
@@ -277,7 +314,7 @@ pub(crate) async fn prepare(
                 sources,
                 target: target.into(),
             },
-            Some((&local, &spec.cloud, &spec.excludes)),
+            Some(&scan),
         )
         .await?
     };
@@ -301,7 +338,7 @@ pub(crate) async fn prepare(
         step.root_local = Some(local.clone());
         step.root_local_id = Some(local_id.clone());
         step.root_cloud = Some(spec.cloud.clone());
-        step.root_cloud_id = Some(cloud.id.clone());
+        step.root_cloud_id = Some(scan.root.id.clone());
         step.relative = Some(relative.clone());
         if excluded(&spec.excludes, &relative) {
             row.decision = Decision::Skip;
@@ -311,29 +348,7 @@ pub(crate) async fn prepare(
             row.decision = Decision::Apply;
             row.note = "目标目录身份已核实".into();
         } else if !step.source.dir && row.decision == Decision::Skip {
-            let remote = if spec.upload {
-                &step.target
-            } else {
-                &step.source.path
-            };
-            let file = if spec.upload {
-                &step.source.path
-            } else {
-                &step.target
-            };
-            let entry = plan::metadata(drive, remote).await?;
-            let remote_digest = entry.as_ref().and_then(plan::sha);
-            let local_digest = if spec.upload {
-                step.hash.clone()
-            } else {
-                let path = PathBuf::from(file);
-                if path.is_file() {
-                    Some(tokio::task::spawn_blocking(move || plan::digest(&path)).await??)
-                } else {
-                    None
-                }
-            };
-            if remote_digest.is_some() && remote_digest == local_digest {
+            if step.hash.is_some() && step.hash == step.existing_hash {
                 row.note = "两端 SHA-256 一致".into();
                 row.choices = vec![Decision::Skip];
                 step.verified = true;
@@ -376,16 +391,17 @@ pub(crate) async fn check_roots(
 async fn scan_destination(
     guard: &Guard,
     drive: PersonalDrive<'_>,
-    spec: &RuleSpec,
-    root: &Path,
+    scan: &mut Scan<'_>,
 ) -> Result<()> {
+    let spec = scan.spec;
+    let root = scan.local;
     let mut count = 0;
     if spec.upload {
-        let mut pending = vec![(spec.cloud.clone(), String::new(), 0)];
-        let mut directories = std::collections::HashSet::new();
-        while let Some((path, prefix, depth)) = pending.pop() {
+        let mut pending = vec![(scan.root.id.clone(), String::new(), 0)];
+        let mut directories = HashSet::from([scan.root.id.clone()]);
+        while let Some((id, prefix, depth)) = pending.pop() {
             ensure!(depth < 256, "同步目标目录嵌套过深");
-            for entry in plan::list(drive, &path).await? {
+            for entry in plan::list(drive, EntryRef::Id(&id)).await? {
                 plan::name_ok(&entry.name)?;
                 let relative = if prefix.is_empty() {
                     entry.name.clone()
@@ -397,10 +413,18 @@ async fn scan_destination(
                 }
                 count += 1;
                 ensure!(count <= 100_000, "同步目标超过扫描上限");
+                let path = plan::join(&spec.cloud, &relative);
                 if entry.is_folder() {
-                    ensure!(directories.insert(entry.id), "同步目标存在重复目录标识");
-                    pending.push((plan::join(&path, &entry.name), relative, depth + 1));
+                    ensure!(
+                        directories.insert(entry.id.clone()),
+                        "同步目标存在重复目录标识"
+                    );
+                    pending.push((entry.id.clone(), relative, depth + 1));
                 }
+                ensure!(
+                    scan.entries.insert(path, entry).is_none(),
+                    "云端目标存在同名条目"
+                );
             }
         }
     } else {

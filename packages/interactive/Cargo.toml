@@ -33,6 +33,8 @@ unicode-width = "0.2"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
+# 使用电平触发的终端轮询，缩放和按键同时就绪时仍能读到另一事件。
+crossterm = { version = "0.29", features = ["use-dev-tty"] }
 libc = "0.2"
 
 [dev-dependencies]

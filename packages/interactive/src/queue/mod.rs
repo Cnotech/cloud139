@@ -40,9 +40,9 @@ struct Runtime {
     plans: HashMap<String, Preview>,
     active_account: Option<String>,
     active: HashMap<String, Arc<Progress>>,
-    active_groups: usize,
+    jobs: tokio::task::JoinSet<()>,
     last_sync: bool,
-    scanning: bool,
+    scan: Option<tokio::task::JoinHandle<()>>,
 }
 #[derive(Default)]
 struct Progress(std::sync::atomic::AtomicU64);
@@ -124,6 +124,35 @@ impl Queue {
         self.suspend();
     }
 
+    // 调度者退出后不再派发新任务。扫描可取消，已经派发的写入先等待回执。
+    pub(crate) async fn drain(&self) -> Result<()> {
+        let (scan, mut jobs) = {
+            let mut runtime = self
+                .runtime
+                .lock()
+                .map_err(|_| anyhow::anyhow!("任务队列不可用"))?;
+            (runtime.scan.take(), std::mem::take(&mut runtime.jobs))
+        };
+        if let Some(scan) = scan {
+            scan.abort();
+            let _ = scan.await;
+        }
+        let finished = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while let Some(result) = jobs.join_next().await {
+                result?;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await;
+        if let Ok(result) = finished {
+            return result;
+        }
+        // 保留未完成项及写入意图，重启时先查证，不能把超时视为写入失败。
+        self.stop();
+        jobs.shutdown().await;
+        anyhow::bail!("等待后台任务结束超时，重启后将核查中断任务")
+    }
+
     pub(crate) fn suspend(&self) {
         if let Ok(mut runtime) = self.runtime.lock() {
             runtime.active_account = None;
@@ -176,3 +205,6 @@ mod tests;
 
 #[cfg(test)]
 mod control_tests;
+
+#[cfg(test)]
+mod scan_tests;
