@@ -79,7 +79,7 @@ impl Screen<'_, '_> {
                     if let Some(item) = draft.sources.first() {
                         self.subject(area, item, super::details::parent(item));
                     } else {
-                        self.text(area, "当前目录", STRONG);
+                        self.text(area, "创建位置", STRONG);
                         self.path(
                             Rect::new(area.x, area.y + 1, area.width, 1),
                             &draft.target,
@@ -125,6 +125,18 @@ impl Screen<'_, '_> {
         if !self.submitting && button.is_none() {
             self.frame
                 .set_cursor_position((area.x + 1 + width(before), y));
+        }
+        if let Field::Name(draft) = field
+            && draft.sources.is_empty()
+            && !value.is_empty()
+        {
+            let path = format!("{}/{}", draft.target.trim_end_matches('/'), value);
+            self.text(Rect::new(area.x, y + 1, 10, 1), "完整路径", GRAY);
+            self.tail_text(
+                Rect::new(area.x + 10, y + 1, area.width - 10, 1),
+                &path,
+                GRAY,
+            );
         }
         if !self.submitting && !message.is_empty() && divider > y + 1 {
             self.text(Rect::new(area.x, divider - 1, area.width, 1), message, GOLD);

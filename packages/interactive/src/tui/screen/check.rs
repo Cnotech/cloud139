@@ -8,7 +8,7 @@ pub(super) fn bounds(check: &Check) -> (u16, u16, &'static str) {
         return (68, 22, "处理同步冲突");
     }
     match check.draft.op {
-        Operation::Mkdir => (62, 14, "新建目录"),
+        Operation::Mkdir => (62, 14, "新建文件夹"),
         Operation::Rename => (62, 14, "重命名"),
         Operation::Copy => (74, 18, "复制到"),
         Operation::Move => (74, 18, "移动到"),

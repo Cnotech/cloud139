@@ -201,10 +201,6 @@ impl App {
                         .min(menu.actions.len() - 1);
                 } else if key.kind != KeyEventKind::Repeat {
                     match code {
-                        KeyCode::Char('e') if menu.path_shortcut => {
-                            self.close_dialog();
-                            self.page_key(code);
-                        }
                         KeyCode::Tab | KeyCode::Right => {
                             menu.selected = (menu.selected + 1) % menu.actions.len()
                         }

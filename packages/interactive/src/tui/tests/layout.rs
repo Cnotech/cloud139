@@ -51,8 +51,8 @@ fn file_menu_has_exclusive_hits_and_keeps_batch_separate_from_current_item() {
     key(&mut app, KeyCode::Enter);
     let screen = render(&mut app, 100, 30);
     let b = screen.backend().buffer();
-    assert_eq!(b[(25, 5)].symbol(), "╭");
-    assert_eq!(b[(27, 10)].bg, Color::Rgb(59, 59, 59));
+    assert_eq!(b[(23, 5)].symbol(), "╭");
+    assert_eq!(b[(25, 9)].bg, Color::Rgb(59, 59, 59));
     assert_eq!(b[(26, 6)].bg, Color::Rgb(32, 32, 32));
     assert_eq!(b[(3, 1)].fg, Color::Rgb(104, 104, 104));
     assert!(

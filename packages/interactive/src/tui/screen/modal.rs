@@ -1,7 +1,5 @@
 use super::super::app::FileMenu;
-use super::{
-    App, EDGE, FG, GRAY, Hit, Page, RED, SOFT, STRONG, Screen, details::parent, size, width,
-};
+use super::{App, EDGE, FG, GRAY, Hit, Page, RED, STRONG, Screen, width};
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
@@ -80,43 +78,38 @@ impl Screen<'_, '_> {
     pub(super) fn file_menu(&mut self, area: Rect, menu: &FileMenu) {
         let x = area.x + 3;
         let w = area.width - 6;
-        let sub_width = if menu.path_shortcut { w - 16 } else { w };
-        if let [item] = menu.items.as_slice() {
-            self.subject(Rect::new(x, area.y + 2, w, 2), item, "");
-            self.text(
-                Rect::new(x, area.y + 3, sub_width, 1),
-                &format!("{} · {}", parent(item), size(item)),
-                GRAY,
-            );
-        } else {
-            self.text(
-                Rect::new(x, area.y + 2, w, 1),
-                &format!("已选 {} 项", menu.items.len()),
-                STRONG,
-            );
-            self.path(
-                Rect::new(x, area.y + 3, sub_width, 1),
-                &menu.directory,
-                GRAY,
-            );
+        let mut y = area.y + 2;
+        if menu.directory_start > 0 {
+            let label = match menu.items.as_slice() {
+                [item] => format!(
+                    "{}  {}",
+                    if item.dir {
+                        "选中目录"
+                    } else {
+                        "选中文件"
+                    },
+                    item.name
+                ),
+                items => format!("已选 {} 项", items.len()),
+            };
+            self.text(Rect::new(x, y, w, 1), &label, STRONG);
+            y += 2;
         }
-        if menu.path_shortcut {
-            self.button(
-                Rect::new(x + w - 14, area.y + 3, 14, 1),
-                "e 手动输入路径",
-                Hit::Key(KeyCode::Char('e')),
-                false,
-            );
-        }
-        let stride = if area.height >= 7 + 2 * menu.actions.len() as u16 {
+        let groups = menu.directory_start > 0 && menu.directory_start < menu.actions.len();
+        let stride = if area.height >= 8 + u16::from(groups) * 3 + 2 * menu.actions.len() as u16 {
             2
         } else {
             1
         };
         for (index, &(label, key, code)) in menu.actions.iter().enumerate() {
-            let y = area.y + 5 + index as u16 * stride;
-            if y >= area.bottom() - 1 {
-                break;
+            if index == menu.directory_start {
+                if groups {
+                    self.divider(Rect::new(x, y, w, 1), y);
+                    y += 1;
+                }
+                self.text(Rect::new(x, y, 10, 1), "当前目录", GRAY);
+                self.tail_text(Rect::new(x + 10, y, w - 10, 1), &menu.directory, STRONG);
+                y += 2;
             }
             let row = Rect::new(x - 1, y, w + 2, 1);
             let selected = menu.selected == index;
@@ -125,9 +118,6 @@ impl Screen<'_, '_> {
                 self.text(Rect::new(x, y, 1, 1), "›", STRONG);
             }
             let color = if code == KeyCode::Delete {
-                if stride == 2 {
-                    self.text(Rect::new(x, y - 1, w, 1), &"─".repeat(w.into()), SOFT);
-                }
                 RED
             } else if selected {
                 STRONG
@@ -137,6 +127,17 @@ impl Screen<'_, '_> {
             self.text(Rect::new(x + 3, y, w - 8, 1), label, color);
             self.right(area.right() - 3, y, key, GRAY);
             self.hit(row, Hit::DialogButton(index));
+            y += stride;
         }
+        let inner = Rect::new(x, area.y + 2, w, area.height - 4);
+        self.actions(
+            inner,
+            &[super::actions::Action::new(
+                "Esc",
+                "关闭",
+                Hit::Key(KeyCode::Esc),
+            )],
+            None,
+        );
     }
 }

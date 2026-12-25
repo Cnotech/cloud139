@@ -13,24 +13,59 @@ fn check_bounds(app: &mut App, width: u16, height: u16) {
 }
 
 #[test]
-fn more_menu_path_shortcut_does_not_add_a_row() {
+fn more_menu_separates_item_and_directory_actions() {
     let mut app = online(true);
     let id = app.files.id;
-    page(&mut app, id, 1, vec![item(1), item(2)], false);
+    page(
+        &mut app,
+        id,
+        1,
+        vec![
+            Item {
+                dir: true,
+                ..item(1)
+            },
+            item(2),
+        ],
+        false,
+    );
+    app.take_requests();
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        key(&mut app, F(10));
+        let text = cells(&render(&mut app, w, h));
+        let mut tail = text.as_str();
+        for label in [
+            "选中目录",
+            "查看详情",
+            "下载",
+            "重命名",
+            "移入回收站",
+            "当前目录",
+            "新建文件夹",
+            "上传",
+            "Esc关闭",
+        ] {
+            tail = tail.split_once(label).expect(label).1;
+        }
+        assert!(!text.contains("手动输入路径"));
+        key(&mut app, Enter);
+        assert!(cells(&render(&mut app, w, h)).contains("文件详情"));
+        key(&mut app, Esc);
+    }
     key(&mut app, F(10));
-    check_bounds(&mut app, 50, 21);
-    click(&mut app, Hit::Key(Char('e')));
-    assert!(cells(&render(&mut app, 80, 24)).contains("云端路径"));
-    key(&mut app, Esc);
     key(&mut app, Char('n'));
     check_bounds(&mut app, 62, 14);
+    app.input(Input::Paste("报告".into()));
+    assert!(cells(&render(&mut app, 80, 24)).contains("完整路径/报告"));
     key(&mut app, Esc);
     for code in [Char(' '), Down, Char(' '), F(10)] {
         key(&mut app, code);
     }
-    check_bounds(&mut app, 50, 17);
-    key(&mut app, Char('e'));
-    assert!(cells(&render(&mut app, 80, 24)).contains("云端路径"));
+    render(&mut app, 80, 24);
+    click(&mut app, Hit::DialogButton(5));
+    assert!(
+        matches!(app.dialogs.last(), Some(Dialog::Picker(p)) if p.cloud_target.as_deref()==Some("/") && p.selected.is_empty())
+    );
 }
 
 #[test]

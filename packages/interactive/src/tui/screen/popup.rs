@@ -7,7 +7,14 @@ use ratatui::layout::Rect;
 
 fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
     match dialog {
-        Dialog::Files(menu) => (50, 7 + 2 * menu.actions.len() as u16, menu.title),
+        Dialog::Files(menu) => {
+            let groups = menu.directory_start > 0 && menu.directory_start < menu.actions.len();
+            (
+                54,
+                8 + u16::from(groups) * 3 + 2 * menu.actions.len() as u16,
+                menu.title,
+            )
+        }
         Dialog::Text {
             title,
             content,
@@ -41,7 +48,7 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
             Field::Parallel => (58, 11, "并行任务数"),
             Field::Search { .. } => (58, 11, "搜索文件"),
             Field::Name(draft) if draft.op == Operation::Rename => (62, 14, "重命名"),
-            Field::Name(_) => (62, 14, "新建目录"),
+            Field::Name(_) => (62, 14, "新建文件夹"),
             _ => (58, 11, title),
         },
         Dialog::Checking(check) => super::check::bounds(check),
@@ -86,7 +93,7 @@ impl Screen<'_, '_> {
             width,
             height,
         );
-        self.modal(rect, title, matches!(dialog, Dialog::Files(_)));
+        self.modal(rect, title, false);
         let interior = Rect::new(rect.x + 3, rect.y + 2, width - 6, height - 4);
         self.hit(interior, Hit::Body);
         let mut error_y = interior.bottom() - 2;

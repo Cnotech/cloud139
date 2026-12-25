@@ -6,7 +6,7 @@ pub(in crate::tui) struct FileMenu {
     pub title: &'static str,
     pub items: Vec<Item>,
     pub selected: usize,
-    pub path_shortcut: bool,
+    pub directory_start: usize,
     pub directory: String,
     pub actions: Vec<(&'static str, &'static str, KeyCode)>,
 }
@@ -15,35 +15,16 @@ impl App {
     pub(super) fn file_menu(&mut self, items: Vec<Item>, more: bool) {
         let mut actions = Vec::new();
         let search = matches!(self.files.query, View::Search { .. });
-        if more {
-            actions.push(if search {
-                ("手动输入路径", "e", Char('e'))
-            } else {
-                ("新建目录", "n", Char('n'))
-            });
-        }
         if items.len() == 1 {
-            if search {
-                actions.push(("打开所在目录", "l", Char('l')));
-            }
             actions.push(("查看详情", "i", Char('i')));
         }
         if !items.is_empty() {
-            let rename = ("重命名", "F2", F(2));
-            if more && items.len() == 1 {
-                actions.push(rename);
-            }
-            actions.push((
-                if self.local {
-                    "下载到本地"
-                } else {
-                    "下载到服务主机"
-                },
-                "d",
-                Char('d'),
-            ));
-            if !more && items.len() == 1 {
-                actions.push(rename);
+            actions.push(("下载", "d", Char('d')));
+            if items.len() == 1 {
+                if search {
+                    actions.push(("打开所在目录", "l", Char('l')));
+                }
+                actions.push(("重命名", "F2", F(2)));
             }
             actions.extend([
                 ("复制到…", "c", Char('c')),
@@ -51,12 +32,16 @@ impl App {
                 ("移入回收站", "Del", Delete),
             ]);
         }
+        let directory_start = actions.len();
+        if more && !search {
+            actions.extend([("新建文件夹", "n", Char('n')), ("上传", "u", Char('u'))]);
+        }
         if !actions.is_empty() {
             self.dialogs.push(Dialog::Files(FileMenu {
                 title: if more { "更多操作" } else { "文件操作" },
                 items,
                 selected: 0,
-                path_shortcut: more && !search,
+                directory_start,
                 directory: self.cwd_cloud(),
                 actions,
             }));
@@ -74,7 +59,7 @@ impl App {
             return;
         };
         let op = match code {
-            Char('n' | 'e') => {
+            Char('n' | 'u') => {
                 self.page_key(code);
                 return;
             }
