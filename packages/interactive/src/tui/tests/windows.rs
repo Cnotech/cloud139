@@ -1,10 +1,47 @@
 use super::*;
+use crate::tui::windows_drop::WindowsDrop;
+use std::time::{Duration, Instant};
+
+#[test]
+fn windows_drop_keeps_path_and_timeout_across_focus_and_motion() {
+    let mut app = online(true);
+    render(&mut app, 100, 30);
+    app.take_requests();
+    let mut input = WindowsDrop::default();
+    let now = Instant::now();
+    let path = r"C:\资料\文件.txt";
+    for ch in path.chars() {
+        input.input(
+            &mut app,
+            Input::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            now,
+        );
+        if ch == ':' {
+            input.input(&mut app, Input::FocusLost, now);
+        }
+    }
+    input.input(&mut app, Input::FocusGained, now);
+    let moved = Input::Mouse(MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: 20,
+        row: 5,
+        modifiers: KeyModifiers::NONE,
+    });
+    input.input(&mut app, moved, now + Duration::from_millis(119));
+    assert!(!input.flush(&mut app, now + Duration::from_millis(119)));
+    assert!(app.take_requests().is_empty());
+    assert!(!app.message.contains("无法识别"));
+    assert!(input.flush(&mut app, now + Duration::from_millis(120)));
+    assert!(matches!(
+        &app.take_requests()[..],
+        [Request::Prepare(draft)] if draft.op == Operation::Upload
+            && draft.sources.len() == 1 && draft.sources[0].path == path
+    ));
+    assert!(!input.flush(&mut app, now + Duration::from_secs(1)));
+}
 
 #[test]
 fn windows_drag_text_isolated_from_file_shortcuts() {
-    use crate::tui::windows_drop::WindowsDrop;
-    use std::time::{Duration, Instant};
-
     let now = Instant::now();
     let mut app = online(true);
     render(&mut app, 100, 30);

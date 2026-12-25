@@ -44,6 +44,13 @@ impl WindowsDrop {
             return;
         }
         if let Some(mut pending) = self.pending.take() {
+            // Windows Terminal 拖入时可能穿插焦点变化和鼠标移动。保留路径和最后一次文本输入时间。
+            if matches!(input, Event::FocusGained | Event::FocusLost)
+                || matches!(input, Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved)
+            {
+                self.pending = Some(pending);
+                return;
+            }
             if let Event::Paste(_) = input {
                 pending.diagnose(now, "paste");
                 app.input(input);
@@ -81,14 +88,11 @@ impl WindowsDrop {
                     now,
                     match input {
                         Event::Mouse(mouse) => match mouse.kind {
-                            MouseEventKind::Moved => "mouse_move",
                             MouseEventKind::Drag(_) => "mouse_drag",
                             MouseEventKind::Up(_) => "mouse_up",
                             MouseEventKind::Down(_) => "mouse_down",
                             _ => "mouse_scroll",
                         },
-                        Event::FocusGained => "focus_gained",
-                        Event::FocusLost => "focus_lost",
                         _ => "non_text_key",
                     },
                 );
