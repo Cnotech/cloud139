@@ -1,15 +1,12 @@
-use super::{
-    App, FG, GOLD, GRAY, Hit, Page, RED, SOFT, STRONG, Screen, clipped, datetime, safe, width,
-};
+use super::{App, FG, GOLD, GRAY, Hit, Page, SOFT, STRONG, Screen, clipped, safe, width};
 use crate::protocol::View;
-use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
 impl Screen<'_, '_> {
     pub(super) fn main(&mut self, area: Rect, app: &mut App) {
         self.border(area, "", true);
         self.hit(area, Hit::Body);
-        let right = self.toolbar(area, app);
+        let right = area.right() - 2;
         let (title, count) = match app.page {
             Page::Files | Page::Trash => {
                 let list = if app.page == Page::Trash {
@@ -26,23 +23,21 @@ impl Screen<'_, '_> {
                     _ => list.path.clone(),
                 };
                 let loaded = list.items.len();
-                let count = match list.total {
+                let mut count = match list.total {
                     _ if list.page == 0 => String::new(),
                     Some(total) => format!("{total} 项"),
                     None if list.more => format!("已加载 {loaded} 项"),
                     _ => format!("{loaded} 项"),
                 };
+                if !list.checked.is_empty() {
+                    count.push_str(&format!(" · 已选 {} 项", list.checked.len()));
+                }
+                if app.page == Page::Trash && list.page > 0 {
+                    count.push_str(" · 到期后永久删除");
+                }
                 (title, count)
             }
-            Page::Transfers => {
-                let count = app.filtered_tasks().count();
-                let label = if app.totals.page > 0 || app.totals.more {
-                    format!("本页 {count} 项")
-                } else {
-                    format!("{count} 项")
-                };
-                ("传输".into(), label)
-            }
+            Page::Transfers => ("传输".into(), String::new()),
             Page::Sync => ("同步".into(), format!("{} 条规则", app.rules.len())),
             Page::Settings => ("设置".into(), String::new()),
         };
@@ -66,57 +61,6 @@ impl Screen<'_, '_> {
             Page::Sync => self.rules(area, app),
             Page::Settings => self.settings(area, app),
         }
-    }
-
-    fn toolbar(&mut self, area: Rect, app: &App) -> u16 {
-        let tools = app.toolbar();
-        let split = if app.page == Page::Files {
-            3
-        } else {
-            tools.len()
-        };
-        let mut start = area.right() - 3;
-        for (offset, group) in [(0, &tools[..split]), (split, &tools[split..])] {
-            if group.is_empty() {
-                continue;
-            }
-            let len = group.iter().map(|(_, s)| width(s) + 3).sum::<u16>() - 3;
-            let (mut x, y) = if offset == 0 {
-                start -= len;
-                self.text(
-                    Rect::new(start - 1, area.y, len + 2, 1),
-                    &" ".repeat((len + 2).into()),
-                    FG,
-                );
-                (start, area.y)
-            } else {
-                (area.x + (area.width - len) / 2, area.bottom() - 2)
-            };
-            for (i, &(key, label)) in group.iter().enumerate() {
-                let w = width(label);
-                let rect = Rect::new(x, y, w, 1);
-                let focus = !app.nav && app.tools == Some(i + offset);
-                if focus {
-                    self.highlight(Rect::new(x - 1, y, w + 2, 1));
-                }
-                let color = if matches!(key, KeyCode::Delete | KeyCode::Char('x')) {
-                    RED
-                } else if focus {
-                    STRONG
-                } else if offset == 0 {
-                    FG
-                } else {
-                    GRAY
-                };
-                self.text(rect, label, color);
-                if let Some((shortcut, _)) = label.split_once(' ') {
-                    self.text(rect, shortcut, GRAY);
-                }
-                self.hit(rect, Hit::Key(key));
-                x += w + 3;
-            }
-        }
-        start
     }
 
     pub(super) fn group(&mut self, area: Rect, y: u16, label: &str, suffix: &str) {
@@ -145,40 +89,47 @@ impl Screen<'_, '_> {
         let x = area.x + 3;
         let right = area.right() - 3;
         let stride = if area.height >= 25 { 4 } else { 3 };
-        let capacity = (area.height - 5) / stride;
+        // 已启用和已暂停各占一个组标题；从中间滚入时也保留当前组标题。
+        let capacity = (area.height - 6) / stride;
         app.sync.fit(app.rules.len(), capacity.into());
-        let enabled = app.rules.iter().filter(|rule| !rule.paused).count();
-        self.group(area, area.y + 2, "同步规则", &format!("{enabled} 条已启用"));
         if app.rules.is_empty() {
-            self.text(
-                Rect::new(x, area.y + 4, area.width - 6, 1),
-                "没有同步规则 · 按 n 新建规则",
-                GRAY,
-            );
+            self.center(area, "没有同步规则", GRAY);
             return;
         }
-        for (offset, rule) in app
+        let mut y = area.y + 2;
+        let mut previous = None;
+        for (index, rule) in app
             .rules
             .iter()
+            .enumerate()
             .skip(app.sync.top)
             .take(capacity.into())
-            .enumerate()
         {
-            let index = app.sync.top + offset;
-            let y = area.y + 4 + offset as u16 * stride;
+            if previous != Some(rule.paused) {
+                self.group(
+                    area,
+                    y,
+                    if rule.paused {
+                        "已暂停"
+                    } else {
+                        "已启用"
+                    },
+                    "",
+                );
+                previous = Some(rule.paused);
+                y += 2;
+            }
             let focused = !app.nav && app.tools.is_none() && index == app.sync.index;
             self.entry(Rect::new(x - 1, y, area.width - 4, 2), index, focused);
             if focused {
                 self.text(Rect::new(x, y, 1, 1), "›", STRONG);
             }
-            let (label, color) = if rule.issues > 0 {
-                (format!("! 待处理 {}", rule.issues), GOLD)
-            } else if rule.paused {
-                ("已暂停".into(), GRAY)
+            let label = if rule.issues > 0 {
+                format!("! 待处理 {}", rule.issues)
             } else {
-                ("已启用".into(), FG)
+                String::new()
             };
-            self.right(right, y, &label, color);
+            self.right(right, y, &label, GOLD);
             let interval = format!("每 {} 分钟", rule.spec.interval_minutes);
             let room = right - x - 9 - width(&interval) - width(&label);
             let name = clipped(&safe(&rule.spec.name), room.into());
@@ -189,19 +140,16 @@ impl Screen<'_, '_> {
                 GRAY,
             );
             let (source, target) = super::rule_paths(&rule.spec);
+            let room = right - x - 7;
+            let left_room = width(&source).min(room - width(&target).min(room / 2));
+            let source = clipped(&source, left_room.into());
+            let target = clipped(&target, (room - width(&source)).into());
             self.text(
                 Rect::new(x + 3, y + 1, right - x - 3, 1),
-                &format!("{source}  →  {target}"),
+                &format!("{source} → {target}"),
                 GRAY,
             );
-        }
-        if let Some(rule) = app.rules.get(app.sync.index) {
-            let detail = if rule.detail.is_empty() {
-                format!("上次扫描 {}", datetime(rule.last_attempt))
-            } else {
-                rule.detail.clone()
-            };
-            self.text(Rect::new(x, area.bottom() - 2, right - x, 1), &detail, GRAY);
+            y += stride;
         }
     }
 
@@ -228,11 +176,28 @@ impl Screen<'_, '_> {
             }
             if index == 4 {
                 // 配置路径只读，不占用键盘光标或鼠标操作行。
+                self.text(Rect::new(x + 3, y, 10, 1), "服务器", FG);
+                let status = if app.connected {
+                    "● 已连接"
+                } else {
+                    "○ 已断开"
+                };
+                let peer = safe(&app.peer);
+                let end = area.right() - 3;
+                let w = width(&peer).min(end - x - 24);
+                self.text(Rect::new(end - w, y, w, 1), &peer, GRAY);
+                self.right(
+                    end - w - 2,
+                    y,
+                    status,
+                    if app.connected { super::GREEN } else { GOLD },
+                );
+                y += stride;
                 let path = app.config_path.as_deref().unwrap_or("—");
                 let rows = self.config_path(area, y, path);
                 y += stride.max(rows);
             }
-            let focused = !app.nav && index == app.settings.index;
+            let focused = !app.nav && app.tools.is_none() && index == app.settings.index;
             self.entry(Rect::new(x - 1, y, area.width - 4, 1), index, focused);
             if focused {
                 self.text(Rect::new(x, y, 1, 1), "›", STRONG);
@@ -249,11 +214,6 @@ impl Screen<'_, '_> {
             }
             y += stride + (index % 2) as u16;
         }
-        self.text(
-            Rect::new(x, area.bottom() - 2, area.width - 6, 1),
-            "Enter 修改 · + / - 调整并行任务数（1–16）",
-            GRAY,
-        );
     }
 
     fn config_path(&mut self, area: Rect, y: u16, path: &str) -> u16 {

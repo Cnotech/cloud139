@@ -246,7 +246,7 @@ fn unsent_browse_error_clears_when_retrying_an_empty_directory() {
     assert!(!cells(&render(&mut app, 100, 30)).contains("请求暂未发送"));
     page(&mut app, root, 1, vec![], false);
     let screen = cells(&render(&mut app, 100, 30));
-    assert!(screen.contains("目录为空") && screen.contains("已加载0/0"));
+    assert!(screen.contains("目录为空") && screen.contains("·0项"));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use super::super::app::{Listing, Row};
+use super::super::app::Row;
 use super::{
     App, FG, GOLD, GRAY, Hit, Item, Page, STRONG, Screen, clipped, datetime, safe, size, width,
 };
@@ -71,8 +71,8 @@ impl Screen<'_, '_> {
         let stride = if area.height >= 24 { 2 } else { 1 };
         let header = area.y + 2;
         let bottom = area.bottom() - 2;
-        let end = if trash { bottom - 7 } else { bottom };
-        let first = header + if trash { 2 } else { stride };
+        let end = bottom + 1;
+        let first = header + stride;
         let count = list.count(parent);
         let visible = (end - first).div_ceil(stride) as usize;
         list.cursor.fit(count, visible);
@@ -105,11 +105,8 @@ impl Screen<'_, '_> {
         let sized = longest.saturating_add(12) <= columns;
         let size_end = meta_right - if time { 22 } else { 0 };
         let name_width = size_end - name_x - if sized { 12 } else { 0 };
-        let selected = format!("已选 {} 项", list.checked.len());
-        if !trash || count > 0 {
-            let column = if trash && !list.checked.is_empty() {
-                &selected
-            } else if search.is_some() {
+        if !list.items.is_empty() {
+            let column = if search.is_some() {
                 "云端路径"
             } else {
                 "名称"
@@ -136,20 +133,24 @@ impl Screen<'_, '_> {
         }
         if list.items.is_empty() && !list.more {
             let message = if let Some(error) = &list.error {
-                format!("{error} · Enter 重试")
+                error.clone()
             } else if list.pending.is_some() {
                 "正在加载…".into()
             } else if trash {
                 "回收站为空".into()
             } else if search.is_some() {
-                "未找到匹配项 · 按 / 重新搜索".into()
+                "未找到匹配项".into()
             } else {
-                "目录为空 · 按 u 上传或 n 新建目录".into()
+                "目录为空".into()
             };
-            self.text(
-                Rect::new(left, first + u16::from(parent) * stride, right - left, 1),
-                &message,
-                GRAY,
+            self.center(
+                Rect::new(left, first, right - left, end - first),
+                &clipped(&message, (right - left).into()),
+                if list.error.is_some() {
+                    super::RED
+                } else {
+                    GRAY
+                },
             );
         }
         let mut y = first;
@@ -198,7 +199,13 @@ impl Screen<'_, '_> {
                     if trash {
                         let days = item
                             .remaining_days
-                            .map(|n| format!("{n} 天"))
+                            .map(|n| {
+                                if n < 3 {
+                                    format!("! {n} 天")
+                                } else {
+                                    format!("{n} 天")
+                                }
+                            })
                             .unwrap_or_else(|| "未知".into());
                         self.right(
                             right,
@@ -235,28 +242,15 @@ impl Screen<'_, '_> {
             }
             y += stride;
         }
-        if trash {
-            self.trash_detail(area, list);
-        } else {
-            self.text(Rect::new(left, bottom, 18, 1), &selected, GRAY);
-            let loaded = list.items.len();
-            let info = if list.page == 0 {
-                String::new()
-            } else if let Some(total) = list.total {
-                format!("已加载 {loaded} / {total}")
-            } else if list.more {
-                format!("第 {} 页", list.page)
-            } else {
-                format!("已加载 {loaded} / {loaded}")
-            };
-            self.right(
-                right,
-                bottom,
-                &clipped(&info, ((area.width - 26) / 2).into()),
-                GRAY,
+        if !list.items.is_empty()
+            && let Some(error) = &list.error
+        {
+            self.text(
+                Rect::new(left, area.y + 1, right - left, 1),
+                error,
+                super::RED,
             );
-        }
-        if list.stale {
+        } else if list.stale {
             let msg = if list.error.is_some() {
                 format!(
                     "上次更新 {} · Enter 重试",
@@ -269,37 +263,6 @@ impl Screen<'_, '_> {
         }
     }
 
-    fn trash_detail(&mut self, area: Rect, list: &Listing) {
-        let Some(Row::Entry(item)) = list.row(list.cursor.index, false) else {
-            return;
-        };
-        let x = area.x + 3;
-        let w = area.width - 6;
-        let y = area.bottom() - 2;
-        self.text(
-            Rect::new(x, y - 7, w, 1),
-            &"─".repeat(w.into()),
-            super::SOFT,
-        );
-        self.text(Rect::new(x, y - 6, w, 1), &item.name, STRONG);
-        self.text(
-            Rect::new(x, y - 4, w, 1),
-            &format!("大小        {}", size(item)),
-            GRAY,
-        );
-        self.text(
-            Rect::new(x, y - 2, w, 1),
-            &format!("删除时间    {}", datetime(item.modified)),
-            GRAY,
-        );
-        let hint = if list.checked.is_empty() {
-            "到期后永久删除"
-        } else {
-            "操作将应用于勾选项    Esc 取消勾选"
-        };
-        self.text(Rect::new(x, y, w - 25, 1), hint, GRAY);
-        self.right(area.right() - 3, y, "Space 勾选   Enter 详情", GRAY);
-    }
     fn path_line(
         &mut self,
         area: Rect,

@@ -25,11 +25,11 @@ fn file_grid_matches_panel_gutters_focus_and_footer_at_each_size() {
         assert_eq!(b[(x + 2, y)].bg, Color::Rgb(48, 48, 48));
         assert_eq!(b[(x + 2, y + stride)].bg, Color::Reset);
         assert_eq!(b[(w - 4, y)].symbol(), "0");
-        assert_eq!(b[(2, h - 2)].symbol(), "●");
+        assert!(!cells(&screen).contains("●"));
         assert_eq!(hit(&app, Hit::Check(0)), Rect::new(x + 4, y, 3, 1));
         assert_eq!(hit(&app, Hit::Row(1)).y, y + stride);
-        assert_eq!(hit(&app, Hit::Key(KeyCode::Char('u'))).y, 1);
-        assert_eq!(hit(&app, Hit::Key(KeyCode::F(10))).y, h - 5);
+        assert_eq!(hit(&app, Hit::Key(KeyCode::Char('u'))).y, h - 2);
+        assert_eq!(hit(&app, Hit::Key(KeyCode::F(10))).y, h - 2);
         assert_eq!(app.hits.iter().any(|(_, h)| *h == Hit::NavArea), w >= 100);
         key(&mut app, KeyCode::Tab);
         let tools = render(&mut app, w, h);
@@ -113,7 +113,18 @@ fn transfer_meter_uses_interior_tip_and_row_action_targets_its_task() {
         assert!(!meter(2).contains('%'));
         assert!(meter(3).contains(">-]"));
     }
-    click(&mut app, Hit::Pause(3));
+    click(&mut app, Hit::Row(3));
+    let selected = render(&mut app, 120, 36);
+    for i in 0..4 {
+        let row = hit(&app, Hit::Row(i));
+        let buf = selected.backend().buffer();
+        assert_eq!(buf[(row.x + 3, row.y)].symbol(), "↓");
+        assert_eq!(
+            buf[(row.x + 1, row.y)].symbol(),
+            if i == 3 { "›" } else { " " }
+        );
+    }
+    click(&mut app, Hit::Key(KeyCode::Char(' ')));
     assert!(
         matches!(app.take_requests().as_slice(),[Request::Write{write:Write::Control{scope:Scope::Task(id),action:Action::Resume,..},..}] if id=="已暂停")
     );
@@ -126,8 +137,7 @@ fn narrow_menu_and_long_address_do_not_replace_the_list_or_footer() {
     let view = app.files.id;
     page(&mut app, view, 1, vec![item(1)], false);
     let screen = render(&mut app, 80, 24);
-    assert_eq!(screen.backend().buffer()[(2, 23)].symbol(), "●");
-    assert!(cells(&screen).contains(&app.peer));
+    assert!(!cells(&screen).contains(&app.peer));
     click(&mut app, Hit::Key(KeyCode::Char('m')));
     let screen = render(&mut app, 80, 24);
     assert_eq!(screen.backend().buffer()[(23, 5)].symbol(), "╭");
@@ -135,6 +145,7 @@ fn narrow_menu_and_long_address_do_not_replace_the_list_or_footer() {
     click(&mut app, Hit::Nav(Page::Settings));
     assert!(!app.nav);
     assert_eq!(app.page, Page::Settings);
+    assert!(cells(&render(&mut app, 80, 24)).contains(&app.peer));
 }
 
 #[test]
@@ -159,7 +170,7 @@ fn long_last_name_wraps_above_the_file_actions() {
             app.hits
                 .iter()
                 .filter(|(_, target)| *target == Hit::Row(60))
-                .all(|(row, _)| row.y < h - 5)
+                .all(|(row, _)| row.y < h - 4)
         );
     }
 }

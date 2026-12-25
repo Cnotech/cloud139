@@ -1,6 +1,6 @@
 use super::{
-    App, FG, GOLD, GRAY, Hit, STRONG, Screen, Status, UNITS, amount, bytes, clipped, status,
-    unit_for, width,
+    App, FG, GOLD, GRAY, STRONG, Screen, Status, UNITS, amount, bytes, clipped, status, unit_for,
+    width,
 };
 use crate::protocol::Operation;
 use ratatui::{
@@ -21,13 +21,17 @@ impl Screen<'_, '_> {
         } else {
             ""
         };
-        let mut label = format!("筛选：{}{scope}", app.filter.label());
-        if app.totals.more || app.totals.page > 0 {
-            label.push_str(&format!(
-                " · 第 {} 页  [ 上页  ] 下页",
-                u64::from(app.totals.page) + 1
-            ));
+        let mut parts = Vec::new();
+        if app.filter != crate::protocol::Filter::All {
+            parts.push(format!("筛选：{}", app.filter.label()));
         }
+        if !scope.is_empty() {
+            parts.push(scope.trim_start_matches(" · ").to_owned());
+        }
+        if app.totals.more || app.totals.page > 0 {
+            parts.push(format!("第 {} 页", u64::from(app.totals.page) + 1));
+        }
+        let label = parts.join(" · ");
         self.text(
             Rect::new(x, bottom, 18, 1),
             &format!("并行任务数 {}", app.limit),
@@ -42,7 +46,7 @@ impl Screen<'_, '_> {
         let count = app.filtered_tasks().count();
         app.transfer.fit(count, usize::from(area.height));
         if count == 0 {
-            self.text(Rect::new(x, area.y + 3, right - x, 1), "暂无传输任务", GRAY);
+            self.center(area, "暂无传输任务", GRAY);
             return;
         }
         let tasks: Vec<_> = app.filtered_tasks().collect();
@@ -85,19 +89,17 @@ impl Screen<'_, '_> {
             let task = tasks[index];
             if let Some(line) = header {
                 let total = tasks.iter().filter(|t| t.status == task.status).count();
-                let group = if task.status == Status::Done {
-                    "历史 · 已完成"
-                } else {
-                    status(task.status)
-                };
+                let group = status(task.status);
                 self.group(area, line, &format!("{group}  {total}"), "");
             }
             let row = Rect::new(x - 1, y, area.width - 4, height);
-            self.entry(
-                row,
-                index,
-                !app.nav && app.tools.is_none() && index == app.transfer.index,
-            );
+            let focused = !app.nav && app.tools.is_none() && index == app.transfer.index;
+            self.entry(row, index, focused);
+            if focused {
+                self.text(Rect::new(x, y, 1, 1), "›", STRONG);
+            }
+            // 光标、方向和名称分别占固定列，移动焦点时不改变对齐。
+            let x = x + 2;
             let direction = match task.op {
                 Operation::Upload => "↑",
                 Operation::Download => "↓",
@@ -106,17 +108,10 @@ impl Screen<'_, '_> {
             self.text(Rect::new(x, y, 1, 1), direction, GRAY);
             let mut end = right;
             let rate = app.rates.speed(task).filter(|r| *r > 0);
-            let paused = task.status == Status::Paused;
             if matches!(
                 task.status,
                 Status::Waiting | Status::Running | Status::Paused
             ) {
-                let action = if paused { "▷ 继续" } else { "Ⅱ 暂停" };
-                end -= width(action);
-                let rect = Rect::new(end, y, width(action), 1);
-                self.text(rect, action, FG);
-                self.hit(rect, Hit::Pause(index));
-                end -= 3;
                 if let Some(rate) = rate {
                     let mut stats = format!("{}/s", bytes(rate));
                     if let Some(total) = task.total.filter(|n| *n > task.bytes) {

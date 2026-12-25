@@ -109,7 +109,9 @@ impl App {
                 KeyCode::Down | KeyCode::Esc | KeyCode::Tab | KeyCode::BackTab => self.tools = None,
                 KeyCode::Enter => {
                     if let Some((key, _)) = self.toolbar().get(index) {
-                        self.page_key(*key);
+                        let key = *key;
+                        self.tools = None;
+                        self.page_key(key);
                     }
                 }
                 _ => self.page_key(code),
@@ -387,10 +389,7 @@ impl App {
                     if matches!(target, Hit::Nav(_) | Hit::NavArea) {
                         self.nav = true;
                         self.set_page(self.page.shift(amount));
-                    } else if matches!(
-                        target,
-                        Hit::Body | Hit::Row(_) | Hit::Check(_) | Hit::Pause(_)
-                    ) {
+                    } else if matches!(target, Hit::Body | Hit::Row(_) | Hit::Check(_)) {
                         self.nav = false;
                         self.tools = None;
                         self.page_key(if amount == 1 {
@@ -471,12 +470,6 @@ impl App {
             Hit::NavArea => {
                 self.nav = true;
                 self.tools = None;
-            }
-            Hit::Pause(index) if self.page == Page::Transfers => {
-                self.nav = false;
-                self.tools = None;
-                self.transfer.index = index;
-                self.page_key(KeyCode::Char(' '));
             }
             Hit::Key(KeyCode::Esc) if self.nav && !self.wide => self.nav = false,
             Hit::Key(key) => {

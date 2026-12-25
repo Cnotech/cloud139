@@ -129,6 +129,9 @@ fn rule_detail_keeps_secondary_actions_in_record() {
         },
     });
     key(&mut app, Char('3'));
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        assert!(cells(&render(&mut app, w, h)).contains("/tmp→cloud:/同步"));
+    }
     key(&mut app, Enter);
     check_bounds(&mut app, 62, 19);
     let text = cells(&render(&mut app, 80, 24));

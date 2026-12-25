@@ -213,7 +213,6 @@ pub(super) enum Hit {
     Key(KeyCode),
     Row(usize),
     Check(usize),
-    Pause(usize),
     PickerRow(usize),
     PickerCheck(usize),
     DialogButton(usize),

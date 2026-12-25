@@ -238,7 +238,7 @@ impl Screen<'_, '_> {
             },
             &rule.spec.local,
         );
-        self.info(area, 5, "云端目录", &rule.spec.cloud);
+        self.info(area, 5, "云端目录", &format!("cloud:{}", rule.spec.cloud));
         self.info(
             area,
             7,

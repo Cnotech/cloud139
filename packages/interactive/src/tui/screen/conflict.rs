@@ -24,7 +24,12 @@ impl Screen<'_, '_> {
                 &row.target
             };
             self.text(Rect::new(x, area.y + 3, col, 1), title, GRAY);
-            self.path(Rect::new(x, area.y + 4, col, 1), path, FG);
+            let line = Rect::new(x, area.y + 4, col, 1);
+            if local {
+                self.path(line, path, FG);
+            } else {
+                self.text(line, &format!("cloud:{path}"), FG);
+            }
             // 复核结果只提供来源的大小和修改时间。
             if source {
                 self.text(Rect::new(x, area.y + 5, col, 1), &size(&row.source), GRAY);

@@ -100,7 +100,10 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(term, '项目');
     await see(term, '名称');
-    await see(term, '已加载 1 / 1');
+    await see(term, '· 1 项');
+    const screen = (await term.state()).text;
+    assert.doesNotMatch(screen, /已选 0|已加载 1 \/ 1|127\.0\.0\.1|上传 0|下载 0|同步 0/);
+    assert.match(screen, /Enter 进入.*Space 勾选.*\/ 搜索.*u 上传.*d 下载.*F5 刷新.*F10 更多.*\? 帮助.*q 退出/);
     await see(term, 'F5 刷新');
     await term.getByText('F10 更多').click();
     await see(term, '选中目录');
@@ -131,6 +134,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, '设置');
     await term.getByText('设置').click();
     await see(term, '文件和导航图标');
+    await see(term, '已连接');
     await see(term, 'cwd  ›');
     await see(term, '配置文件');
     await see(term, '退出');

@@ -236,6 +236,7 @@ impl App {
             }
         });
         self.rules = state.rules;
+        self.rules.sort_by_key(|rule| rule.paused);
         if let Some(id) = old_task {
             let index = self.filtered_tasks().position(|task| task.id == id);
             if let Some(index) = index {

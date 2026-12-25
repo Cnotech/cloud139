@@ -341,7 +341,7 @@ impl App {
                 rule.spec.interval_minutes
             ),
             format!("服务主机：{}", cloud139::display_path(&rule.spec.local)),
-            format!("云端：{}", rule.spec.cloud),
+            format!("云端：cloud:{}", rule.spec.cloud),
             format!(
                 "排除项：{}",
                 if rule.spec.excludes.is_empty() {

@@ -7,21 +7,94 @@ use crossterm::event::KeyCode;
 
 impl App {
     pub(in super::super) fn toolbar(&self) -> Vec<(KeyCode, &'static str)> {
-        use KeyCode::{Char, Delete, F};
+        use KeyCode::{Backspace, Char, Delete, Enter, Esc, F};
+        let mut tools = Vec::new();
         match self.page {
-            Page::Files => vec![
-                (Char('/'), "/ 搜索"),
-                (Char('u'), "u 上传"),
-                (Char('d'), "d 下载"),
-                (F(5), "F5 刷新"),
-                (F(10), "F10 更多"),
-            ],
+            Page::Files | Page::Trash => {
+                let trash = self.page == Page::Trash;
+                let parent = !trash && self.has_parent();
+                let list = if trash { &self.trash } else { &self.files };
+                let row = list.row(list.cursor.index, parent);
+                if !list.checked.is_empty() && !list.stale {
+                    tools.extend([(Char(' '), "Space 勾选"), (Esc, "Esc 清除选择")]);
+                    if trash {
+                        tools.extend([(Char('r'), "r 还原"), (Delete, "Del 永久删除")]);
+                    } else {
+                        tools.extend([(Char('d'), "d 下载"), (F(10), "F10 更多")]);
+                    }
+                    return tools;
+                }
+                if list.error.is_some()
+                    && (list.page == 0 || list.stale || matches!(row, Some(Row::More)))
+                {
+                    tools.push((Enter, "Enter 重试"));
+                } else if let Some(row) = row {
+                    match row {
+                        Row::Parent => tools.push((Enter, "Enter 上一级")),
+                        Row::More => tools.push((Enter, "Enter 加载更多")),
+                        Row::Entry(item) if !list.stale => {
+                            tools.push((
+                                Enter,
+                                if trash {
+                                    "Enter 详情"
+                                } else if item.dir {
+                                    "Enter 进入"
+                                } else {
+                                    "Enter 操作"
+                                },
+                            ));
+                            tools.push((Char(' '), "Space 勾选"));
+                        }
+                        _ => {}
+                    }
+                }
+                if list.page == 0 {
+                    if parent {
+                        tools.push((Backspace, "退格 上一级"));
+                    }
+                    return tools;
+                }
+                let selected = matches!(row, Some(Row::Entry(_))) && !list.stale;
+                if trash {
+                    if selected {
+                        tools.extend([(Char('r'), "r 还原"), (Delete, "Del 永久删除")]);
+                    }
+                } else {
+                    tools.push((Char('/'), "/ 搜索"));
+                    tools.push((Char('u'), "u 上传"));
+                    if selected {
+                        tools.push((Char('d'), "d 下载"));
+                    } else if matches!(list.query, View::Directory(_)) {
+                        tools.push((Char('n'), "n 新建文件夹"));
+                    }
+                }
+                if self.wide || trash || tools.len() < 5 {
+                    tools.push((F(5), "F5 刷新"));
+                }
+                if !trash && (selected || matches!(list.query, View::Directory(_))) {
+                    tools.push((F(10), "F10 更多"));
+                }
+            }
             Page::Transfers => {
-                let mut tools = vec![(Char('f'), "f 筛选")];
+                if let Some(task) = self.filtered_tasks().nth(self.transfer.index) {
+                    tools.push((Enter, "Enter 详情"));
+                    match task.status {
+                        Status::Running | Status::Waiting => tools.push((Char(' '), "Space 暂停")),
+                        Status::Paused => tools.push((Char(' '), "Space 继续")),
+                        _ => {}
+                    }
+                }
+                tools.push((Char('f'), "f 筛选"));
+                if self.totals.page > 0 {
+                    tools.push((Char('['), "[ 上页"));
+                }
+                if self.totals.more {
+                    tools.push((Char(']'), "] 下页"));
+                }
                 let active = self.active_transfers();
                 if active
                     || self.totals.paused > 0
-                    || self.tasks.iter().any(|task| task.status == Status::Paused)
+                    || self.tasks.iter().any(|t| t.status == Status::Paused)
                 {
                     tools.push((
                         Char('p'),
@@ -33,20 +106,31 @@ impl App {
                     ));
                     tools.push((Char('x'), "x 取消全部"));
                 }
-                if self.totals.has_done || self.tasks.iter().any(|task| task.status == Status::Done)
-                {
+                if self.totals.has_done || self.tasks.iter().any(|t| t.status == Status::Done) {
                     tools.push((Char('c'), "c 清除已完成"));
                 }
-                tools
             }
-            Page::Sync => vec![(Char('n'), "n 新建规则")],
-            Page::Trash => vec![
-                (Char('r'), "r 还原"),
-                (Delete, "Del 永久删除"),
-                (Char('g'), "g 刷新"),
-            ],
-            Page::Settings => vec![],
+            Page::Sync => {
+                if !self.rules.is_empty() {
+                    tools.push((Enter, "Enter 详情"));
+                }
+                tools.push((Char('n'), "n 新建规则"));
+            }
+            Page::Settings => {
+                tools.push((
+                    Enter,
+                    match self.settings.index {
+                        2 | 3 => "Enter 切换",
+                        4 => "Enter 退出",
+                        _ => "Enter 修改",
+                    },
+                ));
+                if self.settings.index == 0 {
+                    tools.extend([(Char('+'), "+ 增加"), (Char('-'), "- 减少")]);
+                }
+            }
         }
+        tools
     }
 
     fn active_transfers(&self) -> bool {
@@ -103,7 +187,9 @@ impl App {
         let parent = self.has_parent();
         match key {
             KeyCode::Enter if self.files.page == 0 && self.files.pending.is_some() => {}
-            KeyCode::Enter if self.files.page == 0 && self.files.error.is_some() => {
+            KeyCode::Enter
+                if (self.files.page == 0 || self.files.stale) && self.files.error.is_some() =>
+            {
                 self.browse(self.files.id, 1)
             }
             KeyCode::Enter => match self.files.row(self.files.cursor.index, parent) {

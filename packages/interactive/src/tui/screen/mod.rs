@@ -26,12 +26,13 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::app::{App, Hit, Page};
 use crate::protocol::{Account, Item, RuleSpec, Status};
 
-fn rule_paths(rule: &RuleSpec) -> (&str, &str) {
-    let local = cloud139::display_path(&rule.local);
+fn rule_paths(rule: &RuleSpec) -> (String, String) {
+    let local = cloud139::display_path(&rule.local).to_owned();
+    let cloud = format!("cloud:{}", rule.cloud);
     if rule.upload {
-        (local, &rule.cloud)
+        (local, cloud)
     } else {
-        (&rule.cloud, local)
+        (cloud, local)
     }
 }
 
@@ -49,6 +50,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
     let area = frame.area();
     app.wide = area.width >= 100;
     app.small = area.width < 80 || area.height < 24;
+    if let Some(i) = app.tools
+        && i >= app.toolbar().len()
+    {
+        app.tools = None;
+    }
     let mut screen = Screen {
         frame,
         color: app.color,
@@ -209,16 +215,26 @@ impl Screen<'_, '_> {
                 self.text(row, "›", STRONG);
             }
             self.nav_label(row, page, index, selected);
-            if page == Page::Transfers {
-                let n = status_bar::active(app);
+            if page == Page::Transfers
+                && let n = status_bar::active(app)
+                && n > 0
+            {
                 let count = if n > 999 {
                     "99+".to_string()
                 } else {
                     format!("{n:>3}")
                 };
                 self.text(Rect::new(area.right() - 5, row.y, 3, 1), &count, GRAY);
-            } else if page == Page::Sync && app.rules.iter().any(|rule| rule.issues > 0) {
-                self.text(Rect::new(area.right() - 3, row.y, 1, 1), "!", GOLD);
+            } else if page == Page::Sync {
+                let issues: usize = app.rules.iter().map(|rule| rule.issues).sum();
+                if issues > 0 {
+                    self.right(
+                        area.right() - 2,
+                        row.y,
+                        &format!("! {}", issues.min(999)),
+                        GOLD,
+                    );
+                }
             }
             self.hit(row, Hit::Nav(page));
         }
