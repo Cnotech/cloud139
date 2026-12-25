@@ -104,7 +104,7 @@ async fn remote_upload_cancellation_and_confirmation_use_service_file() -> anyho
         app.receive(Event::Preview(plan));
         let text = cells(&render(&mut app, 80, 24));
         assert!(
-            text.contains("退格返回选择") && text.contains("t更改目标") && text.contains("上传1项")
+            text.contains("退格上一步") && text.contains("t更改目标") && text.contains("上传1项")
         );
         assert!(
             !app.hits
@@ -112,6 +112,7 @@ async fn remote_upload_cancellation_and_confirmation_use_service_file() -> anyho
                 .any(|(_, h)| *h == Hit::Key(KeyCode::Backspace))
         );
         if confirm {
+            key(&mut app, KeyCode::Right);
             key(&mut app, KeyCode::Right);
             key(&mut app, KeyCode::Right);
             key(&mut app, KeyCode::Enter);

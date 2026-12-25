@@ -270,25 +270,28 @@ fn source_picker_preserves_its_tools_and_resolves_relative_paths() {
         for (w, h) in [(100, 30), (80, 24)] {
             let text = cells(&render(&mut app, w, h));
             assert!(text.contains(if local {
-                "选择本地文件"
+                "选择上传来源"
             } else {
                 "选择服务主机上的来源"
             }));
             let row = hit(&app, Hit::Key(KeyCode::F(9))).y;
-            for code in [KeyCode::Char('e'), KeyCode::Char('t'), KeyCode::Esc] {
+            for code in [KeyCode::Char('e'), KeyCode::Char('v'), KeyCode::Esc] {
                 assert!(
                     app.hits
                         .iter()
                         .any(|(r, h)| *h == Hit::Key(code) && r.y == row)
                 );
             }
-            assert_eq!(hit(&app, Hit::Key(KeyCode::Char('a'))).y, row - 3);
+            assert!(
+                !text.contains("添加来源")
+                    && !text.contains("移除末项")
+                    && !text.contains("更改目标")
+            );
         }
         key(&mut app, KeyCode::Tab);
         key(&mut app, KeyCode::Tab);
-        key(&mut app, KeyCode::Tab);
         key(&mut app, KeyCode::Enter);
-        assert!(cells(&render(&mut app, 80, 24)).contains("选择上传目录"));
+        assert!(cells(&render(&mut app, 80, 24)).contains("已选来源"));
         app.take_requests();
         key(&mut app, KeyCode::Esc);
         render(&mut app, 80, 24);
@@ -299,9 +302,13 @@ fn source_picker_preserves_its_tools_and_resolves_relative_paths() {
         click(&mut app, Hit::Key(KeyCode::Char('e')));
         assert!(matches!(app.dialogs.last(),Some(Dialog::Input{value,..}) if value.is_empty()));
         let manual = cells(&render(&mut app, 80, 24));
-        assert!(manual.contains("/工作区") && manual.contains("F9定位"));
+        assert!(
+            manual.contains("/工作区")
+                && manual.contains("F8定位目录")
+                && manual.contains("F9添加到已选")
+        );
         app.input(Input::Paste("资料".into()));
-        click(&mut app, Hit::Key(KeyCode::F(9)));
+        click(&mut app, Hit::Key(KeyCode::F(8)));
         assert!(
             matches!(app.take_requests().as_slice(),[Request::Browse{query:View::Local(path),..}] if path=="/工作区/资料")
         );

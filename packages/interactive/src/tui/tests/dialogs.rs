@@ -241,11 +241,34 @@ fn empty_picker_and_failed_first_page_keep_their_own_actions() {
 fn pasted_upload_sources_are_visible_together() {
     let mut app = online(true);
     key(&mut app, Char('u'));
-    key(&mut app, Char('a'));
+    let view = match app.dialogs.last() {
+        Some(Dialog::Picker(p)) => p.listing.id,
+        _ => unreachable!(),
+    };
+    app.receive(Event::Page {
+        view,
+        path: "/工作区".into(),
+        page: 1,
+        items: vec![],
+        more: false,
+        total: Some(0),
+    });
+    key(&mut app, Char('e'));
     app.input(Input::Paste("/目录/一.txt\n/目录/二.txt".into()));
     check_bounds(&mut app, 74, 15);
     let text = cells(&render(&mut app, 80, 24));
     assert!(text.contains("/目录/一.txt") && text.contains("/目录/二.txt"));
+    key(&mut app, F(8));
+    assert!(cells(&render(&mut app, 80, 24)).contains("只能输入一条路径"));
+    key(&mut app, F(9));
+    key(&mut app, Char('v'));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("已选2项") && text.contains("/目录/一.txt"));
+    click(&mut app, Hit::PickerCheck(0));
+    key(&mut app, Esc);
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.chosen.is_none() && p.selected.len()==1 && p.selected[0].path=="/目录/二.txt")
+    );
 }
 
 #[test]

@@ -39,26 +39,33 @@ impl Screen<'_, '_> {
             Field::Name(draft) if draft.op == Operation::Rename => ("新名称", "保存"),
             Field::Name(_) => ("目录名称", "创建"),
             Field::Parallel => ("上传、下载和同步合计，按文件计数（1–16）", "保存"),
-            Field::UploadPath => ("每行一条来源路径，支持粘贴多行", "添加"),
+            Field::UploadPath => ("每行一条文件或目录路径", "添加到已选"),
             Field::RuleExcludes(_) => ("每行一项，可留空", "下一步"),
             Field::Download(_) => ("默认保存目录", "保存"),
             Field::RuleInterval(_) => ("请输入正整数，单位为分钟", "下一步"),
             Field::RuleName(_) => ("为这条同步规则命名", "下一步"),
             Field::DecisionName { .. } => ("另存为", "保存"),
         };
-        let cancel = if matches!(field, Field::PickerPath) {
+        let cancel = if matches!(field, Field::PickerPath | Field::UploadPath) {
             "返回"
         } else {
             "取消"
         };
-        let divider = self.actions(
-            area,
-            &[
-                Action::new("Esc", cancel, Hit::Key(KeyCode::Esc)),
-                Action::new("F9", action, Hit::Key(KeyCode::F(9))),
-            ],
-            *button,
-        );
+        let upload = matches!(field, Field::UploadPath);
+        let mut buttons = vec![Action::new("Esc", cancel, Hit::Key(KeyCode::Esc))];
+        if upload {
+            buttons.push(Action::new("F8", "定位目录", Hit::Key(KeyCode::F(8))));
+        }
+        buttons.push(Action::new("F9", action, Hit::Key(KeyCode::F(9))));
+        let divider = self.actions(area, &buttons, *button);
+        if upload {
+            self.path(area, base, GRAY);
+            self.text(
+                Rect::new(area.x, divider - 2, area.width, 1),
+                "Shift+Enter 换行",
+                GRAY,
+            );
+        }
         if matches!(field, Field::Download(_)) {
             self.button(
                 Rect::new(area.right() - 12, area.y, 12, 1),
@@ -69,7 +76,7 @@ impl Screen<'_, '_> {
         }
         let multiline = matches!(field, Field::UploadPath | Field::RuleExcludes(_));
         let y = if multiline {
-            area.y + 1
+            area.y + 1 + u16::from(upload)
         } else {
             divider.saturating_sub(3).max(area.y + 1)
         };

@@ -166,11 +166,16 @@ impl App {
                         _ => {}
                     }
                 }
-                if move_focus(button, 2, key) {
+                let paths = matches!(field, Field::UploadPath);
+                if move_focus(button, if paths { 3 } else { 2 }, key) {
                     return;
                 }
                 match code {
                     KeyCode::Enter if *button == Some(0) => self.close_dialog(),
+                    KeyCode::F(8) if paths && plain_press => self.upload_paths(true),
+                    KeyCode::Enter if paths && *button == Some(1) && plain_press => {
+                        self.upload_paths(true)
+                    }
                     KeyCode::Enter
                         if button.is_none()
                             && key.modifiers.contains(KeyModifiers::SHIFT)
@@ -273,6 +278,21 @@ impl App {
                 }
             }
             Some(Dialog::Picker(picker)) => {
+                if let Some(cursor) = &mut picker.chosen {
+                    if let Some(delta) = movement(code) {
+                        cursor.shift(delta, picker.selected.len());
+                    } else if plain_press {
+                        match code {
+                            KeyCode::Char(' ') if cursor.index < picker.selected.len() => {
+                                picker.selected.remove(cursor.index);
+                                cursor.shift(0, picker.selected.len());
+                            }
+                            KeyCode::Enter => self.close_dialog(),
+                            _ => {}
+                        }
+                    }
+                    return;
+                }
                 if let Some(delta) = movement(code) {
                     if picker.button.take().is_some() && matches!(code, KeyCode::Up | KeyCode::Down)
                     {
@@ -299,11 +319,10 @@ impl App {
                     KeyCode::Left | KeyCode::Backspace => self.picker_up(),
                     KeyCode::Char(' ') => self.picker_check(),
                     KeyCode::Char('e') => self.picker_path(),
-                    KeyCode::Char('t') => self.picker_target(),
-                    KeyCode::Char('a') if matches!(picker.purpose, PickPurpose::Source) => self
-                        .text_input("输入来源路径（每行一项）", Field::UploadPath, String::new()),
-                    KeyCode::Char('x') if matches!(picker.purpose, PickPurpose::Source) => {
-                        picker.selected.pop();
+                    KeyCode::Char('v') if picker.is_source() => {
+                        picker.chosen = Some(Default::default());
+                        picker.button = None;
+                        self.message.clear();
                     }
                     KeyCode::F(9) => self.picker_confirm(),
                     _ => {}
@@ -361,7 +380,7 @@ impl App {
                         self.review_decision(code)
                     }
                     KeyCode::Char('t') if plain_press => self.retarget_review(),
-                    KeyCode::Backspace if key.kind != KeyEventKind::Repeat => self.back_review(),
+
                     _ => {}
                 }
             }
@@ -440,6 +459,16 @@ impl App {
                 Hit::PickerRow(index) | Hit::PickerCheck(index) => {
                     if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
                         picker.button = None;
+                        if let Some(cursor) = &mut picker.chosen {
+                            if index < picker.selected.len() {
+                                cursor.index = index;
+                                if matches!(hit, Hit::PickerCheck(_)) {
+                                    picker.selected.remove(index);
+                                    cursor.shift(0, picker.selected.len());
+                                }
+                            }
+                            return;
+                        }
                         picker.listing.cursor.index = index;
                         if matches!(hit, Hit::PickerCheck(_)) {
                             self.picker_check();

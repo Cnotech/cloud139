@@ -7,15 +7,13 @@ use crate::protocol::Operation;
 use crossterm::event::KeyCode;
 
 impl PickPurpose {
-    // 渲染、焦点顺序和 Enter 共用同一组操作，上传来源选择器多一个更改目标按钮。
     fn actions(&self) -> Vec<(&'static str, &'static str, KeyCode)> {
-        let mut actions = vec![
-            ("取消", "Esc", KeyCode::Esc),
-            ("手动输入路径", "e", KeyCode::Char('e')),
-        ];
+        let back = matches!(self, Self::Retarget(d) if d.op==Operation::Upload);
+        let mut actions = vec![(if back { "返回" } else { "取消" }, "Esc", KeyCode::Esc)];
         if matches!(self, Self::Source) {
-            actions.push(("更改目标", "t", KeyCode::Char('t')));
+            actions.push(("查看已选", "v", KeyCode::Char('v')));
         }
+        actions.push(("输入路径", "e", KeyCode::Char('e')));
         let confirm = match self {
             PickPurpose::Source | PickPurpose::RuleLocal(_) => "下一步",
             PickPurpose::DefaultDownload => "保存",
@@ -25,7 +23,7 @@ impl PickPurpose {
                 Operation::Copy => "复制到此处",
                 Operation::Move => "移动到此处",
                 Operation::Download => "预览下载",
-                _ => "预览上传",
+                _ => "选用此目录",
             },
         };
         actions.push((confirm, "F9", KeyCode::F(9)));
@@ -117,11 +115,13 @@ impl App {
                 Operation::Download => "下载到服务主机",
                 Operation::Copy => "复制到",
                 Operation::Move => "移动到",
+                Operation::Upload if matches!(purpose, PickPurpose::Retarget(_)) => "更改上传位置",
+                Operation::Upload => "选择上传位置",
                 _ => "选择云端目录",
             },
             PickPurpose::DefaultDownload => "下载目录",
-            PickPurpose::PickerTarget => "选择上传目录",
-            PickPurpose::Source if self.local => "选择本地文件",
+            PickPurpose::PickerTarget => "选择上传位置",
+            PickPurpose::Source if self.local => "选择上传来源",
             PickPurpose::Source => "选择服务主机上的来源",
             _ if matches!(query, View::Local(_)) => "选择服务主机上的目录",
             _ => "选择云端目录",
@@ -137,6 +137,7 @@ impl App {
             actions: purpose.actions(),
             purpose,
             selected: Vec::new(),
+            chosen: None,
             cloud_target,
             button: None,
         })));
@@ -201,7 +202,11 @@ impl App {
     }
 
     pub(super) fn picker_path(&mut self) {
-        if matches!(self.dialogs.last(), Some(Dialog::Picker(_))) {
+        if let Some(Dialog::Picker(picker)) = self.dialogs.last()
+            && picker.is_source()
+        {
+            self.text_input("输入路径", Field::UploadPath, String::new());
+        } else if matches!(self.dialogs.last(), Some(Dialog::Picker(_))) {
             self.text_input("定位目录", Field::PickerPath, String::new());
         }
     }
@@ -244,7 +249,7 @@ impl App {
         }
     }
 
-    pub(super) fn picker_target(&mut self) {
+    fn picker_target(&mut self) {
         let Some(Dialog::Picker(picker)) = self.dialogs.last() else {
             return;
         };
@@ -281,6 +286,13 @@ impl App {
                 target: picker.cloud_target.clone().unwrap_or_else(|| "/".into()),
             }),
             PickPurpose::Draft(mut draft) | PickPurpose::Retarget(mut draft) => {
+                if matches!(picker.purpose, PickPurpose::Retarget(_))
+                    && draft.op == Operation::Upload
+                {
+                    // 用户选定新目标后才放弃旧预览，Esc 返回时保持原来的清单和决策。
+                    self.close_dialog();
+                    self.close_dialog();
+                }
                 draft.target = path;
                 self.prepare(draft);
             }
@@ -292,6 +304,7 @@ impl App {
                 self.close_dialog();
                 if let Some(Dialog::Picker(source)) = self.dialogs.last_mut() {
                     source.cloud_target = Some(path);
+                    self.picker_confirm();
                 }
             }
             PickPurpose::RuleLocal(mut rule) => {
@@ -329,22 +342,47 @@ impl App {
         self.text_input("规则名称", Field::RuleName(rule), String::new());
     }
 
-    pub(super) fn upload_paths(&mut self, text: &str) {
-        let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() else {
+    pub(super) fn upload_paths(&mut self, locate: bool) {
+        let [
+            ..,
+            Dialog::Picker(picker),
+            Dialog::Input {
+                value,
+                field: Field::UploadPath,
+                ..
+            },
+        ] = self.dialogs.as_mut_slice()
+        else {
             return;
         };
-        let base = &picker.listing.path;
-        match parse_paths(text, self.local) {
-            Ok(paths) => {
-                for path in paths {
-                    let Some(item) = upload_source(base, &path) else {
-                        self.message = "请先选择目录，或输入服务主机上的绝对路径".into();
-                        continue;
-                    };
-                    insert_source(&mut picker.selected, item);
-                }
+        let paths = match parse_paths(value, self.local) {
+            Ok(paths) => paths,
+            Err(error) => {
+                self.message = error.into();
+                return;
             }
-            Err(error) => self.message = error.into(),
+        };
+        if locate && paths.len() != 1 {
+            self.message = "定位目录时只能输入一条路径".into();
+            return;
+        }
+        let Some(items) = paths
+            .iter()
+            .map(|path| upload_source(&picker.listing.path, path))
+            .collect::<Option<Vec<_>>>()
+        else {
+            self.message = "请先选择目录，或输入服务主机上的绝对路径".into();
+            return;
+        };
+        if locate {
+            self.close_dialog();
+            self.picker_navigate(View::Local(items[0].path.clone()));
+        } else {
+            for item in items {
+                insert_source(&mut picker.selected, item);
+            }
+            picker.button = None;
+            self.close_dialog();
         }
     }
 

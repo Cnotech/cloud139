@@ -52,6 +52,7 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
             _ => (58, 11, title),
         },
         Dialog::Checking(check) => super::check::bounds(check),
+        Dialog::Picker(picker) if picker.chosen.is_some() => (74, 18, "已选来源"),
         Dialog::Picker(picker) => (74, if picker.is_source() { 26 } else { 24 }, picker.title),
         Dialog::Review {
             draft,
@@ -174,7 +175,7 @@ impl Screen<'_, '_> {
                 };
                 self.form(interior, dialog, &app.message, base);
             }
-            Dialog::Picker(picker) => self.picker(interior, picker, &app.message),
+            Dialog::Picker(picker) => self.picker(interior, picker, &app.message, app.local),
             Dialog::Review { .. } => self.review(interior, dialog),
         }
         if self.submitting {

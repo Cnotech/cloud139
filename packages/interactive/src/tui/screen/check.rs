@@ -12,7 +12,7 @@ pub(super) fn bounds(check: &Check) -> (u16, u16, &'static str) {
         Operation::Rename => (62, 14, "重命名"),
         Operation::Copy => (74, 18, "复制到"),
         Operation::Move => (74, 18, "移动到"),
-        Operation::Upload => (74, 18, "上传到云端"),
+        Operation::Upload => (74, 18, "确认上传"),
         Operation::Download => (74, 18, "下载"),
         Operation::Remove if check.draft.sources.len() <= 3 => (62, 14, "移入回收站"),
         Operation::Remove => (68, 16, "移入回收站"),

@@ -10,7 +10,7 @@ impl ReviewAction {
     // 显示顺序、键盘焦点和鼠标命中共用同一份操作列表。
     pub(in crate::tui) fn buttons(draft: &Draft, conflict: bool) -> &'static [Self] {
         if draft.op == Operation::Upload && !conflict {
-            &[Self::Cancel, Self::Retarget, Self::Commit]
+            &[Self::Cancel, Self::Back, Self::Retarget, Self::Commit]
         } else {
             &[Self::Cancel, Self::Commit]
         }
@@ -19,6 +19,7 @@ impl ReviewAction {
     pub(in crate::tui) fn shortcut(self) -> (KeyCode, &'static str) {
         match self {
             Self::Cancel => Choice::Close.shortcut(),
+            Self::Back => (KeyCode::Backspace, "退格"),
             Self::Retarget => (KeyCode::Char('t'), "t"),
             Self::Commit => (KeyCode::Char('y'), "y"),
         }
@@ -67,6 +68,12 @@ impl App {
     }
 
     pub(super) fn close_dialog(&mut self) {
+        if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut()
+            && picker.chosen.take().is_some()
+        {
+            picker.button = None;
+            return;
+        }
         self.dialog_error = None;
         if self.ready() {
             self.message.clear();
@@ -160,6 +167,7 @@ impl App {
                 ..
             }) => match ReviewAction::buttons(draft, conflict_task.is_some()).get(index) {
                 Some(ReviewAction::Cancel) => self.close_dialog(),
+                Some(ReviewAction::Back) => self.back_review(),
                 Some(ReviewAction::Retarget) => self.retarget_review(),
                 Some(ReviewAction::Commit) => self.write(Write::Commit {
                     plan: plan.id.clone(),
@@ -210,7 +218,7 @@ impl App {
         };
         let value = value.trim().to_string();
         let field = field.clone();
-        if !matches!(field, Field::Name(_) | Field::Parallel) {
+        if !matches!(field, Field::Name(_) | Field::Parallel | Field::UploadPath) {
             self.dialogs.pop();
         }
         match field {
@@ -235,7 +243,7 @@ impl App {
                 }
             }
             Field::PickerPath => self.picker_locate(&value),
-            Field::UploadPath => self.upload_paths(&value),
+            Field::UploadPath => self.upload_paths(false),
             Field::Name(mut draft) => {
                 if !valid_name(&value) {
                     self.message = "请输入单个名称，不能包含路径分隔符".into();
@@ -460,7 +468,9 @@ impl App {
             Operation::Download => View::Local(draft.target.clone()),
             _ => return,
         };
-        self.close_dialog();
+        if draft.op != Operation::Upload {
+            self.close_dialog();
+        }
         self.picker(PickPurpose::Retarget(draft), query);
     }
 

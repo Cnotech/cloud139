@@ -92,10 +92,10 @@ fn upload_review_uses_the_same_order_for_layout_focus_and_activation() {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(buttons.len(), 3);
+            assert_eq!(buttons.len(), 4);
             let x = (w - 74) / 2;
             assert_eq!(buttons[0].1.x, x + 3);
-            assert_eq!(buttons[2].1.right(), x + 71);
+            assert_eq!(buttons[3].1.right(), x + 71);
             for (i, (index, rect)) in buttons.iter().enumerate() {
                 assert_eq!(*index, i);
                 assert_eq!(rect.y, buttons[0].1.y);
@@ -107,25 +107,29 @@ fn upload_review_uses_the_same_order_for_layout_focus_and_activation() {
             }
         };
         check(&mut app, 0);
-        for (code, index) in [(Right, 1), (Tab, 2), (Left, 1), (BackTab, 0), (Tab, 1)] {
+        for (code, index) in [
+            (Right, 1),
+            (Tab, 2),
+            (Left, 1),
+            (BackTab, 0),
+            (Tab, 1),
+            (Right, 2),
+        ] {
             key(&mut app, code);
             check(&mut app, index);
         }
         assert!(app.take_requests().is_empty());
         match w {
             80 => key(&mut app, Enter),
-            100 => click(&mut app, Hit::DialogButton(1)),
+            100 => click(&mut app, Hit::DialogButton(2)),
             _ => key(&mut app, Char('t')),
         }
         assert!(matches!(
             app.take_requests().as_slice(),
-            [
-                Request::Discard(_),
-                Request::Browse {
-                    query: View::Directory(_),
-                    ..
-                }
-            ]
+            [Request::Browse {
+                query: View::Directory(_),
+                ..
+            }]
         ));
     }
 }

@@ -19,7 +19,7 @@ use ratatui::{
     layout::{Alignment, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Paragraph, Wrap},
+    widgets::{Block, BorderType},
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -149,18 +149,6 @@ impl Screen<'_, '_> {
             ..area
         };
         self.line(area, Line::styled(label, self.style(color)));
-    }
-
-    fn paragraph(&mut self, area: Rect, value: &str, color: Color) {
-        if area.width > 0 && area.height > 0 {
-            let text = value.lines().map(safe).collect::<Vec<_>>().join("\n");
-            self.frame.render_widget(
-                Paragraph::new(text)
-                    .wrap(Wrap { trim: false })
-                    .style(self.style(color)),
-                area,
-            );
-        }
     }
 
     fn center(&mut self, area: Rect, text: &str, color: Color) {

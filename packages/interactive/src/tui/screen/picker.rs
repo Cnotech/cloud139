@@ -1,28 +1,36 @@
 use super::super::app::{PickPurpose, Picker, Row, picker_parent};
 use super::{
-    FG, GOLD, GRAY, Hit, STRONG, Screen, actions::Action, clipped, details::parent, files::icon,
-    safe, size, width,
+    FG, GOLD, GRAY, Hit, STRONG, Screen, actions::Action, details::parent, files::icon, size, width,
 };
 use crate::protocol::View;
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
 impl Screen<'_, '_> {
-    fn picker_heading(&mut self, area: Rect, picker: &Picker) -> u16 {
+    fn picker_heading(&mut self, area: Rect, picker: &Picker, local: bool) -> u16 {
         let path = if picker.listing.path.is_empty() {
             "—"
         } else {
             &picker.listing.path
         };
         if picker.is_source() {
-            self.path(area, path, STRONG);
+            let label = if local {
+                "本地目录"
+            } else {
+                "服务主机"
+            };
+            self.text(Rect::new(area.x, area.y, 10, 1), label, GRAY);
+            self.path(
+                Rect::new(area.x + 11, area.y, area.width - 11, 1),
+                path,
+                STRONG,
+            );
             let target = picker.cloud_target.as_deref().unwrap_or("请选择目录");
-            let count = format!("已选 {} 项", picker.selected.len());
-            self.right(area.right() - 3, area.y + 1, &count, GRAY);
-            self.text(
-                Rect::new(area.x, area.y + 1, area.width - width(&count) - 5, 1),
-                &format!("上传到  {target}"),
-                GRAY,
+            self.text(Rect::new(area.x, area.y + 1, 10, 1), "上传到", GRAY);
+            self.tail_text(
+                Rect::new(area.x + 11, area.y + 1, area.width - 11, 1),
+                target,
+                FG,
             );
             return area.y + 2;
         }
@@ -77,9 +85,58 @@ impl Screen<'_, '_> {
         area.y + 3
     }
 
-    pub(super) fn picker(&mut self, area: Rect, picker: &mut Picker, message: &str) {
+    pub(super) fn picker(&mut self, area: Rect, picker: &mut Picker, message: &str, local: bool) {
+        if let Some(cursor) = &mut picker.chosen {
+            let divider = self.actions(
+                area,
+                &[Action::new("Esc", "返回", Hit::Key(KeyCode::Esc))],
+                None,
+            );
+            let count = picker.selected.len();
+            self.text(area, &format!("已选 {count} 项"), STRONG);
+            self.text(
+                Rect::new(area.x, area.y + 1, area.width, 1),
+                "取消勾选后，该项将从本次上传清单中移除。",
+                GRAY,
+            );
+            self.divider(area, area.y + 2);
+            let capacity = (divider - area.y - 5) as usize;
+            cursor.fit(count, capacity);
+            for (offset, item) in picker
+                .selected
+                .iter()
+                .skip(cursor.top)
+                .take(capacity)
+                .enumerate()
+            {
+                let i = cursor.top + offset;
+                let line = Rect::new(area.x, area.y + 3 + offset as u16, area.width, 1);
+                if cursor.index == i {
+                    self.highlight(line);
+                    self.text(line, "›", STRONG);
+                }
+                self.hit(line, Hit::PickerRow(i));
+                let check = Rect::new(area.x + 2, line.y, 3, 1);
+                self.text(check, "[x]", FG);
+                self.hit(check, Hit::PickerCheck(i));
+                self.path(
+                    Rect::new(area.x + 6, line.y, area.width - 18, 1),
+                    &item.path,
+                    FG,
+                );
+                self.right(area.right(), line.y, &size(item), GRAY);
+            }
+            if count > 0 {
+                self.text(
+                    Rect::new(area.x, divider - 1, area.width, 1),
+                    "Space 取消勾选",
+                    GRAY,
+                );
+            }
+            return;
+        }
         let source = picker.is_source();
-        let rule = self.picker_heading(area, picker);
+        let rule = self.picker_heading(area, picker, local);
         self.divider(area, rule);
         let tools: Vec<_> = picker
             .actions
@@ -92,9 +149,9 @@ impl Screen<'_, '_> {
         let available = controls_y.saturating_sub(y + 1);
         let parent = picker_parent(picker);
         let count = picker.listing.count(parent);
-        let selected_height =
-            u16::from(source && !picker.selected.is_empty() && available >= 5) * 2;
-        let viewport = available.saturating_sub(selected_height).div_ceil(stride);
+        let viewport = available
+            .saturating_sub(if source { 2 } else { 0 })
+            .div_ceil(stride);
         picker.listing.cursor.fit(count, viewport as usize);
         let hint = Rect::new(area.x, controls_y - 1, area.width, 1);
         if picker.listing.items.is_empty()
@@ -121,32 +178,12 @@ impl Screen<'_, '_> {
         } else if picker.listing.pending.is_some() {
             "正在加载…".into()
         } else if message.is_empty() {
-            if source {
-                self.button(
-                    Rect {
-                        x: area.right() - 24,
-                        ..hint
-                    },
-                    "a 添加来源",
-                    Hit::Key(KeyCode::Char('a')),
-                    false,
-                );
-                self.button(
-                    Rect {
-                        x: area.right() - 10,
-                        ..hint
-                    },
-                    "x 移除末项",
-                    Hit::Key(KeyCode::Char('x')),
-                    false,
-                );
-            }
             if picker.button.is_some() {
                 String::new()
             } else if source {
-                "↑↓ 移动   Enter 进入   空格 勾选".into()
+                "Space 勾选   Enter 进入目录   退格 上一级".into()
             } else {
-                "↑↓ 移动   Enter 进入   ← 上一级   F9 使用当前目录".into()
+                "Enter 进入目录   退格 上一级".into()
             }
         } else {
             message.into()
@@ -214,22 +251,11 @@ impl Screen<'_, '_> {
                 None => {}
             }
         }
-        if selected_height > 0 {
-            let label = picker
-                .selected
-                .iter()
-                .map(|item| cloud139::display_path(&item.path))
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let row = Rect::new(
-                area.x,
-                controls_y - 1 - selected_height,
-                area.width,
-                selected_height,
-            );
-            self.paragraph(
-                row,
-                &format!("已选：{}", clipped(&safe(&label), area.width as usize * 2)),
+        if source {
+            self.divider(area, controls_y - 3);
+            self.text(
+                Rect::new(area.x, controls_y - 2, area.width, 1),
+                &format!("已选 {} 项", picker.selected.len()),
                 GRAY,
             );
         }

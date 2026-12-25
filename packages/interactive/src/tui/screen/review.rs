@@ -75,7 +75,7 @@ pub(super) fn bounds(draft: &Draft, plan: &Plan, conflict: bool) -> (u16, u16, &
                 _ => "重命名预览",
             }
         }
-        Operation::Mkdir => "确认新建目录",
+        Operation::Mkdir => "确认新建文件夹",
         Operation::Sync(_) => "同步预览",
         Operation::Purge => return (68, 16, "永久删除"),
         Operation::Remove if plan.metrics.len() <= 3 && draft.sources.len() <= 3 => {
@@ -186,6 +186,7 @@ impl Screen<'_, '_> {
             .map(|(i, &choice)| {
                 let label = match choice {
                     ReviewAction::Cancel => "取消",
+                    ReviewAction::Back => "上一步",
                     ReviewAction::Retarget => "更改目标",
                     ReviewAction::Commit => action,
                 };
@@ -195,21 +196,14 @@ impl Screen<'_, '_> {
             .collect();
         let divider = self.actions(area, &actions, Some(*button));
         let hint_y = divider - 1;
-        let hint = match (&draft.op, !conflict) {
-            _ if conflict => "↑↓ 或数字键选择   ←→ 选择操作   Enter 确认",
-            (Operation::Upload, true) if plan.rows.len() == 1 => {
-                "空格 切换处理   退格 返回选择   ←→ 选择操作   Enter 确认"
-            }
-            (Operation::Upload, true) => "↑↓ 移动   空格 切换处理   退格 返回选择   ←→ 选择操作",
-            (Operation::Download | Operation::Copy | Operation::Move, true) => {
-                "Space 选择冲突处理  ·  t 更改目标  ·  ←→ 选操作"
-            }
-            _ if plan.rows.iter().any(|r| r.choices.len() > 1) => {
-                "Space 切换处理  ·  ←→ 选择按钮  ·  Enter 执行"
-            }
-            _ => "↑↓ 查看项目   ←→ 选择操作   Enter 确认",
-        };
         if !self.submitting {
+            let hint = if conflict {
+                "↑↓ 或数字键选择"
+            } else if plan.rows.iter().any(|row| row.choices.len() > 1) {
+                "Space 切换冲突处理"
+            } else {
+                ""
+            };
             self.text(Rect::new(area.x, hint_y, area.width, 1), hint, GRAY);
         }
         if conflict && let [row] = plan.rows.as_slice() {

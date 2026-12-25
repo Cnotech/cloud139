@@ -224,6 +224,7 @@ pub(super) struct Picker {
     pub listing: Listing,
     pub purpose: PickPurpose,
     pub selected: Vec<Item>,
+    pub chosen: Option<Cursor>,
     pub cloud_target: Option<String>,
     pub actions: Vec<(&'static str, &'static str, KeyCode)>,
     pub button: Option<usize>,
@@ -292,6 +293,7 @@ pub(super) enum Choice {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReviewAction {
     Cancel,
+    Back,
     Retarget,
     Commit,
 }
