@@ -163,17 +163,20 @@ impl App {
                     plan,
                     cursor,
                     button,
+                    loading,
                     ..
-                }) = self
-                    .dialogs
-                    .iter_mut()
-                    .rev()
-                    .find(|d| matches!(d, Dialog::Review { .. }))
+                }) = self.dialogs.last_mut()
                     && plan.id == id
-                    && offset.is_multiple_of(PLAN_PAGE)
-                    && offset < plan.metrics.len()
-                    && rows.len() == PLAN_PAGE.min(plan.metrics.len() - offset)
+                    && *loading == Some(offset)
                 {
+                    *loading = None;
+                    if !offset.is_multiple_of(PLAN_PAGE)
+                        || offset >= plan.metrics.len()
+                        || rows.len() != PLAN_PAGE.min(plan.metrics.len() - offset)
+                    {
+                        self.dialog_error = Some("预览页不完整，请重新检查".into());
+                        return;
+                    }
                     plan.rows = rows;
                     plan.offset = offset;
                     *cursor = Default::default();
@@ -202,6 +205,18 @@ impl App {
         let first = !was_connected || epoch_changed || self.account != account;
         if !first && self.account == account && state.revision < self.revision {
             return;
+        }
+        if first {
+            self.pending_tasks = None;
+        } else if let Some(query) = &self.pending_tasks {
+            if state.totals.page != query.page
+                || state.totals.query.as_ref().is_some_and(|q| q != query)
+            {
+                return;
+            }
+            self.pending_tasks = None;
+            self.tasks.clear();
+            self.transfer = Default::default();
         }
         if epoch_changed || !was_connected {
             self.filter = super::Filter::All;
@@ -314,6 +329,7 @@ impl App {
 
     pub(in crate::tui) fn disconnected(&mut self, message: &str) {
         self.connected = false;
+        self.pending_tasks = None;
         self.nav = false;
         self.tools = None;
         self.notice = None;
@@ -337,13 +353,25 @@ impl App {
                 return;
             }
             Request::Prepare(_) | Request::PrepareConflict { .. } | Request::PreviewPage { .. } => {
-                self.check_failed("请求暂未发送，请重试".into());
+                return self.check_failed("请求暂未发送，请重试".into());
             }
             Request::CancelPrepare => {
                 // 取消未送达，原预览仍在运行，不能把它的响应交给下一次检查。
                 self.outgoing.push(Request::CancelPrepare);
             }
-            Request::Write { id, .. } => self.receipt(&id, false, "请求暂未发送，请重试".into()),
+            Request::Tasks(query) => {
+                if self.pending_tasks.as_ref() != Some(&query) {
+                    return;
+                }
+                self.pending_tasks = None;
+                let previous = self.totals.query.clone().unwrap_or_default();
+                self.filter = previous.filter;
+                self.transfer_scope = previous.job;
+                self.rule_scope = previous.rule;
+            }
+            Request::Write { id, .. } => {
+                return self.receipt(&id, false, "请求暂未发送，请重试".into());
+            }
             Request::LoginStart => self.login_running = false,
             _ => {}
         }

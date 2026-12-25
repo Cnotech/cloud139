@@ -214,6 +214,7 @@ impl Screen<'_, '_> {
             plan,
             decisions,
             summary,
+            loading,
             conflict_task,
             cursor,
             button,
@@ -256,7 +257,8 @@ impl Screen<'_, '_> {
             Operation::Rename => label(&decisions[0]),
             Operation::Sync(_) => "确认同步",
         };
-        let actions: Vec<_> = ReviewAction::buttons(draft, conflict, failed)
+        let paging = loading.is_some();
+        let actions: Vec<_> = ReviewAction::buttons(draft, conflict, failed, paging)
             .iter()
             .enumerate()
             .map(|(i, &choice)| {
@@ -274,7 +276,9 @@ impl Screen<'_, '_> {
         let divider = self.actions(area, &actions, Some(*button));
         let hint_y = divider - 1;
         if !self.submitting && !failed {
-            let hint = if matches!(
+            let hint = if paging {
+                "正在翻页…"
+            } else if matches!(
                 draft.op,
                 Operation::Purge | Operation::Restore | Operation::Remove
             ) {
@@ -310,7 +314,7 @@ impl Screen<'_, '_> {
             Operation::Remove | Operation::Restore | Operation::Purge
         ) {
             self.trash_heading(area, draft, Some((text, *count)));
-            if !failed && !self.submitting {
+            if !failed && !self.submitting && !paging {
                 self.text(
                     Rect::new(area.x, hint_y, area.width, 1),
                     &format!("Space 跳过 / 恢复    {}", page_info(plan)),
@@ -353,7 +357,11 @@ impl Screen<'_, '_> {
                 ink,
             );
         }
-        let mut info = page_info(plan);
+        let mut info = if paging {
+            String::new()
+        } else {
+            page_info(plan)
+        };
         let mut summary = text.clone();
         if let Some(space) = plan.available {
             let value = format!("  可用 {}", super::bytes(space));

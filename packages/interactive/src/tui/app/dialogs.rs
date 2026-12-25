@@ -8,7 +8,15 @@ use crossterm::event::KeyCode;
 
 impl ReviewAction {
     // 显示顺序、键盘焦点和鼠标命中共用同一份操作列表。
-    pub(in crate::tui) fn buttons(draft: &Draft, conflict: bool, failed: bool) -> &'static [Self] {
+    pub(in crate::tui) fn buttons(
+        draft: &Draft,
+        conflict: bool,
+        failed: bool,
+        paging: bool,
+    ) -> &'static [Self] {
+        if paging {
+            return &[Self::Cancel];
+        }
         match (draft.op == Operation::Upload && !conflict, failed) {
             (true, false) => &[Self::Cancel, Self::Back, Self::Retarget, Self::Commit],
             (true, true) => &[Self::Cancel, Self::Back, Self::Recheck],
@@ -174,6 +182,7 @@ impl App {
                 }
             }
             Some(Dialog::Review {
+                loading,
                 draft,
                 conflict_task,
                 plan,
@@ -183,6 +192,7 @@ impl App {
                 draft,
                 conflict_task.is_some(),
                 self.dialog_error.is_some(),
+                loading.is_some(),
             )
             .get(index)
             {
@@ -408,7 +418,16 @@ impl App {
     }
 
     pub(super) fn preview_page(&mut self, forward: bool) {
-        let Some(Dialog::Review { plan, .. }) = self.dialogs.last() else {
+        if self.dialog_error.is_some() {
+            return;
+        }
+        let Some(Dialog::Review {
+            plan,
+            loading,
+            button,
+            ..
+        }) = self.dialogs.last_mut()
+        else {
             return;
         };
         let page = crate::protocol::PLAN_PAGE;
@@ -417,7 +436,9 @@ impl App {
         } else {
             plan.offset.saturating_sub(page)
         };
-        if offset != plan.offset && offset < plan.metrics.len() {
+        if loading.is_none() && offset != plan.offset && offset < plan.metrics.len() {
+            *loading = Some(offset);
+            *button = 0;
             self.outgoing.push(Request::PreviewPage {
                 plan: plan.id.clone(),
                 offset,

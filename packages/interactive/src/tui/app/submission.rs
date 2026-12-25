@@ -138,6 +138,12 @@ impl App {
     }
 
     pub(super) fn check_failed(&mut self, message: String) {
+        if let Some(Dialog::Review { loading, .. }) = self.dialogs.last_mut()
+            && loading.take().is_some()
+        {
+            self.dialog_error = Some(message);
+            return;
+        }
         if self.dialogs.is_empty() && self.ready() {
             self.notify(super::NoticeKind::Error, message);
             return;
@@ -228,6 +234,7 @@ impl App {
             conflict_task: check.conflict,
             decisions,
             summary: None,
+            loading: None,
             cursor: Default::default(),
             button: 0,
         });

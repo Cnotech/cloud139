@@ -327,6 +327,13 @@ impl App {
                 }
             }
             Some(Dialog::Review {
+                loading: Some(_), ..
+            }) => {
+                if plain_press && code == KeyCode::Enter {
+                    self.activate(0);
+                }
+            }
+            Some(Dialog::Review {
                 button,
                 cursor,
                 plan,
@@ -351,6 +358,7 @@ impl App {
                     draft,
                     conflict_task.is_some(),
                     self.dialog_error.is_some(),
+                    false,
                 );
                 if plain_press && let Some(i) = actions.iter().position(|a| a.shortcut().0 == code)
                 {
@@ -477,7 +485,12 @@ impl App {
                     }
                 }
                 Hit::PlanRow(index) => {
-                    if let Some(Dialog::Review { cursor, .. }) = self.dialogs.last_mut() {
+                    if let Some(Dialog::Review {
+                        cursor,
+                        loading: None,
+                        ..
+                    }) = self.dialogs.last_mut()
+                    {
                         cursor.index = index;
                         if double {
                             self.review_decision(KeyCode::Char(' '));

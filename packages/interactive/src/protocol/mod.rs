@@ -108,6 +108,9 @@ pub struct TaskQuery {
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Totals {
+    // 回显条件，帮助客户端区分切换筛选前后推送的快照。旧服务只返回页码。
+    #[serde(default)]
+    pub query: Option<TaskQuery>,
     pub running: usize,
     pub waiting: usize,
     pub paused: usize,

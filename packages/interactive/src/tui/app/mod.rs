@@ -20,7 +20,8 @@ pub(super) use menu::FileMenu;
 pub(super) use service_path::service_parent;
 
 use crate::protocol::{
-    Account, Decision, Draft, Item, Plan, Request, Rule, RuleSpec, State, Status, Task, View,
+    Account, Decision, Draft, Item, Plan, Request, Rule, RuleSpec, State, Status, Task, TaskQuery,
+    View,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -362,6 +363,7 @@ pub(super) enum Dialog {
         conflict_task: Option<String>,
         decisions: Vec<Decision>,
         summary: Option<(String, bool, usize)>,
+        loading: Option<usize>,
         cursor: Cursor,
         button: usize,
     },
@@ -473,6 +475,7 @@ pub(super) struct App {
     pub trash: Listing,
     pub totals: Totals,
     pub tasks: Vec<Task>,
+    pub pending_tasks: Option<TaskQuery>,
     pub rates: rates::Rates,
     pub rules: Vec<Rule>,
     pub transfer: Cursor,
@@ -526,6 +529,7 @@ impl App {
             trash: Listing::new(2, View::Trash),
             totals: Totals::default(),
             tasks: Vec::new(),
+            pending_tasks: None,
             rates: rates::Rates::default(),
             rules: Vec::new(),
             transfer: Cursor::default(),
@@ -602,15 +606,24 @@ impl App {
     }
 
     fn task_page(&mut self, page: u32) {
-        self.transfer = Default::default();
-        self.tasks.clear();
-        self.outgoing
-            .push(Request::Tasks(crate::protocol::TaskQuery {
-                filter: self.filter,
-                job: self.transfer_scope.clone(),
-                rule: self.rule_scope.clone(),
-                page,
-            }));
+        let query = TaskQuery {
+            filter: self.filter,
+            job: self.transfer_scope.clone(),
+            rule: self.rule_scope.clone(),
+            page,
+        };
+        self.pending_tasks = Some(query.clone());
+        self.outgoing.push(Request::Tasks(query));
+    }
+
+    pub(super) fn loading_filter(&self) -> bool {
+        self.pending_tasks.as_ref().is_some_and(|next| {
+            let current = self.totals.query.as_ref();
+            next.page == self.totals.page
+                || next.filter != current.map(|q| q.filter).unwrap_or_default()
+                || next.job.as_ref() != current.and_then(|q| q.job.as_ref())
+                || next.rule.as_ref() != current.and_then(|q| q.rule.as_ref())
+        })
     }
 
     pub(super) fn filtered_tasks(&self) -> impl Iterator<Item = &Task> {

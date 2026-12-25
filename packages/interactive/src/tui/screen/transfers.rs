@@ -28,7 +28,10 @@ impl Screen<'_, '_> {
         if !scope.is_empty() {
             parts.push(scope.trim_start_matches(" · ").to_owned());
         }
-        if app.totals.more || app.totals.page > 0 {
+        let filtering = app.loading_filter();
+        if app.pending_tasks.is_some() && !filtering {
+            parts.insert(0, "正在翻页…".into());
+        } else if !filtering && (app.totals.more || app.totals.page > 0) {
             parts.push(format!("第 {} 页", u64::from(app.totals.page) + 1));
         }
         let label = parts.join(" · ");
@@ -43,10 +46,16 @@ impl Screen<'_, '_> {
             &clipped(&label, (right - x - 18).into()),
             GRAY,
         );
+        if filtering {
+            self.center(area, "正在加载…", GRAY);
+            return;
+        }
         let count = app.filtered_tasks().count();
         app.transfer.fit(count, usize::from(area.height));
         if count == 0 {
-            self.center(area, "暂无传输任务", GRAY);
+            if app.pending_tasks.is_none() {
+                self.center(area, "暂无传输任务", GRAY);
+            }
             return;
         }
         let tasks: Vec<_> = app.filtered_tasks().collect();

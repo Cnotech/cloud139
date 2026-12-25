@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { before } from 'node:test';
+import { createConnection, createServer } from 'node:net';
 import { build, fixture, headless, pipe } from './fixture.mjs';
 import { until } from './mock.mjs';
 import { see, terminal } from './session.mjs';
@@ -104,6 +105,76 @@ test('TUI-A10.interrupt 终端缩放与 Ctrl+C', async t => {
   });
 });
 
+// 在独立的本机测试服务和客户端之间暂停回传，逐帧检查等待态，不解析或记录协议内容。
+test('TUI-A10.paging 预览、传输翻页与筛选使用各自的等待态', async t => {
+  await runCase(t, { directoryEntries: 129, holdDownloads: true }, async (fx, session) => {
+    const service = await headless(bin, fx);
+    const host = '127.0.0.1';
+    let upstream;
+    const gate = createServer(client => {
+      upstream = createConnection({ host, port: Number(service.address.split(':')[1]) });
+      client.on('error', () => upstream.destroy());
+      upstream.on('error', () => client.destroy());
+      client.on('close', () => upstream.destroy());
+      client.pipe(upstream).pipe(client);
+    });
+    t.after(() => { upstream?.destroy(); gate.close(); });
+    await new Promise((resolve, reject) => gate.on('error', reject).listen(0, host, resolve));
+    const ui = session('TUI-A10.paging');
+    const { term } = ui;
+    mkdirSync(join(fx.home, '分页下载', '位置标记'), { recursive: true });
+    await ui.run(bin, ['interactive', '--connect', host + ':' + gate.address().port, '--token', service.token]);
+    await see(term, '项目/');
+    await term.press('Home', 'd');
+    await see(term, '分页下载');
+    await term.getByText('分页下载').click();
+    await see(term, '位置标记');
+    await term.press('F9');
+    await see(term, 'y 开始下载');
+    async function waiting(key, message, name) {
+      upstream.pause();
+      try {
+        await term.press(key);
+        await see(term, message);
+        const text = await frame(term, name);
+        assert.doesNotMatch(text, /暂无传输任务|y 开始下载/);
+        return text;
+      } finally {
+        upstream.resume();
+      }
+    }
+    assert.match(await waiting(']', '正在翻页…', 'preview-paging'), /确认下载/);
+    await see(term, '129–');
+    await term.press('[');
+    await see(term, '1–128');
+    await see(term, 'y 开始下载');
+    await term.press('y');
+    await until(() => fx.mock.activeDownloads() > 0, '下载正文在途');
+    await term.press('2');
+    await see(term, '第 1 页');
+    await see(term, '报告-');
+    assert.match(await waiting(']', '正在翻页…', 'transfer-paging'), /报告-/);
+    await see(term, '第 2 页');
+    await see(term, 'Space 暂停');
+    await term.press('Space');
+    await see(term, '已提交暂停请求');
+    await see(term, 'Space 继续');
+    await term.press('Space');
+    await see(term, '已提交继续请求');
+    await see(term, 'Space 暂停');
+    await term.press('[');
+    await see(term, '第 1 页');
+    const loading = await waiting('f', '正在加载…', 'transfer-filter');
+    assert.doesNotMatch(loading, /报告-/);
+    await see(term, '暂无传输任务');
+    await term.press('f');
+    await see(term, '报告-');
+    await term.press('p');
+    await see(term, '已提交暂停请求');
+    await ui.quit();
+  });
+});
+
 test('TUI-A10.feedback 刷新只占消息栏，首屏和搜索在列表中央，选择器错误留在弹窗内', async t => {
   const trashEntries = [{ fileId: 'old', type: 'file', name: '归档.txt', size: 8 }];
   await runCase(t, { listingDelayMs: 950, denyRootOn: [3, 5], trashEntries }, async (fx, session) => {
@@ -142,6 +213,9 @@ test('TUI-A10.feedback 刷新只占消息栏，首屏和搜索在列表中央，
     await term.press('F9');
     await check('searching', '正在搜索…', false);
     await see(term, '报告-101.txt');
+    await term.press('F5');
+    assert.match(await check('search-refresh', '正在刷新…', true), /报告-101.txt/);
+    await check('search-refreshed', '已刷新', true);
     await term.press('4');
     await check('trash-loading', '正在加载…', false);
     await see(term, '归档.txt');

@@ -51,6 +51,22 @@ fn preview_pages_keep_edits_and_submit_complete_decisions() {
             ..
         }]
     ));
+    let screen = cells(&render(&mut app, 80, 24));
+    assert!(
+        screen.contains("正在翻页") && !screen.contains("确认全部页"),
+        "{screen}"
+    );
+    for code in [']', ' ', 'y'] {
+        key(&mut app, KeyCode::Char(code));
+    }
+    assert!(!app.hits.iter().any(|(_, hit)| *hit == Hit::DialogButton(1)));
+    assert!(app.take_requests().is_empty());
+    app.receive(Event::PreviewPage {
+        plan: "old".into(),
+        offset: PLAN_PAGE,
+        rows: vec![],
+    });
+    assert!(cells(&render(&mut app, 80, 24)).contains("正在翻页"));
     app.receive(Event::PreviewPage {
         plan: "p".into(),
         offset: PLAN_PAGE,
@@ -86,7 +102,7 @@ fn hidden_filter_and_exit_use_queue_wide_totals() {
     key(&mut app, KeyCode::Esc);
     let mut task = super::recovery::task(Status::Unknown);
     task.evidence.hidden = true;
-    app.tasks.push(task);
+    snapshot(&mut app, 1, Account::Ready, vec![task]);
     key(&mut app, KeyCode::Enter);
     render(&mut app, 100, 30);
     click(&mut app, Hit::DialogButton(4));
@@ -170,6 +186,7 @@ fn summary_tracks_merged_parents_conflicts_and_edited_bytes() {
         },
         conflict_task: None,
         summary: None,
+        loading: None,
         cursor: Default::default(),
         button: 0,
     });
@@ -281,4 +298,54 @@ fn cloud_picker_uses_directory_id_and_manual_location_drops_it() {
     key(&mut app, KeyCode::Enter);
     assert!(matches!(app.take_requests().as_slice(),
         [Request::Browse{directory_id:None,query:View::Directory(path),..}] if path=="/其他"));
+}
+
+#[test]
+fn stale_transfer_snapshots_do_not_end_filter_loading_or_enable_old_rows() {
+    let mut app = online(true);
+    snapshot(
+        &mut app,
+        1,
+        Account::Ready,
+        vec![recovery::task(Status::Running)],
+    );
+    app.totals.more = true;
+    app.take_requests();
+    key(&mut app, KeyCode::Char('2'));
+    key(&mut app, KeyCode::Char(']'));
+    key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::Char(' '));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(
+        text.contains("正在翻页") && text.contains("工程目录"),
+        "{text}"
+    );
+    assert_eq!(app.take_requests().len(), 1);
+    for _ in 0..2 {
+        key(&mut app, KeyCode::Char('f'));
+    }
+    for request in app.take_requests() {
+        let Request::Tasks(query) = request else {
+            panic!()
+        };
+        let latest = query.filter == Filter::Download;
+        let totals = crate::protocol::Totals {
+            query: Some(query),
+            ..Default::default()
+        };
+        app.receive(Event::Snapshot {
+            epoch: 1,
+            account: Account::Ready,
+            state: State {
+                totals,
+                revision: 1,
+                limit: 5,
+                tasks: vec![],
+                rules: vec![],
+            },
+        });
+        let text = cells(&render(&mut app, 80, 24));
+        assert_eq!(text.contains("正在加载"), !latest, "{text}");
+        assert_eq!(text.contains("暂无传输任务"), latest);
+    }
 }

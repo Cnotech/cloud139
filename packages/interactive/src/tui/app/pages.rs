@@ -75,6 +75,7 @@ impl App {
                     tools.push((F(10), "F10 更多"));
                 }
             }
+            Page::Transfers if self.pending_tasks.is_some() => tools.push((Char('f'), "f 筛选")),
             Page::Transfers => {
                 if let Some(task) = self.filtered_tasks().nth(self.transfer.index) {
                     tools.push((Enter, "Enter 详情"));
@@ -249,6 +250,9 @@ impl App {
     }
 
     fn transfer_key(&mut self, key: KeyCode) {
+        if self.pending_tasks.is_some() && !matches!(key, KeyCode::Char('f') | KeyCode::Esc) {
+            return;
+        }
         let task = self.filtered_tasks().nth(self.transfer.index).cloned();
         match key {
             KeyCode::Enter => {

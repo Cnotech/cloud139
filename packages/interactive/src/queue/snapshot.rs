@@ -47,6 +47,7 @@ fn snapshot(
     active: &std::collections::HashMap<String, std::sync::Arc<super::Progress>>,
 ) -> Result<State> {
     let mut totals = Totals {
+        query: Some(view.clone()),
         page: view.page,
         ..Default::default()
     };
