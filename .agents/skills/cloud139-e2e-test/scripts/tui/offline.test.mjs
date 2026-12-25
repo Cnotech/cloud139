@@ -771,9 +771,16 @@ test('TUI-A04.windows ConPTY 注入未成组的中文拖入路径', {
     const ui = session('TUI-A04.windows');
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '项目');
+    await ui.term.write(`"${sources[0]}`);
+    await see(ui.term, '无法识别拖入路径');
     await ui.term.write(sources.map(source => `"${source}"`).join(' '));
     await see(ui.term, '确认上传');
     await see(ui.term, 'y 上传 2 项');
+    const diagnostics = readFileSync(ui.log, 'utf8');
+    assert.match(diagnostics, /event=windows_drop state=candidate trigger=timeout bytes=\d+ idle_ms=\d+/);
+    assert.match(diagnostics, /event=drop_paths reason=invalid_format/);
+    assert.match(diagnostics, /event=drop_paths outcome=ok count=2/);
+    for (const name of names) assert.ok(!diagnostics.includes(name));
     await ui.term.press('Escape');
     await ui.term.getByText('确认上传').wait({ state: 'hidden' });
     await see(ui.term, '项目');

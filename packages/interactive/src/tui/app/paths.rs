@@ -351,19 +351,24 @@ impl App {
     #[cfg(windows)]
     pub(in crate::tui) fn windows_paths(&mut self, value: &str) {
         if !self.local {
+            log::debug!(target: "cloud139::debug", "忽略跨机拖入 event=drop_paths reason=remote");
             self.message = "请按 u 选择服务主机上的文件，跨机拖入不会上传".into();
             return;
         }
-        let valid = parse_paths(value, true).is_ok_and(|paths| {
-            paths
-                .iter()
-                .all(|path| super::service_path::windows_absolute(path))
-        });
-        if valid {
-            self.pasted_paths(value);
-        } else {
-            self.message = "无法识别拖入路径，请按 u 选择上传来源".into();
+        match parse_paths(value, true) {
+            Ok(paths)
+                if paths
+                    .iter()
+                    .all(|path| super::service_path::windows_absolute(path)) =>
+            {
+                return self.prepare_dropped_paths(paths);
+            }
+            Ok(paths) => log::debug!(target: "cloud139::debug",
+                "拖入路径缺少 Windows 绝对路径前缀 event=drop_paths reason=not_absolute count={}", paths.len()),
+            Err(reason) => log::debug!(target: "cloud139::debug",
+                "拖入路径解析失败：{reason} event=drop_paths reason=invalid_format"),
         }
+        self.message = "无法识别拖入路径，请按 u 选择上传来源".into();
     }
 
     pub(super) fn pasted_paths(&mut self, value: &str) {
@@ -374,20 +379,31 @@ impl App {
             self.message = "请按 u 选择服务主机上的文件，跨机拖入不会上传".into();
             return;
         }
-        let Ok(paths) = parse_paths(value, true) else {
-            self.message = "路径格式不明确，请按 u 选择来源".into();
-            return;
-        };
+        match parse_paths(value, true) {
+            Ok(paths) => self.prepare_dropped_paths(paths),
+            Err(reason) => {
+                log::debug!(target: "cloud139::debug",
+                    "粘贴路径解析失败：{reason} event=drop_paths reason=invalid_format");
+                self.message = "路径格式不明确，请按 u 选择来源".into();
+            }
+        }
+    }
+
+    fn prepare_dropped_paths(&mut self, paths: Vec<String>) {
         let base = self.initial_local();
         let mut sources = Vec::new();
         for path in paths {
             let Some(item) = upload_source(&base, &path) else {
+                log::debug!(target: "cloud139::debug",
+                    "拖入路径无法定位 event=drop_paths reason=resolve_failed");
                 self.message = "无法识别拖入路径，请按 u 选择上传来源".into();
                 return;
             };
             insert_source(&mut sources, item);
         }
         // 拖入已经完成来源选择。没有明确目标时只询问云端目录。
+        log::debug!(target: "cloud139::debug",
+            "已识别拖入或粘贴路径 event=drop_paths outcome=ok count={}", sources.len());
         let draft = Draft {
             op: Operation::Upload,
             sources,

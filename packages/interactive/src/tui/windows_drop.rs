@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind};
 
 use super::app::{App, Page};
 
@@ -37,17 +37,21 @@ impl WindowsDrop {
             && !app.small
             && app.dialogs.is_empty();
         if !eligible {
-            self.pending = None;
+            if let Some(pending) = self.pending.take() {
+                pending.diagnose(now, "inactive");
+            }
             app.input(input);
             return;
         }
         if let Some(mut pending) = self.pending.take() {
             if let Event::Paste(_) = input {
+                pending.diagnose(now, "paste");
                 app.input(input);
                 return;
             }
             if let Event::Key(key) = input {
                 if key.code == KeyCode::Esc {
+                    pending.diagnose(now, "escape");
                     return;
                 }
                 if let Some(ch) = plain_character(key) {
@@ -60,6 +64,9 @@ impl WindowsDrop {
                     if key.code == KeyCode::Enter && pending.text.len() < MAX_TEXT {
                         pending.text.push('\n');
                     } else {
+                        if pending.kind == Kind::Candidate {
+                            pending.diagnose(now, "non_text_key");
+                        }
                         pending.kind = Kind::Unclear;
                     }
                     pending.last = now;
@@ -70,6 +77,21 @@ impl WindowsDrop {
             if pending.kind == Kind::Letter {
                 app.input(Event::Key(pending.key));
             } else {
+                pending.diagnose(
+                    now,
+                    match input {
+                        Event::Mouse(mouse) => match mouse.kind {
+                            MouseEventKind::Moved => "mouse_move",
+                            MouseEventKind::Drag(_) => "mouse_drag",
+                            MouseEventKind::Up(_) => "mouse_up",
+                            MouseEventKind::Down(_) => "mouse_down",
+                            _ => "mouse_scroll",
+                        },
+                        Event::FocusGained => "focus_gained",
+                        Event::FocusLost => "focus_lost",
+                        _ => "non_text_key",
+                    },
+                );
                 ambiguous(app);
             }
         }
@@ -111,8 +133,10 @@ impl WindowsDrop {
             return false;
         };
         if app.page != Page::Files || !app.ready() || !app.dialogs.is_empty() {
+            pending.diagnose(now, "inactive");
             return false;
         }
+        pending.diagnose(now, "timeout");
         match pending.kind {
             Kind::Letter => app.input(Event::Key(pending.key)),
             Kind::Candidate => app.windows_paths(&pending.text),
@@ -123,6 +147,20 @@ impl WindowsDrop {
 }
 
 impl Pending {
+    // 只记录输入状态和事件类型，不能输出按键、路径或粘贴原文。
+    fn diagnose(&self, now: Instant, trigger: &'static str) {
+        let state = match self.kind {
+            Kind::Letter => return,
+            Kind::Drive => "drive",
+            Kind::Backslash => "backslash",
+            Kind::Candidate => "candidate",
+            Kind::Unclear => "unclear",
+        };
+        log::debug!(target: "cloud139::debug",
+            "检查 Windows 拖入输入 event=windows_drop state={state} trigger={trigger} bytes={} idle_ms={}",
+            self.text.len(), now.saturating_duration_since(self.last).as_millis());
+    }
+
     fn push(&mut self, ch: char, now: Instant) {
         self.last = now;
         self.kind = match (self.kind, ch) {

@@ -20,6 +20,7 @@ export function terminal(fx, id, role = 'client', expectedExit = 0, size = [100,
   });
   return {
     term,
+    log,
     async run(bin, argv) {
       explicit = argv.includes('--connect');
       const args = argv.length ? [...argv, '--log-file', log] : [];
