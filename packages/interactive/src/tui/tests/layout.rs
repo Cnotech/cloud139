@@ -239,6 +239,7 @@ fn trash_uses_deletion_date_and_separates_zero_days_from_unknown() {
     );
     let screen = render(&mut app, 100, 30);
     let text = cells(&screen);
+    assert!(text.contains("回收站·2项") && !text.contains("到期后永久删除"));
     assert!(text.contains("删除时间(UTC+8)"));
     assert!(text.contains("0天"));
     assert!(text.contains("未知"));

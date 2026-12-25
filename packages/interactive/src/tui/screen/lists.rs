@@ -48,9 +48,6 @@ impl Screen<'_, '_> {
                 if !list.checked.is_empty() {
                     count.push_str(&format!(" · 已选 {} 项", list.checked.len()));
                 }
-                if app.page == Page::Trash && list.page > 0 {
-                    count.push_str(" · 到期后永久删除");
-                }
                 (title, count)
             }
             Page::Transfers => ("传输".into(), String::new()),

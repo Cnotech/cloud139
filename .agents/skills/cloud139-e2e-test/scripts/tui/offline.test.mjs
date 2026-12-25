@@ -379,6 +379,8 @@ test('TUI-A09.layout 回收站详情和删除风险位于清单前，取消不�
     await see(term, '预算表.xlsx');
     await see(term, '旧版海报');
     const trash = await frame(term, 'trash-80');
+    assert.match(trash, /回收站 · 2 项/);
+    assert.doesNotMatch(trash, /到期后永久删除/);
     assert.equal(trash.split('预算表.xlsx').length, 2);
     if (trash.indexOf('旧版海报') < trash.indexOf('预算表.xlsx')) await term.press('Down');
     await term.press('Enter');
