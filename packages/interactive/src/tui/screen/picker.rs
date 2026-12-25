@@ -35,6 +35,22 @@ impl Screen<'_, '_> {
             return area.y + 2;
         }
         match &picker.purpose {
+            PickPurpose::Draft(draft) | PickPurpose::Retarget(draft)
+                if draft.op == crate::protocol::Operation::Upload =>
+            {
+                let names = draft
+                    .sources
+                    .iter()
+                    .take(2)
+                    .map(|item| item.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("、");
+                self.text(
+                    area,
+                    &format!("上传来源   {} 项 · {names}", draft.sources.len()),
+                    STRONG,
+                );
+            }
             PickPurpose::Draft(draft) | PickPurpose::Retarget(draft) => {
                 if let [item] = draft.sources.as_slice() {
                     let mut x = area.x;
@@ -72,16 +88,21 @@ impl Screen<'_, '_> {
             PickPurpose::Source => unreachable!(),
         }
         let label = if matches!(picker.listing.query, View::Local(_)) {
-            "服务主机"
+            if local {
+                "本地目录"
+            } else {
+                "服务主机"
+            }
         } else {
             "云端目录"
         };
         self.text(Rect::new(area.x, area.y + 2, 10, 1), label, GRAY);
-        self.path(
-            Rect::new(area.x + 11, area.y + 2, area.width - 12, 1),
-            path,
-            STRONG,
-        );
+        let line = Rect::new(area.x + 11, area.y + 2, area.width - 12, 1);
+        if matches!(picker.purpose, PickPurpose::RuleCloud(_)) {
+            self.text(line, &format!("cloud:{path}"), STRONG);
+        } else {
+            self.path(line, path, STRONG);
+        }
         area.y + 3
     }
 

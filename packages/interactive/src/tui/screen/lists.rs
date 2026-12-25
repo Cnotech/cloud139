@@ -2,6 +2,22 @@ use super::{App, FG, GOLD, GRAY, Hit, Page, SOFT, STRONG, Screen, clipped, safe,
 use crate::protocol::View;
 use ratatui::layout::Rect;
 
+// 长路径保留末级目录，避免同一父目录下的规则显示成相同的前缀。
+fn rule_path(value: &str, room: u16) -> String {
+    if width(value) <= room {
+        return value.to_owned();
+    }
+    let prefix = if value.starts_with("cloud:/") {
+        "cloud:/"
+    } else {
+        ""
+    };
+    format!(
+        "{prefix}…{}",
+        super::form::tail(value, room.saturating_sub(width(prefix) + 1))
+    )
+}
+
 impl Screen<'_, '_> {
     pub(super) fn main(&mut self, area: Rect, app: &mut App) {
         self.border(area, "", true);
@@ -142,8 +158,8 @@ impl Screen<'_, '_> {
             let (source, target) = super::rule_paths(&rule.spec);
             let room = right - x - 7;
             let left_room = width(&source).min(room - width(&target).min(room / 2));
-            let source = clipped(&source, left_room.into());
-            let target = clipped(&target, (room - width(&source)).into());
+            let source = rule_path(&source, left_room);
+            let target = rule_path(&target, room - width(&source));
             self.text(
                 Rect::new(x + 3, y + 1, right - x - 3, 1),
                 &format!("{source} → {target}"),

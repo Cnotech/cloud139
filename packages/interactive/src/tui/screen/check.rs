@@ -1,4 +1,4 @@
-use super::{FG, GOLD, Hit, RED, STRONG, Screen, actions::Action};
+use super::{FG, GOLD, GRAY, Hit, RED, STRONG, Screen, actions::Action};
 use crate::{protocol::Operation, tui::app::Check};
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -14,10 +14,9 @@ pub(super) fn bounds(check: &Check) -> (u16, u16, &'static str) {
         Operation::Move => (74, 18, "移动到"),
         Operation::Upload => (74, 18, "确认上传"),
         Operation::Download => (74, 18, "下载"),
-        Operation::Remove if check.draft.sources.len() <= 3 => (62, 14, "移入回收站"),
-        Operation::Remove => (68, 16, "移入回收站"),
-        Operation::Restore => (68, 16, "还原"),
-        Operation::Purge => (68, 16, "永久删除"),
+        Operation::Remove | Operation::Purge | Operation::Restore => {
+            super::review::trash_bounds(&check.draft)
+        }
         Operation::Sync(_) => (74, 18, "同步预览"),
     }
 }
@@ -37,6 +36,22 @@ impl Screen<'_, '_> {
             let (from, to) = super::rule_paths(rule);
             self.tail_text(line(y + 2), &format!("来源  {from}"), FG);
             self.tail_text(line(y + 3), &format!("目标  {to}"), FG);
+        } else if draft.op == Operation::Upload && check.conflict.is_none() {
+            let base = super::review::upload_base(draft);
+            self.upload_heading(area, draft, base);
+            self.text(
+                line(y + 2),
+                &format!("已选 {} 项", draft.sources.len()),
+                GRAY,
+            );
+            self.divider(area, y + 3);
+            for (i, item) in draft.sources.iter().take(3).enumerate() {
+                self.path(
+                    line(y + 5 + 2 * i as u16),
+                    super::review::upload_path(base, &item.path),
+                    FG,
+                );
+            }
         } else if matches!(
             draft.op,
             Operation::Purge | Operation::Restore | Operation::Remove
@@ -44,7 +59,7 @@ impl Screen<'_, '_> {
             self.trash_heading(area, draft, None);
             for (i, item) in draft.sources.iter().take(3).enumerate() {
                 self.path(
-                    line(y + 4 + i as u16),
+                    line(y + 3 + i as u16),
                     &super::files::label(item, false),
                     FG,
                 );

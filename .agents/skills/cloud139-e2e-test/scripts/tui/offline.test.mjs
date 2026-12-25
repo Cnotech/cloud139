@@ -131,9 +131,9 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.press('Escape');
     await term.getByText('创建位置').wait({ state: 'hidden' });
     await term.press('e');
-    await see(term, '云端路径');
+    await see(term, '跳转到云端目录');
     await term.press('Escape');
-    await term.getByText('云端路径').wait({ state: 'hidden' });
+    await term.getByText('跳转到云端目录').wait({ state: 'hidden' });
     await term.press('Enter');
     await see(term, '报告-001.txt');
     await see(term, '..  上一级');
@@ -170,6 +170,53 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.getByText('已更新本次会话的下载目录').wait({ state: 'hidden', timeout: 5000 });
     await term.press('End', 'Enter');
     await ui.waitExit();
+  });
+});
+
+test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路径', async t => {
+  await runCase(t, { directoryEntries: 1 }, async (fx, session) => {
+    mkdirSync(join(fx.cwd, '同步来源'));
+    const ui = session('TUI-A08.layout');
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目/');
+    await term.press('3', 'n');
+    await see(term, '新建单向同步规则');
+    await term.press('u');
+    await see(term, '规则名称');
+    await term.type('文档备份');
+    await term.press('F9');
+    await see(term, '运行间隔');
+    await term.press('F9');
+    await see(term, '排除项');
+    await term.press('F9');
+    await term.getByText('同步来源').click();
+    await see(term, '没有子目录');
+    await term.press('F9');
+    await see(term, '选择云端目录');
+    await term.getByText('项目/').click();
+    await see(term, 'cloud:/项目');
+    await see(term, '没有子目录');
+    await term.press('F9');
+    await see(term, 'y 确认同步');
+    await see(term, 'cloud:/项目');
+    await frame(term, 'sync-review');
+    await term.press('y');
+    await see(term, '已启用');
+    await see(term, 'cloud:/项目');
+    const sync = await frame(term, 'sync');
+    assert.match(sync, /同步来源 → cloud:\/项目/);
+    await term.press('Enter');
+    await see(term, '云端目录');
+    await see(term, 'cloud:/项目');
+    await frame(term, 'sync-detail');
+    await term.press('Escape');
+    await term.getByText('云端目录').wait({ state: 'hidden' });
+    await term.press('q');
+    await see(term, 'y 确认退出');
+    await term.press('y');
+    await ui.waitExit();
+    assert.ok(fx.mock.requests.every(row => ['/user/status/query', '/user/disk/quota/detail', '/file/list'].includes(row.endpoint)));
   });
 });
 
@@ -343,6 +390,29 @@ test('TUI-A01.connect 显式连接和错误令牌', async t => {
     await ui.term.press('Enter');
     await ui.waitExit();
     assert.equal(service.process.child.exitCode, null);
+  });
+});
+
+test('TUI-A01.reconnect 断线期间保留文件，在左下角持续提示，恢复后自动清除', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const service = await headless(bin, fx);
+    const ui = session('TUI-A01.reconnect');
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '--connect', service.address, '--token', service.token]);
+    await see(term, '项目/');
+    await service.process.stop();
+    await see(term, '连接已断开');
+    const lost = await frame(term, 'disconnected');
+    assert.match(lost.trimEnd().split('\n').at(-1), /连接已断开/);
+    assert.match(lost, /项目\//);
+    assert.doesNotMatch(lost, /F10 更多|u 上传/);
+    await see(term, '重连失败');
+    await headless(bin, fx, ['--port', service.address.split(':')[1], '--token', service.token]);
+    await see(term, '已重新连接');
+    await see(term, '项目/');
+    await frame(term, 'reconnected');
+    await term.getByText('已重新连接').wait({ state: 'hidden', timeout: 5000 });
+    await ui.quit();
   });
 });
 
@@ -919,7 +989,8 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
     await ui.term.press('F9');
     await see(ui.term, 'y 上传 1 项');
     await see(ui.term, '退格 上一步');
-    await frame(ui.term, 'upload');
+    const review = await frame(ui.term, 'upload');
+    assert.match(review, /来源.*cwd[\s\S]*上传到[\s\S]*上传 中文 2.txt/);
     await ui.term.press('t');
     await see(ui.term, '更改上传位置');
     await see(ui.term, 'F9 选用此目录');

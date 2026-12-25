@@ -44,7 +44,8 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
         },
         Dialog::Input { field, title, .. } => match field {
             Field::PickerPath => (74, 13, "输入路径"),
-            Field::Path | Field::Download(_) => (74, 11, title),
+            Field::Path => (62, 14, title),
+            Field::Download(_) => (74, 11, title),
             Field::UploadPath | Field::RuleExcludes(_) => (74, 15, title),
             Field::Parallel => (58, 11, "并行任务数"),
             Field::Search { .. } => (58, 11, "搜索文件"),
@@ -158,7 +159,7 @@ impl Screen<'_, '_> {
             Dialog::Input { .. } => {
                 let base = match stack.last() {
                     Some(Dialog::Picker(picker)) => picker.listing.path.as_str(),
-                    _ => "",
+                    _ => &app.files.path,
                 };
                 self.form(interior, dialog, &app.message, base);
             }

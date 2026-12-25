@@ -35,7 +35,8 @@ impl Screen<'_, '_> {
         let (label, action) = match field {
             Field::Search { scoped: false } => ("按名称搜索个人云   ·   Tab 切换范围", "搜索"),
             Field::Search { scoped: true } => ("当前目录及子目录   ·   Tab 切换范围", "搜索"),
-            Field::Path | Field::PickerPath => ("输入绝对路径或相对当前目录的路径", "定位"),
+            Field::Path => ("云端目录路径", "跳转"),
+            Field::PickerPath => ("输入绝对路径或相对当前目录的路径", "定位"),
             Field::Name(draft) if draft.op == Operation::Rename => ("新名称", "保存"),
             Field::Name(_) => ("目录名称", "创建"),
             Field::Parallel => ("上传、下载和同步合计，按文件计数（1–16）", "保存"),
@@ -93,6 +94,19 @@ impl Screen<'_, '_> {
                             GRAY,
                         );
                     }
+                }
+                Field::Path => {
+                    self.text(area, "当前目录", GRAY);
+                    self.path(
+                        Rect::new(area.x + 10, area.y, area.width - 10, 1),
+                        base,
+                        STRONG,
+                    );
+                    self.text(
+                        Rect::new(area.x, y + 1, area.width, 1),
+                        "以 / 开头从根目录查找，否则从当前目录查找。",
+                        GRAY,
+                    );
                 }
                 Field::PickerPath => self.path(area, base, STRONG),
                 _ => {}

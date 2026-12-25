@@ -212,7 +212,7 @@ impl App {
             KeyCode::Esc if !self.files.checked.is_empty() => self.files.checked.clear(),
             KeyCode::Esc => self.up_files(),
             KeyCode::Char(' ') => self.files.toggle(parent),
-            KeyCode::Char('e') => self.text_input("云端路径", Field::Path, self.cwd_cloud()),
+            KeyCode::Char('e') => self.text_input("跳转到云端目录", Field::Path, String::new()),
             KeyCode::Char('/') => {
                 self.text_input("搜索关键词", Field::Search { scoped: false }, String::new())
             }

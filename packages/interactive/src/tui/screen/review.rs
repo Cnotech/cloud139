@@ -77,14 +77,23 @@ pub(super) fn bounds(draft: &Draft, plan: &Plan, conflict: bool) -> (u16, u16, &
         }
         Operation::Mkdir => "确认新建文件夹",
         Operation::Sync(_) => "同步预览",
-        Operation::Purge => return (68, 16, "永久删除"),
-        Operation::Remove if plan.metrics.len() <= 3 && draft.sources.len() <= 3 => {
-            return (62, 14, "移入回收站");
-        }
-        Operation::Remove => return (68, 16, "移入回收站"),
-        Operation::Restore => return (68, 16, "还原"),
+        Operation::Remove | Operation::Purge | Operation::Restore => return trash_bounds(draft),
     };
     (74, 14 + 2 * plan.rows.len().clamp(2, 6) as u16, title)
+}
+
+pub(super) fn trash_bounds(draft: &Draft) -> (u16, u16, &'static str) {
+    let title = match draft.op {
+        Operation::Purge => "永久删除",
+        Operation::Remove => "移入回收站",
+        Operation::Restore => "还原",
+        _ => unreachable!(),
+    };
+    if draft.sources.len() <= 2 {
+        (62, 14, title)
+    } else {
+        (68, 16, title)
+    }
 }
 
 fn trash_summary(draft: &Draft, decisions: Option<&[Decision]>) -> (String, usize) {
@@ -132,7 +141,37 @@ fn label(decision: &Decision) -> &'static str {
     }
 }
 
+// 同一目录的上传来源只在标题显示一次，跨目录选择仍保留各自的路径。
+pub(super) fn upload_base(draft: &Draft) -> Option<&str> {
+    let base = super::super::app::service_parent(&draft.sources.first()?.path)?;
+    draft
+        .sources
+        .iter()
+        .all(|item| super::super::app::service_parent(&item.path) == Some(base))
+        .then_some(base)
+}
+pub(super) fn upload_path<'a>(base: Option<&str>, path: &'a str) -> &'a str {
+    base.and_then(|base| path.strip_prefix(base))
+        .map(|s| s.trim_start_matches(['/', '\\']))
+        .filter(|s| !s.is_empty())
+        .unwrap_or(path)
+}
+
 impl Screen<'_, '_> {
+    pub(super) fn upload_heading(&mut self, area: Rect, draft: &Draft, base: Option<&str>) {
+        for (offset, label, path) in [
+            (0, "来源", base.unwrap_or("多个目录")),
+            (1, "上传到", draft.target.as_str()),
+        ] {
+            self.text(Rect::new(area.x, area.y + offset, 8, 1), label, GRAY);
+            self.path(
+                Rect::new(area.x + 8, area.y + offset, area.width - 8, 1),
+                path,
+                STRONG,
+            );
+        }
+    }
+
     pub(super) fn trash_heading(
         &mut self,
         area: Rect,
@@ -148,8 +187,8 @@ impl Screen<'_, '_> {
         };
         self.text(area, title, STRONG);
         let (warning, color) = match draft.op {
-            Operation::Purge if dirs > 0 => ("包含目录下的全部子项，删除后无法恢复。", RED),
-            Operation::Purge => ("删除后无法恢复。", RED),
+            Operation::Purge if dirs > 0 => ("⚠ 包含目录下的全部子项，删除后无法恢复。", RED),
+            Operation::Purge => ("⚠ 删除后无法恢复。", RED),
             Operation::Remove => ("移入后可在回收站中还原，到期后永久删除。", GRAY),
             _ if dirs > 0 => ("包含目录下的全部子项。还原位置由云端确认。", GRAY),
             _ => ("还原位置由云端确认。", GRAY),
@@ -232,7 +271,15 @@ impl Screen<'_, '_> {
             } else if conflict {
                 "↑↓ 或数字键选择"
             } else if plan.rows.iter().any(|row| row.choices.len() > 1) {
-                "Space 切换冲突处理"
+                if plan.rows.iter().any(|row| {
+                    row.choices
+                        .iter()
+                        .any(|d| !matches!(d, Decision::Apply | Decision::Skip))
+                }) {
+                    "Space 切换冲突处理"
+                } else {
+                    "Space 跳过 / 恢复"
+                }
             } else {
                 ""
             };
@@ -261,19 +308,25 @@ impl Screen<'_, '_> {
             }
             self.plan_rows(
                 Rect {
-                    y: area.y + 4,
-                    height: hint_y.saturating_sub(area.y + 4),
+                    y: area.y + 3,
+                    height: hint_y.saturating_sub(area.y + 3),
                     ..area
                 },
                 plan,
                 cursor,
                 decisions,
-                1,
+                &draft.op,
             );
             return;
         }
         let ink = if *danger { RED } else { STRONG };
-        if let Operation::Sync(rule) = &draft.op {
+        let base = if upload { upload_base(draft) } else { None };
+        let mut area = area;
+        if upload {
+            self.upload_heading(area, draft, base);
+            area.y += 1;
+            area.height -= 1;
+        } else if let Operation::Sync(rule) = &draft.op {
             let (from, to) = super::rule_paths(rule);
             self.tail_text(
                 area,
@@ -281,11 +334,7 @@ impl Screen<'_, '_> {
                 ink,
             );
         } else {
-            let (label, inset) = if upload {
-                ("上传到", 8)
-            } else {
-                ("目标", 6)
-            };
+            let (label, inset) = ("目标", 6);
             self.text(area, label, GRAY);
             self.path(
                 Rect::new(area.x + inset, area.y, area.width - inset, 1),
@@ -327,7 +376,7 @@ impl Screen<'_, '_> {
                 height: hint_y - y - 1,
                 ..area
             };
-            self.upload_rows(body, plan, cursor, decisions);
+            self.upload_rows(body, plan, cursor, decisions, base);
             return;
         }
         self.plan_rows(
@@ -339,7 +388,7 @@ impl Screen<'_, '_> {
             plan,
             cursor,
             decisions,
-            2,
+            &draft.op,
         );
     }
 
@@ -349,6 +398,7 @@ impl Screen<'_, '_> {
         plan: &Plan,
         cursor: &mut Cursor,
         decisions: &[Decision],
+        base: Option<&str>,
     ) {
         let capacity = area.height.div_ceil(2) as usize;
         cursor.fit(plan.rows.len(), capacity);
@@ -363,11 +413,11 @@ impl Screen<'_, '_> {
             let index = plan.offset + i;
             let (status, ink) = match &decisions[index] {
                 Decision::Skip if plan.metrics.get(index).is_some_and(|m| m.conflict) => {
-                    ("同名，跳过".into(), GOLD)
+                    ("同名 · 跳过".into(), GOLD)
                 }
                 Decision::Skip => ("跳过".into(), GOLD),
                 Decision::Apply if row.note == "新增" || row.note.is_empty() => {
-                    (super::size(&row.source), GRAY)
+                    (format!("上传 · {}", super::size(&row.source)), GRAY)
                 }
                 Decision::Apply => (row.note.clone(), GRAY),
                 Decision::Rename(name) => (format!("另存为 {name}"), FG),
@@ -377,7 +427,7 @@ impl Screen<'_, '_> {
             let status = super::clipped(&super::safe(&status), area.width as usize / 2);
             self.path(
                 Rect::new(area.x + 2, y, area.width - 4 - super::width(&status), 1),
-                &row.source.path,
+                upload_path(base, &row.source.path),
                 FG,
             );
             self.right(area.right(), y, &status, ink);
@@ -390,8 +440,16 @@ impl Screen<'_, '_> {
         plan: &Plan,
         cursor: &mut Cursor,
         decisions: &[Decision],
-        stride: u16,
+        op: &Operation,
     ) {
+        let stride = if matches!(
+            op,
+            Operation::Purge | Operation::Restore | Operation::Remove
+        ) {
+            1
+        } else {
+            2
+        };
         let capacity = (area.height / stride) as usize;
         cursor.fit(plan.rows.len(), capacity);
         for (offset, row) in plan.rows.iter().skip(cursor.top).take(capacity).enumerate() {
@@ -413,18 +471,29 @@ impl Screen<'_, '_> {
             } else {
                 self.right(line.right() - 1, line.y, label(decision), color);
             }
+            let mut source = super::files::label(&row.source, stride != 1);
+            if stride == 1 && self.emoji {
+                source = format!("{} {source}", super::files::icon(&row.source));
+            }
+            if matches!(op,Operation::Sync(rule) if !rule.upload) {
+                source.insert_str(0, "cloud:");
+            }
             self.path(
                 Rect::new(line.x + 2, line.y, line.width - 13, 1),
-                &super::files::label(&row.source, stride != 1),
+                &source,
                 FG,
             );
             if stride == 1 {
                 continue;
             }
-            let target = cloud139::display_path(&row.target);
+            let target = if matches!(op,Operation::Sync(rule) if rule.upload) {
+                format!("cloud:{}", row.target)
+            } else {
+                cloud139::display_path(&row.target).to_owned()
+            };
             let note = match decision {
                 Decision::Rename(name) => format!("另存为 {name}"),
-                _ if row.note.is_empty() => target.to_owned(),
+                _ if row.note.is_empty() => target,
                 _ => format!("{target} · {}", row.note),
             };
             self.tail_text(
