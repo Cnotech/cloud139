@@ -89,11 +89,11 @@ fn hidden_filter_and_exit_use_queue_wide_totals() {
     app.tasks.push(task);
     key(&mut app, KeyCode::Enter);
     render(&mut app, 100, 30);
-    click(&mut app, Hit::DialogButton(3));
+    click(&mut app, Hit::DialogButton(4));
     key(&mut app, KeyCode::Enter);
     assert!(app.take_requests().is_empty());
     render(&mut app, 100, 30);
-    click(&mut app, Hit::DialogButton(3));
+    click(&mut app, Hit::DialogButton(4));
     key(&mut app, KeyCode::Right);
     key(&mut app, KeyCode::Enter);
     assert!(matches!(

@@ -209,14 +209,19 @@ impl App {
                 } else if key.kind != KeyEventKind::Repeat {
                     match code {
                         KeyCode::Tab | KeyCode::Right => {
-                            menu.selected = (menu.selected + 1) % menu.actions.len()
+                            menu.selected = (menu.selected + 1) % (menu.actions.len() + 1)
                         }
                         KeyCode::BackTab | KeyCode::Left => {
-                            menu.selected = menu.selected.saturating_sub(1)
+                            menu.selected =
+                                menu.selected.checked_sub(1).unwrap_or(menu.actions.len())
                         }
                         KeyCode::Enter => {
                             let index = menu.selected;
-                            self.activate(index);
+                            if index == menu.actions.len() {
+                                self.close_dialog()
+                            } else {
+                                self.activate(index);
+                            }
                         }
                         _ => {
                             if let Some(index) =
@@ -235,13 +240,6 @@ impl App {
                 let choice = super::Choice::RuleDelete(*rule.clone());
                 self.close_dialog();
                 self.special_choice(choice);
-            }
-            Some(Dialog::Text { content, .. })
-                if content.has_record()
-                    && code == KeyCode::Char('i')
-                    && key.kind != KeyEventKind::Repeat =>
-            {
-                self.open_record();
             }
             Some(Dialog::Text {
                 buttons,

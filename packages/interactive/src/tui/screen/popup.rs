@@ -11,7 +11,7 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
             let groups = menu.directory_start > 0 && menu.directory_start < menu.actions.len();
             (
                 54,
-                8 + u16::from(groups) * 3 + 2 * menu.actions.len() as u16,
+                10 + u16::from(groups) * 3 + menu.actions.len() as u16,
                 menu.title,
             )
         }
@@ -23,26 +23,27 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
             ..
         } => match content {
             Content::Help => (60, 7 + HELP.len() as u16, title),
-            Content::File { trash: false, .. } => (62, 15, title),
-            Content::Task(_) if buttons.len() > 4 => (74, 19, title),
-            Content::File { trash: true, .. } | Content::Task(_) | Content::Rule(_) => {
-                (62, 19, title)
-            }
-            Content::Message(lines) if *danger || title == "离开交互模式" => {
+            Content::File { .. } => (62, 15, title),
+            Content::Task(_) if buttons.len() >= 4 => (74, 19, title),
+            Content::Task(_) | Content::Rule(_) => (62, 19, title),
+            Content::Message(lines) if *danger || title == "选择退出范围" => {
                 let rows = lines
                     .iter()
                     .flat_map(|s| s.lines())
                     .map(|s| wrapped(&safe(s), 46).len())
                     .sum::<usize>();
-                let base = if *danger { 9 } else { 8 };
-                (52, base + rows.clamp(1, 13) as u16, "请确认")
+                (
+                    if *danger { 62 } else { 68 },
+                    9 + rows.clamp(1, 13) as u16,
+                    title,
+                )
             }
             Content::Message(_) if title == "记录" => (74, 22, title),
             Content::Message(_) if title == "传输批次" => (74, 12, title),
             Content::Message(_) => (62, 12, title),
         },
         Dialog::Input { field, title, .. } => match field {
-            Field::PickerPath => (74, 13, "手动输入路径"),
+            Field::PickerPath => (74, 13, "输入路径"),
             Field::Path | Field::Download(_) => (74, 11, title),
             Field::UploadPath | Field::RuleExcludes(_) => (74, 15, title),
             Field::Parallel => (58, 11, "并行任务数"),
@@ -131,19 +132,13 @@ impl Screen<'_, '_> {
                     .collect();
                 let divider = self.actions(interior, &actions, Some(*button));
                 error_y = divider + 1;
-                let mut body = Rect {
+                let body = Rect {
                     height: divider - interior.y,
                     ..interior
                 };
                 if let Content::Message(lines) = content {
-                    let confirm = *danger || title == "离开交互模式";
-                    if confirm {
-                        self.text(body, &format!("{title}？"), STRONG);
-                        let offset = if *danger { 2 } else { 1 };
-                        body.y += offset;
-                        body.height = body.height.saturating_sub(offset);
-                    }
-                    self.message(body, lines, scroll, confirm);
+                    let confirm = *danger || title == "选择退出范围";
+                    self.message(body, lines, scroll, confirm, *danger);
                 } else {
                     let speed = if let Content::Task(task) = content {
                         let current = app
@@ -158,14 +153,6 @@ impl Screen<'_, '_> {
                         None
                     };
                     self.detail(body, content, speed, app.local);
-                    if content.has_record() {
-                        self.button(
-                            Rect::new(area.right() - 9, area.bottom() - 1, 7, 1),
-                            "i 记录",
-                            Hit::Key(crossterm::event::KeyCode::Char('i')),
-                            false,
-                        );
-                    }
                 }
             }
             Dialog::Input { .. } => {
@@ -186,7 +173,14 @@ impl Screen<'_, '_> {
         }
     }
 
-    fn message(&mut self, body: Rect, lines: &[String], scroll: &mut usize, confirm: bool) {
+    fn message(
+        &mut self,
+        body: Rect,
+        lines: &[String],
+        scroll: &mut usize,
+        confirm: bool,
+        danger: bool,
+    ) {
         let text: Vec<_> = lines.iter().flat_map(|s| s.lines()).map(safe).collect();
         let lines: Vec<_> = text.iter().flat_map(|s| wrapped(s, body.width)).collect();
         let more = lines.len() > body.height as usize;
@@ -196,7 +190,15 @@ impl Screen<'_, '_> {
             self.text(
                 Rect::new(body.x, body.y + i as u16, body.width, 1),
                 line,
-                if confirm { GRAY } else { FG },
+                if danger && i == 1 {
+                    super::RED
+                } else if confirm && i == 0 {
+                    STRONG
+                } else if confirm {
+                    GRAY
+                } else {
+                    FG
+                },
             );
         }
         if more && body.height > 0 {

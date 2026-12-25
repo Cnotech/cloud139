@@ -28,6 +28,7 @@ impl Choice {
     pub(in crate::tui) fn shortcut(&self) -> (KeyCode, &'static str) {
         const CONFIRM: (KeyCode, &str) = (Char('y'), "y");
         match self {
+            Self::Record => (Char('i'), "i"),
             Self::Close => (Esc, "Esc"),
             Self::ExitClient => (Char('c'), "c"),
             Self::AskShutdown => (Char('s'), "s"),
@@ -133,7 +134,11 @@ fn completed_dialog(task: Task) -> Dialog {
         title: "任务详情".into(),
         content: Content::Task(Box::new(task)),
         scroll: 0,
-        buttons: vec![("关闭", Choice::Close), ("移除任务", remove)],
+        buttons: vec![
+            ("关闭", Choice::Close),
+            ("记录", Choice::Record),
+            ("移除任务", remove),
+        ],
         button: 0,
         danger: false,
     }
@@ -257,7 +262,7 @@ impl App {
                 revision: task.revision,
             })
         };
-        let mut buttons = vec![("关闭", Choice::Close)];
+        let mut buttons = vec![("关闭", Choice::Close), ("记录", Choice::Record)];
         if !matches!(task.status, Status::Running | Status::Paused) {
             buttons.extend(job_button(&task));
         }
@@ -311,7 +316,11 @@ impl App {
         self.dialog(
             "同步规则",
             Content::Rule(Box::new(rule)),
-            vec![("关闭", Choice::Close), (label, toggle)],
+            vec![
+                ("关闭", Choice::Close),
+                ("记录", Choice::Record),
+                (label, toggle),
+            ],
             false,
         );
     }

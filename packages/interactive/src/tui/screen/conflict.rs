@@ -12,6 +12,17 @@ impl Screen<'_, '_> {
         upload: bool,
     ) {
         self.subject(area, &row.source, &row.note);
+        if row.choices.contains(&Decision::Overwrite) {
+            self.text(
+                Rect::new(area.x, area.y + 2, area.width, 1),
+                if upload {
+                    "使用本地版本将覆盖云端的同名文件。"
+                } else {
+                    "使用个人云版本将覆盖本地的同名文件。"
+                },
+                super::GOLD,
+            );
+        }
         let col = (area.width - 6) / 2;
         for (local, x, title) in [
             (true, area.x, "本地"),
@@ -28,7 +39,7 @@ impl Screen<'_, '_> {
             if local {
                 self.path(line, path, FG);
             } else {
-                self.text(line, &format!("cloud:{path}"), FG);
+                self.tail_text(line, &format!("cloud:{path}"), FG);
             }
             // 复核结果只提供来源的大小和修改时间。
             if source {

@@ -265,6 +265,7 @@ pub(super) enum Quit {
 #[derive(Clone)]
 pub(super) enum Choice {
     Close,
+    Record,
     ExitClient,
     AskShutdown,
     Shutdown,

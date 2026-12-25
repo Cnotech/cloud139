@@ -464,7 +464,7 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
     assert!(visible.contains("来源：/同步/冲突文件.txt"));
     assert!(visible.contains("目标：C:\\同步\\冲突文件.txt"));
     assert!(visible.contains("处理同步冲突"));
-    click(&mut app, Hit::DialogButton(1));
+    click(&mut app, Hit::DialogButton(2));
     assert!(
         matches!(&app.take_requests()[..], [Request::PrepareConflict { task }] if task == "conflict")
     );

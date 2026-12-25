@@ -51,9 +51,9 @@ fn file_menu_has_exclusive_hits_and_keeps_batch_separate_from_current_item() {
     key(&mut app, KeyCode::Enter);
     let screen = render(&mut app, 100, 30);
     let b = screen.backend().buffer();
-    assert_eq!(b[(23, 5)].symbol(), "╭");
-    assert_eq!(b[(25, 9)].bg, Color::Rgb(59, 59, 59));
-    assert_eq!(b[(26, 6)].bg, Color::Rgb(32, 32, 32));
+    assert_eq!(b[(23, 7)].symbol(), "╭");
+    assert_eq!(b[(25, 11)].bg, Color::Rgb(59, 59, 59));
+    assert_eq!(b[(26, 8)].bg, Color::Rgb(32, 32, 32));
     assert_eq!(b[(3, 1)].fg, Color::Rgb(104, 104, 104));
     assert!(
         !app.hits
@@ -209,7 +209,7 @@ fn trash_uses_deletion_date_and_separates_zero_days_from_unknown() {
         details.contains("回收站详情")
             && details.contains("删除时间")
             && details.contains("(UTC+8)")
-            && details.contains("剩余时间0天")
+            && details.contains("剩余0天，到期后永久删除")
     );
     assert!(!details.contains("修改时间"));
 }
@@ -385,8 +385,8 @@ fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
         assert_eq!(b[(x + 3, y + 9)].symbol(), "当");
         assert_eq!(b[(x + 3, y + 14)].symbol(), "─");
         assert_eq!(hit(&app, Hit::DialogButton(0)).x, x + 3);
-        assert_eq!(hit(&app, Hit::DialogButton(1)).right(), x + 59);
-        assert!(!app.hits.iter().any(|(_, h)| *h == Hit::DialogButton(2)));
+        assert_eq!(hit(&app, Hit::DialogButton(2)).right(), x + 59);
+        assert!(!app.hits.iter().any(|(_, h)| *h == Hit::DialogButton(3)));
         let text = cells(&terminal);
         assert!(text.contains(r"目标目录C:\下载"));
         assert!(!text.contains(r"\\?\") && !text.contains(r"C:\下载\会议记录.txt"));
@@ -398,7 +398,7 @@ fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
         app.dialogs.last(),
         Some(Dialog::Text { button: 0, .. })
     ));
-    click(&mut app, Hit::Key(KeyCode::Char('i')));
+    click(&mut app, Hit::DialogButton(1));
     let record = cells(&render(&mut app, 80, 24));
     assert!(record.contains(r"C:\下载\会议记录.txt") && record.contains("复制路径"));
     assert!(!record.contains(r"\\?\"));
@@ -482,7 +482,7 @@ fn download_picker_tabs_between_rows_and_visible_buttons() {
         ] {
             key(&mut app, code);
             let screen = render(&mut app, w, h);
-            // 关闭图标和底部取消共用 Esc，检查列表下方的按钮。
+            // 检查列表下方的取消按钮。
             let button = app
                 .hits
                 .iter()

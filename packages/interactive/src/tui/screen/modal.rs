@@ -37,14 +37,14 @@ impl Screen<'_, '_> {
                 .border_style(self.style(Color::Rgb(137, 137, 137))),
             rect,
         );
-        let close = if menu { " Esc × " } else { " × " };
+        let close = " Esc × ";
         let w = width(close);
         self.text(
             Rect::new(rect.x + 2, rect.y, rect.width.saturating_sub(w + 5), 1),
             &format!(" {title} "),
             STRONG,
         );
-        if self.submitting {
+        if !menu || self.submitting {
             return;
         }
         self.button(
@@ -96,11 +96,6 @@ impl Screen<'_, '_> {
             y += 2;
         }
         let groups = menu.directory_start > 0 && menu.directory_start < menu.actions.len();
-        let stride = if area.height >= 8 + u16::from(groups) * 3 + 2 * menu.actions.len() as u16 {
-            2
-        } else {
-            1
-        };
         for (index, &(label, key, code)) in menu.actions.iter().enumerate() {
             if index == menu.directory_start {
                 if groups {
@@ -127,7 +122,7 @@ impl Screen<'_, '_> {
             self.text(Rect::new(x + 3, y, w - 8, 1), label, color);
             self.right(area.right() - 3, y, key, GRAY);
             self.hit(row, Hit::DialogButton(index));
-            y += stride;
+            y += 1;
         }
         let inner = Rect::new(x, area.y + 2, w, area.height - 4);
         self.actions(
@@ -137,7 +132,7 @@ impl Screen<'_, '_> {
                 "关闭",
                 Hit::Key(KeyCode::Esc),
             )],
-            None,
+            (menu.selected == menu.actions.len()).then_some(0),
         );
     }
 }

@@ -92,7 +92,16 @@ impl Screen<'_, '_> {
             }
             Content::File { item, trash } => {
                 if *trash {
-                    self.subject(area, item, "个人云 · 回收站");
+                    self.subject(area, item, "");
+                    let days = item
+                        .remaining_days
+                        .map(|n| format!("剩余 {n} 天"))
+                        .unwrap_or_else(|| "剩余时间未知".into());
+                    self.text(
+                        Rect::new(area.x, area.y + 1, area.width, 1),
+                        &format!("{days}，到期后永久删除。"),
+                        GOLD,
+                    );
                     self.info(area, 3, "大小", &size(item));
                     self.info(
                         area,
@@ -100,20 +109,16 @@ impl Screen<'_, '_> {
                         "删除时间",
                         &format!("{} (UTC+8)", datetime(item.modified)),
                     );
-                    let days = item
-                        .remaining_days
-                        .map(|n| format!("{n} 天"))
-                        .unwrap_or_else(|| "未知".into());
-                    self.info(area, 7, "剩余时间", &days);
-                    self.divider(area, area.y + 9);
-                    let hint = if item.dir {
-                        "还原或永久删除将包含目录中的全部内容。"
-                    } else {
-                        "到期后将永久删除，无法恢复。"
-                    };
-                    self.text(Rect::new(area.x, area.y + 11, area.width, 1), hint, GRAY);
+                    if item.dir {
+                        self.text(
+                            Rect::new(area.x, area.y + 7, area.width, 1),
+                            "还原或永久删除将包含目录中的全部内容。",
+                            GRAY,
+                        );
+                    }
                 } else {
-                    self.subject(area, item, parent(item));
+                    self.subject(area, item, "");
+                    self.info(area, 1, "云端路径", &item.path);
                     self.info(area, 3, "文件大小", &size(item));
                     self.info(
                         area,
@@ -127,8 +132,6 @@ impl Screen<'_, '_> {
                             "云端未提供唯一标识，此条目无法提交操作。",
                             GOLD,
                         );
-                    } else {
-                        self.info(area, 7, "存储位置", "个人云");
                     }
                 }
             }
@@ -199,7 +202,8 @@ impl Screen<'_, '_> {
             let rate = speed
                 .map(|n| format!("{}/s", bytes(n)))
                 .unwrap_or_else(|| "计算中…".into());
-            self.info(area, 9, "传输速度", &rate);
+            self.info(area, 9, "来源", &task.source);
+            let mut rate = rate;
             if let Some(total) = task.total.filter(|n| *n > 0) {
                 let eta = speed
                     .map(|n| {
@@ -207,9 +211,12 @@ impl Screen<'_, '_> {
                         format!("{:02}:{:02}", s / 60, s % 60)
                     })
                     .unwrap_or_else(|| "—".into());
-                self.info(area, 11, "预计剩余", &eta);
+                rate.push_str(&format!(" · 剩余 {eta}"));
             }
-        } else if !matches!(task.status, Status::Done | Status::Paused) {
+            self.info(area, 11, "传输速度", &rate);
+        } else if matches!(task.status, Status::Paused | Status::Done) {
+            self.info(area, 9, "来源", &task.source);
+        } else {
             self.info(area, 9, "来源：", &task.source);
             self.info(area, 11, "说明", &task.detail);
         }

@@ -310,7 +310,7 @@ test('TUI-A01.shutdown 显式连接默认只退出客户端，二次确认后结
     await term.press('Enter');
     await see(term, '同时退出服务端');
     await term.press('Escape');
-    await term.getByText('离开交互模式').wait({ state: 'hidden' });
+    await term.getByText('选择退出范围').wait({ state: 'hidden' });
     assert.equal(service.process.child.exitCode, null);
     await term.press('q', 's');
     await see(term, '当前服务端的所有会话都会断开');
@@ -497,7 +497,7 @@ test('TUI-A07.transfer 显式连接仅退出客户端与直接中断都保留已
     await ui.term.press('q');
     await see(ui.term, '进行中 1 项');
     await ui.term.press('Escape');
-    await ui.term.getByText('离开交互模式').wait({ state: 'hidden' });
+    await ui.term.getByText('选择退出范围').wait({ state: 'hidden' });
     await ui.term.press('q');
     await see(ui.term, '仅退出客户端');
     await ui.term.press('Enter');

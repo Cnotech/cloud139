@@ -52,10 +52,9 @@ impl App {
         debug_assert!(
             buttons.iter().enumerate().all(|(i, (_, choice))| {
                 let code = choice.shortcut().0;
-                !(content.has_record() && code == KeyCode::Char('i'))
-                    && buttons[..i]
-                        .iter()
-                        .all(|(_, other)| other.shortcut().0 != code)
+                buttons[..i]
+                    .iter()
+                    .all(|(_, other)| other.shortcut().0 != code)
             }),
             "同一弹窗内的按钮快捷键不能重复"
         );
@@ -126,26 +125,38 @@ impl App {
                 self.confirm_shutdown(activity);
             }
         } else {
+            let mut lines = vec![
+                format!("服务端  {}", self.peer),
+                "仅退出客户端时，后台任务会继续运行。".into(),
+            ];
+            lines.extend(activity);
             self.dialog(
-                "离开交互模式",
-                activity,
+                "选择退出范围",
+                lines,
                 vec![
+                    ("返回", Choice::Close),
                     ("仅退出客户端", Choice::ExitClient),
                     ("同时退出服务端", Choice::AskShutdown),
                 ],
                 false,
             );
+            if let Some(Dialog::Text { button, .. }) = self.dialogs.last_mut() {
+                *button = 1;
+            }
         }
     }
 
     fn confirm_shutdown(&mut self, activity: Vec<String>) {
-        let mut lines = vec!["当前服务端的所有会话都会断开。".into()];
+        let mut lines = vec![
+            format!("服务端  {}", self.peer),
+            "当前服务端的所有会话都会断开。".into(),
+        ];
         if !activity.is_empty() {
             lines.extend(activity);
             lines.push("服务停止后，队列和同步将暂停。".into());
         }
         self.dialog(
-            "同时退出客户端和服务端",
+            "同时退出服务端",
             lines,
             vec![("返回", Choice::Close), ("确认退出", Choice::Shutdown)],
             true,
@@ -191,6 +202,7 @@ impl App {
     fn choose(&mut self, choice: Choice) {
         match choice {
             Choice::Close => self.close_dialog(),
+            Choice::Record => self.open_record(),
             Choice::ExitClient => self.quit = Some(Quit::Client),
             Choice::AskShutdown => self.confirm_shutdown(self.exit_activity()),
             Choice::Shutdown => self.quit = Some(Quit::Server),

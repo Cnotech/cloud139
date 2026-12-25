@@ -88,13 +88,13 @@ fn transfer_actions_keep_records_and_cancel_separate() {
         key(&mut app, Char('2'));
         app.take_requests();
         key(&mut app, Enter);
-        check_bounds(&mut app, 62, 19);
+        check_bounds(&mut app, 74, 19);
         let text = cells(&render(&mut app, 80, 24));
         assert!(
             text.contains("目标目录/tmp") && text.contains(label) && text.contains("Del取消任务")
         );
         assert!(!text.contains("移除任务") && !text.contains("批次"));
-        click(&mut app, Hit::Key(Char('i')));
+        click(&mut app, Hit::DialogButton(1));
         assert!(cells(&render(&mut app, 80, 24)).contains("回执步骤"));
         key(&mut app, Esc);
         for code in [Delete, Delete, Enter, Enter, Char('p')] {
@@ -397,7 +397,7 @@ fn quit_defaults_to_the_client_only_on_explicit_connections() {
     remote.totals.waiting = 3;
     key(&mut remote, Char('q'));
     render(&mut remote, 80, 24);
-    click(&mut remote, Hit::DialogButton(1));
+    click(&mut remote, Hit::DialogButton(2));
     let text = cells(&render(&mut remote, 80, 24));
     assert!(text.contains("所有会话都会断开") && text.contains("排队3项"));
     assert!(text.contains("Esc返回") && text.contains("y确认退出"));
