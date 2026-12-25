@@ -22,6 +22,8 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
         } => match content {
             Content::Help(rows) => (60, 7 + rows.len() as u16, title),
             Content::File { .. } => (62, 15, title),
+            // 多个批次和规则操作可能使按钮换行，保留最后一行说明或传输速度。
+            Content::Task(_) if buttons.len() >= 5 => (74, 20, title),
             Content::Task(_) if buttons.len() >= 4 => (74, 19, title),
             Content::Task(_) | Content::Rule(_) => (62, 19, title),
             Content::Message(lines) if *danger || title == "选择退出范围" => {

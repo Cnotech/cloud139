@@ -143,7 +143,7 @@ fn more_menu_separates_item_and_directory_actions() {
 }
 
 #[test]
-fn transfer_actions_keep_records_and_cancel_separate() {
+fn transfer_actions_keep_pause_and_cancel_separate() {
     for (status, label, action) in [
         (Status::Running, "p暂停任务", Action::Pause),
         (Status::Paused, "p继续任务", Action::Resume),
@@ -162,21 +162,63 @@ fn transfer_actions_keep_records_and_cancel_separate() {
         key(&mut app, Char('2'));
         app.take_requests();
         key(&mut app, Enter);
-        check_bounds(&mut app, 74, 19);
+        check_bounds(&mut app, 62, 19);
         let text = cells(&render(&mut app, 80, 24));
         assert!(
             text.contains("目标目录/tmp") && text.contains(label) && text.contains("Del取消任务")
         );
         assert!(!text.contains("移除任务") && !text.contains("批次"));
-        click(&mut app, Hit::DialogButton(1));
-        assert!(cells(&render(&mut app, 80, 24)).contains("回执步骤"));
-        key(&mut app, Esc);
+        assert!(!text.contains("i记录") && !text.contains("回执步骤"));
+        key(&mut app, Char('i'));
+        assert_eq!(app.dialogs.len(), 1);
         for code in [Delete, Delete, Enter, Enter, Char('p')] {
             key(&mut app, code);
         }
         assert!(
             matches!(app.take_requests().as_slice(),[Request::Write{write:Write::Control{scope:Scope::Task(id),action:a,..},..}] if id=="task" && *a==action)
         );
+    }
+}
+
+#[test]
+fn task_details_expose_batch_and_rule_actions_without_hiding_status() {
+    for (status, label) in [
+        (Status::Waiting, "d延后"),
+        (Status::Running, "p暂停任务"),
+        (Status::Paused, "p继续任务"),
+        (Status::Unknown, "x结束跟踪"),
+        (Status::Done, "c复制路径"),
+    ] {
+        let mut app = online(true);
+        let task = Task {
+            op: Operation::Download,
+            rule: Some("rule".into()),
+            has_job_peers: true,
+            ..recovery::task(status)
+        };
+        snapshot(&mut app, 1, Account::Ready, vec![task]);
+        app.take_requests();
+        key(&mut app, Char('2'));
+        key(&mut app, Enter);
+        let text = cells(&render(&mut app, 80, 24));
+        for hint in ["Esc关闭", "b管理同批任务", "s同步规则", label] {
+            assert!(text.contains(hint), "{hint} {text}");
+        }
+        assert!(!text.contains("i记录") && !text.contains("回执步骤"));
+        assert_eq!(text.contains("c复制路径"), status == Status::Done);
+        match status {
+            Status::Running => assert!(text.contains("传输速度")),
+            Status::Waiting | Status::Unknown => assert!(text.contains("写入结果待核实")),
+            _ => {}
+        }
+        key(&mut app, Char('b'));
+        assert!(cells(&render(&mut app, 80, 24)).contains("传输批次"));
+        key(&mut app, Esc);
+        assert!(app.dialogs.is_empty());
+        key(&mut app, Enter);
+        key(&mut app, Char('s'));
+        assert_eq!(app.page, Page::Sync);
+        assert!(app.dialogs.is_empty() && app.take_requests().is_empty());
     }
 }
 
@@ -380,18 +422,10 @@ fn single_failed_task_has_no_batch_shortcut_and_retries_only_itself() {
     key(&mut app, Char('2'));
     key(&mut app, Enter);
     app.take_requests();
-    for title in ["任务详情", "记录"] {
-        if title == "记录" {
-            key(&mut app, Char('i'));
-        }
-        let text = cells(&render(&mut app, 80, 24));
-        assert!(!text.contains("管理同批任务") && !text.contains("b批次"));
-        key(&mut app, Char('b'));
-        assert!(
-            matches!(app.dialogs.last(), Some(Dialog::Text { title: current, .. }) if current == title)
-        );
-    }
-    key(&mut app, Esc);
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(!text.contains("管理同批任务") && !text.contains("i记录"));
+    key(&mut app, Char('b'));
+    assert!(matches!(app.dialogs.last(), Some(Dialog::Text { title, .. }) if title == "任务详情"));
     key(&mut app, Char('r'));
     assert!(matches!(app.take_requests().as_slice(), [Request::Write {
         write: Write::Control { scope: Scope::Task(id), action: Action::Retry, .. }, ..
@@ -414,14 +448,7 @@ fn batch_buttons_show_distinct_bindings_and_cancel_requires_confirmation() {
     app.take_requests();
     key(&mut app, Enter);
     let text = cells(&render(&mut app, 80, 24));
-    for label in [
-        "b管理同批任务",
-        "p暂停",
-        "u提前",
-        "d延后",
-        "Del取消任务",
-        "i记录",
-    ] {
+    for label in ["b管理同批任务", "p暂停", "u提前", "d延后", "Del取消任务"] {
         assert!(text.contains(label), "{label} {text}");
     }
     key(&mut app, Char('b'));

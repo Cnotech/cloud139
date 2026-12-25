@@ -83,6 +83,8 @@
 
 每次调用请求封装时记录 `event=http_request_start`，重试也单独记录。按 `endpoint` 统计开始事件即可得到尝试次数。用 `request_id` 配对 `event=http_request_end` 查看 `status`、`elapsed_ms` 和 `outcome`。未获得响应时 `status=-`。请求尚未返回就停止等待时，记录一次 `status=- outcome=dropped` 并刷新日志。这只说明本地等待结束，云端写入结果仍需核实。进程被强制终止或日志写入失败时仍可能缺少结束事件。
 
+交互客户端打开任务详情，或任务完成后原地更新详情时，在调试日志中写入 `event=task_detail`。用 `task_id`、`job_id` 关联任务和批次，`attempt` 表示尝试次数，`receipts` 表示当前尝试中已有回执的步骤数。事件还包含状态、提交时间、来源修改时间、大小和可用的来源及原目标 SHA-256。缺失值用 `-` 表示，不记录文件名、路径或服务端返回的说明。
+
 交互同步的 `/file/list` 开始事件带有 `operation=sync`、`direction=upload|download` 和 `phase=scan|execute|confirm`，分别表示生成计划、执行和确认基线。按每条开始事件分组，可区分并发浏览、同步方向及阶段。同方向的多条规则合并统计。
 
 签名 POST 的耗时包括 HTTP 响应和 JSON 解码，`outcome=ok` 表示这两步成功。续期请求记录读取响应文本的耗时。CDN 下载以收到响应头为止，分片上传记录到收到响应。端点来自协议常量或固定标签，请求头、请求体及带签名的地址均不进入请求日志。

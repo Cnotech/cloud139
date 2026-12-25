@@ -506,17 +506,15 @@ fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
         assert!(!text.contains(r"\\?\") && !text.contains(r"C:\下载\会议记录.txt"));
         assert!(text.contains("100%8B") && !text.contains("8/8B"));
         assert!(text.contains("当前状态已完成") && text.contains("Del移除任务"));
-        assert!(!text.contains("来源：") && !text.contains("复制路径"));
+        assert!(text.contains("c复制路径") && !text.contains("i记录"));
     }
     assert!(matches!(
         app.dialogs.last(),
         Some(Dialog::Text { button: 0, .. })
     ));
     click(&mut app, Hit::DialogButton(1));
-    let record = cells(&render(&mut app, 80, 24));
-    assert!(record.contains(r"C:\下载\会议记录.txt") && record.contains("复制路径"));
-    assert!(!record.contains(r"\\?\"));
-    key(&mut app, KeyCode::Esc);
+    assert_eq!(app.clipboard.take(), Some(task.target.clone()));
+    assert_eq!(app.dialogs.len(), 1);
     key(&mut app, KeyCode::Char('p'));
     key(&mut app, KeyCode::Delete);
     key(&mut app, KeyCode::Delete);

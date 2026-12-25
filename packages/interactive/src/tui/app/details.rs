@@ -11,12 +11,6 @@ pub(in crate::tui) enum Content {
     Message(Vec<String>),
 }
 
-impl Content {
-    pub(in crate::tui) fn has_record(&self) -> bool {
-        matches!(self, Self::Task(_) | Self::Rule(_))
-    }
-}
-
 impl From<Vec<String>> for Content {
     fn from(lines: Vec<String>) -> Self {
         Self::Message(lines)
@@ -28,7 +22,7 @@ impl Choice {
     pub(in crate::tui) fn shortcut(&self) -> (KeyCode, &'static str) {
         const CONFIRM: (KeyCode, &str) = (Char('y'), "y");
         match self {
-            Self::Record => (Char('i'), "i"),
+            Self::RuleRecord => (Char('i'), "i"),
             Self::Close => (Esc, "Esc"),
             Self::ExitClient => (Char('c'), "c"),
             Self::AskShutdown => (Char('s'), "s"),
@@ -73,76 +67,92 @@ impl Choice {
     }
 }
 
-fn job_button(task: &Task) -> Option<(&'static str, Choice)> {
-    task.has_job_peers
-        .then(|| ("管理同批任务", Choice::Job(task.job.clone())))
-}
-
-fn task_record(task: &Task) -> Vec<String> {
-    let mut lines = vec![
-        format!(
-            "{}  {}",
-            super::super::screen::status(task.status),
-            task.name
-        ),
-        format!("来源：{}", cloud139::display_path(&task.source)),
-        format!(
-            "目标：{}",
-            if task.target.is_empty() {
-                "实际落点尚未确认"
-            } else {
-                cloud139::display_path(&task.target)
-            }
-        ),
-        format!("任务：{}  批次：{}", task.id, task.job),
-        task.detail.clone(),
-    ];
-    if task.status == Status::Unknown {
-        lines.push("该条目的结果尚未确认。".into());
+fn log_task_detail(task: &Task) {
+    // 只写入结构化诊断字段，不记录路径、文件名或服务端返回的说明。
+    fn id(value: &str) -> &str {
+        if uuid::Uuid::try_parse(value).is_ok() {
+            value
+        } else {
+            "-"
+        }
+    }
+    fn digest(value: Option<&str>) -> &str {
+        value
+            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .unwrap_or("-")
     }
     let evidence = &task.evidence;
-    let time = super::super::screen::datetime;
-    lines.push(format!(
-        "提交 {} · 尝试 {} 次 · 有回执步骤 {} 个",
-        time(Some(evidence.created)),
-        evidence.attempt,
-        evidence.receipts
-    ));
-    lines.push(format!(
-        "来源修改 {} · 大小 {}",
-        time(evidence.modified),
-        task.total
-            .map(|n| format!("{n} B"))
-            .unwrap_or_else(|| "未知".into())
-    ));
-    if let Some(hash) = &evidence.hash {
-        lines.push(format!("源 SHA-256 {hash}"));
-    }
-    if let Some(hash) = &evidence.existing_hash {
-        lines.push(format!("原目标 SHA-256 {hash}"));
-    }
-    lines
+    log::debug!(target: "cloud139::debug",
+        "传输任务详情 event=task_detail task_id={} job_id={} status={:?} created={} attempt={} receipts={} modified={} size={} source_sha256={} target_sha256={}",
+        id(&task.id), id(&task.job), task.status, evidence.created, evidence.attempt, evidence.receipts,
+        evidence.modified.map_or_else(|| "-".into(), |v| v.to_string()),
+        task.total.map_or_else(|| "-".into(), |v| v.to_string()),
+        digest(evidence.hash.as_deref()), digest(evidence.existing_hash.as_deref())
+    );
 }
 
-fn completed_dialog(task: Task) -> Dialog {
-    let remove = Choice::ClearTask {
-        id: task.id.clone(),
-        name: task.name.clone(),
-        revision: task.revision,
+fn task_buttons(task: &Task) -> Vec<(&'static str, Choice)> {
+    let scope = Scope::Task(task.id.clone());
+    let control = |action| {
+        Choice::Write(Write::Control {
+            scope: scope.clone(),
+            action,
+            revision: task.revision,
+        })
     };
-    Dialog::Text {
-        notice: None,
-        title: "任务详情".into(),
-        content: Content::Task(Box::new(task)),
-        scroll: 0,
-        buttons: vec![
-            ("关闭", Choice::Close),
-            ("记录", Choice::Record),
-            ("移除任务", remove),
-        ],
-        button: 0,
-        danger: false,
+    let mut buttons = vec![("关闭", Choice::Close)];
+    if task.has_job_peers {
+        buttons.push(("管理同批任务", Choice::Job(task.job.clone())));
     }
+    if let Some(rule) = &task.rule {
+        buttons.push(("同步规则", Choice::LocateRule(rule.clone())));
+    }
+    match task.status {
+        Status::Done => {
+            if !task.target.is_empty() {
+                buttons.push(("复制路径", Choice::CopyPath(task.target.clone())));
+            }
+            buttons.push((
+                "移除任务",
+                Choice::ClearTask {
+                    id: task.id.clone(),
+                    name: task.name.clone(),
+                    revision: task.revision,
+                },
+            ));
+        }
+        Status::Waiting => buttons.extend([
+            ("暂停", control(Action::Pause)),
+            ("提前", control(Action::Up)),
+            ("延后", control(Action::Down)),
+            ("取消任务", Choice::TaskCancel(task.clone())),
+        ]),
+        Status::Running => buttons.extend([
+            ("暂停任务", control(Action::Pause)),
+            ("取消任务", Choice::TaskCancel(task.clone())),
+        ]),
+        Status::Paused => buttons.extend([
+            ("继续任务", control(Action::Resume)),
+            ("取消任务", Choice::TaskCancel(task.clone())),
+        ]),
+        Status::Skipped if super::sync_conflict(task) => {
+            buttons.push(("处理同步冲突", Choice::ReviewConflict(task.clone())));
+        }
+        Status::Failed => buttons.push(("重试失败项", control(Action::Retry))),
+        Status::Unknown => {
+            buttons.extend([
+                ("查看目标", Choice::TaskTarget(task.clone())),
+                ("重新查询", control(Action::Recheck)),
+                if task.evidence.hidden {
+                    ("解除占用", Choice::Release(task.clone()))
+                } else {
+                    ("结束跟踪", Choice::TaskForget(task.clone()))
+                },
+            ]);
+        }
+        _ => {}
+    }
+    buttons
 }
 
 impl App {
@@ -151,6 +161,8 @@ impl App {
         for dialog in &mut self.dialogs {
             if let Dialog::Text {
                 content: Content::Task(previous),
+                buttons,
+                button,
                 ..
             } = dialog
                 && previous.status != Status::Done
@@ -159,32 +171,12 @@ impl App {
                     .iter()
                     .find(|t| t.id == previous.id && t.status == Status::Done)
             {
-                *dialog = completed_dialog(task.clone());
+                log_task_detail(task);
+                *buttons = task_buttons(task);
+                *button = 0;
+                **previous = task.clone();
             }
         }
-    }
-
-    pub(super) fn open_record(&mut self) {
-        let task = match self.dialogs.last() {
-            Some(Dialog::Text {
-                content: Content::Rule(rule),
-                ..
-            }) => return self.rule_record(*rule.clone()),
-            Some(Dialog::Text {
-                content: Content::Task(task),
-                ..
-            }) => task,
-            _ => return,
-        };
-        let mut buttons = vec![("关闭", Choice::Close)];
-        buttons.extend(job_button(task));
-        if task.status == Status::Done && !task.target.is_empty() {
-            buttons.push(("复制路径", Choice::CopyPath(task.target.clone())));
-        }
-        if let Some(rule) = &task.rule {
-            buttons.push(("同步规则", Choice::LocateRule(rule.clone())));
-        }
-        self.dialog("记录", task_record(task), buttons, false);
     }
 
     pub(super) fn file_info(&mut self, item: Item, trash: bool) {
@@ -251,55 +243,8 @@ impl App {
     }
 
     pub(super) fn task_info(&mut self, task: Task) {
-        if task.status == Status::Done {
-            self.dialogs.push(completed_dialog(task));
-            return;
-        }
-        let scope = Scope::Task(task.id.clone());
-        let control = |action| {
-            Choice::Write(Write::Control {
-                scope: scope.clone(),
-                action,
-                revision: task.revision,
-            })
-        };
-        let mut buttons = vec![("关闭", Choice::Close), ("记录", Choice::Record)];
-        if !matches!(task.status, Status::Running | Status::Paused) {
-            buttons.extend(job_button(&task));
-        }
-        match task.status {
-            Status::Waiting => buttons.extend([
-                ("暂停", control(Action::Pause)),
-                ("提前", control(Action::Up)),
-                ("延后", control(Action::Down)),
-                ("取消任务", Choice::TaskCancel(task.clone())),
-            ]),
-            Status::Running => buttons.extend([
-                ("暂停任务", control(Action::Pause)),
-                ("取消任务", Choice::TaskCancel(task.clone())),
-            ]),
-            Status::Paused => buttons.extend([
-                ("继续任务", control(Action::Resume)),
-                ("取消任务", Choice::TaskCancel(task.clone())),
-            ]),
-            Status::Skipped if super::sync_conflict(&task) => {
-                buttons.push(("处理同步冲突", Choice::ReviewConflict(task.clone())));
-            }
-            Status::Failed => buttons.push(("重试失败项", control(Action::Retry))),
-            Status::Unknown => {
-                buttons.extend([
-                    ("查看目标", Choice::TaskTarget(task.clone())),
-                    ("重新查询", control(Action::Recheck)),
-                    if task.evidence.hidden {
-                        ("解除占用", Choice::Release(task.clone()))
-                    } else {
-                        ("结束跟踪", Choice::TaskForget(task.clone()))
-                    },
-                ]);
-            }
-            _ => {}
-        }
-
+        log_task_detail(&task);
+        let buttons = task_buttons(&task);
         self.dialog("任务详情", Content::Task(Box::new(task)), buttons, false);
     }
 
@@ -319,14 +264,22 @@ impl App {
             Content::Rule(Box::new(rule)),
             vec![
                 ("关闭", Choice::Close),
-                ("记录", Choice::Record),
+                ("记录", Choice::RuleRecord),
                 (label, toggle),
             ],
             false,
         );
     }
 
-    fn rule_record(&mut self, rule: Rule) {
+    pub(super) fn rule_record(&mut self) {
+        let Some(Dialog::Text {
+            content: Content::Rule(rule),
+            ..
+        }) = self.dialogs.last()
+        else {
+            return;
+        };
+        let rule = *rule.clone();
         let scope = Scope::Rule(rule.id.clone());
         let control = |action| {
             Choice::Write(Write::Control {

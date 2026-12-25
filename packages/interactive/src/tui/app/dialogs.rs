@@ -1,5 +1,5 @@
 use super::{
-    App, Choice, Dialog, Draft, Field, Filter, Item, Page, PickPurpose, Quit, Request,
+    App, Choice, Content, Dialog, Draft, Field, Filter, Item, Page, PickPurpose, Quit, Request,
     ReviewAction, Status, View,
     paths::{cloud_parent, cloud_resolve},
 };
@@ -213,7 +213,7 @@ impl App {
     fn choose(&mut self, choice: Choice) {
         match choice {
             Choice::Close => self.close_dialog(),
-            Choice::Record => self.open_record(),
+            Choice::RuleRecord => self.rule_record(),
             Choice::CopyPath(path) => self.clipboard = Some(path),
             Choice::ExitClient => self.quit = Some(Quit::Client),
             Choice::AskShutdown => self.confirm_shutdown(self.exit_activity()),
@@ -230,13 +230,14 @@ impl App {
                 ) {
                     self.close_dialog();
                 }
-                if matches!(
-                    other,
-                    Choice::Job(_)
-                        | Choice::LocateRule(_)
-                        | Choice::RuleTasks(_)
-                        | Choice::RuleDelete(_)
-                ) && matches!(self.dialogs.last(),Some(Dialog::Text{content,..}) if content.has_record())
+                if matches!(other, Choice::RuleTasks(_) | Choice::RuleDelete(_))
+                    && matches!(
+                        self.dialogs.last(),
+                        Some(Dialog::Text {
+                            content: Content::Rule(_),
+                            ..
+                        })
+                    )
                 {
                     self.close_dialog();
                 }

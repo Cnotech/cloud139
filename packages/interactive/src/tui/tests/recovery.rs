@@ -37,7 +37,7 @@ fn pending_task_actions_use_current_item_and_never_repeat_original_write() {
     assert!(visible.contains("结果尚未确认"));
     assert!(visible.contains("写入结果待核实"));
 
-    click(&mut app, Hit::DialogButton(2));
+    click(&mut app, Hit::DialogButton(1));
     let terminal = render(&mut app, 80, 24);
     assert!(cells(&terminal).contains("/旧工程目录"));
     assert!(app.take_requests().is_empty());
@@ -45,7 +45,7 @@ fn pending_task_actions_use_current_item_and_never_repeat_original_write() {
     let terminal = render(&mut app, 80, 24);
     assert!(cells(&terminal).contains("任务详情"));
 
-    click(&mut app, Hit::DialogButton(3));
+    click(&mut app, Hit::DialogButton(2));
     let requests = app.take_requests();
     assert!(matches!(requests.as_slice(),
         [Request::Write { write: Write::Control { scope: Scope::Task(id), action: Action::Recheck, revision: 7 }, .. }]
@@ -55,12 +55,12 @@ fn pending_task_actions_use_current_item_and_never_repeat_original_write() {
 
     key(&mut app, KeyCode::Enter);
     render(&mut app, 80, 24);
-    click(&mut app, Hit::DialogButton(4));
+    click(&mut app, Hit::DialogButton(3));
     key(&mut app, KeyCode::Enter);
     assert!(app.take_requests().is_empty());
     assert!(matches!(app.dialogs.last(), Some(Dialog::Text { title, .. }) if title == "任务详情"));
     render(&mut app, 80, 24);
-    click(&mut app, Hit::DialogButton(4));
+    click(&mut app, Hit::DialogButton(3));
     key(&mut app, KeyCode::Right);
     key(&mut app, KeyCode::Enter);
     let requests = app.take_requests();
@@ -165,7 +165,7 @@ fn queue_toolbar_controls_all_and_waiting_batch_reorders_by_batch_id() {
 
     key(&mut app, KeyCode::Enter);
     render(&mut app, 80, 24);
-    click(&mut app, Hit::DialogButton(2));
+    click(&mut app, Hit::DialogButton(1));
     let terminal = render(&mut app, 80, 24);
     assert!(cells(&terminal).contains("提前批次"));
     click(&mut app, Hit::DialogButton(5));
@@ -185,7 +185,7 @@ fn unknown_target_displays_only_available_location_evidence() {
     key(&mut app, KeyCode::Char('2'));
     key(&mut app, KeyCode::Enter);
     render(&mut app, 80, 24);
-    click(&mut app, Hit::DialogButton(2));
+    click(&mut app, Hit::DialogButton(1));
     let terminal = render(&mut app, 80, 24);
     assert!(cells(&terminal).contains("实际落点尚未确认"));
     assert!(!cells(&terminal).contains("复制路径"));

@@ -302,7 +302,7 @@ pub(super) enum Quit {
 #[derive(Clone)]
 pub(super) enum Choice {
     Close,
-    Record,
+    RuleRecord,
     ExitClient,
     AskShutdown,
     Shutdown,

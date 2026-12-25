@@ -646,18 +646,17 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await see(term, '目标目录');
     await see(term, '100%');
     await see(term, 'Del 移除任务');
-    await term.press('i');
+    assert.equal(await term.getByText('i 记录').count(), 0);
     await see(term, 'c 复制路径');
     await see(term, 'b 管理同批任务');
     const names = ['报告-001.txt', '报告-002.txt'];
-    const chosen = await term.getByText('来源：/项目/' + names[0]).count() ? 0 : 1;
-    await see(term, '来源：/项目/' + names[chosen]);
+    const chosen = await term.getByText('/项目/' + names[0]).count() ? 0 : 1;
+    await see(term, '/项目/' + names[chosen]);
     await term.press('c');
     await see(term, '已向终端请求复制路径');
     const copied = await frame(term, 'copy-path');
     assert.match(copied, /c 复制路径/);
     assert.ok(copied.indexOf('已向终端请求复制路径') < copied.indexOf('c 复制路径'));
-    await term.press('Escape');
     await see(term, '任务详情');
     await term.press('Delete');
     await see(term, '仅移除记录');
@@ -675,11 +674,9 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await see(term, '已移除任务记录');
     await see(term, names[1 - chosen]);
     assert.equal(await term.getByText(names[chosen]).count(), 0);
-    await term.press('Enter', 'i');
+    await term.press('Enter');
     await see(term, 'c 复制路径');
     assert.equal(await term.getByText('管理同批任务').count(), 0);
-    await term.press('Escape');
-    await see(term, '任务详情');
     await term.press('Escape');
     await term.getByText('任务详情').wait({ state: 'hidden' });
     await term.press('c');
@@ -689,6 +686,12 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     for (const name of names) assert.equal(readFileSync(join(destination, name), 'utf8'), '12345678');
     assert.equal(fx.mock.requests.length, requests);
     await ui.quit();
+    const details = readFileSync(ui.log, 'utf8').split('\n').filter(line => line.includes('event=task_detail '));
+    assert.equal(details.length, 3);
+    for (const line of details) {
+      assert.match(line, /task_id=[0-9a-f-]{36} job_id=[0-9a-f-]{36} status=Done .*attempt=1 receipts=\d+/);
+      assert.doesNotMatch(line, /报告-|完成目录|项目/);
+    }
   });
 });
 
@@ -795,12 +798,7 @@ test('TUI-A07.transfer 显式连接仅退出客户端与直接中断都保留已
     await frame(ui.term, 'task');
     await see(ui.term, 'Del 取消任务');
     await see(ui.term, '目标目录');
-    await see(ui.term, 'i 记录');
-    await ui.term.press('i');
-    await see(ui.term, '有回执步骤');
-    assert.equal(await ui.term.getByText('管理同批任务').count(), 0);
-    await ui.term.press('Escape');
-    await see(ui.term, '任务详情');
+    assert.doesNotMatch((await ui.term.state()).text, /i 记录|有回执步骤|管理同批任务/);
     await ui.term.press('Escape');
     await ui.term.getByText('任务详情').wait({ state: 'hidden' });
     await ui.term.press('q');
