@@ -107,7 +107,7 @@ fn folder_removal_confirms_scope_and_invalidates_older_views_after_completion() 
         }],
     }));
     let terminal = render(&mut app, 80, 24);
-    assert!(cells(&terminal).contains("回收1个目录及其子项"));
+    assert!(cells(&terminal).contains("将移入1个目录及其子项"));
     key(&mut app, KeyCode::Enter);
     assert!(matches!(app.take_requests().as_slice(), [Request::Discard(id)] if id == "remove"));
 

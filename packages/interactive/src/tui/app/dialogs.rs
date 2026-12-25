@@ -8,11 +8,12 @@ use crossterm::event::KeyCode;
 
 impl ReviewAction {
     // 显示顺序、键盘焦点和鼠标命中共用同一份操作列表。
-    pub(in crate::tui) fn buttons(draft: &Draft, conflict: bool) -> &'static [Self] {
-        if draft.op == Operation::Upload && !conflict {
-            &[Self::Cancel, Self::Back, Self::Retarget, Self::Commit]
-        } else {
-            &[Self::Cancel, Self::Commit]
+    pub(in crate::tui) fn buttons(draft: &Draft, conflict: bool, failed: bool) -> &'static [Self] {
+        match (draft.op == Operation::Upload && !conflict, failed) {
+            (true, false) => &[Self::Cancel, Self::Back, Self::Retarget, Self::Commit],
+            (true, true) => &[Self::Cancel, Self::Back, Self::Recheck],
+            (false, true) => &[Self::Cancel, Self::Recheck],
+            (false, false) => &[Self::Cancel, Self::Commit],
         }
     }
 
@@ -21,6 +22,7 @@ impl ReviewAction {
             Self::Cancel => Choice::Close.shortcut(),
             Self::Back => (KeyCode::Backspace, "退格"),
             Self::Retarget => (KeyCode::Char('t'), "t"),
+            Self::Recheck => (KeyCode::Char('r'), "r"),
             Self::Commit => (KeyCode::Char('y'), "y"),
         }
     }
@@ -165,10 +167,17 @@ impl App {
                 plan,
                 decisions,
                 ..
-            }) => match ReviewAction::buttons(draft, conflict_task.is_some()).get(index) {
+            }) => match ReviewAction::buttons(
+                draft,
+                conflict_task.is_some(),
+                self.dialog_error.is_some(),
+            )
+            .get(index)
+            {
                 Some(ReviewAction::Cancel) => self.close_dialog(),
                 Some(ReviewAction::Back) => self.back_review(),
                 Some(ReviewAction::Retarget) => self.retarget_review(),
+                Some(ReviewAction::Recheck) => self.recheck_review(),
                 Some(ReviewAction::Commit) => self.write(Write::Commit {
                     plan: plan.id.clone(),
                     decisions: decisions.clone(),

@@ -1,4 +1,4 @@
-use super::{FG, GOLD, GRAY, Hit, RED, STRONG, Screen, actions::Action};
+use super::{FG, GOLD, Hit, RED, STRONG, Screen, actions::Action};
 use crate::{protocol::Operation, tui::app::Check};
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -37,6 +37,14 @@ impl Screen<'_, '_> {
             let (from, to) = super::rule_paths(rule);
             self.tail_text(line(y + 2), &format!("来源  {from}"), FG);
             self.tail_text(line(y + 3), &format!("目标  {to}"), FG);
+        } else if matches!(
+            draft.op,
+            Operation::Purge | Operation::Restore | Operation::Remove
+        ) {
+            self.trash_heading(area, draft, None);
+            for (i, item) in draft.sources.iter().take(3).enumerate() {
+                self.path(line(y + 4 + i as u16), &item.path, FG);
+            }
         } else {
             if !draft.sources.is_empty() {
                 let count = draft.sources.len();
@@ -52,16 +60,11 @@ impl Screen<'_, '_> {
                     y += 1;
                 }
             }
-            match draft.op {
-                Operation::Purge => self.text(line(y + 1), "永久删除后无法恢复。", RED),
-                Operation::Remove => self.text(line(y + 1), "移入后可在回收站还原。", GRAY),
-                Operation::Restore => self.text(line(y + 1), "实际还原位置由云端确认。", GRAY),
-                _ => self.tail_text(
-                    line(y + 1),
-                    &format!("目标  {}", cloud139::display_path(&draft.target)),
-                    FG,
-                ),
-            }
+            self.tail_text(
+                line(y + 1),
+                &format!("目标  {}", cloud139::display_path(&draft.target)),
+                FG,
+            );
         }
         if self.submitting {
             return;

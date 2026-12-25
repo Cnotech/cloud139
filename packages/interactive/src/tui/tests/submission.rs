@@ -314,7 +314,9 @@ fn copy_and_move_only_commit_matching_uncontested_plans() {
         assert!(
             matches!(app.dialogs.last(),Some(Dialog::Review {button:0,decisions,..}) if decisions==&[Decision::KeepBoth])
         );
-        click(&mut app, Hit::Key(Char('r')));
+        key(&mut app, Char('y'));
+        assert!(app.take_requests().is_empty());
+        click(&mut app, Hit::DialogButton(1));
         assert!(matches!(
             app.take_requests().as_slice(),
             [Request::Discard(_), Request::Prepare(_)]

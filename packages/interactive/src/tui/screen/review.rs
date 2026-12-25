@@ -62,7 +62,7 @@ pub(super) fn bounds(draft: &Draft, plan: &Plan, conflict: bool) -> (u16, u16, &
     }
     let title = match draft.op {
         Operation::Download => "确认下载",
-        Operation::Upload => "确认上传",
+        Operation::Upload => return (74, 18, "确认上传"),
         Operation::Copy | Operation::Move | Operation::Rename => {
             let conflict = plan.metrics.iter().any(|m| m.conflict)
                 || plan.rows.iter().any(|r| r.decision == Decision::Skip);
@@ -87,26 +87,27 @@ pub(super) fn bounds(draft: &Draft, plan: &Plan, conflict: bool) -> (u16, u16, &
     (74, 14 + 2 * plan.rows.len().clamp(2, 6) as u16, title)
 }
 
-fn trash_summary(draft: &Draft, decisions: &[Decision]) -> String {
-    let selected = draft
-        .sources
-        .iter()
-        .zip(decisions)
-        .filter(|(_, choice)| **choice != Decision::Skip);
-    let count = selected.clone().count();
-    match draft.op {
-        Operation::Remove => {
-            let directories = selected.filter(|(item, _)| item.dir).count();
-            let files = count - directories;
-            match (directories, files) {
-                (0, _) => format!("已选 {count} 项"),
-                (_, 0) => format!("回收 {directories} 个目录及其子项。"),
-                _ => format!("回收 {directories} 个目录及其子项、{files} 个文件。"),
-            }
+fn trash_summary(draft: &Draft, decisions: Option<&[Decision]>) -> (String, usize) {
+    let mut dirs = 0;
+    let mut files = 0;
+    for (i, item) in draft.sources.iter().enumerate() {
+        if decisions.and_then(|d| d.get(i)) == Some(&Decision::Skip) {
+            continue;
         }
-        Operation::Purge => format!("将永久删除 {count} 项"),
-        _ => format!("将还原 {count} 项"),
+        if item.dir { dirs += 1 } else { files += 1 }
     }
+    let scope = match (dirs, files) {
+        (0, _) => format!("{files} 个文件"),
+        (_, 0) => format!("{dirs} 个目录"),
+        _ => format!("{dirs} 个目录和 {files} 个文件"),
+    };
+    let text = match draft.op {
+        Operation::Remove if dirs > 0 => format!("将移入 {scope}及其子项"),
+        Operation::Remove => format!("将移入 {scope}"),
+        Operation::Purge => format!("将永久删除 {scope}"),
+        _ => format!("将还原 {scope}"),
+    };
+    (text, dirs)
 }
 
 fn page_info(plan: &Plan) -> String {
@@ -132,7 +133,32 @@ fn label(decision: &Decision) -> &'static str {
 }
 
 impl Screen<'_, '_> {
-    pub(super) fn review(&mut self, area: Rect, dialog: &mut Dialog) {
+    pub(super) fn trash_heading(
+        &mut self,
+        area: Rect,
+        draft: &Draft,
+        summary: Option<(&str, usize)>,
+    ) {
+        let initial;
+        let (title, dirs) = if let Some(summary) = summary {
+            summary
+        } else {
+            initial = trash_summary(draft, None);
+            (initial.0.as_str(), initial.1)
+        };
+        self.text(area, title, STRONG);
+        let (warning, color) = match draft.op {
+            Operation::Purge if dirs > 0 => ("包含目录下的全部子项，删除后无法恢复。", RED),
+            Operation::Purge => ("删除后无法恢复。", RED),
+            Operation::Remove => ("移入后可在回收站中还原，到期后永久删除。", GRAY),
+            _ if dirs > 0 => ("包含目录下的全部子项。还原位置由云端确认。", GRAY),
+            _ => ("还原位置由云端确认。", GRAY),
+        };
+        self.text(Rect::new(area.x, area.y + 1, area.width, 1), warning, color);
+        self.divider(area, area.y + 2);
+    }
+
+    pub(super) fn review(&mut self, area: Rect, dialog: &mut Dialog, failed: bool) {
         let Dialog::Review {
             draft,
             plan,
@@ -151,7 +177,7 @@ impl Screen<'_, '_> {
                 draft.op,
                 Operation::Remove | Operation::Restore | Operation::Purge
             ) {
-                (trash_summary(draft, decisions), 0)
+                trash_summary(draft, Some(decisions))
             } else {
                 preview_summary(plan, decisions, &draft.op)
             };
@@ -180,7 +206,7 @@ impl Screen<'_, '_> {
             Operation::Rename => label(&decisions[0]),
             Operation::Sync(_) => "确认同步",
         };
-        let actions: Vec<_> = ReviewAction::buttons(draft, conflict)
+        let actions: Vec<_> = ReviewAction::buttons(draft, conflict, failed)
             .iter()
             .enumerate()
             .map(|(i, &choice)| {
@@ -188,6 +214,7 @@ impl Screen<'_, '_> {
                     ReviewAction::Cancel => "取消",
                     ReviewAction::Back => "上一步",
                     ReviewAction::Retarget => "更改目标",
+                    ReviewAction::Recheck => "重新检查",
                     ReviewAction::Commit => action,
                 };
                 Action::new(choice.shortcut().1, label, Hit::DialogButton(i))
@@ -196,7 +223,7 @@ impl Screen<'_, '_> {
             .collect();
         let divider = self.actions(area, &actions, Some(*button));
         let hint_y = divider - 1;
-        if !self.submitting {
+        if !self.submitting && !failed {
             let hint = if conflict {
                 "↑↓ 或数字键选择"
             } else if plan.rows.iter().any(|row| row.choices.len() > 1) {
@@ -215,57 +242,22 @@ impl Screen<'_, '_> {
             );
             return;
         }
-        let body = Rect {
-            height: hint_y - area.y,
-            ..area
-        };
         if matches!(
             draft.op,
             Operation::Remove | Operation::Restore | Operation::Purge
         ) {
-            if draft.op == Operation::Remove
-                && let [item] = draft.sources.as_slice()
-            {
-                self.subject(area, item, super::details::parent(item));
-                if decisions.first() == Some(&Decision::Skip) || item.dir {
-                    let state = if decisions.first() == Some(&Decision::Skip) {
-                        "已跳过"
-                    } else {
-                        text
-                    };
-                    self.text(Rect::new(area.x, area.y + 2, area.width, 1), state, GOLD);
-                }
+            self.trash_heading(area, draft, Some((text, *count)));
+            if !failed && !self.submitting {
                 self.text(
-                    Rect::new(area.x, area.y + 4, area.width, 1),
-                    "移入后可在回收站还原，到期后永久删除。",
+                    Rect::new(area.x, hint_y, area.width, 1),
+                    &page_info(plan),
                     GRAY,
                 );
-                return;
             }
-            self.text(area, text, STRONG);
-            self.text(
-                Rect::new(area.x, area.y + 1, area.width, 1),
-                &page_info(plan),
-                GRAY,
-            );
-            let warning = match draft.op {
-                Operation::Remove => "移入后可在回收站还原，到期后永久删除。",
-                Operation::Purge => "永久删除后无法恢复。目录操作包含子项。",
-                _ => "按所选回收站条目还原，实际落点由云端确认。",
-            };
-            self.text(
-                Rect::new(area.x, hint_y - 1, area.width, 1),
-                warning,
-                if draft.op == Operation::Purge {
-                    RED
-                } else {
-                    GRAY
-                },
-            );
             self.plan_rows(
                 Rect {
-                    y: area.y + 2,
-                    height: body.height - 3,
+                    y: area.y + 4,
+                    height: hint_y.saturating_sub(area.y + 4),
                     ..area
                 },
                 plan,
@@ -411,7 +403,11 @@ impl Screen<'_, '_> {
                 Decision::Skip => GOLD,
                 _ => FG,
             };
-            self.right(line.right() - 1, line.y, label(decision), color);
+            if stride == 1 && *decision == Decision::Apply {
+                self.right(line.right() - 1, line.y, &super::size(&row.source), GRAY);
+            } else {
+                self.right(line.right() - 1, line.y, label(decision), color);
+            }
             self.path(
                 Rect::new(line.x + 2, line.y, line.width - 13, 1),
                 &row.source.path,

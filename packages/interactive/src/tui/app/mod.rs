@@ -295,6 +295,7 @@ pub(super) enum ReviewAction {
     Cancel,
     Back,
     Retarget,
+    Recheck,
     Commit,
 }
 

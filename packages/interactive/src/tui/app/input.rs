@@ -336,13 +336,6 @@ impl App {
                 conflict_task,
                 ..
             }) => {
-                if code == KeyCode::Char('r')
-                    && self.dialog_error.is_some()
-                    && key.kind != KeyEventKind::Repeat
-                {
-                    self.recheck_review();
-                    return;
-                }
                 if conflict_task.is_some()
                     && plan.rows.len() == 1
                     && matches!(code, KeyCode::Up | KeyCode::Down | KeyCode::Char('1'..='9'))
@@ -356,7 +349,11 @@ impl App {
                     cursor.shift(delta, plan.rows.len());
                     return;
                 }
-                let actions = super::ReviewAction::buttons(draft, conflict_task.is_some());
+                let actions = super::ReviewAction::buttons(
+                    draft,
+                    conflict_task.is_some(),
+                    self.dialog_error.is_some(),
+                );
                 if plain_press && let Some(i) = actions.iter().position(|a| a.shortcut().0 == code)
                 {
                     self.activate(i);
@@ -379,7 +376,9 @@ impl App {
                     KeyCode::Char(' ') if key.kind != KeyEventKind::Repeat => {
                         self.review_decision(code)
                     }
-                    KeyCode::Char('t') if plain_press => self.retarget_review(),
+                    KeyCode::Char('t') if plain_press && self.dialog_error.is_none() => {
+                        self.retarget_review()
+                    }
 
                     _ => {}
                 }

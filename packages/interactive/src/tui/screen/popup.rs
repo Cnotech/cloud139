@@ -176,21 +176,12 @@ impl Screen<'_, '_> {
                 self.form(interior, dialog, &app.message, base);
             }
             Dialog::Picker(picker) => self.picker(interior, picker, &app.message, app.local),
-            Dialog::Review { .. } => self.review(interior, dialog),
+            Dialog::Review { .. } => self.review(interior, dialog, app.dialog_error.is_some()),
         }
         if self.submitting {
             self.hits.clear();
         } else if let Some(error) = &app.dialog_error {
-            let mut line = Rect::new(interior.x, error_y, interior.width, 1);
-            if matches!(dialog, Dialog::Review { .. }) {
-                line.width -= 14;
-                self.button(
-                    Rect::new(line.right() + 1, line.y, 13, 1),
-                    "r 重新检查",
-                    Hit::Key(crossterm::event::KeyCode::Char('r')),
-                    false,
-                );
-            }
+            let line = Rect::new(interior.x, error_y, interior.width, 1);
             self.text(line, error, super::RED);
         }
     }

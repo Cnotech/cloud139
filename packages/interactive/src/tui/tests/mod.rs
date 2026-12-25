@@ -295,7 +295,12 @@ fn destructive_review_defaults_to_cancel_and_only_commits_once() {
     };
     app.receive(Event::Preview(plan.clone()));
     let terminal = render(&mut app, 100, 30);
-    assert!(cells(&terminal).contains("永久删除后无法恢复"));
+    let text = cells(&terminal);
+    assert!(
+        text.contains("将永久删除1个文件")
+            && text.contains("删除后无法恢复")
+            && !text.contains("全部子项")
+    );
     key(&mut app, KeyCode::Enter);
     assert!(matches!(&app.take_requests()[..], [Request::Discard(id)] if id == "purge-1"));
     key(&mut app, KeyCode::Delete);
