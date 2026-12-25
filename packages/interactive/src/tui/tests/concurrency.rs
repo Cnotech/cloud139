@@ -56,7 +56,7 @@ async fn release_handles(
 async fn wait_done(queue: &Queue, count: usize) -> anyhow::Result<()> {
     tokio::time::timeout(DEADLINE, async {
         loop {
-            let state = queue.state("mock-user")?;
+            let state = queue.state_for_test("mock-user")?;
             if let Some(task) = state
                 .tasks
                 .iter()
@@ -81,7 +81,7 @@ async fn wait_done(queue: &Queue, count: usize) -> anyhow::Result<()> {
 
 fn running(queue: &Queue) -> anyhow::Result<usize> {
     Ok(queue
-        .state("mock-user")?
+        .state_for_test("mock-user")?
         .tasks
         .iter()
         .filter(|task| task.status == Status::Running)
@@ -89,7 +89,7 @@ fn running(queue: &Queue) -> anyhow::Result<usize> {
 }
 
 fn limit(queue: &Queue, value: u8) -> anyhow::Result<()> {
-    let state = queue.state("mock-user")?;
+    let state = queue.state_for_test("mock-user")?;
     queue.write(
         "mock-user",
         "limit-client",
@@ -171,7 +171,7 @@ async fn concurrent_downloads_raise_limit_then_drain_without_interrupting_inflig
         },
     )?;
 
-    assert_eq!(queue.state("mock-user")?.limit, 5);
+    assert_eq!(queue.state_for_test("mock-user")?.limit, 5);
     queue.tick("mock-user", cloud.clone()).await?;
     let mut inflight = release_handles(&mut ready, 5).await?;
     assert_eq!(running(&queue)?, 5);
@@ -219,7 +219,10 @@ async fn concurrent_downloads_raise_limit_then_drain_without_interrupting_inflig
         );
     }
     requests.assert_calls(COUNT);
-    assert_eq!(Queue::open(&db, guard)?.state("mock-user")?.limit, 1);
+    assert_eq!(
+        Queue::open(&db, guard)?.state_for_test("mock-user")?.limit,
+        1
+    );
     listener.abort();
     Ok(())
 }

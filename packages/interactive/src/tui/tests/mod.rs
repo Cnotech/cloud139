@@ -1,6 +1,8 @@
 mod concurrency;
 mod download;
+mod paging;
 mod recovery;
+mod search;
 mod upload;
 #[cfg(windows)]
 mod windows;
@@ -61,6 +63,10 @@ fn snapshot(app: &mut App, epoch: u64, account: Account, tasks: Vec<Task>) {
         epoch,
         account,
         state: State {
+            totals: crate::protocol::Totals {
+                files_changed: tasks.iter().filter(|t| t.status == Status::Done).count() as u64,
+                ..Default::default()
+            },
             limit: 5,
             revision: 1,
             tasks,
@@ -194,6 +200,9 @@ fn cancel_preview_and_account_change_prevent_stale_submission() {
     key(&mut app, KeyCode::Esc);
     assert!(matches!(&app.take_requests()[..], [Request::CancelPrepare]));
     let plan = Plan {
+        metrics: vec![],
+        available: None,
+        offset: 0,
         id: "old".into(),
         rows: vec![],
         summary: "已生成".into(),
@@ -205,6 +214,9 @@ fn cancel_preview_and_account_change_prevent_stale_submission() {
     key(&mut app, KeyCode::Delete);
     assert!(matches!(&app.take_requests()[..], [Request::Prepare(_)]));
     let plan = Plan {
+        metrics: vec![],
+        available: None,
+        offset: 0,
         id: "new".into(),
         rows: vec![],
         summary: "已生成".into(),
@@ -250,6 +262,9 @@ fn destructive_review_defaults_to_cancel_and_only_commits_once() {
         })]
     ));
     let plan = Plan {
+        metrics: vec![],
+        available: None,
+        offset: 0,
         id: "purge-1".into(),
         summary: "准备永久删除".into(),
         rows: vec![PlanRow {
@@ -326,6 +341,7 @@ fn display_handles_size_layout_and_100_percent_without_confirmed_status() {
         );
     }
     let task = Task {
+        evidence: Default::default(),
         op: Operation::Upload,
         id: "t".into(),
         job: "j".into(),
@@ -392,6 +408,7 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
 fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
     let mut app = online(true);
     let task = Task {
+        evidence: Default::default(),
         op: Operation::Download,
         id: "conflict".into(),
         job: "sync-job".into(),
@@ -419,6 +436,9 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
         matches!(&app.take_requests()[..], [Request::PrepareConflict { task }] if task == "conflict")
     );
     app.receive(Event::Preview(Plan {
+        metrics: vec![],
+        available: None,
+        offset: 0,
         id: "fresh-conflict".into(),
         summary: "预览已复核当前目标版本".into(),
         rows: vec![PlanRow {
@@ -445,49 +465,4 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
         [Request::Write { write: Write::Commit { plan, decisions }, .. }]
         if plan == "fresh-conflict" && decisions == &[Decision::Overwrite]
     ));
-}
-
-#[test]
-fn search_location_loads_only_the_pages_needed_and_returns_to_search() {
-    let mut app = online(true);
-    let view = app.files.id;
-    page(&mut app, view, 1, Vec::new(), false);
-    app.take_requests();
-    key(&mut app, KeyCode::Char('/'));
-    app.input(Input::Paste("报告".into()));
-    key(&mut app, KeyCode::Enter);
-    let search = app.files.id;
-    assert!(
-        matches!(&app.take_requests()[..], [Request::Browse { query: View::Search { keyword, .. }, .. }] if keyword == "报告")
-    );
-    let result = Item {
-        id: "search:temp:1".into(),
-        path: "/项目/报告.txt".into(),
-        name: "报告.txt".into(),
-        ..Item::default()
-    };
-    page(&mut app, search, 1, vec![result.clone()], false);
-    key(&mut app, KeyCode::Down);
-    key(&mut app, KeyCode::Char(' '));
-    key(&mut app, KeyCode::Char('l'));
-    let location = app.files.id;
-    assert!(
-        matches!(&app.take_requests()[..], [Request::Browse { view, query: View::Directory(path), page: 1 }] if *view == location && path == "/项目")
-    );
-    page(&mut app, location, 1, vec![item(1)], true);
-    assert!(
-        matches!(&app.take_requests()[..], [Request::Browse { view, page: 2, .. }] if *view == location)
-    );
-    let actual = Item {
-        id: "actual-id".into(),
-        ..result
-    };
-    page(&mut app, location, 2, vec![actual.clone()], true);
-    assert!(app.take_requests().is_empty());
-    assert_eq!(app.files.cursor.index, 2);
-    assert_eq!(app.files.items[1], actual);
-    key(&mut app, KeyCode::Backspace);
-    assert_eq!(app.files.id, search);
-    assert_eq!(app.files.cursor.index, 1);
-    assert!(app.files.checked.contains("search:temp:1"));
 }

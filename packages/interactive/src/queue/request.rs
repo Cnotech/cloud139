@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{ConflictPreview, Preview, Queue, Step, control::control, insert_job, plan};
 use crate::protocol::{
-    Decision, Draft, Operation, Plan, PlanRow, RuleSpec, State, Status, Task, Write,
+    Decision, Draft, Operation, PLAN_PAGE, Plan, PlanKind, PlanMetric, PlanRow, RuleSpec, Write,
 };
 use crate::store::now;
 
@@ -45,7 +45,8 @@ impl Queue {
                 SELECT i.step,r.definition,i.revision,r.id,r.revision
                 FROM items i JOIN jobs j ON i.account=j.account AND i.job=j.id
                 JOIN rules r ON r.account=j.account AND r.id=j.rule
-                WHERE i.account=?1 AND i.id=?2 AND i.state='skipped' AND i.tracking=1",
+                WHERE i.account=?1 AND i.id=?2 AND i.state='skipped' AND i.tracking=1
+                  AND (i.detail LIKE '目标已存在%' OR i.detail LIKE '目标端已变化%')",
                     params![account, task],
                     |row| {
                         Ok((
@@ -62,13 +63,7 @@ impl Queue {
             Ok(row)
         })?;
         let step: Step = serde_json::from_str(&step)?;
-        ensure!(
-            !step.source.dir
-                && step.note.as_deref().is_some_and(
-                    |note| note.starts_with("目标已存在") || note.starts_with("目标端已变化")
-                ),
-            "该项没有可处理的同步冲突"
-        );
+        ensure!(!step.source.dir, "该项没有可处理的同步冲突");
         let spec: RuleSpec = serde_json::from_str(&raw_spec)?;
         let drive = cloud.personal();
         crate::sync::check_roots(&self.guard, drive, &step).await?;
@@ -115,7 +110,41 @@ impl Queue {
         let id = Uuid::new_v4().to_string();
         let reply = Plan {
             id: id.clone(),
-            rows: rows.iter().map(|(row, _)| row.clone()).collect(),
+            rows: rows
+                .iter()
+                .take(PLAN_PAGE)
+                .map(|(row, _)| row.clone())
+                .collect(),
+            offset: 0,
+            available: rows.first().and_then(|(_, s)| {
+                if !matches!(s.op, Operation::Download) {
+                    return None;
+                }
+                fs2::available_space(s.root_local.as_ref()?).ok()
+            }),
+            metrics: rows
+                .iter()
+                .map(|(row, step)| {
+                    let kind = if step.relative.as_deref() == Some("") {
+                        PlanKind::Empty
+                    } else if !row.source.dir {
+                        PlanKind::File
+                    } else if step.existing_id.is_some() && row.choices.contains(&Decision::Apply) {
+                        PlanKind::Merge
+                    } else {
+                        PlanKind::Directory
+                    };
+                    PlanMetric {
+                        decision: row.decision.clone(),
+                        parent: step.parent,
+                        size: row.source.size,
+                        kind,
+                        conflict: !step.verified
+                            && row.decision == Decision::Skip
+                            && row.note != "排除项",
+                    }
+                })
+                .collect(),
             summary: format!(
                 "确认范围 {} 项，跳过 {} 项",
                 rows.len(),
@@ -278,66 +307,31 @@ impl Queue {
         Ok(result)
     }
 
-    pub(crate) fn state(&self, account: &str) -> Result<State> {
+    pub(crate) fn preview_page(
+        &self,
+        account: &str,
+        session: &str,
+        id: &str,
+        offset: usize,
+    ) -> Result<Vec<PlanRow>> {
         let runtime = self
             .runtime
             .lock()
-            .map_err(|_| anyhow::anyhow!("任务队列不可用"))?;
-        self.store.read(|conn| {
-            let mut query = conn.prepare(
-                "
-                SELECT i.id,i.job,j.rule,i.step,i.state,i.detail,i.actual,i.revision
-                FROM items i JOIN jobs j ON j.account=i.account AND j.id=i.job
-                WHERE i.account=?1 AND i.tracking=1 ORDER BY j.priority,i.priority",
-            )?;
-            let mut rows = query.query([account])?;
-            let mut tasks = Vec::new();
-            while let Some(row) = rows.next()? {
-                let id: String = row.get(0)?;
-                let step: Step = serde_json::from_str(&row.get::<_, String>(3)?)?;
-                let status = status(&row.get::<_, String>(4)?);
-                let bytes = runtime.active.get(&id).map_or_else(
-                    || {
-                        if status == Status::Done {
-                            step.source.size.unwrap_or(0)
-                        } else {
-                            0
-                        }
-                    },
-                    |progress| progress.0.load(Ordering::Relaxed),
-                );
-                let path = if step.source.dir && matches!(step.op, Operation::Upload) {
-                    step.target.clone()
-                } else {
-                    row.get::<_, Option<String>>(6)?
-                        .unwrap_or(step.target.clone())
-                };
-                tasks.push(Task {
-                    id,
-                    job: row.get(1)?,
-                    rule: row.get(2)?,
-                    op: step.op.clone(),
-                    name: step.source.name,
-                    source: step.source.path,
-                    target: path,
-                    status,
-                    bytes,
-                    total: step.source.size,
-                    detail: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
-                    revision: row.get(7)?,
-                });
-            }
-            Ok(State {
-                limit: conn.query_row(
-                    "SELECT parallelism FROM service_settings WHERE id=1",
-                    [],
-                    |row| row.get(0),
-                )?,
-                revision: revision_of(conn)?,
-                tasks,
-                rules: crate::sync::rules(conn, account)?,
-            })
-        })
+            .map_err(|_| anyhow::anyhow!("预览不可用"))?;
+        let preview = runtime.plans.get(id).context("预览已失效")?;
+        ensure!(
+            preview.account == account && preview.session == session && preview.expires >= now(),
+            "预览已失效"
+        );
+        ensure!(
+            offset < preview.rows.len() && offset.is_multiple_of(PLAN_PAGE),
+            "预览页无效"
+        );
+        Ok(preview.rows[offset..]
+            .iter()
+            .take(PLAN_PAGE)
+            .map(|(row, _)| row.clone())
+            .collect())
     }
 }
 
@@ -385,6 +379,7 @@ fn decide(rows: &[(PlanRow, Step)], decisions: &[Decision]) -> Result<Vec<Step>>
         }
         result.push(step);
     }
+    plan::check_downloads(&result)?;
     Ok(result)
 }
 
@@ -408,7 +403,7 @@ fn receipt(conn: &rusqlite::Connection, account: &str, job: &str) -> Result<Stri
     if job.is_empty() {
         return Ok("操作已接收".into());
     }
-    let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM items WHERE account=?1 AND job=?2 AND (tracking=1 OR state='unknown'))", params![account, job], |row| row.get(0))?;
+    let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM items WHERE account=?1 AND job=?2 AND (tracking=1 OR state IN ('unknown','released')))", params![account, job], |row| row.get(0))?;
     Ok(if exists {
         format!("已接收批次 {job}")
     } else {
@@ -416,15 +411,85 @@ fn receipt(conn: &rusqlite::Connection, account: &str, job: &str) -> Result<Stri
     })
 }
 
-fn status(state: &str) -> Status {
-    match state {
-        "running" | "checking" => Status::Running,
-        "paused" => Status::Paused,
-        "failed" => Status::Failed,
-        "unknown" | "recheck" => Status::Unknown,
-        "done" => Status::Done,
-        "cancelled" => Status::Cancelled,
-        "skipped" | "blocked" => Status::Skipped,
-        _ => Status::Waiting,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{protocol::Item, queue::tests::fixture};
+    #[test]
+    fn preview_is_session_bound_and_checks_all_final_downloads() -> Result<()> {
+        let (temp, queue) = fixture();
+        let mut rows = Vec::new();
+        for n in 0..=PLAN_PAGE {
+            let target = temp
+                .path()
+                .join(format!("{n}.txt"))
+                .to_string_lossy()
+                .into_owned();
+            let source = Item {
+                name: format!("{n}.txt"),
+                size: Some(u64::MAX),
+                ..Default::default()
+            };
+            let mut step = plan::basic(Operation::Download, source.clone(), target.clone(), None);
+            step.root_local = Some(temp.path().to_owned());
+            rows.push((
+                PlanRow {
+                    source,
+                    target,
+                    note: "目标已存在".into(),
+                    decision: Decision::Skip,
+                    choices: vec![
+                        Decision::Skip,
+                        Decision::Overwrite,
+                        Decision::Rename(String::new()),
+                    ],
+                },
+                step,
+            ));
+        }
+        let plan = queue.retain_preview("a", "session", rows, None, None)?;
+        assert_eq!(plan.rows.len(), PLAN_PAGE);
+        assert_eq!(plan.metrics.len(), PLAN_PAGE + 1);
+        assert!(plan.available.is_some());
+        assert!(
+            queue
+                .preview_page("a", "other", &plan.id, PLAN_PAGE)
+                .is_err()
+        );
+        assert_eq!(
+            queue
+                .preview_page("a", "session", &plan.id, PLAN_PAGE)?
+                .len(),
+            1
+        );
+        for (key, decision) in [
+            ("另存", Decision::Rename("new".into())),
+            ("替换", Decision::Overwrite),
+        ] {
+            let mut decisions = vec![Decision::Skip; PLAN_PAGE + 1];
+            decisions[PLAN_PAGE] = decision;
+            let result = queue.write(
+                "a",
+                "session",
+                key,
+                Write::Commit {
+                    plan: plan.id.clone(),
+                    decisions,
+                },
+            );
+            assert!(result.unwrap_err().to_string().contains("空间不足"));
+            assert!(queue.state_for_test("a")?.tasks.is_empty());
+        }
+        queue.write(
+            "a",
+            "session",
+            "跳过",
+            Write::Commit {
+                plan: plan.id,
+                decisions: vec![Decision::Skip; PLAN_PAGE + 1],
+            },
+        )?;
+        assert!(queue.state_for_test("a")?.totals.more);
+        Ok(())
     }
 }

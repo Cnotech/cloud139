@@ -164,6 +164,11 @@ pub(crate) async fn build_filtered(
                     name: name.into(),
                     dir: info.is_dir(),
                     size: info.is_file().then_some(info.len()),
+                    modified: info
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs() as i64),
                     ..Item::default()
                 };
                 let mut step = basic(draft.op.clone(), source, target.clone(), prerequisite);
@@ -280,6 +285,7 @@ pub(crate) async fn build_filtered(
                             && source.dir
                             && !metadata.file_type().is_symlink() =>
                     {
+                        step.existing_id = Some(crate::sync::local_identity(&target)?);
                         (
                             Decision::Apply,
                             vec![Decision::Apply, Decision::Skip],

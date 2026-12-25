@@ -110,14 +110,14 @@ async fn remote_download_review_cancellation_and_commit_use_service_target() -> 
                 anyhow::bail!("取消操作应放弃计划");
             };
             queue.discard("mock-account", "client", id)?;
-            assert!(queue.state("mock-account")?.tasks.is_empty());
+            assert!(queue.state_for_test("mock-account")?.tasks.is_empty());
             assert!(!service_dir.join("中文 文件.txt").exists());
         }
     }
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             queue.tick("mock-account", cloud.clone()).await?;
-            let state = queue.state("mock-account")?;
+            let state = queue.state_for_test("mock-account")?;
             let [task] = state.tasks.as_slice() else {
                 anyhow::bail!("应只存在一个下载子项")
             };

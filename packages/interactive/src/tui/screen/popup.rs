@@ -1,6 +1,6 @@
 use super::super::app::{App, Dialog, Field, Picker, Row, picker_parent};
 use super::{FG, GOLD, GRAY, Hit, RED, Screen, clipped, safe, width};
-use crate::protocol::{Decision, Operation};
+use crate::protocol::{Decision, Operation, PlanKind};
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
@@ -84,14 +84,45 @@ impl Screen<'_, '_> {
                 draft,
                 plan,
                 decisions,
+                summary,
                 retargetable,
                 cursor,
                 button,
             } => {
-                let dangerous = matches!(draft.op, Operation::Remove | Operation::Purge)
-                    || decisions.contains(&Decision::Overwrite);
+                // 翻页和移动光标不改变决策，避免每帧遍历整个计划。
+                let (text, danger) = summary.get_or_insert_with(|| {
+                    (
+                        preview_summary(plan, decisions, &draft.op),
+                        matches!(draft.op, Operation::Remove | Operation::Purge)
+                            || decisions.contains(&Decision::Overwrite),
+                    )
+                });
+                let dangerous = *danger;
                 let irreversible = draft.op == Operation::Purge;
-                self.text(interior, &plan.summary, if dangerous { RED } else { FG });
+                self.text(interior, text, if dangerous { RED } else { FG });
+                let mut info = if plan.metrics.len() > crate::protocol::PLAN_PAGE {
+                    format!(
+                        "[ ] 翻页  {}–{} / {} · 确认全部页",
+                        plan.offset + 1,
+                        plan.offset + plan.rows.len(),
+                        plan.metrics.len()
+                    )
+                } else {
+                    String::new()
+                };
+                if let Some(space) = plan.available {
+                    info.push_str(&format!("  可用 {}", super::bytes(space)));
+                }
+                if let Operation::Sync(rule) = &draft.op
+                    && !rule.excludes.is_empty()
+                {
+                    info.push_str(&format!("  排除 {}", rule.excludes.join("、")));
+                }
+                self.text(
+                    Rect::new(interior.x, interior.y + 2, interior.width, 1),
+                    &info,
+                    GRAY,
+                );
                 let mut target = format!("目标：{}", draft.target);
                 if let Operation::Sync(rule) = &draft.op {
                     target = format!(
@@ -150,7 +181,7 @@ impl Screen<'_, '_> {
                     if index == cursor.index {
                         self.highlight(area);
                     }
-                    let decision = match &decisions[index] {
+                    let decision = match &decisions[plan.offset + index] {
                         Decision::Apply => "执行",
                         Decision::Skip => "跳过",
                         Decision::KeepBoth => "保留两份",
@@ -161,14 +192,14 @@ impl Screen<'_, '_> {
                     self.text(
                         area,
                         &detail,
-                        if decisions[index] == Decision::Overwrite {
+                        if decisions[plan.offset + index] == Decision::Overwrite {
                             RED
                         } else {
                             FG
                         },
                     );
                     let line = Rect::new(area.x + 2, area.y + 1, area.width.saturating_sub(2), 1);
-                    let note = if let Decision::Rename(name) = &decisions[index] {
+                    let note = if let Decision::Rename(name) = &decisions[plan.offset + index] {
                         format!("另存为 {name}")
                     } else if row.note.is_empty() {
                         row.target.clone()
@@ -371,4 +402,55 @@ impl Screen<'_, '_> {
             );
         }
     }
+}
+
+fn preview_summary(
+    plan: &crate::protocol::Plan,
+    decisions: &[Decision],
+    operation: &Operation,
+) -> String {
+    if plan.metrics.is_empty()
+        || !matches!(
+            operation,
+            Operation::Upload | Operation::Download | Operation::Sync(_)
+        )
+    {
+        return plan.summary.clone();
+    }
+    let mut skipped = Vec::with_capacity(plan.metrics.len());
+    let (mut added, mut replaced, mut ignored, mut conflicts, mut size, mut unknown) =
+        (0, 0, 0, 0, 0u64, false);
+    for (metric, decision) in plan.metrics.iter().zip(decisions) {
+        let parent_skipped = metric.parent.is_some_and(|i| skipped.get(i) == Some(&true));
+        let skip = *decision == Decision::Skip || parent_skipped;
+        skipped.push(skip);
+        if metric.kind == PlanKind::Empty || (!skip && metric.kind == PlanKind::Merge) {
+            continue;
+        }
+        if skip {
+            if metric.conflict && !parent_skipped {
+                conflicts += 1;
+            } else {
+                ignored += 1;
+            }
+        } else {
+            if *decision == Decision::Overwrite {
+                replaced += 1;
+            } else {
+                added += 1;
+            }
+            if metric.kind == PlanKind::File {
+                if let Some(n) = metric.size {
+                    size = size.saturating_add(n);
+                } else {
+                    unknown = true;
+                }
+            }
+        }
+    }
+    let extra = if unknown { "+未知" } else { "" };
+    format!(
+        "新增 {added} · 替换 {replaced} · 跳过 {ignored} · 冲突 {conflicts} · 预计 {}{extra}",
+        super::bytes(size)
+    )
 }

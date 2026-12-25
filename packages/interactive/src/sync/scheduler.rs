@@ -26,14 +26,25 @@ pub(crate) fn insert(
 }
 
 pub(crate) fn rules(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
-    let mut query = conn.prepare("SELECT id,definition,enabled,active_job,last_success,revision FROM rules WHERE account=?1 ORDER BY rowid")?;
+    let mut query = conn.prepare("SELECT id,definition,enabled,active_job,last_success,revision,last_attempt,next_run,last_error,
+            (SELECT count(*) FROM jobs j JOIN items i ON j.account=i.account AND j.id=i.job
+             WHERE j.account=rules.account AND j.rule=rules.id
+             AND i.state IN ('failed','unknown','blocked','skipped') AND (i.tracking=1 OR i.state='unknown') AND
+             (i.state IN ('failed','unknown','blocked') OR (i.state='skipped' AND (i.detail LIKE '目标端已变化%' OR i.detail LIKE '目标已存在%'))))
+            FROM rules WHERE account=?1 ORDER BY rowid")?;
     let mut rows = query.query([account])?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
         let active: Option<String> = row.get(3)?;
         let success: Option<i64> = row.get(4)?;
-        let detail = if let Some(job) = active {
+        let last_error: Option<String> = row.get(8)?;
+        let issues: usize = row.get(9)?;
+        let detail = if let Some(message) = &last_error {
+            message.clone()
+        } else if let Some(job) = active {
             format!("活动批次 {job}")
+        } else if issues > 0 {
+            format!("有 {issues} 项待处理")
         } else if let Some(success) = success {
             format!(
                 "最近确认成功 {}",
@@ -45,6 +56,11 @@ pub(crate) fn rules(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
             "等待扫描或核查".into()
         };
         result.push(Rule {
+            last_attempt: row.get(6)?,
+            last_success: success,
+            next_run: row.get(7)?,
+            issues,
+            last_error,
             id: row.get(0)?,
             spec: serde_json::from_str(&row.get::<_, String>(1)?)?,
             paused: row.get::<_, i64>(2)? == 0,
@@ -104,7 +120,7 @@ pub(crate) fn control(
 pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud139) -> Result<()> {
     let due = queue.store.write(|tx| {
         tx.execute("UPDATE rules SET last_success=CASE WHEN NOT EXISTS(
-            SELECT 1 FROM items WHERE account=rules.account AND job=rules.active_job AND state IN ('failed','cancelled','unknown','skipped')
+            SELECT 1 FROM items WHERE account=rules.account AND job=rules.active_job AND state IN ('failed','cancelled','unknown','skipped','blocked','released')
             ) THEN ?2 ELSE last_success END, active_job=NULL, revision=revision+1
             WHERE account=?1 AND active_job IS NOT NULL AND NOT EXISTS(
             SELECT 1 FROM items WHERE account=rules.account AND job=rules.active_job AND state IN ('waiting','running','checking','recheck','paused'))", params![account, now()])?;
@@ -121,11 +137,16 @@ pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud13
         return Ok(());
     }
     queue.store.write(|tx| {
-        let current = tx.execute("UPDATE rules SET last_attempt=?4,next_run=?5,pending=0,revision=revision+1 WHERE account=?1 AND id=?2 AND revision=?3 AND enabled=1 AND active_job IS NULL",
-            params![account,id,revision,now(),now()+i64::from(spec.interval_minutes)*60])?;
-        if current != 1 { return Ok(()); }
-        let Ok(rows) = scan else { return Ok(()); };
-        if !rows.first().is_some_and(|(_,step)| step.root_local_id == local_id && step.root_cloud_id == cloud_id) { return Ok(()); }
+        let problem = match &scan {
+            Err(_) if super::local_identity(std::path::Path::new(&spec.local)).is_err() => Some("扫描失败：本地根目录不可用，请检查挂载和权限"),
+            Err(_) => Some("扫描失败：无法完整读取两端，请检查网络、云端目录和访问权限"),
+            Ok(rows) if !rows.first().is_some_and(|(_,step)| step.root_local_id == local_id && step.root_cloud_id == cloud_id) => Some("扫描停止：同步根目录身份已变化，请核实挂载和目录"),
+            Ok(_) => None,
+        };
+        let current = tx.execute("UPDATE rules SET last_attempt=?4,next_run=?5,pending=0,last_error=?6,revision=revision+1 WHERE account=?1 AND id=?2 AND revision=?3 AND enabled=1 AND active_job IS NULL",
+            params![account,id,revision,now(),now()+i64::from(spec.interval_minutes)*60,problem])?;
+        if current != 1 || problem.is_some() { return Ok(()); }
+        let rows = scan?;
         let mut baselines = HashMap::<String,(String,String)>::new();
         let mut query = tx.prepare("SELECT path,source,destination FROM baselines WHERE account=?1 AND rule=?2")?;
         for row in query.query_map(params![account,id], |row| Ok((row.get(0)?,(row.get(1)?,row.get(2)?))))? {
@@ -159,8 +180,56 @@ pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud13
             }
             steps.push(step);
         }
+        let steps=changed_steps(steps,&baselines);
+        if steps.is_empty() {
+            tx.execute("UPDATE rules SET last_success=?3 WHERE account=?1 AND id=?2",params![account,id,now()])?;
+            return Ok(());
+        }
+        if crate::queue::plan::check_downloads(&steps).is_err() {
+            tx.execute("UPDATE rules SET last_error='下载前检查失败，请检查剩余空间和目标目录' WHERE account=?1 AND id=?2",params![account,id])?;
+            return Ok(());
+        }
         let job = insert_job(tx, account, Some(&id), &steps)?;
         tx.execute("UPDATE rules SET active_job=?3 WHERE account=?1 AND id=?2", params![account,id,job])?;
         Ok(())
     })
+}
+
+// 周期扫描仅跳过已与基线、目标身份和两端摘要一致的文件，不用扫描结果推进基线。
+// 保留发生变化的条目的祖先，并将依赖下标映射到精简后的批次。
+fn changed_steps(steps: Vec<Step>, baselines: &HashMap<String, (String, String)>) -> Vec<Step> {
+    let mut keep = vec![false; steps.len()];
+    for (i, step) in steps.iter().enumerate().rev() {
+        let unchanged = if step.source.dir {
+            step.relative.as_deref() == Some("")
+                || (step.existing_id.is_some() && step.decision == Decision::Apply)
+        } else {
+            step.verified
+                && step
+                    .relative
+                    .as_ref()
+                    .and_then(|p| baselines.get(p))
+                    .is_some_and(|(hash, id)| {
+                        step.hash.as_ref() == Some(hash)
+                            && step.existing_hash.as_ref() == Some(hash)
+                            && step.existing_id.as_ref() == Some(id)
+                    })
+        };
+        keep[i] |= !unchanged;
+        if keep[i]
+            && let Some(parent) = step.parent
+        {
+            keep[parent] = true;
+        }
+    }
+    let mut mapped = vec![0; steps.len()];
+    let mut result = Vec::new();
+    for (i, mut step) in steps.into_iter().enumerate() {
+        if keep[i] {
+            step.parent = step.parent.map(|p| mapped[p]);
+            mapped[i] = result.len();
+            result.push(step);
+        }
+    }
+    result
 }

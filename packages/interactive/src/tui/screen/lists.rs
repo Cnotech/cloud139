@@ -250,6 +250,14 @@ impl Screen<'_, '_> {
                 ""
             }
         );
+        let label = if app.totals.more || app.totals.page > 0 {
+            format!(
+                "{label} · 第 {} 页  [ 上页  ] 下页",
+                u64::from(app.totals.page) + 1
+            )
+        } else {
+            label
+        };
         self.text(area, &label, GRAY);
         self.text(
             Rect::new(area.x, area.bottom() - 1, area.width, 1),

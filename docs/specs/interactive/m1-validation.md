@@ -60,7 +60,7 @@
 
 正常构建使用 `cargo build --locked -p cloud139-cli`。在终端执行 `cloud139` 或 `cloud139 interactive -c PATH`。非交互环境可用 `cloud139 interactive --server -c PATH`，等服务就绪后在另一个终端使用它输出的连接命令。连接令牌可访问服务主机上的文件和个人云，输出不要写入日志。跨机应保留回环监听，通过 [SSH 端口转发](interactive-prd.md#3-客户端与后台服务) 连接。
 
-客户端按 `q` 离开时只收尾当前会话，有后台工作时先弹窗确认。客户端按 `Ctrl+C` 直接中断，不停止服务。正常停服使用 Unix `SIGTERM` 或 Windows `Ctrl+Break`，服务所在终端的 `Ctrl+C` 用于强制中断。Windows 使用用户本地应用数据目录下的 `cloud139`，Unix 优先使用用户状态目录，按配置路径摘要分区。发现记录位于 `run`，SQLite 队列位于 `state`。不要复制正在运行的服务的发现记录或仅复制未合并 WAL 的数据库主文件。
+客户端按 `q` 离开时只收尾当前会话，有后台工作时先弹窗确认。客户端按 `Ctrl+C` 直接中断，不停止服务。正常停服使用 Unix `SIGTERM` 或 Windows `Ctrl+Break`，服务所在终端的 `Ctrl+C` 用于强制中断。Windows 使用用户本地应用数据目录下的 `cloud139`，Unix 优先使用用户状态目录，按配置路径摘要分区。启动锁、实例锁、发现记录和 SQLite 队列共用 `instances/<配置路径摘要>/`。升级前先停止旧服务，首次使用对应配置时[迁移旧目录](interactive-sdd.md#32-实例发现与进程管理)。不要复制正在运行的服务的发现记录或仅复制未合并 WAL 的数据库主文件。
 
 ## 开发检查
 
@@ -78,7 +78,7 @@ Windows 本机运行 `cargo fmt --all -- --check`、`cargo clippy --workspace --
 
 | 场景 | 已有证据 | 仍需验证 |
 | --- | --- | --- |
-| A01 入口 | [CLI 黑盒](../../../packages/cli/tests/interactive_entry_test.rs)检查零参数、缺少子命令、帮助、参数互斥、令牌脱敏、退出码和无日志副作用。Windows 终端验证零参数及显式连接 | macOS、Linux 终端 |
+| A01 入口 | [CLI 黑盒](../../../packages/cli/tests/interactive_entry_test.rs)检查零参数、缺少子命令、帮助、参数互斥、令牌脱敏、退出码和无日志副作用。Windows 终端验证零参数及显式连接，macOS 回环复验通过 | Linux 终端 |
 | A02 登录 | [配置存储测试](../../../packages/lib/src/config/store/tests.rs)覆盖续期、外部修改、锁忙和失败保留。虚构账号验证续期写回及换号隔离 | 真实扫码、稳定身份和失效码，扫码期间双会话及换号故障注入 |
 | A03 浏览和下载 | [界面测试](../../../packages/interactive/src/tui/tests/)覆盖选择、刷新失败、旧响应及模拟下载。确认后核对服务主机文件内容和客户端同名文件，取消时无正文请求 | 不同主机和多平台的路径映射 |
 | A04 拖入 | Windows ConPTY 注入两条带引号的中文路径，另测选择器取消、远程拖入拒绝和模拟上传内容。Windows 跳过 Unix 成组粘贴事件用例 | 文件管理器真实拖入、SSH、tmux 和终端差异 |
@@ -109,10 +109,22 @@ Windows 本机运行 `cargo fmt --all -- --check`、`cargo clippy --workspace --
 
 按库、交互库、CLI 顺序生成归档。独立下游工程编译仓库示例并通过两项异步接口测试，交互库归档检查通过。试装的 `cloud139 6.0.0` 可查看根帮助和 `interactive --help`。三包 `cargo publish --dry-run --locked` 均通过，全程未上传。
 
+## 后续修改的离线回归
+
+以下用例覆盖协议与数据库 v2 的变更。上面的 8 小时记录仍对应原提交。
+
+macOS 工作区 742 项测试通过，0 失败，0 忽略。格式、Clippy 和 Rust 源文件长度检查通过。离线终端及夹具测试 18 项通过，跳过 1 项 Windows ConPTY 专属用例。
+
+macOS arm64 上使用 Node.js 24.16.0、100×30 终端和 [`--with-downloads` 脚本](../../../.agents/skills/cloud139-e2e-test/scripts/tui/performance.mjs)复测。模拟目录有 10,000 项，列表响应延迟 1 秒。单次启动至控件可操作用时 492.9 ms，首条数据出现用时 1,502.6 ms。5 条下载流在途时完成 100 次勾选和取消，含终端驱动的延迟 P50 为 56.3 ms，P95 为 58 ms，最大 58.6 ms。勾选期间没有新增目录请求，追加第二页只请求一次，5 个文件落盘内容均匹配。
+
+- [队列分页](../../../packages/interactive/src/queue/snapshot.rs)使用 11 万条完成记录和一个等待项，检查首屏大小、跨页去重、筛选及全局计数。本机调试构建单次读取首屏并序列化用时 2.83 ms，128 项快照为 39,889 字节。[预览测试](../../../packages/interactive/src/queue/request.rs)和[终端组件测试](../../../packages/interactive/src/tui/tests/paging.rs)覆盖跨页选择、会话隔离、提交前空间检查和退出确认。
+- [恢复测试](../../../packages/interactive/src/queue/recovery_tests.rs)和[控制测试](../../../packages/interactive/src/queue/control_tests.rs)核对只读核查次数、迟到回执、同名副本、结束跟踪与解除目标占用。未确认写入不能自动重发。
+- [同步测试](../../../packages/interactive/src/queue/tests.rs)和[扫描测试](../../../packages/interactive/src/queue/scan_tests.rs)核对无变化轮次、空目录、失败提示和基线。[目录迁移](../../../packages/interactive/src/paths/migration.rs)和[数据库迁移](../../../packages/interactive/src/store/tests.rs)覆盖旧实例锁、未合并 WAL、残留文件及升级备份。Windows 和 Linux 实机验证仍待执行。
+
 ## 实现与验收边界
 
 - 版本仍为仓库当前的 `6.0.0`。按 SDD 6.1 调整公开库签名后，`ListResult.total` 改为 `Option<i32>`，`ListPages::next_page()` 返回 `Option<ListResult>`。下游库用户需要迁移。同主版本语义兼容检查可能拒绝这些改动，发布前需处理主版本号，现有 6.0.0 不能重复发布。
-- 服务端使用有界的长度前缀 JSON 帧，大消息分块后组装，单条完整消息限 32 MiB。客户端按会话修订号接收状态快照和单播响应。服务每 350 ms 检查状态变化，空闲时约每 5 秒发一次心跳，客户端连续 20 秒没收到完整更新时重连。连接中断或修订号跳号后重新认证，未确认的修改只按原请求号查询。
-- 队列使用 SQLite 短事务和互斥锁。交互同步单独生成带证据的逐项计划，复用库的传输、替换与批量操作。一次性 CLI 仍使用原来的同步入口。没有采用设计稿中的独立数据库线程和按页读取预览协议。
+- 服务端使用有界的长度前缀 JSON 帧，大消息分块后组装，单条完整消息限 32 MiB。客户端按会话修订号接收状态快照和单播响应。协议 v2 每页最多返回 128 项任务，退出确认使用全局计数。服务每 350 ms 检查变更计数和在途进度，空闲时约每 5 秒发一次心跳，客户端连续 20 秒没收到完整更新时重连。连接中断或修订号跳号后重新认证，未确认的修改只按原请求号查询。
+- 队列使用 SQLite 短事务和互斥锁，多线程 Tokio 运行时通过 `block_in_place` 执行数据库操作。交互同步单独生成带证据的逐项计划，复用库的传输、替换与批量操作。一次性 CLI 仍使用原来的同步入口。预览明细按页读取，首次仍传输所有条目的统计信息，提交时一次发送完整决策。
 - 当前只支持 `personal_new`。不开放清空回收站、自动删除同步目标、双向同步、开机自启或跨进程分片续传。
 - V01–V05 仍有跨平台、跨机及部分云端故障场景未验证。V06 属于后续能力盘点。完整验收状态见任务表。

@@ -114,13 +114,23 @@ pub(super) fn control(
             " AND state IN ('waiting','paused','running','blocked')",
         ),
         Action::Retry => (
-            "UPDATE items SET state='waiting',control='run',detail=NULL,revision=revision+1",
+            "UPDATE items SET state='waiting',control='run',detail=NULL,checks=0,retry_at=0,revision=revision+1",
             " AND state='failed'",
         ),
         Action::Recheck => (
-            "UPDATE items SET state='recheck',tracking=1,revision=revision+1",
+            "UPDATE items SET state='recheck',tracking=1,checks=0,retry_at=0,detail='正在只读核查',revision=revision+1",
             " AND state='unknown'",
         ),
+        Action::Release => {
+            ensure!(item.is_some(), "请逐项核实目标");
+            let released=tx.execute("UPDATE items SET state='released',detail='已人工解除占用，结果未确认',revision=revision+1 WHERE account=?1 AND id=?2 AND state='unknown' AND tracking=0",params![account,item])?;
+            ensure!(released == 1, "仅可解除已结束跟踪的未确认任务");
+            // 无法证明原目录已经创建，不放行依赖它的子项。
+            tx.execute("WITH RECURSIVE affected(id) AS (SELECT ?2 UNION SELECT i.id FROM items i JOIN affected a ON i.parent=a.id WHERE i.account=?1)
+                UPDATE items SET state='cancelled',control='cancel',detail='父项结果未确认，已停止',revision=revision+1
+                WHERE account=?1 AND id IN affected AND state IN ('waiting','blocked','paused')",params![account,item])?;
+            return Ok(());
+        }
         Action::Forget => (
             "UPDATE items SET tracking=0,revision=revision+1",
             " AND state='unknown'",

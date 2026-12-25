@@ -141,3 +141,34 @@ fn failed_migration_preserves_version_and_readable_backup() {
         assert!(!db.table_exists(None, "jobs").unwrap());
     }
 }
+
+#[test]
+fn upgrades_v1_once_preserving_settings_and_backup() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("tasks.sqlite3");
+    let old = Connection::open(&path)?;
+    old.execute_batch(include_str!("schema.sql"))?;
+    old.execute("UPDATE service_settings SET parallelism=9", [])?;
+    drop(old);
+    for _ in 0..2 {
+        let store = Store::open(&path)?;
+        assert_eq!(store.parallelism()?, 9);
+        store.read(|db| {
+            assert_eq!(
+                db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
+                2
+            );
+            assert!(
+                db.prepare("SELECT retry_at,checks,copy_before FROM items")
+                    .is_ok()
+            );
+            Ok(())
+        })?;
+    }
+    let backup = Connection::open(path.with_extension("sqlite3.v1.backup"))?;
+    assert_eq!(
+        backup.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
+        1
+    );
+    Ok(())
+}

@@ -43,9 +43,9 @@ impl App {
                 .filter(|task| task.status == status)
                 .count()
         };
-        let running = count(Status::Running);
-        let waiting = count(Status::Waiting);
-        let paused = count(Status::Paused);
+        let running = self.totals.running.max(count(Status::Running));
+        let waiting = self.totals.waiting.max(count(Status::Waiting));
+        let paused = self.totals.paused.max(count(Status::Paused));
         let rules = self.rules.iter().filter(|rule| !rule.paused).count();
         if running + waiting + paused + rules == 0 {
             self.quit = true;
@@ -98,7 +98,7 @@ impl App {
                 if matches!(
                     write,
                     Write::Control {
-                        action: Action::Forget,
+                        action: Action::Forget | Action::Release,
                         ..
                     }
                 ) {
@@ -111,7 +111,10 @@ impl App {
                 self.operation(op, items);
             }
             other => {
-                if !matches!(other, Choice::TaskTarget(_) | Choice::TaskForget(_)) {
+                if !matches!(
+                    other,
+                    Choice::TaskTarget(_) | Choice::TaskForget(_) | Choice::Release(_)
+                ) {
                     self.close_dialog();
                 }
                 self.special_choice(other);
@@ -208,10 +211,13 @@ impl App {
                 if !valid_name(&value) {
                     self.text_input("输入另存名称", Field::DecisionName { row }, value);
                     self.message = "请输入单个名称，不能包含路径分隔符".into();
-                } else if let Some(Dialog::Review { decisions, .. }) = self.dialogs.last_mut()
+                } else if let Some(Dialog::Review {
+                    decisions, summary, ..
+                }) = self.dialogs.last_mut()
                     && let Some(decision) = decisions.get_mut(row)
                 {
                     *decision = Decision::Rename(value);
+                    *summary = None;
                 }
             }
         }
@@ -267,6 +273,7 @@ impl App {
         let Some(Dialog::Review {
             plan,
             decisions,
+            summary,
             cursor,
             ..
         }) = self.dialogs.last_mut()
@@ -277,6 +284,7 @@ impl App {
         let Some(row) = plan.rows.get(index) else {
             return;
         };
+        let index = index + plan.offset;
         let current = &decisions[index];
         let position = row
             .choices
@@ -293,7 +301,10 @@ impl App {
                 let name = row.source.name.clone();
                 self.text_input("输入另存名称", Field::DecisionName { row: index }, name);
             }
-            Some(decision) => decisions[index] = decision,
+            Some(decision) => {
+                decisions[index] = decision;
+                *summary = None;
+            }
             None => {}
         }
     }
@@ -349,14 +360,14 @@ impl App {
                 self.transfer_scope = Some(job);
                 self.rule_scope = None;
                 self.filter = Filter::All;
-                self.transfer = Default::default();
+                self.task_page(0);
             }
             Choice::RuleTasks(rule) => {
                 self.set_page(Page::Transfers);
                 self.rule_scope = Some(rule);
                 self.transfer_scope = None;
                 self.filter = Filter::All;
-                self.transfer = Default::default();
+                self.task_page(0);
             }
             Choice::LocateRule(rule) => {
                 self.set_page(Page::Sync);
@@ -378,9 +389,14 @@ impl App {
                 Action::Cancel,
                 task.revision,
             ),
+            Choice::Release(task) => self.confirm_control(
+                "解除目标占用",
+                format!("请先人工核实结果。解除后排队中的写入可能立即执行，旧任务仍记为未确认。\n任务 {}（{}），目标 {}。",task.name,task.id,if task.target.is_empty() { "尚未确认" } else { &task.target }),
+                Scope::Task(task.id), Action::Release, task.revision,
+            ),
             Choice::TaskForget(task) => self.confirm_control(
                 "结束跟踪",
-                "结果将保留为未确认，服务停止跟踪此任务。".into(),
+                "仍保留目标占用。按 f 筛选「已结束跟踪」可重新查询或解除占用。".into(),
                 Scope::Task(task.id),
                 Action::Forget,
                 task.revision,

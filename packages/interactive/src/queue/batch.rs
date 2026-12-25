@@ -59,13 +59,13 @@ pub(super) async fn run_trash_group(queue: &Queue, account: &str, cloud: Cloud13
                     actual = drive.locate_entry(&work.step.source.id).await.ok();
                 }
                 if !purge && actual.is_none() {
-                    ("unknown", "云端已确认还原，实际位置仍需核查")
+                    ("recheck", "云端已确认还原，正在核查实际位置")
                 } else {
                     ("done", "已确认批量操作结果")
                 }
             }
             (Some(BatchItem::Failed), _) => ("failed", "云端确认该项失败"),
-            (_, false) => ("unknown", "批量结果待核查"),
+            (_, false) => ("recheck", "批量结果待只读核查"),
             (_, true) => match control(queue, account, work).as_deref() {
                 Ok("pause") => ("paused", "已暂停"),
                 Ok("cancel") => ("cancelled", "已取消"),

@@ -8,7 +8,7 @@ use super::{Progress, Queue, Work, batch, execute, plan};
 
 impl Queue {
     pub(crate) async fn tick(&self, account: &str, cloud: Cloud139) -> Result<()> {
-        self.dispatch(account, &cloud)?;
+        crate::store::blocking(|| self.dispatch(account, &cloud))?;
         let mut runtime = self
             .runtime
             .lock()
@@ -44,6 +44,9 @@ impl Queue {
         let limit = usize::from(self.store.parallelism()?);
         let work = self.store.write(|tx| {
             sweep(tx, account)?;
+            if runtime.jobs.len() >= limit {
+                return Ok(Vec::new());
+            }
             let mut entries = works(tx, account)?;
             let mut held: Vec<_> = entries.iter().filter(|work| matches!(work.state.as_str(), "unknown" | "running" | "checking" | "recheck")).cloned().collect();
             let local_holds = foreign_local_holds(tx, account)?;
@@ -113,15 +116,15 @@ impl Queue {
 
 pub(super) fn works(conn: &rusqlite::Connection, account: &str) -> Result<Vec<Work>> {
     let mut query = conn.prepare("
-        SELECT i.job,i.id,j.rule,i.step,i.state,i.attempt
+        SELECT i.job,i.id,j.rule,i.step,CASE WHEN i.state='recheck' AND i.retry_at>?2 THEN 'checking' ELSE i.state END,i.attempt
         FROM items i JOIN jobs j ON j.account=i.account AND j.id=i.job
-        WHERE i.account=?1 AND (
+        WHERE i.account=?1 AND i.state IN ('running','unknown','checking','recheck','waiting') AND (
             i.state IN ('running','unknown','checking','recheck')
             OR (i.state='waiting' AND i.control='run' AND j.control='run'
                 AND (i.parent IS NULL OR EXISTS (
                     SELECT 1 FROM items p WHERE p.account=i.account AND p.job=i.job AND p.id=i.parent AND p.state='done'))))
         ORDER BY i.state!='recheck',j.priority,i.priority")?;
-    let mut rows = query.query([account])?;
+    let mut rows = query.query(params![account, now()])?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
         result.push(Work {
@@ -212,7 +215,7 @@ pub(super) fn sweep(tx: &Transaction<'_>, account: &str) -> Result<()> {
                 AND p.id=items.parent AND p.state IN ('skipped','cancelled')) THEN 'skipped'
             ELSE 'blocked' END,
             detail='父目录未完成',revision=revision+1
-        WHERE account=?1 AND (
+        WHERE account=?1 AND state IN ('waiting','blocked') AND (
             state='waiting' AND EXISTS(SELECT 1 FROM items p WHERE p.account=items.account AND p.job=items.job
                 AND p.id=items.parent AND p.state IN ('failed','blocked','skipped','cancelled'))
             OR state='blocked' AND EXISTS(SELECT 1 FROM items p WHERE p.account=items.account AND p.job=items.job

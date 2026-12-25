@@ -3,17 +3,18 @@ use anyhow::{Context, Result, bail, ensure};
 use directories::BaseDirs;
 use sha2::{Digest, Sha256};
 use std::{
-    fs, io,
+    fs::{self, File, OpenOptions},
+    io,
     path::{Component, Path, PathBuf},
 };
 
+mod migration;
 #[cfg(windows)]
 mod windows;
 
 pub(crate) struct Paths {
     pub config: PathBuf,
-    pub runtime: PathBuf,
-    pub data: PathBuf,
+    pub instance: PathBuf,
 }
 
 impl Paths {
@@ -37,33 +38,51 @@ impl Paths {
             std::env::var_os("CLOUD139_TUI_HOME").context("离线构建要求独立状态目录")?,
         )
         .join("cloud139");
-        let runtime = root.join("run").join(&key);
-        let data = root.join("state").join(key);
-        for dir in [&runtime, &data] {
-            private_dir(dir)?;
-        }
-        Ok(Self {
-            config,
-            runtime,
-            data,
-        })
+        Self::prepare(&root, config, &key)
+    }
+
+    fn prepare(root: &Path, config: PathBuf, key: &str) -> Result<Self> {
+        let instances = root.join("instances");
+        private_dir(&instances)?;
+        let instance = instances.join(key);
+        migration::migrate(root, key, &instance)?;
+        private_dir(&instance)?;
+        Ok(Self { config, instance })
     }
 
     pub fn guard(&self, log: Option<PathBuf>) -> Result<Guard> {
+        let instances = self.instance.parent().unwrap();
+        let root = instances.parent().unwrap();
         let mut protected = vec![
             self.config.clone(),
-            self.runtime.parent().unwrap().to_owned(),
-            self.data.parent().unwrap().to_owned(),
+            instances.to_owned(),
+            // 尚未迁移的其他配置也不能通过选择器传输。
+            root.join("run"),
+            root.join("state"),
             // 对直接可读的文件另做文件身份比较，避免硬链接绕过目录检查。
-            self.runtime.join("discovery.json"),
-            self.data.join("tasks.sqlite3"),
-            self.data.join("tasks.sqlite3-wal"),
-            self.data.join("tasks.sqlite3-shm"),
+            self.instance.join("discovery.json"),
+            self.instance.join("tasks.sqlite3"),
+            self.instance.join("tasks.sqlite3-wal"),
+            self.instance.join("tasks.sqlite3-shm"),
         ];
         if let Some(path) = log {
             protected.push(std::path::absolute(path)?);
         }
         Guard::new(protected)
+    }
+}
+
+pub(crate) fn try_lock(dir: &Path, name: &str) -> Result<Option<File>> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(name))?;
+    match fs2::FileExt::try_lock_exclusive(&file) {
+        Ok(()) => Ok(Some(file)),
+        Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => Ok(None),
+        Err(e) => Err(e.into()),
     }
 }
 

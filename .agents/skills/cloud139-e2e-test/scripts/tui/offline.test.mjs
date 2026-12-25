@@ -37,6 +37,15 @@ test('TUI-A01.zero 零参数启动与退出', async t => {
     await ui.run(bin, []);
     await see(ui.term, '项目');
     await ui.quit();
+    const root = join(fx.state, 'cloud139');
+    assert.deepEqual(readdirSync(root), ['instances']);
+    const instances = join(root, 'instances');
+    const keys = readdirSync(instances);
+    assert.equal(keys.length, 1);
+    assert.match(keys[0], /^[0-9a-f]{64}$/);
+    for (const name of ['discovery.json', 'startup.lock', 'instance.lock', 'tasks.sqlite3']) {
+      assert.ok(existsSync(join(instances, keys[0], name)), name);
+    }
     assert.ok(fx.mock.requests.some(row => row.endpoint === '/file/list'));
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/tellin/authTokenRefresh.do').length, 0);
   });

@@ -120,13 +120,13 @@ async fn remote_upload_cancellation_and_confirmation_use_service_file() -> anyho
                 anyhow::bail!("默认按钮应放弃预览");
             };
             queue.discard("mock-account", "session", id)?;
-            assert!(queue.state("mock-account")?.tasks.is_empty());
+            assert!(queue.state_for_test("mock-account")?.tasks.is_empty());
         }
     }
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             queue.tick("mock-account", cloud.clone()).await?;
-            let state = queue.state("mock-account")?;
+            let state = queue.state_for_test("mock-account")?;
             let [task] = state.tasks.as_slice() else {
                 anyhow::bail!("应只存在一个上传项")
             };

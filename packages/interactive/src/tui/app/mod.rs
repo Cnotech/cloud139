@@ -240,6 +240,7 @@ pub(super) enum Choice {
     RuleDelete(Rule),
     TaskCancel(Task),
     TaskForget(Task),
+    Release(Task),
     ReviewConflict(Task),
     TaskTarget(Task),
     CopyPath(String),
@@ -267,21 +268,13 @@ pub(super) enum Dialog {
         plan: Plan,
         retargetable: bool,
         decisions: Vec<Decision>,
+        summary: Option<(String, bool)>,
         cursor: Cursor,
         button: usize,
     },
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Filter {
-    All,
-    Upload,
-    Download,
-    Sync,
-    Unknown,
-    Done,
-}
-
+use crate::protocol::{Filter, Totals};
 impl Filter {
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -291,6 +284,7 @@ impl Filter {
             Self::Sync => "同步",
             Self::Unknown => "待处理",
             Self::Done => "已完成",
+            Self::Hidden => "已结束跟踪",
         }
     }
 
@@ -301,7 +295,8 @@ impl Filter {
             Self::Download => Self::Sync,
             Self::Sync => Self::Unknown,
             Self::Unknown => Self::Done,
-            Self::Done => Self::All,
+            Self::Done => Self::Hidden,
+            Self::Hidden => Self::All,
         }
     }
 
@@ -317,6 +312,7 @@ impl Filter {
             Self::Sync => task.rule.is_some(),
             Self::Unknown => task.status == Status::Unknown || sync_conflict(task),
             Self::Done => task.status == Status::Done,
+            Self::Hidden => task.evidence.hidden,
         }
     }
 }
@@ -344,6 +340,7 @@ pub(super) struct App {
     pub files: Listing,
     back: Vec<Listing>,
     pub trash: Listing,
+    pub totals: Totals,
     pub tasks: Vec<Task>,
     pub rates: rates::Rates,
     pub rules: Vec<Rule>,
@@ -390,6 +387,7 @@ impl App {
             files: Listing::new(1, View::Directory("/".into())),
             back: Vec::new(),
             trash: Listing::new(2, View::Trash),
+            totals: Totals::default(),
             tasks: Vec::new(),
             rates: rates::Rates::default(),
             rules: Vec::new(),
@@ -430,6 +428,18 @@ impl App {
         !self.back.is_empty()
             || matches!(&self.files.query, View::Search { .. })
             || matches!(&self.files.query, View::Directory(path) if path != "/")
+    }
+
+    fn task_page(&mut self, page: u32) {
+        self.transfer = Default::default();
+        self.tasks.clear();
+        self.outgoing
+            .push(Request::Tasks(crate::protocol::TaskQuery {
+                filter: self.filter,
+                job: self.transfer_scope.clone(),
+                rule: self.rule_scope.clone(),
+                page,
+            }));
     }
 
     pub(super) fn filtered_tasks(&self) -> impl Iterator<Item = &Task> {

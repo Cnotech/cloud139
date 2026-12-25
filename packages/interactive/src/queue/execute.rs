@@ -43,11 +43,16 @@ pub(super) async fn run(
 ) {
     let upload = matches!(work.step.op, Operation::Upload);
     let (state, detail, actual) = if work.state == "checking" {
-        match recover(queue, account, cloud.personal(), work).await {
-            Ok(Recovery::Done(actual)) => ("done", "已通过只读核查确认", actual),
-            Ok(Recovery::Failed) => ("failed", "只读核查确认该项失败", None),
-            Ok(Recovery::Unknown) => ("unknown", "证据不足，未重复写入", None),
-            Err(_) => ("unknown", "核查暂不可用，未重复写入", None),
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            recover(queue, account, cloud.personal(), work),
+        )
+        .await
+        {
+            Ok(Ok(Recovery::Done(actual))) => ("done", "已通过只读核查确认", actual),
+            Ok(Ok(Recovery::Failed)) => ("failed", "只读核查确认该项失败", None),
+            Ok(Ok(Recovery::Unknown)) => ("unknown", "证据不足，未重复写入", None),
+            _ => ("unknown", "核查暂不可用，未重复写入", None),
         }
     } else {
         let managed = cloud
@@ -75,7 +80,7 @@ pub(super) async fn run(
                     receipts.iter().any(|receipt| matches!(receipt, Receipt::BatchResults(results) if results.iter().all(|result| *result == BatchItem::Failed)))) =>
                     ("failed", "云端确认操作失败", None),
                 Ok(records) if !records.is_empty() =>
-                    ("unknown", "已保存写入意图，等待核查", None),
+                    ("recheck", "已保存写入意图，等待只读核查", None),
                 _ => match control(queue, account, work).as_deref() {
                     Ok("pause") => ("paused", "已暂停", None),
                     Ok("cancel") => ("cancelled", "已取消", None),
@@ -97,12 +102,28 @@ pub(super) async fn run(
     } else {
         None
     };
-    let (state, detail) = if work.step.verified && baseline.is_none() && state == "done" {
-        ("skipped", "两端内容证据已变化，请重新核实")
+    let needs_baseline = work.rule.is_some()
+        && !work.step.source.dir
+        && !matches!(
+            work.step.decision,
+            crate::protocol::Decision::KeepBoth | crate::protocol::Decision::Rename(_)
+        );
+    let (state, detail) = if needs_baseline && baseline.is_none() && state == "done" {
+        ("skipped", "目标端已变化或证据不足，请重新核实")
     } else {
         (state, detail)
     };
     let _ = queue.store.write(|tx| {
+        if state=="unknown" && work.state=="checking" {
+            // 释放并发名额，在数据库里保留目标占用和退避时间。到期只进入核查分支。
+            tx.execute("UPDATE items SET checks=checks+1,
+                state=CASE WHEN checks<2 THEN 'recheck' ELSE 'unknown' END,
+                retry_at=?4+CASE WHEN checks=0 THEN 1 ELSE 4 END,
+                detail=CASE WHEN checks<2 THEN '等待再次只读核查' ELSE ?5 END,
+                revision=revision+1 WHERE account=?1 AND job=?2 AND id=?3",
+                params![account,work.job,work.id,crate::store::now(),detail])?;
+            return Ok(());
+        }
         tx.execute("UPDATE items SET state=?4,detail=?5,actual=?6,revision=revision+1 WHERE account=?1 AND job=?2 AND id=?3",
             params![account, work.job, work.id, state, detail, actual])?;
         if state == "done" {
@@ -296,9 +317,10 @@ async fn execute(
                     policy,
                 )
                 .await?;
-            Some(step.target.clone())
+            Some(super::location::relocated(drive, step).await?)
         }
         Operation::Copy => {
+            super::location::before_copy(queue, account, drive, work).await?;
             drive
                 .cp_with_options(
                     &[EntryRef::Id(&step.source.id)],
@@ -306,7 +328,7 @@ async fn execute(
                     policy,
                 )
                 .await?;
-            Some(step.target.clone())
+            Some(super::location::copied(queue, account, drive, work).await?)
         }
         Operation::Move => {
             drive
@@ -316,7 +338,7 @@ async fn execute(
                     policy,
                 )
                 .await?;
-            Some(drive.locate_entry(&step.source.id).await?)
+            Some(super::location::relocated(drive, step).await?)
         }
         Operation::Remove => {
             drive

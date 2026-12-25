@@ -230,6 +230,20 @@ impl App {
                     return;
                 }
                 match code {
+                    KeyCode::Char('[' | ']') => {
+                        let page = crate::protocol::PLAN_PAGE;
+                        let next = if code == KeyCode::Char('[') {
+                            plan.offset.saturating_sub(page)
+                        } else {
+                            plan.offset + page
+                        };
+                        if next != plan.offset && next < plan.metrics.len() {
+                            self.outgoing.push(super::Request::PreviewPage {
+                                plan: plan.id.clone(),
+                                offset: next,
+                            });
+                        }
+                    }
                     KeyCode::Left | KeyCode::BackTab => *button = 0,
                     KeyCode::Right | KeyCode::Tab => *button = 1 - *button,
                     KeyCode::Enter if key.kind != KeyEventKind::Repeat => {

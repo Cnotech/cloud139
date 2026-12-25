@@ -1,5 +1,5 @@
 use super::{Account, App, Dialog, Draft, Listing, Page, Request, Row, State, View};
-use crate::protocol::{Event, Write};
+use crate::protocol::{Event, PLAN_PAGE, Write};
 use qrcode::{Color, QrCode};
 
 impl App {
@@ -113,6 +113,32 @@ impl App {
                     self.message = message;
                 }
             }
+            Event::PreviewPage {
+                plan: id,
+                offset,
+                rows,
+            } => {
+                if let Some(Dialog::Review {
+                    plan,
+                    cursor,
+                    button,
+                    ..
+                }) = self
+                    .dialogs
+                    .iter_mut()
+                    .rev()
+                    .find(|d| matches!(d, Dialog::Review { .. }))
+                    && plan.id == id
+                    && offset.is_multiple_of(PLAN_PAGE)
+                    && offset < plan.metrics.len()
+                    && rows.len() == PLAN_PAGE.min(plan.metrics.len() - offset)
+                {
+                    plan.rows = rows;
+                    plan.offset = offset;
+                    *cursor = Default::default();
+                    *button = 0;
+                }
+            }
             Event::Preview(plan) => {
                 if self
                     .preparing
@@ -124,12 +150,25 @@ impl App {
                 }
                 match self.preparing.take() {
                     Some(preview) if self.ready() => {
-                        let decisions = plan.rows.iter().map(|row| row.decision.clone()).collect();
+                        if plan.offset != 0
+                            || (!plan.metrics.is_empty()
+                                && plan.rows.len() != plan.metrics.len().min(PLAN_PAGE))
+                        {
+                            self.outgoing.push(Request::Discard(plan.id));
+                            self.message = "预览范围不完整，请重新生成".into();
+                            return;
+                        }
+                        let decisions = if plan.metrics.is_empty() {
+                            plan.rows.iter().map(|row| row.decision.clone()).collect()
+                        } else {
+                            plan.metrics.iter().map(|m| m.decision.clone()).collect()
+                        };
                         self.dialogs.push(Dialog::Review {
                             draft: preview.draft,
                             plan,
                             retargetable: preview.retargetable,
                             decisions,
+                            summary: None,
                             cursor: Default::default(),
                             button: 0,
                         });
@@ -160,7 +199,9 @@ impl App {
         if !first && self.account == account && state.revision < self.revision {
             return;
         }
-        if epoch_changed {
+        if epoch_changed || !was_connected {
+            self.filter = super::Filter::All;
+            self.transfer = Default::default();
             self.dialogs.clear();
             self.back.clear();
             self.preparing = None;
@@ -183,27 +224,10 @@ impl App {
             .nth(self.transfer.index)
             .map(|task| task.id.clone());
         let old_rule = self.rules.get(self.sync.index).map(|rule| rule.id.clone());
-        let previous_done = self
-            .tasks
-            .iter()
-            .filter(|task| task.status == crate::protocol::Status::Done)
-            .map(|task| task.id.as_str())
-            .collect::<std::collections::HashSet<_>>();
-        let changed = state
-            .tasks
-            .iter()
-            .filter(|task| task.status == crate::protocol::Status::Done)
-            .filter(|task| !previous_done.contains(task.id.as_str()));
-        let mut files_changed = false;
-        let mut trash_changed = false;
-        for task in changed {
-            use crate::protocol::Operation;
-            files_changed |= !matches!(task.op, Operation::Download | Operation::Purge);
-            trash_changed |= matches!(
-                task.op,
-                Operation::Remove | Operation::Restore | Operation::Purge
-            );
-        }
+        // 完成通知独立于当前筛选和页码。翻历史页不会触发云端刷新。
+        let files_changed = state.totals.files_changed != self.totals.files_changed;
+        let trash_changed = state.totals.trash_changed != self.totals.trash_changed;
+        self.totals = state.totals;
         self.revision = state.revision;
         self.limit = state.limit;
         self.rates.update(&state.tasks, std::time::Instant::now());

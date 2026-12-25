@@ -117,6 +117,27 @@ impl App {
             format!("任务：{}  批次：{}", task.id, task.job),
             task.detail.clone(),
         ];
+        let evidence = &task.evidence;
+        let time = super::super::screen::datetime;
+        lines.push(format!(
+            "提交 {} · 尝试 {} 次 · 有回执步骤 {} 个",
+            time(Some(evidence.created)),
+            evidence.attempt,
+            evidence.receipts
+        ));
+        lines.push(format!(
+            "来源修改 {} · 大小 {}",
+            time(evidence.modified),
+            task.total
+                .map(|n| format!("{n} B"))
+                .unwrap_or_else(|| "未知".into())
+        ));
+        if let Some(hash) = &evidence.hash {
+            lines.push(format!("源 SHA-256 {hash}"));
+        }
+        if let Some(hash) = &evidence.existing_hash {
+            lines.push(format!("原目标 SHA-256 {hash}"));
+        }
         match task.status {
             Status::Waiting => buttons.extend([
                 ("暂停", control(Action::Pause)),
@@ -141,7 +162,11 @@ impl App {
                 buttons.extend([
                     ("查看目标", Choice::TaskTarget(task.clone())),
                     ("重新查询", control(Action::Recheck)),
-                    ("结束跟踪", Choice::TaskForget(task.clone())),
+                    if task.evidence.hidden {
+                        ("解除占用", Choice::Release(task.clone()))
+                    } else {
+                        ("结束跟踪", Choice::TaskForget(task.clone()))
+                    },
                 ]);
             }
             _ => {}
@@ -190,6 +215,20 @@ impl App {
                 }
             ),
             rule.detail.clone(),
+            format!(
+                "最近尝试 {} · 成功 {}",
+                super::super::screen::datetime(rule.last_attempt),
+                super::super::screen::datetime(rule.last_success)
+            ),
+            format!(
+                "下次执行 {} · 未解决 {} 项",
+                if rule.paused {
+                    "已暂停".into()
+                } else {
+                    super::super::screen::datetime(Some(rule.next_run))
+                },
+                rule.issues
+            ),
         ];
         let mut buttons = vec![
             ("关闭", Choice::Close),
@@ -235,7 +274,7 @@ impl App {
         buttons.push(("取消批次", Choice::JobCancel(job.clone())));
         self.dialog(
             "传输批次",
-            vec![format!("{job}  ·  {count} 个子项")],
+            vec![format!("{job}  ·  本页 {count} 个子项")],
             buttons,
             false,
         );

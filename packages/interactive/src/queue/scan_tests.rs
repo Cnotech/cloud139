@@ -151,3 +151,106 @@ async fn sync_nested_directories_use_ids_and_require_complete_pages() -> Result<
     cycle.assert_calls(2);
     Ok(())
 }
+
+#[tokio::test]
+async fn empty_scan_updates_success_and_records_missing_root_without_creating_more_jobs()
+-> Result<()> {
+    let (temp, queue) = fixture();
+    let root = temp.path().join("empty");
+    std::fs::create_dir(&root)?;
+    let server = MockServer::start();
+    let cloud = fake_cloud(&server);
+    let _list = server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[]}}));
+    });
+    let spec = RuleSpec {
+        name: "空目录".into(),
+        local: root.display().to_string(),
+        cloud: "/".into(),
+        upload: true,
+        interval_minutes: 15,
+        excludes: vec![],
+    };
+    let plan = queue
+        .prepare(
+            "a",
+            "s",
+            cloud.clone(),
+            Draft {
+                op: Operation::Sync(spec),
+                sources: vec![],
+                target: String::new(),
+            },
+        )
+        .await?;
+    queue.write(
+        "a",
+        "s",
+        "id",
+        Write::Commit {
+            plan: plan.id,
+            decisions: vec![Decision::Skip],
+        },
+    )?;
+    queue.tick("a", cloud.clone()).await?;
+    queue.drain().await?;
+    let run = || {
+        queue.store.write(|tx| {
+            tx.execute("UPDATE rules SET next_run=0", [])?;
+            Ok(())
+        })
+    };
+    run()?;
+    crate::sync::tick(&queue, "a", cloud.clone()).await?;
+    let state = queue.state_for_test("a")?;
+    let success = state.rules[0].last_success;
+    assert!(success.is_some());
+    assert_eq!(state.tasks.len(), 1);
+    std::fs::rename(&root, temp.path().join("unmounted"))?;
+    run()?;
+    crate::sync::tick(&queue, "a", cloud).await?;
+    let rule = queue.state_for_test("a")?.rules.remove(0);
+    assert!(rule.last_error.unwrap().contains("挂载"));
+    assert_eq!(rule.last_success, success);
+    assert!(rule.next_run > rule.last_attempt.unwrap());
+    Ok(())
+}
+
+#[tokio::test]
+async fn sync_never_merges_a_directory_into_an_existing_file() -> Result<()> {
+    let (temp, queue) = fixture();
+    let root = temp.path().join("local");
+    std::fs::create_dir_all(root.join("nested"))?;
+    let server = MockServer::start();
+    let cloud = fake_cloud(&server);
+    let _list=server.mock(|when,then|{
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[{"fileId":"id","type":"file","name":"nested","size":4}]}}));
+    });
+    let spec = RuleSpec {
+        name: "同名异类".into(),
+        local: root.display().to_string(),
+        cloud: "/".into(),
+        upload: true,
+        interval_minutes: 15,
+        excludes: vec![],
+    };
+    let plan = queue
+        .prepare(
+            "a",
+            "s",
+            cloud,
+            Draft {
+                op: Operation::Sync(spec),
+                sources: vec![],
+                target: String::new(),
+            },
+        )
+        .await?;
+    assert_eq!(plan.rows.len(), 1);
+    assert_eq!(plan.rows[0].decision, Decision::Skip);
+    assert_eq!(plan.rows[0].choices, vec![Decision::Skip]);
+    assert!(plan.metrics[0].conflict);
+    Ok(())
+}

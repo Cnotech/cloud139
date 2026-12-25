@@ -68,12 +68,10 @@ pub(super) async fn recover(
                 results
             } else {
                 match step.op {
-                    crate::protocol::Operation::Move
-                        if plan::metadata(drive, &step.target)
-                            .await?
-                            .is_some_and(|entry| entry.id == step.source.id) =>
-                    {
-                        return Ok(Recovery::Done(Some(step.target.clone())));
+                    crate::protocol::Operation::Move => {
+                        return Ok(Recovery::Done(Some(
+                            super::location::relocated(drive, step).await?,
+                        )));
                     }
                     crate::protocol::Operation::Remove
                         if !plan::trash_entries(drive, std::slice::from_ref(&step.source))
@@ -105,6 +103,12 @@ pub(super) async fn recover(
                     }
                 }
                 let actual = match step.op {
+                    crate::protocol::Operation::Copy => {
+                        Some(super::location::copied(queue, account, drive, work).await?)
+                    }
+                    crate::protocol::Operation::Move => {
+                        Some(super::location::relocated(drive, step).await?)
+                    }
                     crate::protocol::Operation::Restore => {
                         Some(drive.locate_entry(&step.source.id).await?)
                     }
@@ -169,14 +173,12 @@ pub(super) async fn recover(
                 return Ok(Recovery::Done(Some(step.target.clone())));
             }
         }
-        Effect::Rename { id, .. } => {
-            if plan::metadata(drive, &step.target)
-                .await?
-                .is_some_and(|entry| &entry.id == id)
-            {
-                return Ok(Recovery::Done(Some(step.target.clone())));
-            }
+        Effect::Rename { id, .. } if id == &step.source.id => {
+            return Ok(Recovery::Done(Some(
+                super::location::relocated(drive, step).await?,
+            )));
         }
+        Effect::Rename { .. } => return Ok(Recovery::Unknown),
         Effect::Mkdir { .. } => {
             if let Some(entry) = plan::metadata(drive, &step.target)
                 .await?

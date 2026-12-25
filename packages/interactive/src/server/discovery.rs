@@ -1,12 +1,7 @@
-use crate::paths::Paths;
+use crate::paths::{Paths, try_lock};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
-use std::{
-    fs::{File, OpenOptions},
-    path::PathBuf,
-    process::Stdio,
-    time::Duration,
-};
+use std::{fs::File, path::PathBuf, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::Command,
@@ -21,20 +16,6 @@ pub(crate) struct Record {
     pub pid: u32,
 }
 
-fn lock(paths: &Paths, name: &str) -> Result<Option<File>> {
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(paths.runtime.join(name))?;
-    match fs2::FileExt::try_lock_exclusive(&file) {
-        Ok(()) => Ok(Some(file)),
-        Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => Ok(None),
-        Err(e) => Err(e.into()),
-    }
-}
-
 pub(super) struct Owner {
     file: PathBuf,
     _lock: File,
@@ -42,9 +23,9 @@ pub(super) struct Owner {
 }
 impl Owner {
     pub fn acquire(paths: &Paths) -> Result<Self> {
-        let guard = lock(paths, "instance.lock")?
+        let guard = try_lock(&paths.instance, "instance.lock")?
             .context("此配置已被后台服务占用，请直接运行 cloud139 interactive")?;
-        let file = paths.runtime.join("discovery.json");
+        let file = paths.instance.join("discovery.json");
         // 异常退出可能留下旧令牌。仅新锁持有者能清理它，发布前让发现端等待。
         match std::fs::remove_file(&file) {
             Ok(()) => {}
@@ -76,10 +57,10 @@ impl Drop for Owner {
 }
 
 fn discover(paths: &Paths) -> Result<Option<Record>> {
-    if lock(paths, "instance.lock")?.is_some() {
+    if try_lock(&paths.instance, "instance.lock")?.is_some() {
         return Ok(None);
     }
-    let file = paths.runtime.join("discovery.json");
+    let file = paths.instance.join("discovery.json");
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -96,7 +77,7 @@ fn discover(paths: &Paths) -> Result<Option<Record>> {
 
 pub(crate) async fn automatic(paths: &Paths, log: Option<&std::path::Path>) -> Result<Record> {
     let _startup = loop {
-        if let Some(file) = lock(paths, "startup.lock")? {
+        if let Some(file) = try_lock(&paths.instance, "startup.lock")? {
             break file;
         }
         sleep(Duration::from_millis(50)).await;
@@ -174,11 +155,11 @@ mod tests {
     async fn clients_wait_for_explicit_owner_to_publish_over_stale_record() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let paths = Paths {
-            runtime: dir.path().into(),
-            data: dir.path().into(),
+            instance: dir.path().join("instances/test"),
             config: dir.path().join("test"),
         };
-        std::fs::write(paths.runtime.join("discovery.json"), b"stale")?;
+        std::fs::create_dir_all(&paths.instance)?;
+        std::fs::write(paths.instance.join("discovery.json"), b"stale")?;
         let mut owner = Owner::acquire(&paths)?;
         let publish = async {
             sleep(Duration::from_millis(75)).await;
@@ -202,10 +183,10 @@ mod tests {
     fn only_owner_publishes_and_stale_record_is_ignored() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let paths = Paths {
-            runtime: dir.path().into(),
-            data: dir.path().into(),
+            instance: dir.path().join("instances/test"),
             config: dir.path().join("test"),
         };
+        std::fs::create_dir_all(&paths.instance)?;
         let mut owner = Owner::acquire(&paths)?;
         assert!(Owner::acquire(&paths).is_err());
         let record = Record {
@@ -217,7 +198,7 @@ mod tests {
         owner.publish(&record)?;
         assert_eq!(discover(&paths)?.unwrap().instance, "one");
         drop(owner);
-        std::fs::write(paths.runtime.join("discovery.json"), b"stale")?;
+        std::fs::write(paths.instance.join("discovery.json"), b"stale")?;
         assert!(discover(&paths)?.is_none());
         Ok(())
     }

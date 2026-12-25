@@ -82,9 +82,9 @@ async fn commit_is_idempotent_and_account_scoped_across_restart() {
             )
             .is_err()
     );
-    assert_eq!(queue.state("甲").unwrap().tasks.len(), 1);
-    assert!(queue.state("乙").unwrap().tasks.is_empty());
-    let limit = queue.state("甲").unwrap();
+    assert_eq!(queue.state_for_test("甲").unwrap().tasks.len(), 1);
+    assert!(queue.state_for_test("乙").unwrap().tasks.is_empty());
+    let limit = queue.state_for_test("甲").unwrap();
     assert_eq!(limit.limit, 5);
     queue
         .write(
@@ -103,7 +103,7 @@ async fn commit_is_idempotent_and_account_scoped_across_restart() {
         Guard::new(vec![]).unwrap(),
     )
     .unwrap();
-    assert_eq!(restored.state("乙").unwrap().limit, 16);
+    assert_eq!(restored.state_for_test("乙").unwrap().limit, 16);
     assert_eq!(restored.lookup("甲", "同一请求").unwrap(), original);
     assert_eq!(
         restored.write("甲", "会话", "同一请求", write).unwrap(),
@@ -190,7 +190,7 @@ async fn trash_dispatches_one_hundred_and_one_with_partial_result_evidence() {
     queue.tick("甲", cloud).await.unwrap();
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
-            let state = queue.state("甲").unwrap();
+            let state = queue.state_for_test("甲").unwrap();
             if state
                 .tasks
                 .iter()
@@ -273,7 +273,7 @@ async fn recovery_never_reissues_interrupted_write() {
     read.assert_calls(0);
     queue.tick("旧", fake_cloud(&server)).await.unwrap();
     tokio::time::timeout(Duration::from_secs(4), async {
-        while queue.state("旧").unwrap().tasks[0].status != Status::Done {
+        while queue.state_for_test("旧").unwrap().tasks[0].status != Status::Done {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
@@ -363,13 +363,21 @@ async fn sync_uses_content_baselines_and_preserves_independent_target_changes() 
     let a = hash(b"aaaa");
     wait(a)
         .await
-        .with_context(|| format!("初始基线未写入：{:?}", queue.state("甲").ok()))?;
+        .with_context(|| format!("初始基线未写入：{:?}", queue.state_for_test("甲").ok()))?;
     link.assert_calls(0);
+    queue.drain().await?;
+    queue.store.write(|tx| {
+        tx.execute("UPDATE rules SET next_run=0", [])?;
+        Ok(())
+    })?;
+    crate::sync::tick(&queue, "甲", cloud.clone()).await?;
+    assert_eq!(queue.state_for_test("甲")?.tasks.len(), 1);
+    assert!(queue.state_for_test("甲")?.rules[0].last_success.is_some());
     old.delete();
     let mut remote_changed = listing(b"bbbb");
     let rule_command = |queue: &Queue, id: &str, action: Action| -> Result<String> {
         let rule = queue
-            .state("甲")?
+            .state_for_test("甲")?
             .rules
             .into_iter()
             .next()
@@ -389,7 +397,7 @@ async fn sync_uses_content_baselines_and_preserves_independent_target_changes() 
     let b = hash(b"bbbb");
     wait(b)
         .await
-        .with_context(|| format!("变更后的基线未写入：{:?}", queue.state("甲").ok()))?;
+        .with_context(|| format!("变更后的基线未写入：{:?}", queue.state_for_test("甲").ok()))?;
     assert_eq!(std::fs::read(&file)?, b"bbbb");
     bytes.assert_calls(1);
     remote_changed.delete();
@@ -397,13 +405,13 @@ async fn sync_uses_content_baselines_and_preserves_independent_target_changes() 
     std::fs::write(&file, b"dddd")?;
     rule_command(&queue, "暂停", Action::Pause)?;
     queue.tick("甲", cloud.clone()).await?;
-    assert!(queue.state("甲")?.rules[0].paused);
+    assert!(queue.state_for_test("甲")?.rules[0].paused);
     rule_command(&queue, "恢复", Action::Resume)?;
     let conflict =
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 queue.tick("甲", cloud.clone()).await?;
-                let state = queue.state("甲")?;
+                let state = queue.state_for_test("甲")?;
                 if let Some(conflict) = state.tasks.into_iter().find(|task| {
                     task.status == Status::Skipped && task.detail.contains("目标端已变化")
                 }) && !state.rules[0].detail.starts_with("活动批次")

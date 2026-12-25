@@ -18,15 +18,18 @@ impl App {
             ],
             Page::Transfers => {
                 let mut tools = vec![('f', "筛选"), ('p', "暂停／继续全部")];
-                if self.tasks.iter().any(|task| {
-                    matches!(
-                        task.status,
-                        Status::Waiting | Status::Running | Status::Paused
-                    )
-                }) {
+                if self.totals.running + self.totals.waiting + self.totals.paused > 0
+                    || self.tasks.iter().any(|task| {
+                        matches!(
+                            task.status,
+                            Status::Waiting | Status::Running | Status::Paused
+                        )
+                    })
+                {
                     tools.push(('x', "取消全部"));
                 }
-                if self.tasks.iter().any(|task| task.status == Status::Done) {
+                if self.totals.has_done || self.tasks.iter().any(|task| task.status == Status::Done)
+                {
                     tools.push(('c', "清除已完成"));
                 }
                 tools
@@ -139,24 +142,28 @@ impl App {
 
     fn transfer_key(&mut self, key: KeyCode) {
         let task = self.filtered_tasks().nth(self.transfer.index).cloned();
-        let all_running = self
-            .tasks
-            .iter()
-            .any(|task| matches!(task.status, Status::Waiting | Status::Running));
+        let all_running = self.totals.running + self.totals.waiting > 0
+            || self
+                .tasks
+                .iter()
+                .any(|task| matches!(task.status, Status::Waiting | Status::Running));
         match key {
             KeyCode::Enter => {
                 if let Some(task) = task {
                     self.task_info(task);
                 }
             }
+            KeyCode::Char('[') if self.totals.page > 0 => self.task_page(self.totals.page - 1),
+            KeyCode::Char(']') if self.totals.more => self.task_page(self.totals.page + 1),
             KeyCode::Char('f') => {
                 self.filter = self.filter.next();
-                self.transfer = Default::default();
+                self.task_page(0);
             }
             KeyCode::Esc => {
                 self.transfer_scope = None;
                 self.rule_scope = None;
                 self.filter = Filter::All;
+                self.task_page(0);
             }
             KeyCode::Char('p') => {
                 let action = if all_running {

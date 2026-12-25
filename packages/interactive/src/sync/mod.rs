@@ -344,7 +344,11 @@ async fn prepare_plan(
             row.decision = Decision::Skip;
             row.choices = vec![Decision::Skip];
             row.note = "排除项".into();
-        } else if step.source.dir && spec.upload && step.existing_id.is_some() {
+        } else if step.source.dir
+            && spec.upload
+            && step.existing_id.is_some()
+            && row.choices.contains(&Decision::Apply)
+        {
             row.decision = Decision::Apply;
             row.note = "目标目录身份已核实".into();
         } else if !step.source.dir && row.decision == Decision::Skip {

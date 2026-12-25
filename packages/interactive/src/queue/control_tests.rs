@@ -30,7 +30,7 @@ fn seed(queue: &Queue, account: &str, steps: &[Step]) -> Result<String> {
 }
 
 fn control(queue: &Queue, request: &str, scope: Scope, action: Action) -> Result<String> {
-    let state = queue.state(ACCOUNT)?;
+    let state = queue.state_for_test(ACCOUNT)?;
     let revision = match &scope {
         Scope::Task(id) => {
             state
@@ -85,22 +85,28 @@ fn control_orders_waiting_tasks_and_keeps_cancellation_sticky() -> Result<()> {
     let job = seed(&queue, ACCOUNT, &[step("a", None), step("b", None)])?;
     let other = seed(&queue, "虚构乙", &[step("c", None)])?;
     assert_ne!(job, other);
-    let original = queue.state(ACCOUNT)?;
+    let original = queue.state_for_test(ACCOUNT)?;
     let a = Scope::Task(original.tasks[0].id.clone());
     let b = Scope::Task(original.tasks[1].id.clone());
     control(&queue, "移动", b.clone(), Action::Up)?;
-    assert_eq!(queue.state(ACCOUNT)?.tasks[0].name, "b");
+    assert_eq!(queue.state_for_test(ACCOUNT)?.tasks[0].name, "b");
     let pause = Write::Control {
         scope: a.clone(),
         action: Action::Pause,
-        revision: queue.state(ACCOUNT)?.tasks[1].revision,
+        revision: queue.state_for_test(ACCOUNT)?.tasks[1].revision,
     };
     let receipt = queue.write(ACCOUNT, "会话", "暂停", pause.clone())?;
     assert_eq!(queue.write(ACCOUNT, "会话", "暂停", pause)?, receipt);
-    assert_eq!(queue.state(ACCOUNT)?.tasks[1].status, Status::Paused);
+    assert_eq!(
+        queue.state_for_test(ACCOUNT)?.tasks[1].status,
+        Status::Paused
+    );
     assert!(control(&queue, "禁止移动", a.clone(), Action::Up).is_err());
     control(&queue, "恢复", a.clone(), Action::Resume)?;
-    assert_eq!(queue.state(ACCOUNT)?.tasks[1].status, Status::Waiting);
+    assert_eq!(
+        queue.state_for_test(ACCOUNT)?.tasks[1].status,
+        Status::Waiting
+    );
 
     set_phase(&queue, &job, 0, "running", "run")?;
     control(&queue, "取消", a.clone(), Action::Cancel)?;
@@ -114,7 +120,10 @@ fn control_orders_waiting_tasks_and_keeps_cancellation_sticky() -> Result<()> {
             ("cancelled".into(), "cancel".into())
         ]
     );
-    assert_eq!(queue.state("虚构乙")?.tasks[0].status, Status::Waiting);
+    assert_eq!(
+        queue.state_for_test("虚构乙")?.tasks[0].status,
+        Status::Waiting
+    );
     Ok(())
 }
 
@@ -219,7 +228,7 @@ fn history_cleanup_preserves_recent_unresolved_baselines_and_request_receipts() 
     set_phase(&queue, &unknown, 0, "unknown", "run")?;
     set_phase(&queue, &paused, 0, "paused", "pause")?;
     let unknown_item = queue
-        .state(ACCOUNT)?
+        .state_for_test(ACCOUNT)?
         .tasks
         .iter()
         .find(|task| task.job == unknown)
@@ -281,7 +290,7 @@ fn pausing_a_batch_keeps_an_individually_retried_item_undispatchable() -> Result
     let job = seed(&queue, ACCOUNT, &[step("failed", None)])?;
     set_phase(&queue, &job, 0, "failed", "run")?;
     control(&queue, "暂停批次", Scope::Job(job.clone()), Action::Pause)?;
-    let task = queue.state(ACCOUNT)?.tasks[0].id.clone();
+    let task = queue.state_for_test(ACCOUNT)?.tasks[0].id.clone();
     control(
         &queue,
         "暂停中重试",
@@ -298,5 +307,54 @@ fn pausing_a_batch_keeps_an_individually_retried_item_undispatchable() -> Result
     let ready = queue.store.read(|conn| scheduler::works(conn, ACCOUNT))?;
     assert_eq!(ready.len(), 1);
     assert_eq!(ready[0].id, task);
+    Ok(())
+}
+
+#[test]
+fn forgotten_work_requires_explicit_release_and_never_replays_children() -> Result<()> {
+    use crate::protocol::{Filter, TaskQuery};
+    let temp = tempfile::tempdir()?;
+    let queue = open(temp.path())?;
+    let job = seed(
+        &queue,
+        ACCOUNT,
+        &[step("parent", None), step("child", Some(0))],
+    )?;
+    set_phase(&queue, &job, 0, "unknown", "run")?;
+    let task = queue.state_for_test(ACCOUNT)?.tasks[0].clone();
+    let scope = Scope::Task(task.id.clone());
+    assert!(control(&queue, "拒绝", scope.clone(), Action::Release).is_err());
+    control(&queue, "隐藏", scope.clone(), Action::Forget)?;
+    let hidden = TaskQuery {
+        filter: Filter::Hidden,
+        ..Default::default()
+    };
+    let list = queue.page(ACCOUNT, &hidden)?;
+    assert!(list.tasks[0].evidence.hidden);
+    assert!(queue.page("其他账号", &hidden)?.tasks.is_empty());
+    assert_eq!(
+        queue.store.read(|db| scheduler::works(db, ACCOUNT))?[0].state,
+        "unknown"
+    );
+    queue.write(
+        ACCOUNT,
+        "会话",
+        "解除",
+        Write::Control {
+            scope,
+            action: Action::Release,
+            revision: list.tasks[0].revision,
+        },
+    )?;
+    assert!(queue.page(ACCOUNT, &hidden)?.tasks.is_empty());
+    assert!(
+        queue
+            .store
+            .read(|db| scheduler::works(db, ACCOUNT))?
+            .is_empty()
+    );
+    let phases = item_phases(&queue, &job)?;
+    assert_eq!(phases[0].0, "released");
+    assert_eq!(phases[1].0, "cancelled");
     Ok(())
 }

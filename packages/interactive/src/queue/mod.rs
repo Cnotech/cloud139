@@ -21,12 +21,14 @@ use crate::{
 mod batch;
 mod control;
 mod execute;
+mod location;
 pub(crate) mod plan;
 mod plan_read;
 mod record;
 mod recover;
 mod request;
 mod scheduler;
+mod snapshot;
 
 #[derive(Clone)]
 pub(crate) struct Queue {
@@ -189,7 +191,9 @@ pub(crate) fn insert_job(
     tx.execute("INSERT INTO jobs(account,id,rule,priority,created) VALUES (?1,?2,?3,(SELECT COALESCE(MAX(priority),0)+1 FROM jobs WHERE account=?1),?4)", params![account, job, rule, now()])?;
     let ids: Vec<_> = steps.iter().map(|_| Uuid::new_v4().to_string()).collect();
     for (index, step) in steps.iter().enumerate() {
-        let initial = if step.decision == Decision::Skip && !step.verified {
+        let initial = if rule.is_some() && step.relative.as_deref() == Some("") {
+            "done"
+        } else if step.decision == Decision::Skip && !step.verified {
             "skipped"
         } else {
             "waiting"
@@ -208,3 +212,6 @@ mod control_tests;
 
 #[cfg(test)]
 mod scan_tests;
+
+#[cfg(test)]
+mod recovery_tests;

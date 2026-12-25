@@ -59,6 +59,73 @@ pub struct Plan {
     pub id: String,
     pub rows: Vec<PlanRow>,
     pub summary: String,
+    pub metrics: Vec<PlanMetric>,
+    pub available: Option<u64>,
+    pub offset: usize,
+}
+
+// 只在首屏发送紧凑的统计信息，切页时仅获取该页路径、说明和可选操作。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlanMetric {
+    #[serde(rename = "d")]
+    pub decision: Decision,
+    #[serde(rename = "p")]
+    pub parent: Option<usize>,
+    #[serde(rename = "s")]
+    pub size: Option<u64>,
+    #[serde(rename = "k")]
+    pub kind: PlanKind,
+    #[serde(rename = "c")]
+    pub conflict: bool,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PlanKind {
+    File,
+    Directory,
+    Merge,
+    Empty,
+}
+pub const PLAN_PAGE: usize = 128;
+pub const TASK_PAGE: usize = 128;
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Filter {
+    #[default]
+    All,
+    Upload,
+    Download,
+    Sync,
+    Unknown,
+    Done,
+    Hidden,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TaskQuery {
+    pub filter: Filter,
+    pub job: Option<String>,
+    pub rule: Option<String>,
+    pub page: u32,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Totals {
+    pub running: usize,
+    pub waiting: usize,
+    pub paused: usize,
+    pub has_done: bool,
+    pub more: bool,
+    pub page: u32,
+    pub files_changed: u64,
+    pub trash_changed: u64,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Evidence {
+    pub created: i64,
+    pub modified: Option<i64>,
+    pub attempt: u64,
+    pub hash: Option<String>,
+    pub existing_hash: Option<String>,
+    pub receipts: usize,
+    pub hidden: bool,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Status {
@@ -73,6 +140,7 @@ pub enum Status {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Task {
+    pub evidence: Evidence,
     pub op: Operation,
     pub id: String,
     pub job: String,
@@ -88,6 +156,11 @@ pub struct Task {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Rule {
+    pub last_attempt: Option<i64>,
+    pub last_success: Option<i64>,
+    pub next_run: i64,
+    pub issues: usize,
+    pub last_error: Option<String>,
     pub id: String,
     pub spec: RuleSpec,
     pub paused: bool,
@@ -104,6 +177,7 @@ pub enum Action {
     Down,
     Recheck,
     Forget,
+    Release,
     Clear,
     RunNow,
     Delete,
@@ -133,6 +207,7 @@ pub enum Write {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct State {
+    pub totals: Totals,
     pub limit: u8,
     pub revision: u64,
     pub tasks: Vec<Task>,
@@ -154,6 +229,8 @@ pub enum Request {
     Prepare(Draft),
     PrepareConflict { task: String },
     CancelPrepare,
+    Tasks(TaskQuery),
+    PreviewPage { plan: String, offset: usize },
     Discard(String),
     Write { id: String, write: Write },
     Lookup(String),
@@ -200,6 +277,11 @@ pub enum Event {
         message: String,
     },
     Preview(Plan),
+    PreviewPage {
+        plan: String,
+        offset: usize,
+        rows: Vec<PlanRow>,
+    },
     PrepareCancelled,
     Receipt {
         id: String,

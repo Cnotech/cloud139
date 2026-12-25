@@ -63,7 +63,7 @@ async fn bind(options: ServerOptions, paths: Paths) -> Result<Server> {
             .log_path
             .or_else(|| std::env::var_os("CLOUD139_PARENT_LOG").map(PathBuf::from)),
     )?;
-    let queue = Queue::open(&paths.data.join("tasks.sqlite3"), guard.clone())?;
+    let queue = Queue::open(&paths.instance.join("tasks.sqlite3"), guard.clone())?;
     let listener = TcpListener::bind(SocketAddr::new(options.bind, options.port))
         .await
         .context("监听失败，请检查地址和端口是否被占用")?;

@@ -14,7 +14,8 @@ const fx = await fixture({
   directoryEntries: 10_000, listingDelayMs: 1_000, holdDownloads: backgroundTransfers > 0,
 });
 const destination = join(fx.cwd, '性能下载');
-if (backgroundTransfers) mkdirSync(destination);
+// 绝对路径可能在终端被截断。用子目录确认选择器已经进入目标。
+if (backgroundTransfers) mkdirSync(join(destination, '位置标记'), { recursive: true });
 const ui = terminal(fx, 'TUI-T48.short');
 const term = ui.term;
 const wall = () => performance.now();
@@ -42,7 +43,7 @@ try {
     await term.press('d');
     await see(term, '性能下载');
     await term.getByText('性能下载').click();
-    await see(term, destination);
+    await see(term, '位置标记');
     await term.getByText('正在加载…').wait({ state: 'hidden', timeout: 5_000 });
     await term.press('F9');
     await term.getByText('确认操作').expect({ timeout: 50_000 });

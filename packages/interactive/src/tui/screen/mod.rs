@@ -230,11 +230,12 @@ impl Screen<'_, '_> {
             let row = Rect::new(start, action_y, right.saturating_sub(start), 1);
             self.button(row, "m 菜单", Hit::Key(KeyCode::Char('m')), app.nav);
         }
-        let active = app
-            .tasks
-            .iter()
-            .filter(|task| matches!(task.status, Status::Waiting | Status::Running))
-            .count();
+        let active = (app.totals.waiting + app.totals.running).max(
+            app.tasks
+                .iter()
+                .filter(|task| matches!(task.status, Status::Waiting | Status::Running))
+                .count(),
+        );
         let active_rules = app.rules.iter().filter(|rule| !rule.paused).count();
         if app.ready() && !app.small {
             let offset = if app.wide { 0 } else { 9 };

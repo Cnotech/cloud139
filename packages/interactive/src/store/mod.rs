@@ -5,10 +5,24 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
-const VERSION: i64 = 1;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const VERSION: i64 = 2;
+
+// SQLite 是同步接口。多线程运行时让出执行器线程，单线程测试和普通线程直接执行。
+pub(crate) fn blocking<T>(work: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    if Handle::try_current()
+        .is_ok_and(|handle| handle.runtime_flavor() == RuntimeFlavor::MultiThread)
+    {
+        tokio::task::block_in_place(work)
+    } else {
+        work()
+    }
+}
 
 #[derive(Clone)]
-pub(crate) struct Store(Arc<Mutex<Database>>);
+pub(crate) struct Store(Arc<Mutex<Database>>, Arc<AtomicU64>);
 
 struct Database {
     connection: Connection,
@@ -17,7 +31,8 @@ struct Database {
 
 impl Store {
     pub(crate) fn open(path: &Path) -> Result<Self> {
-        Self::open_inner(path).with_context(|| format!("无法初始化任务数据库 {}", path.display()))
+        blocking(|| Self::open_inner(path))
+            .with_context(|| format!("无法初始化任务数据库 {}", path.display()))
     }
 
     fn open_inner(path: &Path) -> Result<Self> {
@@ -65,50 +80,68 @@ impl Store {
                 }
             }
             let migration = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            migration.execute_batch(include_str!("schema.sql"))?;
+            if version == 0 {
+                migration.execute_batch(include_str!("schema.sql"))?;
+            }
+            migration.execute_batch(include_str!("v2.sql"))?;
             migration.commit()?;
         }
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "FULL")?;
-        Ok(Self(Arc::new(Mutex::new(Database {
-            connection,
-            failed: false,
-        }))))
+        Ok(Self(
+            Arc::new(Mutex::new(Database {
+                connection,
+                failed: false,
+            })),
+            Arc::new(AtomicU64::new(0)),
+        ))
     }
 
     pub(crate) fn read<T>(&self, read: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let database = self
-            .0
-            .lock()
-            .map_err(|_| anyhow::anyhow!("任务数据库锁已损坏"))?;
-        read(&database.connection)
+        blocking(|| {
+            let database = self
+                .0
+                .lock()
+                .map_err(|_| anyhow::anyhow!("任务数据库锁已损坏"))?;
+            read(&database.connection)
+        })
     }
 
     pub(crate) fn write<T>(&self, write: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
-        let mut database = self
-            .0
-            .lock()
-            .map_err(|_| anyhow::anyhow!("任务数据库锁已损坏"))?;
-        ensure!(
-            !database.failed,
-            "任务数据库写入已停止，请检查磁盘后重启服务"
-        );
-        let result = (|| {
-            let transaction = database
-                .connection
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let result = write(&transaction)?;
-            transaction.commit().context("任务数据库提交失败")?;
-            Ok(result)
-        })();
-        if let Err(error) = &result {
-            let error: &anyhow::Error = error;
-            if error.downcast_ref::<rusqlite::Error>().is_some() {
-                database.failed = true;
+        blocking(|| {
+            let mut database = self
+                .0
+                .lock()
+                .map_err(|_| anyhow::anyhow!("任务数据库锁已损坏"))?;
+            ensure!(
+                !database.failed,
+                "任务数据库写入已停止，请检查磁盘后重启服务"
+            );
+            let before = database.connection.total_changes();
+            let result = (|| {
+                let transaction = database
+                    .connection
+                    .transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let result = write(&transaction)?;
+                transaction.commit().context("任务数据库提交失败")?;
+                Ok(result)
+            })();
+            if let Err(error) = &result {
+                let error: &anyhow::Error = error;
+                if error.downcast_ref::<rusqlite::Error>().is_some() {
+                    database.failed = true;
+                }
             }
-        }
-        result
+            if result.is_ok() && database.connection.total_changes() != before {
+                self.1.fetch_add(1, Ordering::Release);
+            }
+            result
+        })
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.1.load(Ordering::Acquire)
     }
 
     pub(crate) fn parallelism(&self) -> Result<u8> {

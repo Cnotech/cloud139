@@ -60,6 +60,8 @@ pub(super) async fn serve(
     let mut pulse = interval(Duration::from_millis(350));
     pulse.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut last = None;
+    let mut cached: Option<crate::protocol::State> = None;
+    let mut query = crate::protocol::TaskQuery::default();
     let mut last_sent = tokio::time::Instant::now();
     let mut views = Views::new();
     let mut tasks = JoinSet::new();
@@ -71,6 +73,7 @@ pub(super) async fn serve(
         let user = identity.borrow_and_update().clone();
         let reset = epoch != Some(user.epoch);
         if reset {
+            query = Default::default();
             tasks.abort_all();
             login = JoinSet::new();
             qr = None;
@@ -95,6 +98,17 @@ pub(super) async fn serve(
                         Some(Event::Error("账号已变化，请刷新后重试".into()))
                     } else {
                         match cmd.request {
+                            Request::Tasks(next) if user.cloud.is_some() => {
+                                query = next;
+                                last = None;
+                                None
+                            }
+                            Request::PreviewPage {plan,offset} if user.cloud.is_some() => {
+                                Some(match backend.queue.preview_page(&user.key,scope,&plan,offset) {
+                                    Ok(rows)=>Event::PreviewPage{plan,offset,rows},
+                                    Err(e)=>Event::Error(e.to_string())
+                                })
+                            }
                             Request::CancelPrepare => {
                                 scans = JoinSet::new();
                                 backend.queue.discard_session(scope);
@@ -160,14 +174,33 @@ pub(super) async fn serve(
         let event = if let Some(event) = event {
             event
         } else {
-            let state = backend.queue.state(&user.key)?;
-            let fingerprint = serde_json::to_vec(&state)?;
+            let fingerprint = crate::store::blocking(|| backend.queue.stamp())?;
             if !reset && last.as_ref() == Some(&fingerprint) {
                 if last_sent.elapsed() < Duration::from_secs(5) {
                     continue;
                 }
                 Event::Heartbeat
             } else {
+                // 仅字节进度变化时复用当前页，不重读数据库。切换账号、页码或筛选必须重新查询。
+                if !reset
+                    && last
+                        .as_ref()
+                        .is_some_and(|(version, _)| *version == fingerprint.0)
+                    && let Some(page) = &mut cached
+                {
+                    for task in &mut page.tasks {
+                        if let Some((_, bytes)) =
+                            fingerprint.1.iter().find(|(id, _)| id == &task.id)
+                        {
+                            task.bytes = *bytes;
+                        }
+                    }
+                } else {
+                    cached = Some(crate::store::blocking(|| {
+                        backend.queue.page(&user.key, &query)
+                    })?);
+                }
+                let state = cached.as_ref().unwrap().clone();
                 last = Some(fingerprint);
                 Event::Snapshot {
                     epoch: user.epoch,
@@ -308,13 +341,16 @@ fn dispatch(
                 }
             });
         }
-        Request::Prepare(_) | Request::PrepareConflict { .. } | Request::CancelPrepare => {
+        Request::Tasks(_)
+        | Request::PreviewPage { .. }
+        | Request::Prepare(_)
+        | Request::PrepareConflict { .. }
+        | Request::CancelPrepare => {
             unreachable!()
         }
         Request::Discard(plan) => queue.discard(&key, session, &plan)?,
         Request::Write { id, write } => {
-            let message = queue
-                .write(&key, session, &id, write)
+            let message = crate::store::blocking(|| queue.write(&key, session, &id, write))
                 .unwrap_or_else(|e| format!("没有提交，{e}"));
             tx.try_send(Event::Receipt { id, message })?;
         }

@@ -133,7 +133,7 @@ async function discoveryOwned(record) {
   socket.setTimeout(1200, () => socket.destroy());
   try {
     await once(socket, 'connect');
-    const data = Buffer.from(JSON.stringify({ version: 1, token: record.token }));
+    const data = Buffer.from(JSON.stringify({ version: 2, token: record.token }));
     const header = Buffer.alloc(4);
     header.writeUInt32BE(data.length);
     socket.write(Buffer.concat([header, data]));
@@ -145,7 +145,7 @@ async function discoveryOwned(record) {
       const length = response.readUInt32BE();
       if (response.length < length + 4) continue;
       const welcome = JSON.parse(response.subarray(4, length + 4));
-      return welcome.version === 1 && welcome.instance === record.instance;
+      return welcome.version === 2 && welcome.instance === record.instance;
     }
     return false;
   } catch (error) {
@@ -158,11 +158,11 @@ async function discoveryOwned(record) {
 
 export async function stopDiscovered(state) {
   // 只检查本轮独占的状态目录，使用当前连接身份确认发现记录仍对应服务。
-  const run = join(state, 'cloud139', 'run');
-  if (!existsSync(run)) return;
-  for (const entry of readdirSync(run, { withFileTypes: true })) {
+  const instances = join(state, 'cloud139', 'instances');
+  if (!existsSync(instances)) return;
+  for (const entry of readdirSync(instances, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    const path = join(run, entry.name, 'discovery.json');
+    const path = join(instances, entry.name, 'discovery.json');
     if (!existsSync(path)) continue;
     const record = JSON.parse(readFileSync(path, 'utf8'));
     const owned = await discoveryOwned(record);

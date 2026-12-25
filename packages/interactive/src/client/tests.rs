@@ -10,6 +10,7 @@ fn snapshot(revision: u64, epoch: u64, account: Account) -> Update {
             epoch,
             account,
             state: State {
+                totals: Default::default(),
                 limit: 5,
                 revision,
                 tasks: Vec::new(),

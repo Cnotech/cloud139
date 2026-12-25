@@ -21,8 +21,7 @@ fn options() -> ServerOptions {
 fn paths(dir: &std::path::Path) -> Paths {
     Paths {
         config: dir.join("config.toml"),
-        runtime: dir.join("runtime"),
-        data: dir.join("state"),
+        instance: dir.join("instances/test"),
     }
 }
 
@@ -34,7 +33,7 @@ async fn receive(stream: &mut TcpStream) -> Result<Update> {
 async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let layout = paths(tmp.path());
-    std::fs::create_dir_all(&layout.runtime)?;
+    std::fs::create_dir_all(&layout.instance)?;
     let server = bind(options(), layout).await?;
     let record = server.record.clone();
     assert!(server.command().contains(&record.address));
@@ -136,7 +135,7 @@ async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> 
 async fn invalid_config_rejects_login_without_touching_file() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let layout = paths(tmp.path());
-    std::fs::create_dir_all(&layout.runtime)?;
+    std::fs::create_dir_all(&layout.instance)?;
     std::fs::write(&layout.config, b"[bad")?;
     let server = bind(options(), layout).await?;
     let record = server.record.clone();
@@ -284,7 +283,7 @@ async fn two_sessions_share_settings_and_refuse_old_account_writes() -> Result<(
     }
     for limit in [16, 1] {
         let id = format!("limit-{limit}");
-        let revision = queue.state("alice")?.revision;
+        let revision = queue.state_for_test("alice")?.revision;
         let command = Command {
             epoch: 1,
             request: Request::Write {
@@ -317,14 +316,14 @@ async fn two_sessions_share_settings_and_refuse_old_account_writes() -> Result<(
                 id: "old".into(),
                 write: Write::SetLimit {
                     limit: 10,
-                    revision: queue.state("bob")?.revision,
+                    revision: queue.state_for_test("bob")?.revision,
                 },
             },
         },
     )
     .await?;
     assert!(matches!(receive(client).await?.event, Event::Error(_)));
-    assert_eq!(queue.state("bob")?.limit, 1);
+    assert_eq!(queue.state_for_test("bob")?.limit, 1);
     assert!(queue.lookup("bob", "old").is_err());
     Ok(())
 }
@@ -333,7 +332,7 @@ async fn two_sessions_share_settings_and_refuse_old_account_writes() -> Result<(
 async fn quit_only_closes_one_session_and_shutdown_releases_instance() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let layout = paths(temp.path());
-    std::fs::create_dir_all(&layout.runtime)?;
+    std::fs::create_dir_all(&layout.instance)?;
     let server = bind(options(), layout).await?;
     let record = server.record.clone();
     let (stop, stopped) = tokio::sync::oneshot::channel();
@@ -370,7 +369,7 @@ async fn quit_only_closes_one_session_and_shutdown_releases_instance() -> Result
     }
     stop.send(()).unwrap();
     timeout(Duration::from_secs(3), handle).await???;
-    assert!(!paths(temp.path()).runtime.join("discovery.json").exists());
+    assert!(!paths(temp.path()).instance.join("discovery.json").exists());
     let restarted = bind(options(), paths(temp.path())).await?;
     assert_ne!(restarted.record.instance, record.instance);
     Ok(())

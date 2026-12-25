@@ -204,3 +204,19 @@ pub(crate) fn check_space(root: &Path, mut bytes: impl Iterator<Item = u64>) -> 
     }
     Ok(())
 }
+
+pub(crate) fn check_downloads(steps: &[super::Step]) -> Result<()> {
+    let mut files = steps
+        .iter()
+        .filter(|s| {
+            matches!(s.op, crate::protocol::Operation::Download)
+                && !s.source.dir
+                && s.decision != crate::protocol::Decision::Skip
+        })
+        .peekable();
+    if let Some(first) = files.peek() {
+        let root = first.root_local.as_deref().context("下载目标缺少根目录")?;
+        check_space(root, files.filter_map(|s| s.source.size))?;
+    }
+    Ok(())
+}

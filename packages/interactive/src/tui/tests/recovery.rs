@@ -1,8 +1,9 @@
 use super::*;
 use crate::protocol::{Action, Scope};
 
-fn task(status: Status) -> Task {
+pub(super) fn task(status: Status) -> Task {
     Task {
+        evidence: Default::default(),
         op: Operation::Remove,
         id: "task".into(),
         job: "job".into(),
@@ -85,6 +86,9 @@ fn folder_removal_confirms_scope_and_invalidates_older_views_after_completion() 
         matches!(requests.as_slice(), [Request::Prepare(Draft { op: Operation::Remove, sources, .. })] if sources == std::slice::from_ref(&folder))
     );
     app.receive(Event::Preview(Plan {
+        metrics: vec![],
+        available: None,
+        offset: 0,
         id: "remove".into(),
         summary: "确认范围 1 项".into(),
         rows: vec![PlanRow {
