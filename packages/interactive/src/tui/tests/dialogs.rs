@@ -1,5 +1,6 @@
 use super::*;
 use crate::protocol::{Action, Rule, RuleSpec, Scope};
+use crate::tui::app::{Field, PickPurpose};
 use crossterm::event::KeyCode::{Char, Delete, Down, Enter, Esc, F, Tab};
 
 fn check_bounds(app: &mut App, width: u16, height: u16) {
@@ -10,6 +11,79 @@ fn check_bounds(app: &mut App, width: u16, height: u16) {
         assert_eq!(b[(x, y)].symbol(), "╭");
         assert_eq!(b[(x + width - 1, y + height - 1)].symbol(), "╯");
     }
+}
+
+#[test]
+fn file_shortcuts_use_the_highlighted_entry_without_checking_it() {
+    for (w, h, dir) in [
+        (80, 24, false),
+        (80, 24, true),
+        (100, 30, false),
+        (100, 30, true),
+    ] {
+        let mut app = online(true);
+        let view = app.files.id;
+        let target = Item { dir, ..item(2) };
+        page(&mut app, view, 1, vec![item(1), target.clone()], false);
+        app.take_requests();
+        render(&mut app, w, h);
+        key(&mut app, Down);
+        key(&mut app, F(2));
+        assert!(matches!(
+            app.dialogs.as_slice(),
+            [Dialog::Input { field: Field::Name(draft), value, .. }]
+                if draft.op == Operation::Rename && draft.sources == std::slice::from_ref(&target)
+                    && value == &target.name
+        ));
+        key(&mut app, Esc);
+        assert!(app.take_requests().is_empty());
+        for code in [Char('m'), Char('M'), Char('v')] {
+            key(&mut app, code);
+            assert!(matches!(
+                app.dialogs.as_slice(),
+                [Dialog::Picker(p)] if matches!(&p.purpose, PickPurpose::Draft(draft)
+                    if draft.op == Operation::Move && draft.sources == std::slice::from_ref(&target))
+            ));
+            key(&mut app, Esc);
+            assert!(matches!(
+                app.take_requests().as_slice(),
+                [Request::Browse { .. }]
+            ));
+            assert!(app.files.checked.is_empty());
+            assert_eq!(app.files.cursor.index, 1);
+        }
+    }
+}
+
+#[test]
+fn file_shortcuts_respect_checked_items_and_reject_batch_rename() {
+    let mut app = online(true);
+    let view = app.files.id;
+    page(&mut app, view, 1, vec![item(1), item(2), item(3)], false);
+    for code in [Char(' '), Down, F(2)] {
+        key(&mut app, code);
+    }
+    assert!(matches!(
+        app.dialogs.as_slice(),
+        [Dialog::Input { field: Field::Name(draft), .. }] if draft.sources == [item(1)]
+    ));
+    for code in [Esc, Char(' '), Down, F(2)] {
+        key(&mut app, code);
+    }
+    assert!(app.dialogs.is_empty());
+    assert!(
+        app.notice
+            .as_ref()
+            .unwrap()
+            .text
+            .contains("重命名只支持一个条目")
+    );
+    key(&mut app, Char('m'));
+    assert!(matches!(
+        app.dialogs.as_slice(),
+        [Dialog::Picker(p)] if matches!(&p.purpose, PickPurpose::Draft(draft)
+            if draft.op == Operation::Move && draft.sources == [item(1), item(2)])
+    ));
 }
 
 #[test]

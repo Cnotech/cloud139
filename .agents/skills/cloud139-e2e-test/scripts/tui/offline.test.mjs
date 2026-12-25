@@ -269,8 +269,13 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, 'd 下载');
     await term.press('Escape');
     await term.resize(80, 24);
-    await see(term, 'm 菜单');
+    await see(term, '← 菜单');
     await term.press('m');
+    await see(term, 'F9 移动到此处');
+    await see(term, '报告-001.txt  ·  /项目');
+    await term.press('Escape');
+    await term.getByText('F9 移动到此处').wait({ state: 'hidden' });
+    await term.press('Left');
     await see(term, '设置');
     await term.getByText('设置').click();
     await see(term, '文件和导航图标');
@@ -472,7 +477,7 @@ test('TUI-A05.rename 保存一次即提交，云端完成后自动刷新', async
     await see(term, '项目');
     await term.press('Enter');
     await see(term, '报告-001.txt');
-    await term.press('Home', 'Down', 'Enter', 'F2');
+    await term.press('Home', 'Down', 'F2');
     await see(term, '新名称');
     await term.press('Ctrl+U');
     await term.type('季报.txt');

@@ -87,7 +87,7 @@ impl App {
             self.nav = false;
             return;
         }
-        if code == KeyCode::Char('m') && (self.nav || !self.wide) {
+        if code == KeyCode::Char('m') && (self.nav || !self.wide && self.page != Page::Files) {
             self.tools = None;
             self.nav = !self.nav;
             return;
@@ -201,6 +201,10 @@ impl App {
                 }
             }
             Some(Dialog::Files(menu)) => {
+                let code = match code {
+                    KeyCode::Char('M') => KeyCode::Char('m'),
+                    other => other,
+                };
                 if let Some(delta) = movement(code) {
                     menu.selected = menu
                         .selected
@@ -506,7 +510,7 @@ impl App {
                 self.nav = self.wide;
                 self.set_page(page);
             }
-            Hit::NavArea => {
+            Hit::NavArea | Hit::Key(KeyCode::Left) => {
                 self.nav = true;
                 self.tools = None;
             }

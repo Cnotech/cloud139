@@ -178,7 +178,8 @@ fn narrow_menu_and_long_address_do_not_replace_the_list_or_footer() {
     page(&mut app, view, 1, vec![item(1)], false);
     let screen = render(&mut app, 80, 24);
     assert!(!cells(&screen).contains(&app.peer));
-    click(&mut app, Hit::Key(KeyCode::Char('m')));
+    assert!(cells(&screen).contains("←菜单"));
+    click(&mut app, Hit::Key(KeyCode::Left));
     let screen = render(&mut app, 80, 24);
     assert_eq!(screen.backend().buffer()[(23, 5)].symbol(), "╭");
     assert_eq!(screen.backend().buffer()[(1, 1)].symbol(), "╭");
@@ -186,6 +187,8 @@ fn narrow_menu_and_long_address_do_not_replace_the_list_or_footer() {
     assert!(!app.nav);
     assert_eq!(app.page, Page::Settings);
     assert!(cells(&render(&mut app, 80, 24)).contains(&app.peer));
+    key(&mut app, KeyCode::Char('m'));
+    assert!(app.nav);
 }
 
 #[test]

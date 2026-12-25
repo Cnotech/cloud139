@@ -227,8 +227,14 @@ impl App {
                 self.operation(Operation::Mkdir, Vec::new())
             }
             KeyCode::Char('d') => self.operation(Operation::Download, self.files.selection(parent)),
+            KeyCode::F(2) if self.files.checked.len() > 1 => {
+                self.notify(super::NoticeKind::Warning, "重命名只支持一个条目")
+            }
+            KeyCode::F(2) => self.operation(Operation::Rename, self.files.selection(parent)),
             KeyCode::Char('c') => self.operation(Operation::Copy, self.files.selection(parent)),
-            KeyCode::Char('v') => self.operation(Operation::Move, self.files.selection(parent)),
+            KeyCode::Char('m' | 'M' | 'v') => {
+                self.operation(Operation::Move, self.files.selection(parent))
+            }
             KeyCode::Delete => self.operation(Operation::Remove, self.files.selection(parent)),
             KeyCode::Char('a') => self.file_menu(self.files.selection(parent), false),
             KeyCode::F(10) => self.file_menu(self.files.selection(parent), true),

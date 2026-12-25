@@ -43,12 +43,12 @@ impl Screen<'_, '_> {
         if app.ready() && !app.small {
             let mut x = 2;
             if !app.wide {
-                x += self.button(
-                    Rect::new(x, y, 7, 1),
-                    "m 菜单",
-                    Hit::Key(KeyCode::Char('m')),
-                    false,
-                ) + 2;
+                let (key, label) = if app.page == Page::Files {
+                    (KeyCode::Left, "← 菜单")
+                } else {
+                    (KeyCode::Char('m'), "m 菜单")
+                };
+                x += self.button(Rect::new(x, y, 7, 1), label, Hit::Key(key), false) + 2;
             }
             if app.nav {
                 self.text(
