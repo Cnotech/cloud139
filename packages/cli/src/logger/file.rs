@@ -61,7 +61,8 @@ fn create(path: &Path, cli: &Cli, create_dir: bool) -> Result<File> {
     }
     if create_dir {
         let dir = path.parent().context("缺少日志目录")?;
-        fs::create_dir_all(dir).with_context(|| format!("无法创建日志目录 {}", dir.display()))?;
+        fs::create_dir_all(dir)
+            .with_context(|| format!("无法创建日志目录 {}", cloud139::display_native_path(dir)))?;
     }
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -72,7 +73,7 @@ fn create(path: &Path, cli: &Cli, create_dir: bool) -> Result<File> {
     }
     let file = options
         .open(path)
-        .with_context(|| format!("无法新建日志文件 {}", path.display()))?;
+        .with_context(|| format!("无法新建日志文件 {}", cloud139::display_native_path(path)))?;
 
     // 新建前无法仅凭路径确定文件系统是否将不同拼写解析为同一名称。
     for (protected, include_children, label) in protected {

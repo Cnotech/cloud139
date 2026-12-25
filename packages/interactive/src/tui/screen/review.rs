@@ -283,12 +283,8 @@ impl Screen<'_, '_> {
         }
         let ink = if *danger { RED } else { STRONG };
         if let Operation::Sync(rule) = &draft.op {
-            let (from, to) = if rule.upload {
-                (&rule.local, &rule.cloud)
-            } else {
-                (&rule.cloud, &rule.local)
-            };
-            self.path(
+            let (from, to) = super::rule_paths(rule);
+            self.tail_text(
                 area,
                 &format!("{from} → {to}  ·  每 {} 分钟", rule.interval_minutes),
                 ink,
@@ -430,12 +426,13 @@ impl Screen<'_, '_> {
             if stride == 1 {
                 continue;
             }
+            let target = cloud139::display_path(&row.target);
             let note = match decision {
                 Decision::Rename(name) => format!("另存为 {name}"),
-                _ if row.note.is_empty() => row.target.clone(),
-                _ => format!("{} · {}", row.target, row.note),
+                _ if row.note.is_empty() => target.to_owned(),
+                _ => format!("{target} · {}", row.note),
             };
-            self.path(
+            self.tail_text(
                 Rect::new(line.x + 2, line.y + 1, line.width - 3, 1),
                 &note,
                 GRAY,

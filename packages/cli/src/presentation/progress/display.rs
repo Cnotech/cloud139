@@ -152,7 +152,7 @@ impl Frame<'_> {
         let mut title = format!("{}{direction}{batch}", icon(emoji));
         if !self.path.is_empty() {
             title.push_str(" · ");
-            title.push_str(&visible(self.path));
+            title.push_str(&visible(cloud139::display_path(self.path)));
         }
         let title = clipped(&title, size - 5);
         let top = format!(

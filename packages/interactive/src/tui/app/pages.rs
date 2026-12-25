@@ -305,7 +305,7 @@ impl App {
                 self.text_input(
                     "下载目录",
                     Field::Download(None),
-                    self.download_dir().to_owned(),
+                    cloud139::display_path(self.download_dir()).to_owned(),
                 );
             }
             (2, KeyCode::Enter) => self.color = !self.color,

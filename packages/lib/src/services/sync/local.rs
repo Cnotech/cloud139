@@ -63,7 +63,7 @@ impl LocalSyncScan {
         anyhow::ensure!(
             same_local_object(original, &current),
             "本地条目在扫描后已变更: {}",
-            path.display()
+            crate::display_native_path(path)
         );
         Ok(current)
     }
@@ -130,7 +130,10 @@ pub(super) fn scan_local_target(
             })?;
             Ok(scan)
         }
-        Ok(_) => Err(anyhow!("本地同步目标必须是目录: {}", root.display())),
+        Ok(_) => Err(anyhow!(
+            "本地同步目标必须是目录: {}",
+            crate::display_native_path(root)
+        )),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(LocalSyncScan::default()),
         Err(error) => Err(ClientError::local_io("本地目标路径", root, error).into()),
     }

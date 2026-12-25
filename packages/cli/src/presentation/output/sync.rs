@@ -43,7 +43,14 @@ impl SyncOutput {
 
 impl Present for SyncOutput {
     fn present(self: Box<Self>, console: Console, _transfers: &Transfers) -> anyhow::Result<()> {
-        let (src, dest) = (&self.source, &self.destination);
+        let (src, dest) = if console.format == OutputFormat::Text {
+            (
+                cloud139::display_path(&self.source),
+                cloud139::display_path(&self.destination),
+            )
+        } else {
+            (self.source.as_str(), self.destination.as_str())
+        };
         match self.details {
             SyncDetails::Preview(plan) if console.format == OutputFormat::Text => {
                 print_plan(&plan, src, dest)?;

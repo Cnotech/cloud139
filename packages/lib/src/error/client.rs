@@ -298,7 +298,7 @@ impl ClientError {
     }
 
     pub(crate) fn local_io(label: &str, path: &std::path::Path, error: std::io::Error) -> Self {
-        Self::Io(error).context(format!("{label} {}", path.display()))
+        Self::Io(error).context(format!("{label} {}", crate::display_native_path(path)))
     }
 
     pub(crate) fn with_remote_path(self, label: &str, path: &str) -> Self {

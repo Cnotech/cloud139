@@ -9,7 +9,7 @@ fn existing_dir(path: &Path) -> Result<bool> {
             ensure!(
                 meta.is_dir(),
                 "旧版服务路径不是目录或为符号链接，请检查 {}",
-                path.display()
+                cloud139::display_native_path(path)
             );
             #[cfg(windows)]
             {
@@ -45,8 +45,8 @@ pub(super) fn migrate(root: &Path, key: &str, instance: &Path) -> Result<()> {
         ensure!(
             !existing_dir(instance)?,
             "新旧实例目录同时存在，请检查 {} 和 {}，未合并任务数据",
-            state.display(),
-            instance.display()
+            cloud139::display_native_path(&state),
+            cloud139::display_native_path(instance)
         );
         // 整体重命名，确保异常退出后未合并的 WAL、共享内存和备份随主库一起迁移。
         fs::rename(&state, instance).context("无法迁移旧版任务目录")?;

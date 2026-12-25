@@ -1,6 +1,54 @@
 use crate::error::{ClientError, invalid};
 use std::path::{Path, PathBuf};
 
+/// 为终端展示简化普通 Windows 盘符绝对路径。网络、设备和特殊路径保持原样。
+///
+/// 路径可能来自另一台主机，因此按字符串判断。文件操作和路径比较仍须使用原值。
+pub fn display_path(path: &str) -> &str {
+    let Some(drive_path) = path.strip_prefix(r"\\?\") else {
+        return path;
+    };
+    if !matches!(
+        drive_path.as_bytes(),
+        [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\', ..]
+    ) {
+        return path;
+    }
+    // 普通 Win32 路径会重新解释设备名、尾点和尾空格等特殊名称。
+    for part in drive_path[3..].split_terminator('\\') {
+        if part.is_empty() || part.ends_with(['.', ' ']) || part.contains(['/', ':']) {
+            return path;
+        }
+        let stem = part
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(' ');
+        if stem.len() <= 5 {
+            let name = stem.to_ascii_uppercase();
+            if matches!(name.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+                || matches!(
+                    name.strip_prefix("COM")
+                        .or_else(|| name.strip_prefix("LPT")),
+                    Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+                )
+            {
+                return path;
+            }
+        }
+    }
+    drive_path
+}
+
+/// 按 [`display_path`] 的规则展示本机路径。非 Windows 系统保留原有文件名。
+pub fn display_native_path(path: &Path) -> std::path::Display<'_> {
+    #[cfg(windows)]
+    if let Some(text) = path.to_str() {
+        return Path::new(display_path(text)).display();
+    }
+    path.display()
+}
+
 /// 将逐级文件系统检查放到阻塞线程池。
 pub(crate) async fn check_local_path(path: &Path) -> Result<(), ClientError> {
     let path = path.to_owned();
@@ -40,12 +88,15 @@ pub(crate) fn safe_local(path: &Path) -> Result<(), ClientError> {
         }
         match std::fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(invalid(format!("拒绝符号链接: {}", current.display())));
+                return Err(invalid(format!(
+                    "拒绝符号链接: {}",
+                    crate::display_native_path(&current)
+                )));
             }
             Ok(meta) if !meta.is_dir() && components.peek().is_some() => {
                 return Err(invalid(format!(
                     "本地父路径 {} 不是目录",
-                    current.display()
+                    crate::display_native_path(&current)
                 )));
             }
             Ok(_) => {}
@@ -75,9 +126,11 @@ pub(crate) fn check_destination_collisions<'a>(
         match std::fs::metadata(parent) {
             Ok(metadata) if metadata.is_dir() => break,
             Ok(_) => {
-                return Err(
-                    invalid(format!("本地目标 {} 已存在且为文件", parent.display())).into(),
-                );
+                return Err(invalid(format!(
+                    "本地目标 {} 已存在且为文件",
+                    crate::display_native_path(parent)
+                ))
+                .into());
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 parent = local_parent_directory(parent)
@@ -98,7 +151,7 @@ pub(crate) fn check_destination_collisions<'a>(
             if error.kind() == std::io::ErrorKind::AlreadyExists {
                 return Err(invalid(format!(
                     "多个远程条目映射到同一本地路径: {}",
-                    destination_root.join(relative).display()
+                    crate::display_native_path(&destination_root.join(relative))
                 ))
                 .into());
             }

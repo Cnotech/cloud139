@@ -188,11 +188,7 @@ impl Screen<'_, '_> {
                 &interval,
                 GRAY,
             );
-            let (source, target) = if rule.spec.upload {
-                (&rule.spec.local, &rule.spec.cloud)
-            } else {
-                (&rule.spec.cloud, &rule.spec.local)
-            };
+            let (source, target) = super::rule_paths(&rule.spec);
             self.text(
                 Rect::new(x + 3, y + 1, right - x - 3, 1),
                 &format!("{source}  →  {target}"),
@@ -212,7 +208,7 @@ impl Screen<'_, '_> {
     fn settings(&mut self, area: Rect, app: &App) {
         let download = match app.download_dir() {
             "" => "—",
-            path => path,
+            path => cloud139::display_path(path),
         };
         let toggle = |on| if on { "[x] 开启" } else { "[ ] 关闭" }.to_owned();
         let settings = [
@@ -246,7 +242,7 @@ impl Screen<'_, '_> {
             if index == 1 {
                 let room = right - (x + 3 + width(name) + 2);
                 let w = width(&safe(&value)).min(room);
-                self.path(Rect::new(right - w, y, w, 1), &value, FG);
+                self.tail_text(Rect::new(right - w, y, w, 1), &value, FG);
             } else {
                 let ink = if value.starts_with("[ ]") { GRAY } else { FG };
                 self.right(right, y, &value, ink);
@@ -266,7 +262,7 @@ impl Screen<'_, '_> {
         self.text(Rect::new(x, y, width(label), 1), label, FG);
         let start = x + width(label) + 2;
         let right = area.right() - 3;
-        let path = safe(path);
+        let path = safe(cloud139::display_path(path));
         if width(&path) <= right - start {
             self.right(right, y, &path, GRAY);
             return 1;
@@ -278,7 +274,7 @@ impl Screen<'_, '_> {
         for (i, line) in lines.iter().take(rows).enumerate() {
             let rect = Rect::new(start, y + i as u16, right - start, 1);
             if i + 1 == rows {
-                self.path(rect, remaining, GRAY);
+                self.tail_text(rect, remaining, GRAY);
             } else {
                 self.text(rect, line, GRAY);
                 remaining = &remaining[line.len()..];

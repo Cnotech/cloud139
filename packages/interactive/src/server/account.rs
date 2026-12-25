@@ -99,7 +99,7 @@ pub(super) async fn monitor(path: PathBuf, queue: Queue, tx: watch::Sender<Ident
         let invalid = || {
             Identity::empty(Account::Invalid(format!(
                 "请修复服务主机配置 {} 后重试",
-                path.display()
+                cloud139::display_native_path(&path)
             )))
         };
         let loaded = store.load();

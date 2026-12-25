@@ -74,8 +74,9 @@ impl Present for SearchOutput {
             items: result.items.iter().map(Entry::from).collect(),
         };
         if let Some(path) = &args.output {
-            std::fs::write(path, serde_json::to_vec_pretty(&output)?)
-                .with_context(|| format!("无法写入搜索结果 {}", path.display()))?;
+            std::fs::write(path, serde_json::to_vec_pretty(&output)?).with_context(|| {
+                format!("无法写入搜索结果 {}", cloud139::display_native_path(path))
+            })?;
         }
         match console.format {
             OutputFormat::Json => console.result(&output)?,

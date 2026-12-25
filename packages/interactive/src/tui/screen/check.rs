@@ -34,13 +34,9 @@ impl Screen<'_, '_> {
         let mut y = area.y;
         if let Operation::Sync(rule) = &draft.op {
             self.text(line(y), &rule.name, STRONG);
-            let (from, to) = if rule.upload {
-                (&rule.local, &rule.cloud)
-            } else {
-                (&rule.cloud, &rule.local)
-            };
-            self.path(line(y + 2), &format!("来源  {from}"), FG);
-            self.path(line(y + 3), &format!("目标  {to}"), FG);
+            let (from, to) = super::rule_paths(rule);
+            self.tail_text(line(y + 2), &format!("来源  {from}"), FG);
+            self.tail_text(line(y + 3), &format!("目标  {to}"), FG);
         } else {
             if !draft.sources.is_empty() {
                 let count = draft.sources.len();
@@ -60,7 +56,11 @@ impl Screen<'_, '_> {
                 Operation::Purge => self.text(line(y + 1), "永久删除后无法恢复。", RED),
                 Operation::Remove => self.text(line(y + 1), "移入后可在回收站还原。", GRAY),
                 Operation::Restore => self.text(line(y + 1), "实际还原位置由云端确认。", GRAY),
-                _ => self.path(line(y + 1), &format!("目标  {}", draft.target), FG),
+                _ => self.tail_text(
+                    line(y + 1),
+                    &format!("目标  {}", cloud139::display_path(&draft.target)),
+                    FG,
+                ),
             }
         }
         if self.submitting {

@@ -16,7 +16,10 @@ impl Present for LoginOutput {
         if console.format != OutputFormat::Text {
             return console.result(self);
         }
-        success("登录成功", &format!("配置已保存到 {}", self.config_path))
+        success(
+            "登录成功",
+            &format!("配置已保存到 {}", cloud139::display_path(&self.config_path)),
+        )
     }
 }
 
@@ -27,11 +30,11 @@ mod tests {
     #[test]
     fn login_result_reports_only_saved_status_and_config_path() {
         let output = LoginOutput {
-            config_path: "profile.toml".into(),
+            config_path: r"\\?\C:\profile.toml".into(),
         };
         assert_eq!(
             serde_json::to_value(output).unwrap(),
-            serde_json::json!({"status": "saved", "config_path": "profile.toml"})
+            serde_json::json!({"status": "saved", "config_path": r"\\?\C:\profile.toml"})
         );
     }
 }

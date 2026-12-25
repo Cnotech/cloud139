@@ -48,7 +48,7 @@ impl Diagnostics<'_> {
 
     fn config_path(&self) -> String {
         self.config
-            .map(|path| format!(" {}", path.display()))
+            .map(|path| format!(" {}", cloud139::display_native_path(path)))
             .unwrap_or_default()
     }
 

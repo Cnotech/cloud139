@@ -526,7 +526,7 @@ impl App {
             ),
             Choice::Release(task) => self.confirm_control(
                 "解除目标占用",
-                format!("请先人工核实结果。解除后排队中的写入可能立即执行，旧任务仍记为未确认。\n任务 {}（{}），目标 {}。",task.name,task.id,if task.target.is_empty() { "尚未确认" } else { &task.target }),
+                format!("请先人工核实结果。解除后排队中的写入可能立即执行，旧任务仍记为未确认。\n任务 {}（{}），目标 {}。",task.name,task.id,if task.target.is_empty() { "尚未确认" } else { cloud139::display_path(&task.target) }),
                 Scope::Task(task.id), Action::Release, task.revision,
             ),
             Choice::TaskForget(task) => self.confirm_control(
@@ -549,7 +549,7 @@ impl App {
                     "实际落点尚未确认".into()
                 } else {
                     buttons.push(("复制路径", Choice::CopyPath(task.target.clone())));
-                    task.target
+                    cloud139::display_path(&task.target).to_owned()
                 };
                 self.dialog("任务目标", vec![target], buttons, false);
             }

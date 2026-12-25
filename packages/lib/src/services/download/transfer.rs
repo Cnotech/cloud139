@@ -213,7 +213,7 @@ pub(super) fn local_file_metadata(path: &Path) -> Result<Option<std::fs::Metadat
         }
         Ok(_) => Err(invalid(format!(
             "本地目标不是可写的普通文件: {}",
-            path.display()
+            crate::display_native_path(path)
         ))),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(ClientError::local_io("本地目标文件", path, error)),

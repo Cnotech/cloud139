@@ -6,9 +6,24 @@ impl App {
         self.download.as_deref().unwrap_or(&self.default_download)
     }
 
+    // 未改动预填路径时，浏览和验证仍使用服务端给出的完整路径。
+    pub(super) fn download_input_path(&self, value: String) -> String {
+        let original = self.download_dir();
+        if value == cloud139::display_path(original) {
+            original.to_owned()
+        } else {
+            value
+        }
+    }
+
     pub(super) fn validate_download(&mut self, path: String) {
         let view = self.next_id();
-        self.text_input("下载目录", Field::Download(Some(view)), path.clone());
+        let path = self.download_input_path(path);
+        self.text_input(
+            "下载目录",
+            Field::Download(Some(view)),
+            cloud139::display_path(&path).to_owned(),
+        );
         self.message = "正在验证目录…".into();
         self.outgoing.push(Request::Browse {
             view,

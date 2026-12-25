@@ -218,7 +218,7 @@ impl Screen<'_, '_> {
             let label = picker
                 .selected
                 .iter()
-                .map(|item| item.path.as_str())
+                .map(|item| cloud139::display_path(&item.path))
                 .collect::<Vec<_>>()
                 .join(" · ");
             let row = Rect::new(

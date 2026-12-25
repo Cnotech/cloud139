@@ -24,7 +24,7 @@ pub(super) fn scan_source(
         let name = root
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or_else(|| anyhow!("无法读取文件名: {}", root.display()))?;
+            .ok_or_else(|| anyhow!("无法读取文件名: {}", crate::display_native_path(root)))?;
         if is_excluded(name, patterns) {
             Vec::new()
         } else {
@@ -70,7 +70,7 @@ fn scan_local_dir(
             .components()
             .map(|part| part.as_os_str().to_str())
             .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| anyhow!("无法读取文件名: {}", path.display()))?
+            .ok_or_else(|| anyhow!("无法读取文件名: {}", crate::display_native_path(&path)))?
             .join("/");
         let metadata = fs::symlink_metadata(&path)
             .map_err(|err| ClientError::local_io("本地路径", &path, err))?;
@@ -88,7 +88,10 @@ fn scan_local_dir(
         } else if metadata.is_file() {
             items.push(local_entry(rel_path.clone(), &metadata));
         } else {
-            anyhow::bail!("不支持的本地文件类型或符号链接: {}", path.display());
+            anyhow::bail!(
+                "不支持的本地文件类型或符号链接: {}",
+                crate::display_native_path(&path)
+            );
         }
         visit(rel_path, metadata, false);
     }

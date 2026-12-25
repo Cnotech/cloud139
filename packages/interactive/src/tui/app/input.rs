@@ -151,7 +151,10 @@ impl App {
                         Field::Download(_) => {
                             let path = value.clone();
                             self.close_dialog();
-                            self.picker(PickPurpose::DefaultDownload, super::View::Local(path));
+                            self.picker(
+                                PickPurpose::DefaultDownload,
+                                super::View::Local(self.download_input_path(path)),
+                            );
                             return;
                         }
                         Field::Search { scoped } => {

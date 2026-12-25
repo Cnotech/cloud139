@@ -208,7 +208,12 @@ async fn execute_one_action(
             let file_name = local_abs
                 .file_name()
                 .and_then(|name| name.to_str())
-                .ok_or_else(|| anyhow::anyhow!("无法读取本地文件名: {}", local_abs.display()))?;
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "无法读取本地文件名: {}",
+                        crate::display_native_path(local_abs)
+                    )
+                })?;
             let parent_id = remote.ensure_directory(&remote_dir).await?;
             upload_sync_to_parent(
                 remote.config,
@@ -240,7 +245,7 @@ async fn execute_one_action(
                     .await
                     .is_ok_and(|m| m.is_dir()),
                 "本地同名目录阻止下载: {}",
-                local_abs.display()
+                crate::display_native_path(local_abs)
             );
             // 下载是读操作，断连就地重试；每次重试从头写本地文件（download 内部重建）。
             let file = cloud.file(rel_path).context("扫描缺少云端文件")?;

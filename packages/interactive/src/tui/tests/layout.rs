@@ -339,7 +339,7 @@ fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
     let mut task = Task {
         op: Operation::Download,
         name: "会议记录.txt".into(),
-        target: r"C:\下载\会议记录.txt".into(),
+        target: r"\\?\C:\下载\会议记录.txt".into(),
         total: Some(8),
         bytes: 8,
         ..recovery::task(Status::Running)
@@ -370,7 +370,8 @@ fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
         assert_eq!(hit(&app, Hit::DialogButton(1)).right(), x + 59);
         assert!(!app.hits.iter().any(|(_, h)| *h == Hit::DialogButton(2)));
         let text = cells(&terminal);
-        assert!(text.contains(r"目标目录C:\下载") && !text.contains(&task.target));
+        assert!(text.contains(r"目标目录C:\下载"));
+        assert!(!text.contains(r"\\?\") && !text.contains(r"C:\下载\会议记录.txt"));
         assert!(text.contains("100%8B") && !text.contains("8/8B"));
         assert!(text.contains("当前状态已完成") && text.contains("Del移除任务"));
         assert!(!text.contains("来源：") && !text.contains("复制路径"));
@@ -381,7 +382,8 @@ fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
     ));
     click(&mut app, Hit::Key(KeyCode::Char('i')));
     let record = cells(&render(&mut app, 80, 24));
-    assert!(record.contains(&task.target) && record.contains("复制路径"));
+    assert!(record.contains(r"C:\下载\会议记录.txt") && record.contains("复制路径"));
+    assert!(!record.contains(r"\\?\"));
     key(&mut app, KeyCode::Esc);
     key(&mut app, KeyCode::Char('p'));
     key(&mut app, KeyCode::Delete);
@@ -572,6 +574,40 @@ fn mkdir_tabs_highlight_only_the_focused_control_and_keep_the_caret() {
         key(&mut app, Tab);
         key(&mut app, Enter);
         assert!(app.dialogs.is_empty() && app.take_requests().is_empty());
+    }
+}
+
+#[test]
+fn windows_paths_are_shortened_for_display_only() {
+    use KeyCode::{Char, Down, Enter, F, Tab};
+    for action in [Tab, F(9)] {
+        let mut app = online(false);
+        let raw = r"\\?\D:\我的资料";
+        app.receive(Event::Connected {
+            peer: "127.0.0.1:37654".into(),
+            config_path: Some(r"\\?\C:\配置\账号.toml".into()),
+            home_dir: Some(raw.into()),
+            local: false,
+            direct_rename: true,
+        });
+        app.take_requests();
+        key(&mut app, Char('5'));
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(text.contains(r"下载目录D:\我的资料›"));
+        assert!(text.contains(r"配置文件C:\配置\账号.toml"));
+        key(&mut app, Down);
+        key(&mut app, Enter);
+        assert!(
+            matches!(app.dialogs.last(), Some(Dialog::Input { value, at, .. })
+            if value == r"D:\我的资料" && *at == value.len())
+        );
+        key(&mut app, action);
+        assert!(
+            matches!(app.take_requests().as_slice(), [Request::Browse { query: View::Local(path), .. }] if path == raw)
+        );
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(text.contains(r"D:\我的资料") && !text.contains(r"\\?\"));
+        assert_eq!(app.download_dir(), raw);
     }
 }
 

@@ -264,6 +264,9 @@ test('TUI-A01.connect 显式连接和错误令牌', async t => {
     await see(ui.term, fx.home + '  ›');
     await see(ui.term, '配置文件');
     await see(ui.term, realpathSync(config));
+    if (process.platform === 'win32') {
+      assert.doesNotMatch(await ui.term.text(), /\\\\\?\\[A-Za-z]:\\/);
+    }
     await ui.term.getByText('退出').click();
     await see(ui.term, '仅退出客户端');
     await ui.term.press('Enter');

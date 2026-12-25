@@ -26,11 +26,7 @@ pub(super) const HELP: &[(&str, &str)] = &[
 ];
 
 pub(super) fn parent(item: &Item) -> &str {
-    item.path
-        .rsplit_once('/')
-        .map(|(dir, _)| dir)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("/")
+    cloud139::display_path(super::super::app::service_parent(&item.path).unwrap_or("/"))
 }
 
 impl Screen<'_, '_> {
@@ -50,7 +46,11 @@ impl Screen<'_, '_> {
     }
 
     pub(super) fn path(&mut self, line: Rect, path: &str, ink: ratatui::style::Color) {
-        let path = safe(path);
+        self.tail_text(line, cloud139::display_path(path), ink);
+    }
+
+    pub(super) fn tail_text(&mut self, line: Rect, value: &str, ink: ratatui::style::Color) {
+        let path = safe(value);
         if width(&path) > line.width {
             self.text(
                 line,

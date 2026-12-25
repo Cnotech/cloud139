@@ -83,6 +83,7 @@ pub use instance::{Cloud139, Cloud139Builder, PersonalDrive, StorageQuota};
 pub use models::entry::{Entry, EntryKind, EntryRef, Thumbnails};
 pub use services::conflict::ConflictPolicy;
 pub use services::sync;
+pub use utils::path::{display_native_path, display_path};
 
 /// 普通列表、游标翻页和缩略图请求。
 pub mod list {

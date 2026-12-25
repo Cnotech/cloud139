@@ -12,6 +12,7 @@
 - 库的认证、文件操作和同步公开接口使用 `Result<T, ClientError>`，常规配置读写使用 `Result<T, ConfigError>`。`anyhow::Result` 可用于库内部和 CLI，转换成公开错误时保留原始错误链。`--force`、`--recursive` 等命令行提示由 CLI 生成。
 - CLI 和库的操作入口仅支持个人云 `personal_new`。入口校验配置，内部复用已校验的配置；需要前置校验的命令在凭据续期和远端操作前检查参数。
 - 目录模块使用 `<模块名>/mod.rs`，实现按职责放在对应文件。调用方优先从定义模块导入。见[代码约定](docs/style.md)。
+- 终端展示本地路径时，字符串使用 `cloud139::display_path`，本机 `Path` 使用 `cloud139::display_native_path`。普通 Windows 盘符路径如 `\\?\C:\资料` 显示为 `C:\资料`，UNC 网络共享、设备、卷和其他特殊路径保留原样。先格式化路径再拼接文案、计算宽度。文件操作、路径比较、协议、持久化及 JSON/NDJSON 路径字段始终使用原值。
 - 自有代码注释和日志正文使用简体中文。使用各包的日志宏，调试字段使用稳定的英文 `key=value`。Token、Cookie 和其他凭据不得出现在日志中。见[日志与输出](docs/logging.md)。
 
 ## 验证

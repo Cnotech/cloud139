@@ -20,7 +20,7 @@ pub(super) async fn download_directory(
     {
         return Err(invalid(format!(
             "本地目标 {} 已存在且为文件",
-            local.display()
+            crate::display_native_path(local)
         )));
     }
     let entries = dirs::tree_with_listing(personal, remote.clone(), id).await?;
@@ -85,7 +85,7 @@ fn plan_directory_download(
                 };
                 return Err(invalid(format!(
                     "本地路径 {} 已存在同名{kind}",
-                    dest.display()
+                    crate::display_native_path(&dest)
                 )));
             }
             if !node.entry.is_folder() {

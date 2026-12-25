@@ -84,13 +84,13 @@ fn task_record(task: &Task) -> Vec<String> {
             super::super::screen::status(task.status),
             task.name
         ),
-        format!("来源：{}", task.source),
+        format!("来源：{}", cloud139::display_path(&task.source)),
         format!(
             "目标：{}",
             if task.target.is_empty() {
                 "实际落点尚未确认"
             } else {
-                &task.target
+                cloud139::display_path(&task.target)
             }
         ),
         format!("任务：{}  批次：{}", task.id, task.job),
@@ -340,7 +340,7 @@ impl App {
                 "{phase}  {direction}  每 {} 分钟",
                 rule.spec.interval_minutes
             ),
-            format!("服务主机：{}", rule.spec.local),
+            format!("服务主机：{}", cloud139::display_path(&rule.spec.local)),
             format!("云端：{}", rule.spec.cloud),
             format!(
                 "排除项：{}",

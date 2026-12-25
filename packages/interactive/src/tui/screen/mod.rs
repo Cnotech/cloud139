@@ -24,7 +24,16 @@ use ratatui::{
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::app::{App, Hit, Page};
-use crate::protocol::{Account, Item, Status};
+use crate::protocol::{Account, Item, RuleSpec, Status};
+
+fn rule_paths(rule: &RuleSpec) -> (&str, &str) {
+    let local = cloud139::display_path(&rule.local);
+    if rule.upload {
+        (local, &rule.cloud)
+    } else {
+        (&rule.cloud, local)
+    }
+}
 
 const STRONG: Color = Color::Rgb(250, 250, 250);
 const DIM_EDGE: Color = Color::Rgb(80, 80, 80);

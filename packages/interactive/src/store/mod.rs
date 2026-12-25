@@ -31,8 +31,12 @@ struct Database {
 
 impl Store {
     pub(crate) fn open(path: &Path) -> Result<Self> {
-        blocking(|| Self::open_inner(path))
-            .with_context(|| format!("无法初始化任务数据库 {}", path.display()))
+        blocking(|| Self::open_inner(path)).with_context(|| {
+            format!(
+                "无法初始化任务数据库 {}",
+                cloud139::display_native_path(path)
+            )
+        })
     }
 
     fn open_inner(path: &Path) -> Result<Self> {

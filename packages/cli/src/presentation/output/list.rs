@@ -212,6 +212,6 @@ fn display_directory(
 
 fn export_json(path: &str, value: &impl Serialize) -> anyhow::Result<()> {
     fs::write(path, serde_json::to_string_pretty(value)?)
-        .with_context(|| format!("无法写入列表文件 {path}"))?;
+        .with_context(|| format!("无法写入列表文件 {}", cloud139::display_path(path)))?;
     Ok(())
 }

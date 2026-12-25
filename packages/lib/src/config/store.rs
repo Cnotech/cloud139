@@ -113,7 +113,7 @@ impl ConfigStore {
         if self.use_defaults && !exists && !use_user_directory {
             crate::warn!(
                 "无法使用用户配置目录，尝试保存到当前目录 {}",
-                path.display()
+                crate::display_native_path(&path)
             );
         }
         let result = save_config(config, &path, version.as_ref());
@@ -128,8 +128,8 @@ impl ConfigStore {
                 let local = paths::normalize(&self.candidates[0])?;
                 crate::warn!(
                     "无法新建用户配置 {}（{error}），尝试保存到当前目录 {}",
-                    path.display(),
-                    local.display()
+                    crate::display_native_path(&path),
+                    crate::display_native_path(&local)
                 );
                 self.path.get_or_init(|| local.clone());
                 // 首次保存回退期间不能覆盖由其他进程刚创建的本地配置。

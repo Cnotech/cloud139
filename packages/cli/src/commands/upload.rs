@@ -15,7 +15,11 @@ pub(super) async fn execute(
         .upload_with_options(&args.local_path, &args.remote_path, options)
         .await
         .with_context(|| {
-            CommandContext::new(format!("本地源路径 {}", args.local_path)).with_hint(hint)
+            CommandContext::new(format!(
+                "本地源路径 {}",
+                cloud139::display_path(&args.local_path)
+            ))
+            .with_hint(hint)
         })?;
     Ok(UploadOutput { path })
 }

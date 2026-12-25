@@ -655,6 +655,37 @@ fn sync_preview_displays_text_summary_in_both_modes_without_uploading() {
     create.assert_calls(0);
 }
 
+#[cfg(windows)]
+#[test]
+fn sync_shortens_windows_paths_only_in_text_output() {
+    let server = MockServer::start();
+    let temp = tempfile::tempdir().unwrap();
+    let profile = write_profile(temp.path(), &server);
+    let source = temp.path().join("资料");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("note.txt"), "test").unwrap();
+    let source = source.canonicalize().unwrap();
+    let raw = source.to_str().unwrap();
+    let visible = raw.strip_prefix(r"\\?\").unwrap();
+    let _root = mock_list(&server, "/", json!([]));
+    let text = command(&profile, &["sync", "-n", raw, "cloud:/"]);
+    assert_success(&text);
+    assert!(
+        String::from_utf8(text.stdout)
+            .unwrap()
+            .starts_with(&format!("同步预览  {visible} → cloud:/"))
+    );
+    let json = command(
+        &profile,
+        &["sync", "-n", raw, "cloud:/", "--format", "json"],
+    );
+    assert_success(&json);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&json.stdout).unwrap()["source"],
+        raw
+    );
+}
+
 #[test]
 fn listing_formats_use_the_expected_stdout_and_keep_json_file_export() {
     let server = MockServer::start();
