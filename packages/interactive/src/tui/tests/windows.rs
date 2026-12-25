@@ -27,15 +27,11 @@ fn windows_drag_text_isolated_from_file_shortcuts() {
     assert!(app.quit.is_none());
     assert!(app.take_requests().is_empty());
     assert!(input.flush(&mut app, now + Duration::from_millis(121)));
-    assert!(
-        matches!(app.dialogs.last(), Some(Dialog::Picker(picker)) if picker.selected.len() == 2)
-    );
+    assert!(matches!(app.dialogs.as_slice(), [Dialog::Checking(_)]));
     assert!(matches!(
         &app.take_requests()[..],
-        [Request::Browse {
-            query: View::Local(_),
-            ..
-        }]
+        [Request::Prepare(draft)] if draft.op == Operation::Upload
+            && draft.sources.len() == 2 && draft.target == "/"
     ));
 
     let mut remote = online(false);

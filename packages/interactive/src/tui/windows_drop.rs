@@ -56,7 +56,7 @@ impl WindowsDrop {
                     return;
                 }
                 if matches!(pending.kind, Kind::Candidate | Kind::Unclear) {
-                    // 粘贴中的回车或终端序列可以是数据。等待成组文本完成后再打开选择器。
+                    // 粘贴中的回车或终端序列可以是数据。等待成组文本完成后再解析上传来源。
                     if key.code == KeyCode::Enter && pending.text.len() < MAX_TEXT {
                         pending.text.push('\n');
                     } else {

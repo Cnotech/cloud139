@@ -26,7 +26,7 @@ pub(crate) struct Cli {
     #[arg(short, long, global = true, value_name = "PATH")]
     pub(crate) config: Option<PathBuf>,
 
-    /// 新建文件并写入调试日志
+    /// 调试日志文件或目录。目录内自动新建 .log 文件，新目录以 / 结尾
     #[arg(long, global = true, value_name = "PATH")]
     pub(crate) log_file: Option<PathBuf>,
 }

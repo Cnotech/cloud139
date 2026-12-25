@@ -50,7 +50,7 @@ impl Paths {
         Ok(Self { config, instance })
     }
 
-    pub fn guard(&self, log: Option<PathBuf>) -> Result<Guard> {
+    pub fn guard(&self, logs: impl IntoIterator<Item = PathBuf>) -> Result<Guard> {
         let instances = self.instance.parent().unwrap();
         let root = instances.parent().unwrap();
         let mut protected = vec![
@@ -65,8 +65,8 @@ impl Paths {
             self.instance.join("tasks.sqlite3-wal"),
             self.instance.join("tasks.sqlite3-shm"),
         ];
-        if let Some(path) = log {
-            protected.push(std::path::absolute(path)?);
+        for path in logs {
+            protected.push(path.canonicalize()?);
         }
         Guard::new(protected)
     }

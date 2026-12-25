@@ -124,11 +124,11 @@ fn parse_cli() -> Cli {
 }
 
 async fn execute(cli: Cli, console: Console, transfers: &Transfers) -> anyhow::Result<()> {
-    logger::init(&cli)?;
+    let log_path = logger::init(&cli)?;
     commands::execute(
         cli.command,
         cli.config.as_deref(),
-        cli.log_file.as_deref(),
+        log_path.as_deref(),
         console,
         transfers,
     )

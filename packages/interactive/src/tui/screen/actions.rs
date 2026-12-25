@@ -40,7 +40,7 @@ impl Screen<'_, '_> {
         );
     }
 
-    // 常规弹窗将关闭固定在左侧。操作较多时先收紧留白，再按焦点顺序换行。
+    // 关闭、取消和返回固定在左侧。操作较多时先收紧留白，再按焦点顺序换行。
     // 返回分隔线位置，供正文计算可用高度。
     pub(super) fn actions(
         &mut self,
@@ -78,10 +78,10 @@ impl Screen<'_, '_> {
             }
             for (j, action) in actions.iter().enumerate().take(end).skip(start) {
                 let w = (action.columns() + pad * 2).min(area.width);
-                let start = match (j, action.label) {
-                    (0, "关闭") => area.x,
-                    (0, "手动输入路径" | "返回选择") => area.x - 1,
-                    _ => x,
+                let start = if j == 0 && action.key == "Esc" {
+                    area.x
+                } else {
+                    x
                 };
                 let rect = Rect::new(start, y, w, 1);
                 let color = if action.danger { RED } else { STRONG };

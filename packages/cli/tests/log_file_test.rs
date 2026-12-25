@@ -29,6 +29,91 @@ fn command(root: &Path, host: String) -> Command {
 }
 
 #[test]
+fn debug_builds_log_by_default_and_release_builds_do_not() {
+    let root = tempfile::tempdir().unwrap();
+    let server = MockServer::start();
+    let list = server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[]}}));
+    });
+    let output = command(root.path(), server.base_url())
+        .args(["ls", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    list.assert_calls(1);
+    assert!(output.stderr.is_empty());
+    serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap();
+    let logs = root.path().join("logs");
+    if cfg!(debug_assertions) {
+        let files: Vec<_> = fs::read_dir(logs).unwrap().collect();
+        assert_eq!(files.len(), 1);
+        let path = files[0].as_ref().unwrap().path();
+        assert_eq!(path.extension().unwrap(), "log");
+        let log = fs::read_to_string(path).unwrap();
+        assert!(log.contains("endpoint=/file/list status=200"));
+        assert!(!log.contains(AUTHORIZATION));
+    } else {
+        assert!(!logs.exists());
+    }
+}
+
+#[test]
+fn directory_logs_are_unique_and_replace_the_debug_default() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("custom/traces");
+    for target in ["custom/traces/", "custom/traces"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_cloud139"))
+            .current_dir(root.path())
+            .args(["--config", "missing.toml", "ls", "--log-file", target])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+    }
+    assert!(!root.path().join("logs").exists());
+    let files: Vec<_> = fs::read_dir(dir).unwrap().collect();
+    assert_eq!(files.len(), 2);
+    for file in files {
+        let path = file.unwrap().path();
+        assert_eq!(path.extension().unwrap(), "log");
+        assert!(fs::read_to_string(&path).unwrap().contains("exit_code=1"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(path.metadata().unwrap().mode() & 0o077, 0);
+        }
+    }
+}
+
+#[test]
+fn implicit_logging_cannot_create_a_source_or_block_commands() {
+    let root = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_cloud139"))
+            .current_dir(root.path())
+            .args(["--config", "missing.toml"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [["upload", "logs"], ["upload", "."]] {
+        let output = run(&args);
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("日志"));
+        assert!(!root.path().join("logs").exists());
+    }
+    let original = run(&["ls", "--log-file", "trace"]);
+    assert!(root.path().join("trace").is_file());
+    fs::write(root.path().join("logs"), "已有文件").unwrap();
+    let output = run(&["ls"]);
+    assert_eq!(output.status.code(), original.status.code());
+    assert_eq!(output.stderr, original.stderr);
+    assert_eq!(
+        fs::read_to_string(root.path().join("logs")).unwrap(),
+        "已有文件"
+    );
+}
+
+#[test]
 fn sync_log_file_counts_pages_and_keeps_stdout_json() {
     let root = tempfile::tempdir().unwrap();
     let server = MockServer::start();
@@ -289,6 +374,14 @@ fn log_path_conflicts_are_rejected_before_requests() {
             "列表输出文件冲突",
         ),
         (
+            &["--log-file", "source", "upload", "source"][..],
+            "上传源冲突",
+        ),
+        (
+            &["--log-file", "report.json/", "ls", "-o", "report.json"][..],
+            "列表输出文件冲突",
+        ),
+        (
             &["--log-file", "source/trace.log", "upload", "./source"][..],
             "上传源冲突",
         ),
@@ -333,6 +426,7 @@ fn log_path_conflicts_are_rejected_before_requests() {
     assert!(!root.path().join("future.toml").exists());
     assert!(!root.path().join("report.json").exists());
     assert!(!root.path().join("source/trace.log").exists());
+    assert_eq!(fs::read_dir(root.path().join("source")).unwrap().count(), 0);
     assert!(!root.path().join("movie.bin").exists());
     assert_eq!(fs::read_to_string(existing).unwrap(), "已有内容");
     unexpected.assert_calls(0);

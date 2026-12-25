@@ -143,7 +143,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 13.12 | 运行 `cargo test --locked --offline -p cloud139 --lib personal_pc_test` 和 `cargo test --locked --offline -p cloud139-cli --test commands_test upload_without_parts`。空文件创建请求须声明一个偏移量和长度均为 0 的分片。响应含有效新文件 ID 但无分片时，`rapidUpload=true`、`exist=true` 或文件为空均可成功，非空且无确认则返回 1。再运行 `cargo test --locked --offline -p cloud139 --test upload_stream_test empty_stream`，核对服务端返回上传地址时仅发送一次 `Content-Length: 0` 的空 PUT，再调用一次 `/file/complete`。 |
 | 13.13 | `cargo test --locked --offline -p cloud139 --lib client::api::personal::transfer::tests` 使用虚拟时钟验证单个分片有进展时可超过 90 秒，最后一次请求体进展后停滞 90 秒则超时，并区分请求体未交完和等待响应。 |
 | 13.14 | 目录测试的 `batch_copy_and_move_reuse_source_directory_pages` 对各 302 个源文件断言只有 8 次列表请求和一次批量写入。`recursive_upload_reuses_each_parents_listing_for_multiple_files` 对两个父目录的 242 个文件核对列表次数、上传请求和内容哈希。`recursive_upload_resolves_deep_destination_ancestors_once` 核对多层目标的 21 次列表请求，`recursive_upload_rejects_a_child_that_aliases_an_ancestor_of_the_target` 验证目录循环会阻止写入。`recursive_upload_checks_names_assigned_by_the_server` 核对已确认的新文件名参与后续冲突检查。`rename_reads_each_parent_page_once_and_checks_later_conflicts` 核对重命名复用列表且能发现后续页的同名目录。 |
-| 13.15 | `log_file_test` 核对全局参数在子命令前后生效、日志路径冲突在请求前报错、同步 JSON 仍为单行、分页和 HTTP 429 的事件数匹配实际请求，以及签名下载链接未写入日志。`sync_retries_list_request_and_succeeds` 核对断连重试分别记录。 |
+| 13.15 | `log_file_test` 分别在 debug 和 release 下运行。核对仅 debug 默认写入 `./logs/`，默认路径不可用时命令仍能执行，显式文件和目录覆盖默认位置，已有目录和以 `/` 结尾的新目录每次生成独立的 `.log`。核对全局参数在子命令前后生效、日志路径冲突在请求前报错、同步 JSON 仍为单行、分页和 HTTP 429 的事件数匹配实际请求，以及签名下载链接未写入日志。`sync_retries_list_request_and_succeeds` 核对断连重试分别记录。 |
 
 ## 同步和清理
 

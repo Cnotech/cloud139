@@ -144,6 +144,8 @@ pub struct Task {
     pub op: Operation,
     pub id: String,
     pub job: String,
+    #[serde(default)]
+    pub has_job_peers: bool,
     pub rule: Option<String>,
     pub name: String,
     pub source: String,
@@ -267,6 +269,7 @@ pub enum Event {
     Heartbeat,
     Connected {
         peer: String,
+        config_path: Option<String>,
         local: bool,
         direct_rename: bool,
     },

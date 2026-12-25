@@ -221,7 +221,7 @@ impl Screen<'_, '_> {
             ("下载目录", format!("{download}  ›")),
             ("界面颜色", toggle(app.color)),
             ("文件和导航图标", toggle(app.emoji)),
-            ("离开界面", "›".into()),
+            ("退出", "›".into()),
         ];
         let stride = if area.height >= 25 { 2 } else { 1 };
         let x = area.x + 3;
@@ -230,6 +230,12 @@ impl Screen<'_, '_> {
             if index % 2 == 0 {
                 self.group(area, y, ["传输", "界面", "会话"][index / 2], "");
                 y += 2;
+            }
+            if index == 4 {
+                // 配置路径只读，不占用键盘光标或鼠标操作行。
+                let path = app.config_path.as_deref().unwrap_or("—");
+                let rows = self.config_path(area, y, path);
+                y += stride.max(rows);
             }
             let focused = !app.nav && index == app.settings.index;
             self.entry(Rect::new(x - 1, y, area.width - 4, 1), index, focused);
@@ -251,5 +257,32 @@ impl Screen<'_, '_> {
             "Enter 修改 · + / - 调整并行任务数（1–16）",
             GRAY,
         );
+    }
+
+    fn config_path(&mut self, area: Rect, y: u16, path: &str) -> u16 {
+        let label = "配置文件";
+        let x = area.x + 6;
+        self.text(Rect::new(x, y, width(label), 1), label, FG);
+        let start = x + width(label) + 2;
+        let right = area.right() - 3;
+        let path = safe(path);
+        if width(&path) <= right - start {
+            self.right(right, y, &path, GRAY);
+            return 1;
+        }
+        // 为退出行和页脚留出空间。超长路径在最后一行保留文件名。
+        let lines = super::files::wrapped(&path, right - start);
+        let rows = lines.len().min((area.bottom() - 3 - y).into());
+        let mut remaining = path.as_str();
+        for (i, line) in lines.iter().take(rows).enumerate() {
+            let rect = Rect::new(start, y + i as u16, right - start, 1);
+            if i + 1 == rows {
+                self.path(rect, remaining, GRAY);
+            } else {
+                self.text(rect, line, GRAY);
+                remaining = &remaining[line.len()..];
+            }
+        }
+        rows as u16
     }
 }

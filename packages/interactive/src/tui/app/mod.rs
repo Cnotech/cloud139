@@ -288,6 +288,12 @@ pub(super) enum Choice {
     TaskTarget(Task),
     CopyPath(String),
     JobCancel(String),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReviewAction {
+    Cancel,
+    Retarget,
     Commit,
 }
 
@@ -387,6 +393,7 @@ pub(super) struct App {
     pub emoji: bool,
     pub connected: bool,
     pub peer: String,
+    pub config_path: Option<String>,
     pub account: Account,
     pub message: String,
     pub login_message: String,
@@ -437,6 +444,7 @@ impl App {
             emoji: !env_flag("NO_EMOJI"),
             connected: false,
             peer: String::new(),
+            config_path: None,
             account: Account::Missing,
             message: "正在连接…".into(),
             login_message: String::new(),

@@ -275,6 +275,7 @@ fn source_picker_preserves_its_tools_and_resolves_relative_paths() {
         }
         key(&mut app, KeyCode::Tab);
         key(&mut app, KeyCode::Tab);
+        key(&mut app, KeyCode::Tab);
         key(&mut app, KeyCode::Enter);
         assert!(cells(&render(&mut app, 80, 24)).contains("选择上传目录"));
         app.take_requests();
@@ -452,11 +453,12 @@ fn download_picker_tabs_between_rows_and_visible_buttons() {
         let row = hit(&app, Hit::PickerRow(2));
         assert_eq!(list.backend().buffer()[(row.x, row.y)].symbol(), "›");
         for (code, action) in [
-            (Tab, Char('e')),
             (Tab, Esc),
+            (Tab, Char('e')),
             (Right, F(9)),
-            (Left, Esc),
-            (BackTab, Char('e')),
+            (Left, Char('e')),
+            (BackTab, Esc),
+            (Right, Char('e')),
         ] {
             key(&mut app, code);
             let screen = render(&mut app, w, h);
@@ -468,6 +470,9 @@ fn download_picker_tabs_between_rows_and_visible_buttons() {
                 .unwrap()
                 .0;
             let buffer = screen.backend().buffer();
+            if action == Esc {
+                assert_eq!(button.x, (w - 74) / 2 + 3);
+            }
             assert_eq!(buffer[(button.x, button.y)].bg, Color::Rgb(250, 250, 250));
             assert_ne!(buffer[(row.x, row.y)].symbol(), "›");
         }
@@ -568,4 +573,50 @@ fn mkdir_tabs_highlight_only_the_focused_control_and_keep_the_caret() {
         key(&mut app, Enter);
         assert!(app.dialogs.is_empty() && app.take_requests().is_empty());
     }
+}
+
+#[test]
+fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
+    use super::super::app::Quit;
+    use KeyCode::{Char, Down, End, Enter, Up};
+    for (w, h) in [(80, 24), (100, 24), (100, 30), (120, 36)] {
+        let mut app = online(true);
+        app.take_requests();
+        key(&mut app, Char('5'));
+        let path = format!("/服务主机/{}/账号.toml", "工作目录".repeat(9));
+        app.config_path = Some(path.clone());
+        let screen = render(&mut app, w, h);
+        let text = cells(&screen);
+        let row = text
+            .lines()
+            .position(|line| line.contains("配置文件"))
+            .unwrap() as u16;
+        assert!(text.contains("账号.toml") && !text.contains("离开界面"));
+        let exit = hit(&app, Hit::Row(4));
+        assert!(row > hit(&app, Hit::Row(3)).y && exit.y > row);
+        assert!(text.lines().nth(exit.y as usize).unwrap().contains("退出"));
+        assert!(text.contains("Enter修改"));
+        assert!(
+            !app.hits
+                .iter()
+                .any(|(r, h)| matches!(h, Hit::Row(_)) && r.y == row)
+        );
+        key(&mut app, End);
+        key(&mut app, Up);
+        assert_eq!(app.settings.index, 3);
+        key(&mut app, Down);
+        assert_eq!(app.settings.index, 4);
+        assert!(app.take_requests().is_empty());
+        key(&mut app, Enter);
+        assert_eq!(app.quit, Some(Quit::Server));
+    }
+
+    let mut remote = online(false);
+    key(&mut remote, Char('5'));
+    let screen = render(&mut remote, 80, 24);
+    assert!(cells(&screen).contains("/服务主机/账号.toml"));
+    click(&mut remote, Hit::Row(4));
+    assert!(cells(&render(&mut remote, 80, 24)).contains("仅退出客户端"));
+    key(&mut remote, Enter);
+    assert_eq!(remote.quit, Some(Quit::Client));
 }

@@ -31,7 +31,7 @@ impl Choice {
             Self::Close => (Esc, "Esc"),
             Self::ExitClient => (Char('c'), "c"),
             Self::AskShutdown => (Char('s'), "s"),
-            Self::Shutdown | Self::Commit => CONFIRM,
+            Self::Shutdown => CONFIRM,
             Self::Write(Write::Control { action, scope, .. }) => match action {
                 Action::Resume if matches!(scope, Scope::Job(_)) => (Char('s'), "s"),
                 Action::Pause | Action::Resume => (Char('p'), "p"),
@@ -70,6 +70,11 @@ impl Choice {
             Self::CopyPath(_) | Self::ReviewConflict(_) => (Char('c'), "c"),
         }
     }
+}
+
+fn job_button(task: &Task) -> Option<(&'static str, Choice)> {
+    task.has_job_peers
+        .then(|| ("管理同批任务", Choice::Job(task.job.clone())))
 }
 
 fn task_record(task: &Task) -> Vec<String> {
@@ -165,10 +170,8 @@ impl App {
             }) => task,
             _ => return,
         };
-        let mut buttons = vec![
-            ("关闭", Choice::Close),
-            ("批次", Choice::Job(task.job.clone())),
-        ];
+        let mut buttons = vec![("关闭", Choice::Close)];
+        buttons.extend(job_button(task));
         if task.status == Status::Done && !task.target.is_empty() {
             buttons.push(("复制路径", Choice::CopyPath(task.target.clone())));
         }
@@ -256,7 +259,7 @@ impl App {
         };
         let mut buttons = vec![("关闭", Choice::Close)];
         if !matches!(task.status, Status::Running | Status::Paused) {
-            buttons.push(("批次", Choice::Job(task.job.clone())));
+            buttons.extend(job_button(&task));
         }
         match task.status {
             Status::Waiting => buttons.extend([

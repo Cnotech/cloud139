@@ -312,6 +312,7 @@ impl App {
                 button,
                 cursor,
                 plan,
+                draft,
                 conflict_task,
                 ..
             }) => {
@@ -335,14 +336,22 @@ impl App {
                     cursor.shift(delta, plan.rows.len());
                     return;
                 }
+                let actions = super::ReviewAction::buttons(draft, conflict_task.is_some());
+                if plain_press && let Some(i) = actions.iter().position(|a| a.shortcut().0 == code)
+                {
+                    self.activate(i);
+                    return;
+                }
                 match code {
                     KeyCode::Char('[') => self.preview_page(false),
                     KeyCode::Char(']') => self.preview_page(true),
-                    _ if plain_press && code == super::Choice::Commit.shortcut().0 => {
-                        self.activate(1)
+                    KeyCode::Left | KeyCode::BackTab | KeyCode::Right | KeyCode::Tab => {
+                        let back = matches!(code, KeyCode::Left | KeyCode::BackTab)
+                            || (code == KeyCode::Tab
+                                && key.modifiers.contains(KeyModifiers::SHIFT));
+                        let step = if back { actions.len() - 1 } else { 1 };
+                        *button = (*button + step) % actions.len();
                     }
-                    KeyCode::Left | KeyCode::BackTab => *button = 0,
-                    KeyCode::Right | KeyCode::Tab => *button = 1 - *button,
                     KeyCode::Enter if plain_press => {
                         let selected = *button;
                         self.activate(selected);
@@ -350,9 +359,7 @@ impl App {
                     KeyCode::Char(' ') if key.kind != KeyEventKind::Repeat => {
                         self.review_decision(code)
                     }
-                    KeyCode::Char('t') if key.kind != KeyEventKind::Repeat => {
-                        self.retarget_review()
-                    }
+                    KeyCode::Char('t') if plain_press => self.retarget_review(),
                     KeyCode::Backspace if key.kind != KeyEventKind::Repeat => self.back_review(),
                     _ => {}
                 }

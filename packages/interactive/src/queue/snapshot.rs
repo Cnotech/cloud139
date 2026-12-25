@@ -99,7 +99,9 @@ fn snapshot(
             ORDER BY i.rowid DESC)
         LIMIT ?5 OFFSET ?6)
         SELECT i.id,i.job,j.rule,i.step,i.state,i.detail,i.actual,i.revision,
-            j.created,i.attempt,(SELECT count(*) FROM effects e WHERE e.account=i.account AND e.job=i.job AND e.item=i.id AND e.attempt=i.attempt AND e.receipt IS NOT NULL)
+            j.created,i.attempt,(SELECT count(*) FROM effects e WHERE e.account=i.account AND e.job=i.job AND e.item=i.id AND e.attempt=i.attempt AND e.receipt IS NOT NULL),
+            EXISTS(SELECT 1 FROM items peer WHERE peer.account=i.account AND peer.job=i.job
+                AND peer.tracking=1 AND peer.id<>i.id)
         FROM page CROSS JOIN items i ON i.rowid=page.n CROSS JOIN jobs j ON j.account=i.account AND j.id=i.job");
     let mut query = conn.prepare(&sql)?;
     let mut rows = query.query(params![
@@ -156,6 +158,7 @@ fn snapshot(
             },
             id,
             job: row.get(1)?,
+            has_job_peers: row.get(11)?,
             rule: row.get(2)?,
             op: step.op.clone(),
             name: step.source.name,
@@ -198,6 +201,40 @@ fn status(state: &str) -> Status {
 mod tests {
     use super::*;
     use crate::queue::{plan, tests::fixture};
+
+    #[test]
+    fn job_peers_include_filtered_tasks_but_exclude_removed_records() -> Result<()> {
+        let (_temp, queue) = fixture();
+        let step = plan::basic(
+            Operation::Download,
+            Default::default(),
+            "/tmp/example".into(),
+            None,
+        );
+        queue.store.write(|tx| {
+            super::super::insert_job(tx, "a", None, &[step.clone(), step])?;
+            tx.execute("UPDATE items SET state='done' WHERE ordinal=0", [])?;
+            Ok(())
+        })?;
+        let done = queue.page(
+            "a",
+            &TaskQuery {
+                filter: Filter::Done,
+                ..Default::default()
+            },
+        )?;
+        assert_eq!(done.tasks.len(), 1);
+        assert!(done.tasks[0].has_job_peers);
+        queue.store.write(|tx| {
+            tx.execute("UPDATE items SET tracking=0 WHERE state='done'", [])?;
+            Ok(())
+        })?;
+        let remaining = queue.state_for_test("a")?;
+        assert_eq!(remaining.tasks.len(), 1);
+        assert!(!remaining.tasks[0].has_job_peers);
+        Ok(())
+    }
+
     #[test]
     fn large_history_keeps_active_and_filtered_pages_bounded() -> Result<()> {
         let (_temp, queue) = fixture();
@@ -235,6 +272,8 @@ mod tests {
         assert!(encoded < 1024 * 1024);
         assert_eq!(first.tasks.len(), TASK_PAGE);
         assert_eq!(first.tasks[0].status, Status::Waiting);
+        assert!(!first.tasks[0].has_job_peers);
+        assert!(first.tasks[1].has_job_peers);
         assert!(first.totals.more);
         let next = queue.page(
             "a",

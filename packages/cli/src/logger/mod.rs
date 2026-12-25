@@ -5,7 +5,8 @@ use crate::presentation::console::{icon, visible};
 use crate::presentation::error::io_reason;
 use std::fs::File;
 use std::io::IsTerminal;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, LineWriter, Write};
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -67,19 +68,27 @@ pub(crate) fn hint(text: &str) {
 }
 
 static VERBOSE_DEBUG: OnceLock<bool> = OnceLock::new();
-static LOG_FILE: OnceLock<Mutex<Option<BufWriter<File>>>> = OnceLock::new();
+static LOG_FILE: OnceLock<Mutex<Option<LineWriter<File>>>> = OnceLock::new();
 
-pub(crate) fn init(cli: &Cli) -> anyhow::Result<()> {
-    if let Some(path) = &cli.log_file {
-        let file = file::create(path, cli)?;
-        LOG_FILE.set(Mutex::new(Some(BufWriter::new(file)))).ok();
-    }
+pub(crate) fn init(cli: &Cli) -> anyhow::Result<Option<PathBuf>> {
+    let path = file::open(cli)?.map(|(path, file)| {
+        // 后台服务可能长时间不退出，完整事件应立即可读。
+        LOG_FILE.set(Mutex::new(Some(LineWriter::new(file)))).ok();
+        path
+    });
     init_verbose(&cli.verbose);
     QUIET_STATUS
         .set(matches!(&cli.command, crate::cli::Commands::Interactive(args) if !args.server))
         .ok();
     init_core_logger();
-    Ok(())
+    if path.is_some() && matches!(cli.command, crate::cli::Commands::Interactive(_)) {
+        crate::debug!(
+            "交互进程启动 event=interactive_start role={} pid={}",
+            file::role(cli),
+            std::process::id()
+        );
+    }
+    Ok(path)
 }
 
 #[doc(hidden)]
@@ -135,7 +144,7 @@ fn write_status(color: &str, level: &str, message: std::fmt::Arguments<'_>) {
     });
 }
 
-fn write_file(write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>) {
+fn write_file(write: impl FnOnce(&mut LineWriter<File>) -> io::Result<()>) {
     if let Some(sink) = LOG_FILE.get()
         && let Ok(mut sink) = sink.lock()
         && let Some(file) = sink.as_mut()

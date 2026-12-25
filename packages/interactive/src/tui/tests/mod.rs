@@ -94,6 +94,7 @@ fn online(local: bool) -> App {
     let mut app = App::new(local);
     app.receive(Event::Connected {
         peer: "127.0.0.1:37654".into(),
+        config_path: Some("/服务主机/账号.toml".into()),
         local,
         direct_rename: true,
     });
@@ -366,6 +367,7 @@ fn display_handles_size_layout_and_100_percent_without_confirmed_status() {
         op: Operation::Upload,
         id: "t".into(),
         job: "j".into(),
+        has_job_peers: false,
         rule: None,
         name: "测试任务".into(),
         source: "/来源".into(),
@@ -407,6 +409,7 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
     assert!(cells(&screen).contains("正在连接"));
     app.receive(Event::Connected {
         peer: "127.0.0.1:1234".into(),
+        config_path: None,
         local: true,
         direct_rename: true,
     });
@@ -434,6 +437,7 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
         op: Operation::Download,
         id: "conflict".into(),
         job: "sync-job".into(),
+        has_job_peers: false,
         rule: Some("rule".into()),
         name: "冲突文件.txt".into(),
         source: "/同步/冲突文件.txt".into(),
@@ -453,7 +457,7 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
     assert!(visible.contains("来源：/同步/冲突文件.txt"));
     assert!(visible.contains("目标：C:\\同步\\冲突文件.txt"));
     assert!(visible.contains("处理同步冲突"));
-    click(&mut app, Hit::DialogButton(2));
+    click(&mut app, Hit::DialogButton(1));
     assert!(
         matches!(&app.take_requests()[..], [Request::PrepareConflict { task }] if task == "conflict")
     );

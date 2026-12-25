@@ -106,7 +106,11 @@ pub(crate) async fn automatic(paths: &Paths, log: Option<&std::path::Path>) -> R
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     if let Some(log) = log {
-        cmd.env("CLOUD139_PARENT_LOG", std::path::absolute(log)?);
+        // 服务端单独记录云端请求，同时保留客户端文件的路径保护。
+        let log = std::path::absolute(log)?;
+        cmd.arg("--log-file")
+            .arg(log.parent().context("缺少日志目录")?)
+            .env("CLOUD139_PARENT_LOG", log);
     }
     #[cfg(windows)]
     {

@@ -233,19 +233,59 @@ fn rule_direction_shortcuts_remain_text_inside_the_name_field() {
 }
 
 #[test]
+fn single_failed_task_has_no_batch_shortcut_and_retries_only_itself() {
+    let mut app = online(true);
+    snapshot(
+        &mut app,
+        1,
+        Account::Ready,
+        vec![recovery::task(Status::Failed)],
+    );
+    key(&mut app, Char('2'));
+    key(&mut app, Enter);
+    app.take_requests();
+    for title in ["任务详情", "记录"] {
+        if title == "记录" {
+            key(&mut app, Char('i'));
+        }
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(!text.contains("管理同批任务") && !text.contains("b批次"));
+        key(&mut app, Char('b'));
+        assert!(
+            matches!(app.dialogs.last(), Some(Dialog::Text { title: current, .. }) if current == title)
+        );
+    }
+    key(&mut app, Esc);
+    key(&mut app, Char('r'));
+    assert!(matches!(app.take_requests().as_slice(), [Request::Write {
+        write: Write::Control { scope: Scope::Task(id), action: Action::Retry, .. }, ..
+    }] if id == "task"));
+}
+
+#[test]
 fn batch_buttons_show_distinct_bindings_and_cancel_requires_confirmation() {
     let mut app = online(true);
     snapshot(
         &mut app,
         1,
         Account::Ready,
-        vec![recovery::task(Status::Waiting)],
+        vec![Task {
+            has_job_peers: true,
+            ..recovery::task(Status::Waiting)
+        }],
     );
     key(&mut app, Char('2'));
     app.take_requests();
     key(&mut app, Enter);
     let text = cells(&render(&mut app, 80, 24));
-    for label in ["b批次", "p暂停", "u提前", "d延后", "Del取消任务", "i记录"] {
+    for label in [
+        "b管理同批任务",
+        "p暂停",
+        "u提前",
+        "d延后",
+        "Del取消任务",
+        "i记录",
+    ] {
         assert!(text.contains(label), "{label} {text}");
     }
     key(&mut app, Char('b'));

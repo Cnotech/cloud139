@@ -2,6 +2,16 @@ use super::*;
 use crate::protocol::{State, Write};
 use tokio::net::TcpListener;
 
+fn welcome() -> Welcome {
+    Welcome {
+        version: wire::VERSION,
+        instance: "test".into(),
+        session: "session".into(),
+        capabilities: vec![wire::DIRECT_RENAME.into()],
+        config_path: Some("/服务主机/账号.toml".into()),
+    }
+}
+
 fn snapshot(revision: u64, epoch: u64, account: Account) -> Update {
     Update {
         revision,
@@ -30,8 +40,8 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
         for round in 1..=2 {
             let client = TcpStream::connect(listener.local_addr()?).await?;
             let (mut peer, _) = listener.accept().await?;
-            let capabilities = [wire::DIRECT_RENAME.to_owned()];
-            let receive = session(client, &tx, &mut rx, false, &capabilities, &mut ids);
+            let welcome = welcome();
+            let receive = session(client, &tx, &mut rx, false, &welcome, &mut ids);
             let drive = async {
                 wire::send(
                     &mut peer,
@@ -43,8 +53,9 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                     Some(Event::Connected {
                         local: false,
                         direct_rename: true,
+                        config_path: Some(path),
                         ..
-                    })
+                    }) if path == "/服务主机/账号.toml"
                 ));
                 assert!(matches!(
                     events.recv().await,
@@ -127,7 +138,8 @@ async fn shutdown_before_first_snapshot_refuses_an_unsupported_server() -> Resul
     let (commands, mut rx) = mpsc::channel(4);
     let link = Link { commands, events };
     let mut pending = BTreeSet::new();
-    let run = session(stream, &tx, &mut rx, true, &[], &mut pending);
+    let welcome = welcome();
+    let run = session(stream, &tx, &mut rx, true, &welcome, &mut pending);
     let drive = async {
         wire::send(&mut peer, &snapshot(1, 1, Account::Missing)).await?;
         let error = link.shutdown().await.unwrap_err();

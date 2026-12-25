@@ -9,11 +9,13 @@ use crossterm::event::KeyCode;
 impl PickPurpose {
     // 渲染、焦点顺序和 Enter 共用同一组操作，上传来源选择器多一个更改目标按钮。
     fn actions(&self) -> Vec<(&'static str, &'static str, KeyCode)> {
-        let mut actions = vec![("手动输入路径", "e", KeyCode::Char('e'))];
+        let mut actions = vec![
+            ("取消", "Esc", KeyCode::Esc),
+            ("手动输入路径", "e", KeyCode::Char('e')),
+        ];
         if matches!(self, Self::Source) {
             actions.push(("更改目标", "t", KeyCode::Char('t')));
         }
-        actions.push(("取消", "Esc", KeyCode::Esc));
         let confirm = match self {
             PickPurpose::Source | PickPurpose::RuleLocal(_) => "下一步",
             PickPurpose::DefaultDownload => "保存",
@@ -96,6 +98,13 @@ impl App {
         }
     }
 
+    fn upload_target(&self) -> Option<String> {
+        match (&self.page, &self.files.query) {
+            (super::Page::Files, View::Directory(path)) => Some(path.clone()),
+            _ => None,
+        }
+    }
+
     pub(super) fn picker(&mut self, purpose: PickPurpose, query: View) {
         if !self.ready() {
             return;
@@ -117,10 +126,11 @@ impl App {
             _ if matches!(query, View::Local(_)) => "选择服务主机上的目录",
             _ => "选择云端目录",
         };
-        let cloud_target = (matches!(purpose, PickPurpose::Source)
-            && self.page == super::Page::Files
-            && matches!(self.files.query, View::Directory(_)))
-        .then(|| self.cwd_cloud());
+        let cloud_target = if matches!(purpose, PickPurpose::Source) {
+            self.upload_target()
+        } else {
+            None
+        };
         self.dialogs.push(Dialog::Picker(Box::new(Picker {
             title,
             listing: Listing::new(id, query),
@@ -327,18 +337,11 @@ impl App {
         match parse_paths(text, self.local) {
             Ok(paths) => {
                 for path in paths {
-                    let Some(path) = service_resolve(base, &path) else {
+                    let Some(item) = upload_source(base, &path) else {
                         self.message = "请先选择目录，或输入服务主机上的绝对路径".into();
                         continue;
                     };
-                    insert_source(
-                        &mut picker.selected,
-                        Item {
-                            name: service_name(&path).to_string(),
-                            path,
-                            ..Item::default()
-                        },
-                    );
+                    insert_source(&mut picker.selected, item);
                 }
             }
             Err(error) => self.message = error.into(),
@@ -371,14 +374,40 @@ impl App {
             self.message = "请按 u 选择服务主机上的文件，跨机拖入不会上传".into();
             return;
         }
-        if parse_paths(value, true).is_err() {
+        let Ok(paths) = parse_paths(value, true) else {
             self.message = "路径格式不明确，请按 u 选择来源".into();
             return;
+        };
+        let base = self.initial_local();
+        let mut sources = Vec::new();
+        for path in paths {
+            let Some(item) = upload_source(&base, &path) else {
+                self.message = "无法识别拖入路径，请按 u 选择上传来源".into();
+                return;
+            };
+            insert_source(&mut sources, item);
         }
-        let initial = self.initial_local();
-        self.picker(PickPurpose::Source, View::Local(initial));
-        self.upload_paths(value);
+        // 拖入已经完成来源选择。没有明确目标时只询问云端目录。
+        let draft = Draft {
+            op: Operation::Upload,
+            sources,
+            target: self.upload_target().unwrap_or_default(),
+        };
+        if draft.target.is_empty() {
+            self.picker(PickPurpose::Draft(draft), View::Directory(self.cwd_cloud()));
+        } else {
+            self.prepare(draft);
+        }
     }
+}
+
+fn upload_source(base: &str, value: &str) -> Option<Item> {
+    let path = service_resolve(base, value)?;
+    Some(Item {
+        name: service_name(&path).to_string(),
+        path,
+        ..Item::default()
+    })
 }
 
 pub(super) fn cloud_parent(path: &str) -> String {

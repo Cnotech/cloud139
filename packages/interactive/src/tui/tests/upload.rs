@@ -107,11 +107,12 @@ async fn remote_upload_cancellation_and_confirmation_use_service_file() -> anyho
             text.contains("退格返回选择") && text.contains("t更改目标") && text.contains("上传1项")
         );
         assert!(
-            app.hits
+            !app.hits
                 .iter()
                 .any(|(_, h)| *h == Hit::Key(KeyCode::Backspace))
         );
         if confirm {
+            key(&mut app, KeyCode::Right);
             key(&mut app, KeyCode::Right);
             key(&mut app, KeyCode::Enter);
             let requests = app.take_requests();

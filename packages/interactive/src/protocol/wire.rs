@@ -22,6 +22,8 @@ pub struct Welcome {
     pub session: String,
     pub version: u16,
     pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub config_path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]

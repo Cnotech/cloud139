@@ -1,7 +1,6 @@
-use super::super::app::{Choice, Cursor, Dialog};
+use super::super::app::{Cursor, Dialog, ReviewAction};
 use super::{FG, GOLD, GRAY, Hit, RED, STRONG, Screen, actions::Action};
 use crate::protocol::{Decision, Draft, Operation, Plan, PlanKind};
-use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
 fn preview_summary(plan: &Plan, decisions: &[Decision], operation: &Operation) -> (String, usize) {
@@ -181,29 +180,27 @@ impl Screen<'_, '_> {
             Operation::Rename => label(&decisions[0]),
             Operation::Sync(_) => "确认同步",
         };
-        let mut actions = Vec::new();
-        if upload {
-            actions.push(Action::new(
-                "退格",
-                "返回选择",
-                Hit::Key(KeyCode::Backspace),
-            ));
-            actions.push(Action::new("t", "更改目标", Hit::Key(KeyCode::Char('t'))));
-        }
-        let selected = actions.len() + *button;
-        actions.push(Action::new(
-            Choice::Close.shortcut().1,
-            "取消",
-            Hit::DialogButton(0),
-        ));
-        actions.push(
-            Action::new(Choice::Commit.shortcut().1, action, Hit::DialogButton(1)).danger(*danger),
-        );
-        let divider = self.actions(area, &actions, Some(selected));
+        let actions: Vec<_> = ReviewAction::buttons(draft, conflict)
+            .iter()
+            .enumerate()
+            .map(|(i, &choice)| {
+                let label = match choice {
+                    ReviewAction::Cancel => "取消",
+                    ReviewAction::Retarget => "更改目标",
+                    ReviewAction::Commit => action,
+                };
+                Action::new(choice.shortcut().1, label, Hit::DialogButton(i))
+                    .danger(*danger && choice == ReviewAction::Commit)
+            })
+            .collect();
+        let divider = self.actions(area, &actions, Some(*button));
         let hint_y = divider - 1;
         let hint = match (&draft.op, !conflict) {
             _ if conflict => "↑↓ 或数字键选择   ←→ 选择操作   Enter 确认",
-            (Operation::Upload, true) => "↑↓ 移动   空格 切换处理   ←→ 选择操作   Enter 确认",
+            (Operation::Upload, true) if plan.rows.len() == 1 => {
+                "空格 切换处理   退格 返回选择   ←→ 选择操作   Enter 确认"
+            }
+            (Operation::Upload, true) => "↑↓ 移动   空格 切换处理   退格 返回选择   ←→ 选择操作",
             (Operation::Download | Operation::Copy | Operation::Move, true) => {
                 "Space 选择冲突处理  ·  t 更改目标  ·  ←→ 选操作"
             }

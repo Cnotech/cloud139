@@ -12,10 +12,12 @@ impl App {
             Event::Heartbeat => {}
             Event::Connected {
                 peer,
+                config_path,
                 local,
                 direct_rename,
             } => {
                 self.peer = peer;
+                self.config_path = config_path;
                 self.local = local;
                 self.direct_rename = direct_rename;
                 self.message = "正在读取服务状态…".into();

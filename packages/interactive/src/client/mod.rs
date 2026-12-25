@@ -90,15 +90,8 @@ async fn run(
                     while rx.try_recv().is_ok() {}
                 }
                 first = false;
-                let result = session(
-                    stream,
-                    tx,
-                    &mut rx,
-                    paths.is_some(),
-                    &welcome.capabilities,
-                    &mut pending,
-                )
-                .await;
+                let result =
+                    session(stream, tx, &mut rx, paths.is_some(), &welcome, &mut pending).await;
                 if result.is_ok() || rx.is_closed() {
                     return Ok(());
                 }
@@ -142,13 +135,17 @@ async fn open(options: &ClientOptions, paths: Option<&Paths>) -> Result<(TcpStre
     )
     .await
     .context("发送认证请求失败")?;
-    let welcome: Welcome = wire::read(&mut stream)
+    let mut welcome: Welcome = wire::read(&mut stream)
         .await
         .map_err(|_| anyhow::anyhow!("认证失败，请核对最新连接命令"))?;
     ensure!(
         welcome.version == wire::VERSION && instance.is_none_or(|id| id == welcome.instance),
         "服务实例或协议版本已变化，请重试"
     );
+    // 旧服务未返回路径时，仅自动连接能从已核对实例的本机配置确定路径。
+    if welcome.config_path.is_none() {
+        welcome.config_path = paths.map(|paths| paths.config.display().to_string());
+    }
     Ok((stream, welcome))
 }
 
@@ -157,9 +154,10 @@ async fn session(
     tx: &mpsc::Sender<Event>,
     rx: &mut mpsc::Receiver<Request>,
     local: bool,
-    capabilities: &[String],
+    welcome: &Welcome,
     pending: &mut BTreeSet<String>,
 ) -> Result<()> {
+    let capabilities = &welcome.capabilities;
     let direct_rename = capabilities.iter().any(|c| c == wire::DIRECT_RENAME);
     let supports_shutdown = capabilities.iter().any(|c| c == wire::SHUTDOWN);
     let mut deferred = None;
@@ -217,6 +215,7 @@ async fn session(
             if epoch.is_none() {
                 tx.send(Event::Connected {
                     peer: peer.clone(),
+                    config_path: welcome.config_path.clone(),
                     local,
                     direct_rename,
                 })

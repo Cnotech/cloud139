@@ -59,11 +59,8 @@ async fn bind(options: ServerOptions, paths: Paths) -> Result<Server> {
         "连接令牌无效"
     );
     let mut owner = Owner::acquire(&paths)?;
-    let guard = paths.guard(
-        options
-            .log_path
-            .or_else(|| std::env::var_os("CLOUD139_PARENT_LOG").map(PathBuf::from)),
-    )?;
+    let parent_log = std::env::var_os("CLOUD139_PARENT_LOG").map(PathBuf::from);
+    let guard = paths.guard(options.log_path.into_iter().chain(parent_log))?;
     let queue = Queue::open(&paths.instance.join("tasks.sqlite3"), guard.clone())?;
     let listener = TcpListener::bind(SocketAddr::new(options.bind, options.port))
         .await
@@ -206,6 +203,7 @@ async fn authenticate(
         instance: record.instance.clone(),
         session: session.clone(),
         version: wire::VERSION,
+        config_path: Some(backend.config.display().to_string()),
         capabilities: vec![
             "personal_new".into(),
             wire::DIRECT_RENAME.into(),

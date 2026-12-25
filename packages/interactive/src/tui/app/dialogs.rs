@@ -1,10 +1,29 @@
 use super::{
-    App, Choice, Dialog, Draft, Field, Filter, Item, Page, PickPurpose, Quit, Request, Status,
-    View,
+    App, Choice, Dialog, Draft, Field, Filter, Item, Page, PickPurpose, Quit, Request,
+    ReviewAction, Status, View,
     paths::{cloud_parent, cloud_resolve},
 };
 use crate::protocol::{Action, Decision, Operation, Scope, Write};
 use crossterm::event::KeyCode;
+
+impl ReviewAction {
+    // 显示顺序、键盘焦点和鼠标命中共用同一份操作列表。
+    pub(in crate::tui) fn buttons(draft: &Draft, conflict: bool) -> &'static [Self] {
+        if draft.op == Operation::Upload && !conflict {
+            &[Self::Cancel, Self::Retarget, Self::Commit]
+        } else {
+            &[Self::Cancel, Self::Commit]
+        }
+    }
+
+    pub(in crate::tui) fn shortcut(self) -> (KeyCode, &'static str) {
+        match self {
+            Self::Cancel => Choice::Close.shortcut(),
+            Self::Retarget => (KeyCode::Char('t'), "t"),
+            Self::Commit => (KeyCode::Char('y'), "y"),
+        }
+    }
+}
 
 impl App {
     pub(super) fn text_input(&mut self, title: &'static str, field: Field, value: String) {
@@ -128,8 +147,21 @@ impl App {
                     self.choose(choice);
                 }
             }
-            Some(Dialog::Review { .. }) if index == 0 => self.close_dialog(),
-            Some(Dialog::Review { .. }) if index == 1 => self.choose(Choice::Commit),
+            Some(Dialog::Review {
+                draft,
+                conflict_task,
+                plan,
+                decisions,
+                ..
+            }) => match ReviewAction::buttons(draft, conflict_task.is_some()).get(index) {
+                Some(ReviewAction::Cancel) => self.close_dialog(),
+                Some(ReviewAction::Retarget) => self.retarget_review(),
+                Some(ReviewAction::Commit) => self.write(Write::Commit {
+                    plan: plan.id.clone(),
+                    decisions: decisions.clone(),
+                }),
+                None => {}
+            },
             _ => {}
         }
     }
@@ -140,18 +172,6 @@ impl App {
             Choice::ExitClient => self.quit = Some(Quit::Client),
             Choice::AskShutdown => self.confirm_shutdown(self.exit_activity()),
             Choice::Shutdown => self.quit = Some(Quit::Server),
-            Choice::Commit => {
-                let Some(Dialog::Review {
-                    plan, decisions, ..
-                }) = self.dialogs.last()
-                else {
-                    return;
-                };
-                self.write(Write::Commit {
-                    plan: plan.id.clone(),
-                    decisions: decisions.clone(),
-                });
-            }
             Choice::Write(write) => self.write(write),
             Choice::Operation(op, items) => {
                 self.close_dialog();

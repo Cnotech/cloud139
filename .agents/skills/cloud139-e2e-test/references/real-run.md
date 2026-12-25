@@ -115,7 +115,7 @@ node "$TOOL" compare "$LOCAL/manifests/tree.json" "$LOCAL/manifests/actual-tree.
 
 用例表里的 `c139` 命令继承当前用例的 `CASE_ID`。被测命令登记 `PURPOSE=case`，准备、轮询、核验和清理分别登记 `PURPOSE=setup/poll/verify/cleanup`。例如，用来测试分页的 `ls` 是被测命令，用来确认上传结果的 `ls` 是核验。预期失败的命令登记 `EXPECTED_EXIT`，例如 `CASE_ID=2.6 EXPECTED_EXIT=1 c139 ls "$CLOUD/s02/not-created"`。自定义运行器也调用 `node request_logs.mjs run`，使用同一个 `LOG_DIR`。运行器登记用例、用途、命令名、退出码和请求预算，保留 CLI 的 stdout 和 stderr。
 
-`--log-file` 每次新建文件。运行器在本轮的 `$REPO/logs/cloud139-e2e-*` 中为每条命令分配独立路径，避免并行覆盖。传输和同步夹具放在临时工作目录，目录列表等命令输出可保存在 `$LOCAL/logs`。
+调试构建默认写入工作目录的 `logs/`。手动运行可用 `--log-file ./logs/` 自动建目录并生成新文件。运行器显式指定 `--log-file` 覆盖默认值，在本轮的 `$REPO/logs/cloud139-e2e-*` 中为每条命令分配独立的 `cmd-*/cli.log`，便于按调用统计。传输和同步夹具放在临时工作目录，目录列表等命令输出可保存在 `$LOCAL/logs`。
 
 对 [10.2、10.9、10.12](mutations.md) 的 `PURPOSE=case` 回收命令，运行器将匹配本次目标的成功行写入 `cmd-*/invocation.json` 的 `rm_stdout`，汇总后也可在 `analysis.json` 的 `invocations` 中核对。分析结果中的 `missing_rm_stdout` 表示缺少成功行，`unexpected_rm_stdout` 表示内容不符。两者均需核查，不能仅凭退出码 0 判定回收成功。其他命令不额外采集终端输出。
 

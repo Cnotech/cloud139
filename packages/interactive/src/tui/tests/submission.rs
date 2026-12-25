@@ -68,6 +68,147 @@ fn select_target(app: &mut App, code: char) {
 }
 
 #[test]
+fn upload_review_uses_the_same_order_for_layout_focus_and_activation() {
+    use KeyCode::{BackTab, Left, Tab};
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let mut app = files(0);
+        app.color = true;
+        app.input(Input::Paste("报告.txt".into()));
+        let requests = app.take_requests();
+        let [Request::Prepare(draft)] = requests.as_slice() else {
+            panic!("应先检查上传来源");
+        };
+        app.receive(Event::Preview(plan(vec![row(
+            draft.sources[0].clone(),
+            "/报告.txt".into(),
+        )])));
+        let check = |app: &mut App, selected: usize| {
+            let screen = render(app, w, h);
+            let buttons: Vec<_> = app
+                .hits
+                .iter()
+                .filter_map(|(rect, hit)| match hit {
+                    Hit::DialogButton(i) => Some((*i, *rect)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(buttons.len(), 3);
+            let x = (w - 74) / 2;
+            assert_eq!(buttons[0].1.x, x + 3);
+            assert_eq!(buttons[2].1.right(), x + 71);
+            for (i, (index, rect)) in buttons.iter().enumerate() {
+                assert_eq!(*index, i);
+                assert_eq!(rect.y, buttons[0].1.y);
+                if i > 0 {
+                    assert!(buttons[i - 1].1.right() < rect.x);
+                }
+                let bg = screen.backend().buffer()[(rect.x, rect.y)].bg;
+                assert_eq!(bg == Color::Rgb(250, 250, 250), i == selected);
+            }
+        };
+        check(&mut app, 0);
+        for (code, index) in [(Right, 1), (Tab, 2), (Left, 1), (BackTab, 0), (Tab, 1)] {
+            key(&mut app, code);
+            check(&mut app, index);
+        }
+        assert!(app.take_requests().is_empty());
+        match w {
+            80 => key(&mut app, Enter),
+            100 => click(&mut app, Hit::DialogButton(1)),
+            _ => key(&mut app, Char('t')),
+        }
+        assert!(matches!(
+            app.take_requests().as_slice(),
+            [
+                Request::Discard(_),
+                Request::Browse {
+                    query: View::Directory(_),
+                    ..
+                }
+            ]
+        ));
+    }
+}
+
+#[test]
+fn drop_previews_current_directory_and_only_explicit_confirmation_uploads() {
+    for confirm in [false, true] {
+        let mut app = files(0);
+        app.files.query = View::Directory("/新建的".into());
+        let path = std::env::current_dir().unwrap().join("会议 记录.docx");
+        app.input(Input::Paste(format!("\"{}\"\n", path.display())));
+        let requests = app.take_requests();
+        let [Request::Prepare(draft)] = requests.as_slice() else {
+            panic!("拖入后应直接检查上传来源");
+        };
+        assert_eq!(draft.op, Operation::Upload);
+        assert_eq!(draft.target, "/新建的");
+        assert_eq!(draft.sources.len(), 1);
+        assert_eq!(draft.sources[0].path, path.to_string_lossy());
+        assert!(matches!(app.dialogs.as_slice(), [Dialog::Checking(_)]));
+        app.receive(Event::Preview(plan(vec![row(
+            draft.sources[0].clone(),
+            "/新建的/会议 记录.docx".into(),
+        )])));
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(
+            text.contains("确认上传")
+                && text.contains("上传到/新建的")
+                && text.contains("y上传1项")
+        );
+        assert!(app.take_requests().is_empty());
+        if confirm {
+            key(&mut app, Char('y'));
+            key(&mut app, Char('y'));
+            assert!(matches!(app.take_requests().as_slice(), [Request::Write {
+                write: Write::Commit { plan, decisions }, ..
+            }] if plan == "plan" && decisions == &[Decision::Apply]));
+        } else {
+            key(&mut app, Enter);
+            assert!(matches!(
+                app.take_requests().as_slice(),
+                [Request::Discard(_)]
+            ));
+            assert!(app.dialogs.is_empty());
+        }
+    }
+}
+
+#[test]
+fn drop_from_search_asks_only_for_a_cloud_destination() {
+    let mut app = files(0);
+    app.files.query = View::Search {
+        path: "/".into(),
+        keyword: "会议".into(),
+    };
+    app.input(Input::Paste("会议.txt".into()));
+    let requests = app.take_requests();
+    let [
+        Request::Browse {
+            view,
+            query: View::Directory(_),
+            ..
+        },
+    ] = requests.as_slice()
+    else {
+        panic!("搜索页拖入后应先选择云端目录");
+    };
+    app.receive(Event::Page {
+        view: *view,
+        path: "/资料".into(),
+        page: 1,
+        items: vec![],
+        more: false,
+        total: Some(0),
+    });
+    key(&mut app, F(9));
+    assert!(
+        matches!(app.take_requests().as_slice(), [Request::Prepare(d)]
+        if d.op == Operation::Upload && d.target == "/资料" && d.sources[0].name == "会议.txt")
+    );
+}
+
+#[test]
 fn mkdir_keeps_input_until_accepted_and_rechecks_after_rejection() {
     let mut app = files(0);
     key(&mut app, Char('n'));
