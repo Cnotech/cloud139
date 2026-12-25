@@ -7,7 +7,7 @@ pub(in crate::tui) enum Content {
     File { item: Item, trash: bool },
     Task(Box<Task>),
     Rule(Box<Rule>),
-    Help,
+    Help(Vec<(&'static str, &'static str)>),
     Message(Vec<String>),
 }
 

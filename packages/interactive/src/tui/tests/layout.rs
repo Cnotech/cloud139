@@ -287,9 +287,79 @@ fn detail_and_form_keep_their_grid_and_exclusive_actions_on_resize() {
     assert_eq!(form.backend().buffer()[(14, 9)].bg, Color::Rgb(48, 48, 48));
     assert_eq!(hit(&app, Hit::Key(KeyCode::F(9))).y, 14);
     key(&mut app, KeyCode::Esc);
+}
+
+#[test]
+fn shortcut_help_keeps_navigation_and_only_current_page_hints() {
+    let mut app = online(true);
+    app.color = true;
+    let view = app.files.id;
+    page(&mut app, view, 1, vec![item(1)], false);
+    app.take_requests();
+    key(&mut app, KeyCode::Char('?'));
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let screen = render(&mut app, w, h);
+        let help = cells(&screen);
+        assert!(help.contains("快捷键·我的文件"));
+        assert!(help.contains("PgUpPgDn逐项移动/每次移动10项"));
+        assert!(help.contains("Tab进入操作栏，←→选择，Enter执行"));
+        assert!(help.contains("Space勾选多项后按F10批量操作"));
+        assert!(help.contains("e输入路径跳转到云端目录"));
+        assert!(!help.contains("加载更多") && !help.contains("F9"));
+        assert!(help.contains("Esc关闭"));
+        let close = hit(&app, Hit::DialogButton(0));
+        assert_eq!(
+            screen.backend().buffer()[(close.x, close.y)].bg,
+            Color::Rgb(250, 250, 250)
+        );
+    }
+    key(&mut app, KeyCode::Esc);
+    assert!(app.dialogs.is_empty());
+    key(&mut app, KeyCode::Char('2'));
     key(&mut app, KeyCode::Char('?'));
     let help = cells(&render(&mut app, 80, 24));
-    assert!(help.contains("PgUp") && help.contains("提交标有F9的操作"));
+    assert!(help.contains("快捷键·传输") && help.contains("Esc清除筛选，查看全部任务"));
+    assert!(!help.contains("批量操作") && !help.contains("跳转到云端目录"));
+    click(&mut app, Hit::DialogButton(0));
+    assert!(app.dialogs.is_empty());
+    assert!(app.take_requests().is_empty());
+}
+
+#[test]
+fn shortcut_help_tracks_search_pagination_and_focus() {
+    let mut app = online(true);
+    let view = app.files.id;
+    page(&mut app, view, 1, vec![], false);
+    key(&mut app, KeyCode::Char('/'));
+    app.input(Input::Paste("报告".into()));
+    key(&mut app, KeyCode::Enter);
+    let search = app.files.id;
+    page(&mut app, search, 1, vec![item(1)], true);
+    key(&mut app, KeyCode::Down);
+    app.take_requests();
+    key(&mut app, KeyCode::Char('?'));
+    let help = cells(&render(&mut app, 80, 24));
+    assert!(help.contains("退格返回上级目录或上一视图"));
+    assert!(help.contains("l打开搜索结果所在目录"));
+    assert!(help.contains("End→Enter跳到末尾并加载更多"));
+    key(&mut app, KeyCode::Enter);
+    assert!(app.dialogs.is_empty());
+    assert_eq!(app.files.cursor.index, 1);
+
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::Char('?'));
+    let tools = cells(&render(&mut app, 80, 24));
+    assert!(tools.contains("Tab返回列表") && !tools.contains("批量操作"));
+    key(&mut app, KeyCode::Esc);
+    assert_eq!(app.tools, Some(0));
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::Left);
+    key(&mut app, KeyCode::Char('?'));
+    let nav = cells(&render(&mut app, 80, 24));
+    assert!(nav.contains("Enter进入当前页面") && !nav.contains("批量操作"));
+    key(&mut app, KeyCode::Esc);
+    assert!(app.nav);
+    assert!(app.take_requests().is_empty());
 }
 
 #[test]

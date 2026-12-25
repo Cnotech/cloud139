@@ -6,25 +6,6 @@ use super::{
 use crate::protocol::{Item, Operation, Rule, Status, Task};
 use ratatui::layout::Rect;
 
-pub(super) const HELP: &[(&str, &str)] = &[
-    ("↑ ↓ / PgUp PgDn", "移动光标或翻屏"),
-    ("← / → / 1–5", "打开导航、聚焦内容、切换页面"),
-    ("Enter / 双击", "进入目录或打开文件操作"),
-    ("上一级 / 退格", "返回上级目录或上一视图"),
-    ("Space / a", "勾选文件或批量操作"),
-    ("End → Enter", "到末尾并加载更多"),
-    ("/  F5  F10", "搜索、刷新、更多"),
-    ("e / l / i", "输入路径、定位、详情"),
-    ("F2 / m / c", "重命名、移动、复制"),
-    ("u / d / Del", "上传、下载、移入回收站"),
-    ("f / Space / p", "筛选传输、暂停单项或全部"),
-    ("r / Del / g", "回收站还原、永久删除、刷新"),
-    ("Tab / ← →", "聚焦操作栏或切换操作"),
-    ("Esc / q / Ctrl+C", "返回、退出或中断当前客户端"),
-    ("Tab / Enter / y", "切换操作、执行选中项、确认"),
-    ("Esc / F9", "关闭弹窗、提交标有 F9 的操作"),
-];
-
 pub(super) fn parent(item: &Item) -> &str {
     cloud139::display_path(super::super::app::service_parent(&item.path).unwrap_or("/"))
 }
@@ -79,8 +60,8 @@ impl Screen<'_, '_> {
         local: bool,
     ) {
         match content {
-            Content::Help => {
-                for (i, &(key, description)) in HELP.iter().take(area.height.into()).enumerate() {
+            Content::Help(rows) => {
+                for (i, &(key, description)) in rows.iter().take(area.height.into()).enumerate() {
                     let y = area.y + i as u16;
                     self.text(Rect::new(area.x, y, 18, 1), key, STRONG);
                     self.text(

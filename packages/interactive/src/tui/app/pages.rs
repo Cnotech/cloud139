@@ -412,11 +412,74 @@ impl App {
     }
 
     pub(super) fn help(&mut self) {
+        let title = if self.ready() && !self.nav {
+            format!("快捷键 · {}", self.page.title())
+        } else {
+            "快捷键".into()
+        };
         self.dialog(
-            "快捷键",
-            super::Content::Help,
+            title,
+            super::Content::Help(self.help_rows()),
             vec![("关闭", Choice::Close)],
             false,
         );
+    }
+
+    fn help_rows(&self) -> Vec<(&'static str, &'static str)> {
+        if !self.ready() {
+            let mut rows = vec![("q", "退出")];
+            if self.connected && !matches!(self.account, super::Account::Invalid(_)) {
+                rows.push(("r", "刷新二维码"));
+                if self.login_running {
+                    rows.push(("Esc", "取消扫码"));
+                }
+            }
+            return rows;
+        }
+        if self.nav {
+            return vec![("↑ ↓ / 1–5", "切换页面"), ("Enter", "进入当前页面")];
+        }
+        if self.tools.is_some() {
+            return vec![
+                ("← →", "选择操作"),
+                ("Enter", "执行选中操作"),
+                ("Tab", "返回列表"),
+            ];
+        }
+
+        // 操作栏和菜单已标明具体按键，这里只补充导航和容易遗漏的用法。
+        let mut rows = vec![
+            ("1–5", "切换页面"),
+            ("← / →", "打开导航 / 返回内容区"),
+            ("↑ ↓ / PgUp PgDn", "逐项移动 / 每次移动 10 项"),
+            ("Tab", "进入操作栏，← → 选择，Enter 执行"),
+        ];
+        match self.page {
+            Page::Files => {
+                rows.push(("Space", "勾选多项后按 F10 批量操作"));
+                if self.has_parent() {
+                    rows.push(("退格", "返回上级目录或上一视图"));
+                }
+                if matches!(self.files.query, View::Search { .. }) {
+                    rows.push(("l", "打开搜索结果所在目录"));
+                } else {
+                    rows.push(("e", "输入路径跳转到云端目录"));
+                }
+            }
+            Page::Transfers => {
+                if self.totals.page > 0 || self.totals.more {
+                    rows.push(("[ / ]", "上一页 / 下一页"));
+                }
+                rows.push(("Esc", "清除筛选，查看全部任务"));
+            }
+            Page::Trash => rows.push(("Space", "勾选多项，按 Esc 清除选择")),
+            Page::Sync | Page::Settings => {}
+        }
+        if (self.page == Page::Files && self.files.more)
+            || (self.page == Page::Trash && self.trash.more)
+        {
+            rows.push(("End → Enter", "跳到末尾并加载更多"));
+        }
+        rows
     }
 }

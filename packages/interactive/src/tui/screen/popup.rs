@@ -1,7 +1,5 @@
 use super::super::app::{App, Content, Dialog, Field};
-use super::{
-    FG, GRAY, Hit, STRONG, Screen, actions::Action, details::HELP, files::wrapped, review, safe,
-};
+use super::{FG, GRAY, Hit, STRONG, Screen, actions::Action, files::wrapped, review, safe};
 use crate::protocol::Operation;
 use ratatui::layout::Rect;
 
@@ -22,7 +20,7 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
             danger,
             ..
         } => match content {
-            Content::Help => (60, 7 + HELP.len() as u16, title),
+            Content::Help(rows) => (60, 7 + rows.len() as u16, title),
             Content::File { .. } => (62, 15, title),
             Content::Task(_) if buttons.len() >= 4 => (74, 19, title),
             Content::Task(_) | Content::Rule(_) => (62, 19, title),
@@ -75,21 +73,12 @@ impl Screen<'_, '_> {
         }
         let (w, h, title) = bounds(dialog);
         let width = w.min(area.width - 4);
-        let height = h.min(
-            area.height
-                - if matches!(
-                    dialog,
-                    Dialog::Files(_)
-                        | Dialog::Text {
-                            content: Content::Help,
-                            ..
-                        }
-                ) {
-                    1
-                } else {
-                    2
-                },
-        );
+        let margin = if matches!(dialog, Dialog::Files(_)) {
+            1
+        } else {
+            2
+        };
+        let height = h.min(area.height - margin);
         let rect = Rect::new(
             area.x + (area.width - width) / 2,
             area.y + (area.height - height) / 2,

@@ -239,6 +239,16 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     assert.doesNotMatch(screen, /已选 0|已加载 1 \/ 1|127\.0\.0\.1|上传 0|下载 0|同步 0/);
     assert.match(screen, /Enter 进入.*Space 勾选.*\/ 搜索.*u 上传.*d 下载.*F5 刷新.*F10 更多.*\? 帮助.*q 退出/);
     await see(term, 'F5 刷新');
+    await term.type('?');
+    await see(term, '快捷键 · 我的文件');
+    await see(term, 'Esc 关闭');
+    const help = await frame(term, 'file-shortcuts');
+    assert.match(help, /Tab +进入操作栏.*Enter 执行/);
+    assert.match(help, /Space +勾选多项后按 F10 批量操作/);
+    assert.match(help, /e +输入路径跳转到云端目录/);
+    assert.doesNotMatch(help, /清除筛选|打开搜索结果所在目录|加载更多|F9/);
+    await term.press('Escape');
+    await see(term, 'F10 更多');
     await term.getByText('F10 更多').click();
     await see(term, '选中目录');
     await see(term, '当前目录');
