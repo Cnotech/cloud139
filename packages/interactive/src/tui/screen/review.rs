@@ -47,6 +47,17 @@ fn preview_summary(plan: &Plan, decisions: &[Decision], operation: &Operation) -
         }
     }
     let extra = if unknown { "+未知" } else { "" };
+    if matches!(operation, Operation::Upload) {
+        let count = added + replaced;
+        let mut text = format!("上传 {count} 项 · 预计 {}{extra}", super::bytes(size));
+        if replaced > 0 {
+            text.push_str(&format!(" · 替换 {replaced} 项"));
+        }
+        if ignored + conflicts > 0 {
+            text.push_str(&format!(" · 跳过 {} 项", ignored + conflicts));
+        }
+        return (text, count);
+    }
     (
         format!(
             "新增 {added} · 替换 {replaced} · 跳过 {ignored} · 冲突 {conflicts} · 预计 {}{extra}",

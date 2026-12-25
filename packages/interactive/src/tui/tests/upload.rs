@@ -125,6 +125,12 @@ async fn remote_upload_cancellation_and_confirmation_use_service_file() -> anyho
                 queue.write("mock-account", "session", id, write.clone())?,
                 accepted
             );
+            app.receive(Event::Receipt {
+                id: id.clone(),
+                accepted: Some(true),
+                message: "已接收批次 test-id".into(),
+            });
+            assert!(cells(&render(&mut app, 80, 24)).contains("已提交1个上传任务"));
         } else {
             key(&mut app, KeyCode::Enter);
             let requests = app.take_requests();

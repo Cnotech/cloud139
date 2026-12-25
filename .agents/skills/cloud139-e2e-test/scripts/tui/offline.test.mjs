@@ -473,6 +473,7 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await term.press('F9');
     await see(term, '确认下载');
     await term.press('Right', 'Enter');
+    await see(term, '已提交 2 个下载任务');
     await until(() => fx.mock.activeDownloads() === 2, '两条下载正文在途');
     await term.press('2');
     await see(term, '进行中  2');

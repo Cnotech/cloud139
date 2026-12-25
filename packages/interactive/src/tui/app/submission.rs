@@ -35,6 +35,37 @@ fn applicable(rows: &[PlanRow]) -> bool {
         .all(|row| row.decision == Decision::Apply && row.choices.contains(&Decision::Apply))
 }
 
+fn submitted_notice(dialog: &Dialog) -> Option<String> {
+    let (op, count) = match dialog {
+        Dialog::Review {
+            draft,
+            summary,
+            conflict_task: None,
+            ..
+        } => (&draft.op, summary.as_ref().map(|s| s.2)),
+        Dialog::Checking(check) => (&check.draft.op, None),
+        _ => return None,
+    };
+    let name = match op {
+        Operation::Upload => "上传",
+        Operation::Download => "下载",
+        Operation::Copy => "复制",
+        Operation::Move => "移动",
+        Operation::Rename => "重命名",
+        Operation::Mkdir => "新建文件夹",
+        Operation::Purge => "永久删除",
+        Operation::Remove => "移入回收站",
+        Operation::Restore => "还原",
+        Operation::Sync(_) => "同步",
+    };
+    Some(match count {
+        Some(n) if n > 0 && matches!(op, Operation::Upload | Operation::Download) => {
+            format!("已提交 {n} 个{name}任务")
+        }
+        _ => format!("已提交{name}任务"),
+    })
+}
+
 impl App {
     pub(super) fn reset_submission(&mut self) {
         self.cancelling = false;
@@ -275,7 +306,7 @@ impl App {
         self.outgoing.push(Request::Write { id, write });
     }
 
-    pub(super) fn receipt(&mut self, id: &str, accepted: bool, message: String) {
+    pub(super) fn receipt(&mut self, id: &str, accepted: bool, mut message: String) {
         if self
             .submitting
             .as_ref()
@@ -285,6 +316,12 @@ impl App {
         }
         if let Some(pending) = self.submitting.take() {
             if accepted {
+                // 批次标识保留在任务记录中，主界面只反馈已提交的操作。
+                if message.starts_with("已接收批次 ")
+                    && let Some(text) = self.dialogs.last().and_then(submitted_notice)
+                {
+                    message = text;
+                }
                 self.dialogs
                     .truncate(self.dialogs.len().saturating_sub(pending.close));
             } else {
