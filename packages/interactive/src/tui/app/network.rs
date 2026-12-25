@@ -8,6 +8,7 @@ impl App {
             return;
         }
         match event {
+            Event::ServerStopping => self.quit = Some(super::Quit::Client),
             Event::Heartbeat => {}
             Event::Connected {
                 peer,

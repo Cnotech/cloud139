@@ -256,10 +256,18 @@ pub(super) enum Field {
     DecisionName { row: usize },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Quit {
+    Client,
+    Server,
+}
+
 #[derive(Clone)]
 pub(super) enum Choice {
     Close,
-    Exit,
+    ExitClient,
+    AskShutdown,
+    Shutdown,
     Write(crate::protocol::Write),
     Operation(crate::protocol::Operation, Vec<Item>),
     NewRule(bool),
@@ -402,7 +410,7 @@ pub(super) struct App {
     pub download: String,
     pub dialogs: Vec<Dialog>,
     pub hits: Vec<(Rect, Hit)>,
-    pub quit: bool,
+    pub quit: Option<Quit>,
     pub clipboard: Option<String>,
     pub fatal: Option<String>,
     pub login_running: bool,
@@ -452,7 +460,7 @@ impl App {
             download: String::new(),
             dialogs: Vec::new(),
             hits: Vec::new(),
-            quit: false,
+            quit: None,
             clipboard: None,
             fatal: None,
             login_running: false,

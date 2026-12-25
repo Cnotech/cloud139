@@ -107,7 +107,7 @@ fn mkdir_keeps_input_until_accepted_and_rechecks_after_rejection() {
             key(&mut app, code);
         }
         assert!(cells(&render(&mut app, 80, 24)).contains("正在提交"));
-        assert!(app.hits.is_empty() && !app.quit && app.take_requests().is_empty());
+        assert!(app.hits.is_empty() && app.quit.is_none() && app.take_requests().is_empty());
         app.receive(Event::Receipt {
             id: id.clone(),
             accepted: Some(accepted),

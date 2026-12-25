@@ -30,7 +30,8 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
         for round in 1..=2 {
             let client = TcpStream::connect(listener.local_addr()?).await?;
             let (mut peer, _) = listener.accept().await?;
-            let receive = session(client, &tx, &mut rx, false, true, &mut ids);
+            let capabilities = [wire::DIRECT_RENAME.to_owned()];
+            let receive = session(client, &tx, &mut rx, false, &capabilities, &mut ids);
             let drive = async {
                 wire::send(
                     &mut peer,
@@ -115,4 +116,28 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
         Ok::<_, anyhow::Error>(())
     })
     .await?
+}
+
+#[tokio::test]
+async fn shutdown_before_first_snapshot_refuses_an_unsupported_server() -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let stream = TcpStream::connect(listener.local_addr()?).await?;
+    let (mut peer, _) = listener.accept().await?;
+    let (tx, events) = mpsc::channel(8);
+    let (commands, mut rx) = mpsc::channel(4);
+    let link = Link { commands, events };
+    let mut pending = BTreeSet::new();
+    let run = session(stream, &tx, &mut rx, true, &[], &mut pending);
+    let drive = async {
+        wire::send(&mut peer, &snapshot(1, 1, Account::Missing)).await?;
+        let error = link.shutdown().await.unwrap_err();
+        assert!(error.to_string().contains("不支持退出服务端"));
+        assert!(wire::read::<Command>(&mut peer).await.is_err());
+        Ok::<_, anyhow::Error>(())
+    };
+    timeout(Duration::from_secs(3), async {
+        tokio::try_join!(run, drive)
+    })
+    .await??;
+    Ok(())
 }

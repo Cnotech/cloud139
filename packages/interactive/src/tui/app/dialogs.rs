@@ -1,5 +1,6 @@
 use super::{
-    App, Choice, Dialog, Draft, Field, Filter, Item, Page, PickPurpose, Request, Status, View,
+    App, Choice, Dialog, Draft, Field, Filter, Item, Page, PickPurpose, Quit, Request, Status,
+    View,
     paths::{cloud_parent, cloud_resolve},
 };
 use crate::protocol::{Action, Decision, Operation, Scope, Write};
@@ -59,7 +60,7 @@ impl App {
         }
     }
 
-    pub(super) fn request_exit(&mut self) {
+    fn exit_activity(&self) -> Vec<String> {
         let count = |status| {
             self.tasks
                 .iter()
@@ -71,17 +72,50 @@ impl App {
         let paused = self.totals.paused.max(count(Status::Paused));
         let rules = self.rules.iter().filter(|rule| !rule.paused).count();
         if running + waiting + paused + rules == 0 {
-            self.quit = true;
+            return Vec::new();
+        }
+        vec![
+            format!("进行中 {running} 项，排队 {waiting} 项，已暂停 {paused} 项。"),
+            format!("已启用 {rules} 条同步规则。"),
+        ]
+    }
+
+    pub(super) fn request_exit(&mut self) {
+        if !self.connected && !self.peer.is_empty() {
+            self.quit = Some(Quit::Client);
             return;
         }
+        let activity = self.exit_activity();
+        if self.local {
+            if activity.is_empty() {
+                self.quit = Some(Quit::Server);
+            } else {
+                self.confirm_shutdown(activity);
+            }
+        } else {
+            self.dialog(
+                "离开交互模式",
+                activity,
+                vec![
+                    ("仅退出客户端", Choice::ExitClient),
+                    ("同时退出服务端", Choice::AskShutdown),
+                ],
+                false,
+            );
+        }
+    }
+
+    fn confirm_shutdown(&mut self, activity: Vec<String>) {
+        let mut lines = vec!["当前服务端的所有会话都会断开。".into()];
+        if !activity.is_empty() {
+            lines.extend(activity);
+            lines.push("服务停止后，队列和同步将暂停。".into());
+        }
         self.dialog(
-            "离开交互模式",
-            vec![
-                format!("进行中 {running} 项，排队 {waiting} 项，已暂停 {paused} 项。"),
-                format!("已启用 {rules} 条同步规则，后台服务会继续运行。"),
-            ],
-            vec![("返回", Choice::Close), ("离开", Choice::Exit)],
-            false,
+            "同时退出客户端和服务端",
+            lines,
+            vec![("返回", Choice::Close), ("确认退出", Choice::Shutdown)],
+            true,
         );
     }
 
@@ -103,7 +137,9 @@ impl App {
     fn choose(&mut self, choice: Choice) {
         match choice {
             Choice::Close => self.close_dialog(),
-            Choice::Exit => self.quit = true,
+            Choice::ExitClient => self.quit = Some(Quit::Client),
+            Choice::AskShutdown => self.confirm_shutdown(self.exit_activity()),
+            Choice::Shutdown => self.quit = Some(Quit::Server),
             Choice::Commit => {
                 let Some(Dialog::Review {
                     plan, decisions, ..

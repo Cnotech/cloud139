@@ -29,7 +29,9 @@ impl Choice {
         const CONFIRM: (KeyCode, &str) = (Char('y'), "y");
         match self {
             Self::Close => (Esc, "Esc"),
-            Self::Exit | Self::Commit => CONFIRM,
+            Self::ExitClient => (Char('c'), "c"),
+            Self::AskShutdown => (Char('s'), "s"),
+            Self::Shutdown | Self::Commit => CONFIRM,
             Self::Write(Write::Control { action, scope, .. }) => match action {
                 Action::Resume if matches!(scope, Scope::Job(_)) => (Char('s'), "s"),
                 Action::Pause | Action::Resume => (Char('p'), "p"),

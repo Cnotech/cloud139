@@ -43,7 +43,8 @@ test('TUI-A01.zero 零参数启动与退出', async t => {
     const keys = readdirSync(instances);
     assert.equal(keys.length, 1);
     assert.match(keys[0], /^[0-9a-f]{64}$/);
-    for (const name of ['discovery.json', 'startup.lock', 'instance.lock', 'tasks.sqlite3']) {
+    await until(() => !existsSync(join(instances, keys[0], 'discovery.json')), '自动服务停止并撤销发现记录');
+    for (const name of ['startup.lock', 'instance.lock', 'tasks.sqlite3']) {
       assert.ok(existsSync(join(instances, keys[0], name)), name);
     }
     assert.ok(fx.mock.requests.some(row => row.endpoint === '/file/list'));
@@ -247,6 +248,41 @@ test('TUI-A01.connect 显式连接和错误令牌', async t => {
   });
 });
 
+test('TUI-A01.shutdown 显式连接默认只退出客户端，二次确认后结束全部会话', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const service = await headless(bin, fx);
+    const args = ['interactive', '--connect', service.address, '--token', service.token];
+    const local = session('TUI-A01.shutdown.local');
+    await local.run(bin, ['interactive', '-c', fx.config]);
+    await see(local.term, '项目/');
+    const first = session('TUI-A01.shutdown.first');
+    await first.run(bin, args);
+    await see(first.term, '项目/');
+    await first.quit();
+    assert.equal(service.process.child.exitCode, null);
+    const second = session('TUI-A01.shutdown.second');
+    await second.run(bin, args);
+    const { term } = second;
+    await see(term, '项目/');
+    await term.press('q');
+    await see(term, '仅退出客户端');
+    await term.press('Right', 'Enter');
+    await see(term, '当前服务端的所有会话都会断开');
+    await term.press('Enter');
+    await see(term, '同时退出服务端');
+    await term.press('Escape');
+    await term.getByText('离开交互模式').wait({ state: 'hidden' });
+    assert.equal(service.process.child.exitCode, null);
+    await term.press('q', 's');
+    await see(term, '当前服务端的所有会话都会断开');
+    await term.press('y');
+    await second.waitExit();
+    await local.waitExit();
+    await until(() => service.process.child.exitCode !== null, '服务退出');
+    assert.equal((await service.process.completed).code, 0);
+  });
+});
+
 test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件', async t => {
   await runCase(t, { holdDownloads: true }, async (fx, session) => {
     const destination = join(fx.cwd, '完成目录');
@@ -370,13 +406,13 @@ test('TUI-A07.destination 下载到配置所在目录时只允许安全落点', 
   });
 });
 
-test('TUI-A07.transfer 确认离开与直接中断都保留已接收的下载', async t => {
+test('TUI-A07.transfer 显式连接仅退出客户端与直接中断都保留已接收的下载', async t => {
   await runCase(t, { holdDownloads: true }, async (fx, session) => {
-    const destination = join(fx.cwd, '后台下载');
+    const destination = join(fx.home, '后台下载');
     mkdirSync(join(destination, '位置标记'), { recursive: true });
     const service = await headless(bin, fx, ['--log-file', join(fx.logs, 'transfer.log')]);
     const ui = session('TUI-A07.transfer');
-    const args = ['interactive', '-c', fx.config];
+    const args = ['interactive', '--connect', service.address, '--token', service.token];
     await ui.run(bin, args);
     await see(ui.term, '项目');
     await ui.term.press('Enter');
@@ -411,11 +447,11 @@ test('TUI-A07.transfer 确认离开与直接中断都保留已接收的下载', 
     await ui.term.getByText('任务详情').wait({ state: 'hidden' });
     await ui.term.press('q');
     await see(ui.term, '进行中 1 项');
-    await ui.term.press('Enter');
+    await ui.term.press('Escape');
     await ui.term.getByText('离开交互模式').wait({ state: 'hidden' });
     await ui.term.press('q');
-    await see(ui.term, '后台服务会继续运行');
-    await ui.term.press('Right', 'Enter');
+    await see(ui.term, '仅退出客户端');
+    await ui.term.press('Enter');
     await ui.waitExit();
     assert.equal(fx.mock.activeDownloads(), 1);
     const next = session('TUI-A07.transfer.interrupt', 'client', 130);
@@ -432,6 +468,40 @@ test('TUI-A07.transfer 确认离开与直接中断都保留已接收的下载', 
     await until(() => existsSync(file), '离开后下载完成');
     assert.equal(readFileSync(file, 'utf8'), '12345678');
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/file/getDownloadUrl').length, 1);
+  });
+});
+
+test('TUI-A07.shutdown 自动连接退出时等待在途下载收尾', async t => {
+  await runCase(t, { holdDownloads: true }, async (fx, session) => {
+    const service = await headless(bin, fx);
+    const ui = session('TUI-A07.shutdown');
+    const { term } = ui;
+    mkdirSync(join(fx.cwd, '位置标记'));
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目/');
+    await term.press('Enter');
+    await see(term, '报告-001.txt');
+    await term.press('Home', 'Down', 'd');
+    await see(term, '位置标记');
+    await term.press('F9');
+    await see(term, '确认下载');
+    await term.press('y');
+    await until(() => fx.mock.activeDownloads() === 1, '下载正文在途');
+    await term.press('2');
+    await see(term, '进行中');
+    await term.press('q');
+    await see(term, '进行中 1 项');
+    await term.press('Enter');
+    await term.getByText('确认退出').wait({ state: 'hidden' });
+    assert.equal(service.process.child.exitCode, null);
+    await term.press('q');
+    await see(term, '所有会话都会断开');
+    await term.press('y');
+    await ui.waitExit();
+    fx.mock.releaseDownloads();
+    await until(() => service.process.child.exitCode !== null, '在途下载收尾后退出');
+    assert.equal((await service.process.completed).code, 0);
+    assert.equal(readFileSync(join(fx.cwd, '报告-001.txt'), 'utf8'), '12345678');
   });
 });
 

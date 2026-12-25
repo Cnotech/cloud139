@@ -25,6 +25,27 @@ pub(crate) struct Link {
 }
 
 impl Link {
+    /// 只在当前连接发送一次停止请求。失联后不能把它重放到新实例。
+    pub async fn shutdown(mut self) -> Result<()> {
+        timeout(Duration::from_secs(8), async {
+            self.commands
+                .send(Request::Shutdown)
+                .await
+                .context("服务连接已关闭")?;
+            while let Some(event) = self.events.recv().await {
+                match event {
+                    Event::ServerStopping => return Ok(()),
+                    Event::Fatal(message) => bail!("{message}"),
+                    Event::Disconnected(_) => break,
+                    _ => {}
+                }
+            }
+            bail!("连接已断开，无法确认服务是否停止")
+        })
+        .await
+        .context("等待服务确认停止超时")?
+    }
+
     /// 发完已排队的命令后半关闭连接。对端若无响应，也不能阻塞用户退出。
     pub async fn close(mut self) {
         drop(self.commands);
@@ -64,23 +85,21 @@ async fn run(
         let result = timeout(Duration::from_secs(15), open(&options, paths.as_ref())).await;
         match result {
             Ok(Ok((stream, welcome))) => {
+                // 首次连接前可能已经按 q。重连时则丢弃旧连接遗留的请求。
+                if !first {
+                    while rx.try_recv().is_ok() {}
+                }
                 first = false;
-                // 不重放断线期间积压的修改。只保留已尝试发送、尚未确认的请求号。
-                while rx.try_recv().is_ok() {}
-                let direct_rename = welcome
-                    .capabilities
-                    .iter()
-                    .any(|c| c == wire::DIRECT_RENAME);
-                let _ = session(
+                let result = session(
                     stream,
                     tx,
                     &mut rx,
                     paths.is_some(),
-                    direct_rename,
+                    &welcome.capabilities,
                     &mut pending,
                 )
                 .await;
-                if rx.is_closed() {
+                if result.is_ok() || rx.is_closed() {
                     return Ok(());
                 }
                 tx.send(Event::Disconnected("连接已断开，正在重新连接…".into()))
@@ -138,9 +157,12 @@ async fn session(
     tx: &mpsc::Sender<Event>,
     rx: &mut mpsc::Receiver<Request>,
     local: bool,
-    direct_rename: bool,
+    capabilities: &[String],
     pending: &mut BTreeSet<String>,
 ) -> Result<()> {
+    let direct_rename = capabilities.iter().any(|c| c == wire::DIRECT_RENAME);
+    let supports_shutdown = capabilities.iter().any(|c| c == wire::SHUTDOWN);
+    let mut deferred = None;
     let peer = stream.peer_addr()?.to_string();
     let (mut reader, mut writer) = stream.into_split();
     let mut epoch = None;
@@ -154,8 +176,17 @@ async fn session(
         let update = loop {
             tokio::select! {
                 result = &mut reading => break result??,
-                request = rx.recv(), if epoch.is_some() => {
+                request = async {
+                    match deferred.take() {
+                        Some(request) => Some(request),
+                        None => rx.recv().await,
+                    }
+                }, if epoch.is_some() => {
                     let Some(request) = request else {break 'connected};
+                    if matches!(request, Request::Shutdown) && !supports_shutdown {
+                        tx.send(Event::Fatal("当前服务版本不支持退出服务端，请升级并重启服务".into())).await?;
+                        return Ok(());
+                    }
                     if let Request::Write {id,..} = &request {
                         pending.insert(id.clone());
                     }
@@ -169,6 +200,10 @@ async fn session(
         }
         ensure!(update.revision == revision + 1, "事件序号不连续");
         revision = update.revision;
+        if matches!(update.event, Event::ServerStopping) {
+            tx.send(Event::ServerStopping).await?;
+            return Ok(());
+        }
         if matches!(update.event, Event::Heartbeat) {
             continue;
         }
@@ -187,8 +222,13 @@ async fn session(
                 })
                 .await?;
             }
-            if epoch != Some(*next) {
-                while rx.try_recv().is_ok() {}
+            if epoch.is_some() && epoch != Some(*next) {
+                // 账号切换丢弃旧账号的请求，停服只与当前认证连接有关。
+                while let Ok(request) = rx.try_recv() {
+                    if matches!(request, Request::Shutdown) {
+                        deferred = Some(request);
+                    }
+                }
             }
             epoch = Some(*next);
             if recovering && *account == Account::Ready {

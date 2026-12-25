@@ -6,6 +6,7 @@ import { TuiTest } from '@microsoft/tui-test';
 export function terminal(fx, id, role = 'client', expectedExit = 0, size = [100, 30]) {
   const logDir = mkdtempSync(join(fx.logs, 'cmd-'));
   const log = join(logDir, 'cli.log');
+  let explicit = false;
   const path = join(logDir, 'invocation.json');
   const metadata = {
     case: id, command: 'interactive', purpose: 'case', role,
@@ -20,6 +21,7 @@ export function terminal(fx, id, role = 'client', expectedExit = 0, size = [100,
   return {
     term,
     async run(bin, argv) {
+      explicit = argv.includes('--connect');
       const args = argv.length ? [...argv, '--log-file', log] : [];
       return term.run(bin, args, {
         cwd: fx.cwd, env: fx.env, cols: size[0], rows: size[1], retries: 0,
@@ -33,6 +35,10 @@ export function terminal(fx, id, role = 'client', expectedExit = 0, size = [100,
     },
     async quit() {
       await term.press('q');
+      if (explicit) {
+        await see(term, '仅退出客户端');
+        await term.press('Enter');
+      }
       await this.waitExit();
     },
     async close() {

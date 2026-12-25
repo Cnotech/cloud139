@@ -81,7 +81,7 @@ fn hidden_filter_and_exit_use_queue_wide_totals() {
         matches!(app.take_requests().last(),Some(Request::Tasks(q)) if q.filter==Filter::Hidden && q.page==0)
     );
     key(&mut app, KeyCode::Char('q'));
-    assert!(!app.quit);
+    assert!(app.quit.is_none());
     assert!(cells(&render(&mut app, 100, 30)).contains("排队300项"));
     key(&mut app, KeyCode::Esc);
     let mut task = super::recovery::task(Status::Unknown);

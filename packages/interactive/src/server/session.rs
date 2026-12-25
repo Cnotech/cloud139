@@ -61,6 +61,7 @@ pub(super) async fn serve(
             }
         }
     });
+    let mut stopping = backend.shutdown.subscribe();
     let mut revision = 0;
     let mut plans = Plans(backend.queue.clone(), String::new());
     let mut epoch = None;
@@ -76,7 +77,7 @@ pub(super) async fn serve(
     let mut qr: Option<mpsc::Receiver<Event>> = None;
     let mut login = JoinSet::<Result<account::ConfigStoreLogin>>::new();
     let (mut tx, mut events) = mpsc::channel::<Event>(32);
-    loop {
+    while !*stopping.borrow_and_update() {
         let user = identity.borrow_and_update().clone();
         let reset = epoch != Some(user.epoch);
         if reset {
@@ -97,10 +98,16 @@ pub(super) async fn serve(
             tokio::select! {
                 biased;
                 // 读端关闭后先处理完已经收到的命令，写端失败则直接断开。
+                _ = stopping.changed() => break,
                 _ = outbox.closed() => break,
                 result = identity.changed() => { if result.is_err() { break; } continue; }
                 req = requests.recv() => {
                     let Some(cmd) = req else { break };
+                    // 停止请求只作用于已认证的当前服务实例，与云盘账号的登录状态无关。
+                    if matches!(cmd.request, Request::Shutdown) {
+                        backend.shutdown.send_replace(true);
+                        break;
+                    }
                     if cmd.epoch != user.epoch {
                         Some(Event::Error("账号已变化，请刷新后重试".into()))
                     } else {
@@ -226,7 +233,18 @@ pub(super) async fn serve(
             })
             .map_err(|_| anyhow::anyhow!("会话读取过慢，请重连"))?;
     }
-    // 仅收尾会话拥有的工作，已提交的队列任务仍由后台调度。
+    // 通知所有会话正常停服，避免自动连接将有意停止误判为网络故障。
+    if *stopping.borrow() {
+        let epoch = identity.borrow().epoch;
+        let _ = outbox
+            .send(Update {
+                revision: revision + 1,
+                epoch,
+                event: Event::ServerStopping,
+            })
+            .await;
+    }
+    // 清理会话拥有的工作，已提交的队列任务由服务统一收尾。
     input_task.abort();
     tasks.shutdown().await;
     scans.shutdown().await;
@@ -367,7 +385,8 @@ fn dispatch(
                 }
             });
         }
-        Request::Tasks(_)
+        Request::Shutdown
+        | Request::Tasks(_)
         | Request::PreviewPage { .. }
         | Request::Prepare(_)
         | Request::PrepareConflict { .. }

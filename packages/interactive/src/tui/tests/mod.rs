@@ -331,7 +331,7 @@ fn remote_paste_never_resolves_client_paths_and_forms_treat_text_as_data() {
         matches!(app.dialogs.last(), Some(Dialog::Input { value, .. }) if value.ends_with("qpr中文"))
     );
     assert!(app.take_requests().is_empty());
-    assert!(!app.quit);
+    assert!(app.quit.is_none());
 }
 
 #[test]
@@ -384,20 +384,20 @@ fn display_handles_size_layout_and_100_percent_without_confirmed_status() {
     assert!(text.contains("100%"));
     assert!(text.contains("并行任务数5"));
     key(&mut app, KeyCode::Char('q'));
-    assert!(!app.quit);
+    assert!(app.quit.is_none());
     assert!(matches!(
         app.dialogs.last(),
         Some(Dialog::Text { button: 0, .. })
     ));
     let text = cells(&render(&mut app, 80, 24));
     assert!(text.contains("进行中1项"));
-    assert!(text.contains("后台服务会继续运行"));
+    assert!(text.contains("所有会话都会断开"));
     key(&mut app, KeyCode::Enter);
-    assert!(!app.quit);
+    assert!(app.quit.is_none());
     key(&mut app, KeyCode::Char('q'));
     key(&mut app, KeyCode::Right);
     key(&mut app, KeyCode::Enter);
-    assert!(app.quit);
+    assert_eq!(app.quit, Some(super::app::Quit::Server));
 }
 
 #[test]

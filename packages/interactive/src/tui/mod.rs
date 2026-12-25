@@ -84,7 +84,7 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                         app.input(input);
                     }
                     dirty = true;
-                    if app.quit {
+                    if app.quit.is_some() {
                         break;
                     }
                 }
@@ -100,15 +100,21 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                 dirty = true;
             }
         }
-        if app.quit {
+        if let Some(quit) = app.quit {
             drop(terminal);
-            if app.connected {
-                tokio::select! {
-                    _ = link.close() => {}
-                    result = &mut interrupt => {
-                        result.context("无法监听中断信号")?;
-                        return Ok(Exit::Interrupted);
-                    }
+            let close = async {
+                match quit {
+                    app::Quit::Server => link.shutdown().await?,
+                    app::Quit::Client if app.connected => link.close().await,
+                    app::Quit::Client => {}
+                }
+                Ok::<_, anyhow::Error>(())
+            };
+            tokio::select! {
+                result = close => result?,
+                result = &mut interrupt => {
+                    result.context("无法监听中断信号")?;
+                    return Ok(Exit::Interrupted);
                 }
             }
             return Ok(Exit::Quit);

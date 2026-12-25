@@ -226,6 +226,7 @@ pub enum View {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
+    Shutdown,
     LoginStart,
     LoginCancel,
     Quota,
@@ -262,6 +263,7 @@ pub enum Account {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Event {
+    ServerStopping,
     Heartbeat,
     Connected {
         peer: String,

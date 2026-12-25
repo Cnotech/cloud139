@@ -6,6 +6,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 const MAX_FRAME: usize = 1024 * 1024;
 const MAX_MESSAGE: usize = 32 * MAX_FRAME;
 pub const VERSION: u16 = 2;
+pub const SHUTDOWN: &str = "shutdown";
 pub const DIRECT_RENAME: &str = "direct_rename";
 
 #[derive(Serialize, Deserialize)]

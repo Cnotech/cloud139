@@ -257,6 +257,7 @@ async fn two_sessions_share_settings_and_refuse_old_account_writes() -> Result<(
         guard,
         queue: queue.clone(),
         config: dir.path().join("missing"),
+        shutdown: watch::Sender::new(false),
         login: Arc::new(Semaphore::new(1)),
     };
     let mut user = account::Identity {

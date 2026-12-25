@@ -268,10 +268,44 @@ fn batch_buttons_show_distinct_bindings_and_cancel_requires_confirmation() {
     for code in [Delete, F(9), Char('q')] {
         key(&mut app, code);
     }
-    assert!(app.take_requests().is_empty() && !app.quit);
+    assert!(app.take_requests().is_empty() && app.quit.is_none());
     key(&mut app, Char('y'));
     key(&mut app, Char('y'));
     assert!(matches!(app.take_requests().as_slice(),[Request::Write{
         write:Write::Control{scope:Scope::Job(id),action:Action::Cancel,..},..
     }] if id=="job"));
+}
+
+#[test]
+fn quit_defaults_to_the_client_only_on_explicit_connections() {
+    use super::super::app::Quit;
+    let mut local = online(true);
+    key(&mut local, Char('q'));
+    assert_eq!(local.quit, Some(Quit::Server));
+    assert!(local.dialogs.is_empty());
+
+    let mut remote = online(false);
+    key(&mut remote, Char('q'));
+    let text = cells(&render(&mut remote, 80, 24));
+    assert!(text.contains("c仅退出客户端") && text.contains("s同时退出服务端"));
+    key(&mut remote, Enter);
+    assert_eq!(remote.quit, Some(Quit::Client));
+
+    let mut remote = online(false);
+    remote.totals.waiting = 3;
+    key(&mut remote, Char('q'));
+    render(&mut remote, 80, 24);
+    click(&mut remote, Hit::DialogButton(1));
+    let text = cells(&render(&mut remote, 80, 24));
+    assert!(text.contains("所有会话都会断开") && text.contains("排队3项"));
+    assert!(text.contains("Esc返回") && text.contains("y确认退出"));
+    key(&mut remote, Char('s'));
+    key(&mut remote, Enter);
+    assert!(remote.quit.is_none() && remote.dialogs.len() == 1);
+    key(&mut remote, Esc);
+    assert!(remote.quit.is_none() && remote.dialogs.is_empty());
+    key(&mut remote, Char('q'));
+    key(&mut remote, Char('s'));
+    key(&mut remote, Char('y'));
+    assert_eq!(remote.quit, Some(Quit::Server));
 }

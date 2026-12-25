@@ -24,7 +24,7 @@ fn windows_drag_text_isolated_from_file_shortcuts() {
         Input::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         now,
     );
-    assert!(!app.quit);
+    assert!(app.quit.is_none());
     assert!(app.take_requests().is_empty());
     assert!(input.flush(&mut app, now + Duration::from_millis(121)));
     assert!(
@@ -51,7 +51,7 @@ fn windows_drag_text_isolated_from_file_shortcuts() {
     assert!(input.flush(&mut remote, now + Duration::from_millis(121)));
     assert!(remote.dialogs.is_empty());
     assert!(remote.take_requests().is_empty());
-    assert!(!remote.quit);
+    assert!(remote.quit.is_none());
     assert!(remote.message.contains("服务主机"));
 
     for ch in r#"c:相对路径 q  u"#.chars() {
@@ -75,6 +75,6 @@ fn windows_drag_text_isolated_from_file_shortcuts() {
     assert!(input.flush(&mut unclear, now + Duration::from_millis(121)));
     assert!(unclear.dialogs.is_empty());
     assert!(unclear.take_requests().is_empty());
-    assert!(!unclear.quit);
+    assert!(unclear.quit.is_none());
     assert!(unclear.message.contains("无法识别"));
 }

@@ -34,7 +34,7 @@ pub enum Exit {
     Interrupted,
 }
 
-/// 在当前终端中运行一个独立会话，退出时保留服务端已接收的任务。
+/// 在当前终端中运行交互会话，正常退出时按连接方式及用户选择决定是否停止服务。
 pub async fn run_client(options: ClientOptions) -> anyhow::Result<Exit> {
     tui::run(options).await
 }
