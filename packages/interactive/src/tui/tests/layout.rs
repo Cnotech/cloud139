@@ -76,6 +76,46 @@ fn file_menu_has_exclusive_hits_and_keeps_batch_separate_from_current_item() {
 }
 
 #[test]
+fn transfer_direction_and_name_stay_in_their_columns_when_focus_moves() {
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let mut app = online(true);
+        let tasks = [("A.txt", Operation::Upload), ("B.txt", Operation::Download)]
+            .into_iter()
+            .map(|(name, op)| Task {
+                id: name.into(),
+                name: name.into(),
+                op,
+                ..recovery::task(Status::Running)
+            })
+            .collect();
+        snapshot(&mut app, 1, Account::Ready, tasks);
+        key(&mut app, KeyCode::Char('2'));
+        for focused in [0, 1, 0] {
+            key(
+                &mut app,
+                if focused == 0 {
+                    KeyCode::Home
+                } else {
+                    KeyCode::Down
+                },
+            );
+            let terminal = render(&mut app, w, h);
+            let buf = terminal.backend().buffer();
+            let x = hit(&app, Hit::Row(0)).x;
+            for (index, (direction, name)) in [("↑", "A"), ("↓", "B")].into_iter().enumerate() {
+                let y = hit(&app, Hit::Row(index)).y;
+                assert_eq!(
+                    buf[(x + 1, y)].symbol(),
+                    if index == focused { "›" } else { " " }
+                );
+                assert_eq!(buf[(x + 3, y)].symbol(), direction);
+                assert_eq!(buf[(x + 6, y)].symbol(), name);
+            }
+        }
+    }
+}
+
+#[test]
 fn transfer_meter_uses_interior_tip_and_row_action_targets_its_task() {
     let mut app = online(true);
     let make = |id: &str, bytes, total, status| Task {
