@@ -235,6 +235,8 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
   const redirects = [null, slow.promise];
   const options = { latestRelease: () => responses.shift(), releaseRedirect: () => redirects.shift() };
   await runCase(t, options, async (fx, session) => {
+    fx.env.GH_TOKEN = 'mock-version-primary';
+    fx.env.GITHUB_TOKEN = 'mock-version-secondary';
     const ui = session('TUI-A10.version', 'client', 0, [80, 24]);
     const { term } = ui;
     const checks = () => fx.mock.requests.filter(row => row.endpoint === '/repos/Cnotech/cloud139/releases/latest').length;
@@ -285,6 +287,7 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     await ui.quit();
     assert.equal(checks(), 5);
     assert.equal(redirects.length, 0);
+    assert.doesNotMatch(readFileSync(ui.log, 'utf8'), /mock-version-(primary|secondary)/);
   });
 });
 

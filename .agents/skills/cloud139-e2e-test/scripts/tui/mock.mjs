@@ -51,6 +51,10 @@ export async function startMock({
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify(data));
     }
+    if (url.endsWith('/releases/latest') && req.headers.authorization !== undefined) {
+      unexpected.push({ method, endpoint: url, reason: '离线版本查询携带了凭据' });
+      return send({}, 400);
+    }
     if (method === 'GET' && url === '/repos/Cnotech/cloud139/releases/latest') {
       const tag = await latestRelease?.();
       if (tag === 403) return send({}, 403);

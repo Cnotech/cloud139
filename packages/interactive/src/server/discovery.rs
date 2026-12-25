@@ -98,7 +98,10 @@ pub(crate) async fn automatic(paths: &Paths, log: Option<&std::path::Path>) -> R
         }
     }
     let mut cmd = Command::new(std::env::current_exe()?);
-    cmd.arg("interactive")
+    // 版本查询只在客户端进行，后台服务无需继承 GitHub 凭据。
+    cmd.env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
+        .arg("interactive")
         .arg("--server")
         .arg("--config")
         .arg(&paths.config)

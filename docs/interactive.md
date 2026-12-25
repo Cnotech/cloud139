@@ -33,6 +33,19 @@
 
 文件页和搜索结果按 F10 打开「更多操作」，按 `p` 复制选中文件或目录的完整云端路径。未勾选时使用光标所在项，勾选多项时按列表顺序每行一条。没有选中条目时隐藏此操作。`c` 仍用于「复制到…」。
 
+## 版本检查的可选认证
+
+使用共享出口 IP 时，GitHub 的匿名请求额度可能已用完。可以在启动客户端前配置 GitHub 个人访问令牌。客户端按 [GitHub CLI 的顺序](https://cli.github.com/manual/gh_help_environment)读取 `GH_TOKEN` 和 `GITHUB_TOKEN`，使用第一个非空值。两个变量都未设置或只包含空白时匿名查询。
+
+在 PowerShell 7.1 及以上版本中，可以在当前终端隐藏输入令牌，再启动客户端。
+
+```powershell
+$env:GH_TOKEN = Read-Host 'GitHub Token' -MaskInput
+cloud139 interactive
+```
+
+客户端只向 `api.github.com` 的最新发布接口发送令牌。备用发布页请求不带令牌，自动启动的后台服务不继承这两个变量。令牌不写入配置或日志。此令牌与连接交互服务的 `--token` 无关。
+
 ## 何时确认
 
 | 操作 | 提交动作 | 等待与确认 |
