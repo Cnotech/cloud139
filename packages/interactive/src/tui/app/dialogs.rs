@@ -358,12 +358,10 @@ impl App {
                 self.picker(PickPurpose::Draft(draft), View::Directory("/".into()))
             }
             Operation::Download => {
-                let location = if self.download.is_empty() {
-                    self.initial_local()
-                } else {
-                    self.download.clone()
-                };
-                self.picker(PickPurpose::Draft(draft), View::Local(location));
+                self.picker(
+                    PickPurpose::Draft(draft),
+                    View::Local(self.download_dir().to_owned()),
+                );
             }
             Operation::Restore | Operation::Purge => {
                 draft.target.clear();

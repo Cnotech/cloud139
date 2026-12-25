@@ -149,7 +149,7 @@ fn default_download_validates_current_service_path_and_ignores_cancelled_request
         total: Some(0),
     };
     app.receive(response(old));
-    assert!(app.download.is_empty());
+    assert!(app.download_dir().is_empty());
     app.receive(Event::PageError {
         view: current,
         message: "目录不存在".into(),
@@ -157,12 +157,13 @@ fn default_download_validates_current_service_path_and_ignores_cancelled_request
     assert!(cells(&render(&mut app, 80, 24)).contains("目录不存在"));
     let view = submit(&mut app);
     app.receive(response(view));
-    assert_eq!(app.download, "/service/verified");
+    assert_eq!(app.download_dir(), "/service/verified");
+    assert!(cells(&render(&mut app, 80, 24)).contains("下载目录/service/verified›"));
     assert!(app.dialogs.is_empty());
     key(&mut app, Enter);
     key(&mut app, Tab);
     assert!(
-        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.listing.query==View::Local(app.download.clone()))
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.listing.query==View::Local(app.download_dir().to_owned()))
     );
 }
 

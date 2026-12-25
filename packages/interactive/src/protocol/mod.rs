@@ -270,6 +270,7 @@ pub enum Event {
     Connected {
         peer: String,
         config_path: Option<String>,
+        home_dir: Option<String>,
         local: bool,
         direct_rename: bool,
     },

@@ -9,6 +9,7 @@ fn welcome() -> Welcome {
         session: "session".into(),
         capabilities: vec![wire::DIRECT_RENAME.into()],
         config_path: Some("/服务主机/账号.toml".into()),
+        home_dir: Some("/home/user".into()),
     }
 }
 
@@ -54,8 +55,9 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                         local: false,
                         direct_rename: true,
                         config_path: Some(path),
+                        home_dir: Some(home),
                         ..
-                    }) if path == "/服务主机/账号.toml"
+                    }) if path == "/服务主机/账号.toml" && home == "/home/user"
                 ));
                 assert!(matches!(
                     events.recv().await,

@@ -13,12 +13,18 @@ impl App {
             Event::Connected {
                 peer,
                 config_path,
+                home_dir,
                 local,
                 direct_rename,
             } => {
                 self.peer = peer;
                 self.config_path = config_path;
                 self.local = local;
+                self.default_download = if local {
+                    self.initial_local()
+                } else {
+                    home_dir.unwrap_or_default()
+                };
                 self.direct_rename = direct_rename;
                 self.message = "正在读取服务状态…".into();
             }

@@ -216,6 +216,7 @@ async fn session(
                 tx.send(Event::Connected {
                     peer: peer.clone(),
                     config_path: welcome.config_path.clone(),
+                    home_dir: welcome.home_dir.clone(),
                     local,
                     direct_rename,
                 })

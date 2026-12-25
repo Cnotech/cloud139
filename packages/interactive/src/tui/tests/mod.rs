@@ -95,6 +95,7 @@ fn online(local: bool) -> App {
     app.receive(Event::Connected {
         peer: "127.0.0.1:37654".into(),
         config_path: Some("/服务主机/账号.toml".into()),
+        home_dir: None,
         local,
         direct_rename: true,
     });
@@ -410,6 +411,7 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
     app.receive(Event::Connected {
         peer: "127.0.0.1:1234".into(),
         config_path: None,
+        home_dir: None,
         local: true,
         direct_rename: true,
     });

@@ -210,10 +210,9 @@ impl Screen<'_, '_> {
     }
 
     fn settings(&mut self, area: Rect, app: &App) {
-        let download = if app.download.is_empty() {
-            "服务主机默认目录"
-        } else {
-            &app.download
+        let download = match app.download_dir() {
+            "" => "—",
+            path => path,
         };
         let toggle = |on| if on { "[x] 开启" } else { "[ ] 关闭" }.to_owned();
         let settings = [
@@ -243,13 +242,15 @@ impl Screen<'_, '_> {
                 self.text(Rect::new(x, y, 1, 1), "›", STRONG);
             }
             self.text(Rect::new(x + 3, y, 20, 1), name, FG);
-            let label = clipped(&safe(&value), (area.width - 30).into());
-            self.right(
-                area.right() - 3,
-                y,
-                &label,
-                if label.starts_with("[ ]") { GRAY } else { FG },
-            );
+            let right = area.right() - 3;
+            if index == 1 {
+                let room = right - (x + 3 + width(name) + 2);
+                let w = width(&safe(&value)).min(room);
+                self.path(Rect::new(right - w, y, w, 1), &value, FG);
+            } else {
+                let ink = if value.starts_with("[ ]") { GRAY } else { FG };
+                self.right(right, y, &value, ink);
+            }
             y += stride + (index % 2) as u16;
         }
         self.text(

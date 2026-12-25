@@ -126,6 +126,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, '设置');
     await term.getByText('设置').click();
     await see(term, '文件和导航图标');
+    await see(term, 'cwd  ›');
     await see(term, '配置文件');
     await see(term, '退出');
     await term.press('Down', 'Enter');
@@ -260,6 +261,7 @@ test('TUI-A01.connect 显式连接和错误令牌', async t => {
     await see(ui.term, '项目');
     await ui.term.resize(180, 30);
     await ui.term.press('5');
+    await see(ui.term, fx.home + '  ›');
     await see(ui.term, '配置文件');
     await see(ui.term, realpathSync(config));
     await ui.term.getByText('退出').click();

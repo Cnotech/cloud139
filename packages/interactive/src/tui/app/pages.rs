@@ -302,12 +302,11 @@ impl App {
                 revision: self.revision,
             }),
             (1, KeyCode::Enter) => {
-                let path = if self.download.is_empty() {
-                    self.initial_local()
-                } else {
-                    self.download.clone()
-                };
-                self.text_input("下载目录", Field::Download(None), path);
+                self.text_input(
+                    "下载目录",
+                    Field::Download(None),
+                    self.download_dir().to_owned(),
+                );
             }
             (2, KeyCode::Enter) => self.color = !self.color,
             (3, KeyCode::Enter) => self.emoji = !self.emoji,

@@ -10,7 +10,7 @@ use ratatui::layout::Rect;
 impl Screen<'_, '_> {
     fn picker_heading(&mut self, area: Rect, picker: &Picker) -> u16 {
         let path = if picker.listing.path.is_empty() {
-            "服务主机默认目录"
+            "—"
         } else {
             &picker.listing.path
         };

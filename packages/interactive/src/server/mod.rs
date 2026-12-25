@@ -204,6 +204,11 @@ async fn authenticate(
         session: session.clone(),
         version: wire::VERSION,
         config_path: Some(backend.config.display().to_string()),
+        home_dir: backend
+            .guard
+            .home()
+            .ok()
+            .and_then(|p| p.into_os_string().into_string().ok()),
         capabilities: vec![
             "personal_new".into(),
             wire::DIRECT_RENAME.into(),

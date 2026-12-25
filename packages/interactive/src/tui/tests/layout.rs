@@ -576,6 +576,38 @@ fn mkdir_tabs_highlight_only_the_focused_control_and_keep_the_caret() {
 }
 
 #[test]
+fn settings_shows_the_download_path_used_by_the_editor_and_picker() {
+    use KeyCode::{Char, Down, Enter, Tab};
+    let mut local = online(true);
+    key(&mut local, Char('5'));
+    let cwd = std::env::current_dir().unwrap();
+    assert_eq!(local.download_dir(), cwd.to_str().unwrap());
+    let screen = cells(&render(&mut local, 180, 30));
+    let cwd = cwd.to_string_lossy().replace(' ', "");
+    assert!(screen.contains(&format!("下载目录{cwd}›")));
+
+    let mut remote = online(false);
+    remote.receive(Event::Connected {
+        peer: "127.0.0.1:37654".into(),
+        config_path: None,
+        home_dir: Some("/home/用户".into()),
+        local: false,
+        direct_rename: true,
+    });
+    key(&mut remote, Char('5'));
+    assert!(cells(&render(&mut remote, 80, 24)).contains("下载目录/home/用户›"));
+    key(&mut remote, Down);
+    key(&mut remote, Enter);
+    assert!(
+        matches!(remote.dialogs.last(), Some(Dialog::Input { value, .. }) if value == "/home/用户")
+    );
+    key(&mut remote, Tab);
+    assert!(
+        matches!(remote.dialogs.last(), Some(Dialog::Picker(p)) if p.listing.path == "/home/用户")
+    );
+}
+
+#[test]
 fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
     use super::super::app::Quit;
     use KeyCode::{Char, Down, End, Enter, Up};

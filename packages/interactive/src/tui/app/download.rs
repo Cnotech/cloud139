@@ -2,6 +2,10 @@ use super::{App, Dialog, Field, Request, View};
 use crate::protocol::Event;
 
 impl App {
+    pub(in crate::tui) fn download_dir(&self) -> &str {
+        self.download.as_deref().unwrap_or(&self.default_download)
+    }
+
     pub(super) fn validate_download(&mut self, path: String) {
         let view = self.next_id();
         self.text_input("下载目录", Field::Download(Some(view)), path.clone());
@@ -43,7 +47,7 @@ impl App {
     }
 
     pub(super) fn save_download(&mut self, path: String) {
-        self.download = path;
+        self.download = Some(path);
         self.message = "已更新本次会话的下载目录".into();
     }
 }

@@ -24,6 +24,8 @@ pub struct Welcome {
     pub capabilities: Vec<String>,
     #[serde(default)]
     pub config_path: Option<String>,
+    #[serde(default)]
+    pub home_dir: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
