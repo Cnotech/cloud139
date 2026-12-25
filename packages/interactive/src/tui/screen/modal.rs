@@ -88,7 +88,7 @@ impl Screen<'_, '_> {
                     } else {
                         "选中文件"
                     },
-                    item.name
+                    super::files::label(item, false)
                 ),
                 items => format!("已选 {} 项", items.len()),
             };

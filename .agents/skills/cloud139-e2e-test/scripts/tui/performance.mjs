@@ -79,8 +79,8 @@ try {
     await until(() => downloaded.every(file => existsSync(file)), '五个下载落盘', 20_000);
     for (const file of downloaded) assert.equal(readFileSync(file, 'utf8'), '12345678');
     await term.press('2');
-    await see(term, '历史');
-    await term.getByText('传输中').wait({ state: 'hidden', timeout: 10_000 });
+    await see(term, '已完成  5');
+    await term.getByText('进行中  ').wait({ state: 'hidden', timeout: 10_000 });
   }
   await ui.quit();
 

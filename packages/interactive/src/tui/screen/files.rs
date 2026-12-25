@@ -31,8 +31,8 @@ pub(super) fn icon(item: &Item) -> &'static str {
     }
 }
 
-fn label(item: &Item, search: bool) -> String {
-    let value = if search || !item.path.ends_with(&item.name) {
+pub(super) fn label(item: &Item, search: bool) -> String {
+    let value = if !item.path.is_empty() && (search || !item.path.ends_with(&item.name)) {
         &item.path
     } else {
         &item.name

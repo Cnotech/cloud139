@@ -224,7 +224,12 @@ impl Screen<'_, '_> {
         let divider = self.actions(area, &actions, Some(*button));
         let hint_y = divider - 1;
         if !self.submitting && !failed {
-            let hint = if conflict {
+            let hint = if matches!(
+                draft.op,
+                Operation::Purge | Operation::Restore | Operation::Remove
+            ) {
+                ""
+            } else if conflict {
                 "↑↓ 或数字键选择"
             } else if plan.rows.iter().any(|row| row.choices.len() > 1) {
                 "Space 切换冲突处理"
@@ -250,7 +255,7 @@ impl Screen<'_, '_> {
             if !failed && !self.submitting {
                 self.text(
                     Rect::new(area.x, hint_y, area.width, 1),
-                    &page_info(plan),
+                    &format!("Space 跳过 / 恢复    {}", page_info(plan)),
                     GRAY,
                 );
             }
@@ -410,7 +415,7 @@ impl Screen<'_, '_> {
             }
             self.path(
                 Rect::new(line.x + 2, line.y, line.width - 13, 1),
-                &row.source.path,
+                &super::files::label(&row.source, stride != 1),
                 FG,
             );
             if stride == 1 {

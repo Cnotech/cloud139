@@ -24,12 +24,7 @@ impl Screen<'_, '_> {
         }
         let mut right = area.right() - 2;
         for (code, label) in [('q', "q 退出"), ('?', "? 帮助")] {
-            if code == 'q'
-                && app.ready()
-                && app.page == Page::Settings
-                && app.settings.index == 4
-                && !app.nav
-            {
+            if code == 'q' && app.ready() && app.page == Page::Settings {
                 continue;
             }
             let w = width(label);

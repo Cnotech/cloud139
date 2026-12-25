@@ -12,6 +12,17 @@ const root = process.env.CLOUD139_TEST_WORKSPACE
 let bin;
 before(() => { bin = build(resolve(root)); });
 
+// 只导出指定离线场景的终端字符，不记录输入事件和启动参数。
+async function frame(term, name) {
+  const text = (await term.state()).text;
+  const dir = process.env.CLOUD139_TUI_FRAMES;
+  if (dir) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name + '.txt'), text + '\n');
+  }
+  return text;
+}
+
 async function runCase(t, options, work) {
   const fx = await fixture(options);
   const terminals = [];
@@ -101,18 +112,22 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, '项目');
     await see(term, '名称');
     await see(term, '· 1 项');
-    const screen = (await term.state()).text;
+    const screen = await frame(term, 'files');
     assert.doesNotMatch(screen, /已选 0|已加载 1 \/ 1|127\.0\.0\.1|上传 0|下载 0|同步 0/);
     assert.match(screen, /Enter 进入.*Space 勾选.*\/ 搜索.*u 上传.*d 下载.*F5 刷新.*F10 更多.*\? 帮助.*q 退出/);
     await see(term, 'F5 刷新');
     await term.getByText('F10 更多').click();
     await see(term, '选中目录');
     await see(term, '当前目录');
+    const menu = await frame(term, 'menu');
+    assert.match(menu, /选中目录[\s\S]*查看详情[^\n]* i\s*[│][^\n]*\n[^\n]*下载[^\n]* d\s*[│][\s\S]*当前目录[\s\S]*新建文件夹[\s\S]*上传/);
+    assert.doesNotMatch(menu, /手动输入路径|下载到本地|新建目录/);
     await term.getByText('新建文件夹').click();
     await see(term, '创建位置');
     await term.type('报告');
     await see(term, '完整路径');
     await see(term, '/报告');
+    await frame(term, 'mkdir');
     await term.press('Escape');
     await term.getByText('创建位置').wait({ state: 'hidden' });
     await term.press('e');
@@ -139,6 +154,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, '已连接');
     await see(term, 'cwd  ›');
     await see(term, '配置文件');
+    await frame(term, 'settings-80');
     await see(term, '退出');
     await term.press('Down', 'Enter');
     await see(term, '默认保存目录');
@@ -154,6 +170,48 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.getByText('已更新本次会话的下载目录').wait({ state: 'hidden', timeout: 5000 });
     await term.press('End', 'Enter');
     await ui.waitExit();
+  });
+});
+
+test('TUI-A09.layout 回收站详情和删除风险位于清单前，取消不写入', async t => {
+  const trashEntries = [
+    { fileId: 'old-file', name: '预算表.xlsx', type: 'file', size: 88064, remainingTime: 1 },
+    { fileId: 'old-dir', name: '旧版海报', type: 'folder', remainingTime: 8 },
+  ];
+  await runCase(t, { trashEntries }, async (fx, session) => {
+    const ui = session('TUI-A09.layout', 'client', 0, [80, 24]);
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目');
+    await term.press('4');
+    await see(term, '预算表.xlsx');
+    await see(term, '旧版海报');
+    const trash = await frame(term, 'trash-80');
+    assert.equal(trash.split('预算表.xlsx').length, 2);
+    if (trash.indexOf('旧版海报') < trash.indexOf('预算表.xlsx')) await term.press('Down');
+    await term.press('Enter');
+    await see(term, '剩余 1 天，到期后永久删除');
+    await frame(term, 'trash-info');
+    await term.press('Delete');
+    await see(term, 'y 确认删除');
+    const single = await frame(term, 'delete-file');
+    assert.match(single, /将永久删除 1 个文件[\s\S]*删除后无法恢复[\s\S]*预算表.xlsx/);
+    assert.doesNotMatch(single, /全部子项/);
+    await term.press('Enter');
+    await term.getByText('y 确认删除').wait({ state: 'hidden' });
+    await term.press('Home', 'Space', 'Down', 'Space', 'Delete');
+    await see(term, 'y 确认删除');
+    const mixed = await frame(term, 'delete-folder');
+    assert.match(mixed, /将永久删除 1 个目录和 1 个文件[\s\S]*包含目录下的全部子项，删除后无法恢复。[\s\S]*预算表.xlsx/);
+    await term.press('Escape');
+    await term.getByText('y 确认删除').wait({ state: 'hidden' });
+    await term.press('r');
+    await see(term, 'y 确认还原');
+    await frame(term, 'restore');
+    await term.press('Escape');
+    await term.getByText('y 确认还原').wait({ state: 'hidden' });
+    await ui.quit();
+    assert.ok(!fx.mock.requests.some(row => row.endpoint.startsWith('/recyclebin/') && row.endpoint !== '/recyclebin/list'));
   });
 });
 
@@ -180,6 +238,7 @@ test('TUI-A05.dialogs 目录重名可修改，单次创建，回收核实期间�
     await see(term, '正在核实云端条目');
     await term.press('Enter', 'Delete', 'y');
     await see(term, 'y 确认移入');
+    await frame(term, 'remove');
     await term.press('Enter');
     await term.getByText('移入回收站').wait({ state: 'hidden' });
     await ui.quit();
@@ -305,14 +364,18 @@ test('TUI-A01.shutdown 显式连接默认只退出客户端，二次确认后结
     await see(term, '项目/');
     await term.press('q');
     await see(term, '仅退出客户端');
+    await frame(term, 'quit');
     await term.press('Right', 'Enter');
     await see(term, '当前服务端的所有会话都会断开');
+    await frame(term, 'stop');
     await term.press('Enter');
-    await see(term, '同时退出服务端');
+    await see(term, '选择退出范围');
     await term.press('Escape');
     await term.getByText('选择退出范围').wait({ state: 'hidden' });
     assert.equal(service.process.child.exitCode, null);
-    await term.press('q', 's');
+    await term.press('q');
+    await see(term, 's 同时退出服务端');
+    await term.press('s');
     await see(term, '当前服务端的所有会话都会断开');
     await term.press('y');
     await second.waitExit();
@@ -341,9 +404,26 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await see(term, '确认下载');
     await term.press('Right', 'Enter');
     await until(() => fx.mock.activeDownloads() === 2, '两条下载正文在途');
-    fx.mock.releaseDownloads();
     await term.press('2');
-    await see(term, '历史 · 已完成  2');
+    await see(term, '进行中  2');
+    await see(term, '并行任务数');
+    const arrows = text => text.split('\n').filter(row => /↓.*报告-00[12]/.test(row))
+      .map(row => row.slice(row.lastIndexOf('│', row.lastIndexOf('↓'))));
+    for (const [cols, rows] of [[100, 30], [80, 24], [120, 36]]) {
+      if (cols !== 100) await term.resize(cols, rows);
+      await see(term, cols === 80 ? 'm 菜单' : '>cloud139');
+      await term.press('Home');
+      await until(async () => arrows((await term.state()).text)[0]?.includes('›'), '焦点在第一行');
+      const before = arrows(await frame(term, 'transfers-' + cols));
+      assert.equal(before.length, 2);
+      assert.equal(before[0].indexOf('↓'), before[1].indexOf('↓'));
+      await term.press('Down');
+      await until(async () => arrows((await term.state()).text)[1]?.includes('›'), '焦点在第二行');
+      const after = arrows(await frame(term, 'transfers-' + cols + '-down'));
+      assert.deepEqual(after.map(row => row.indexOf('↓')), before.map(row => row.indexOf('↓')));
+    }
+    fx.mock.releaseDownloads();
+    await see(term, '已完成  2');
     await term.press('Home', 'Enter');
     await see(term, '目标目录');
     await see(term, '100%');
@@ -360,7 +440,7 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await see(term, '仅移除记录');
     await term.press('Delete', 'Enter');
     await term.getByText('仅移除记录').wait({ state: 'hidden' });
-    await see(term, '历史 · 已完成  2');
+    await see(term, '已完成  2');
     await term.press('Enter');
     await see(term, 'Del 移除任务');
     await term.press('Delete');
@@ -368,7 +448,7 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     const requests = fx.mock.requests.length;
     await see(term, 'y 移除');
     await term.press('y');
-    await see(term, '历史 · 已完成  1');
+    await see(term, '已完成  1');
     await see(term, names[1 - chosen]);
     assert.equal(await term.getByText(names[chosen]).count(), 0);
     await term.press('Enter', 'i');
@@ -450,7 +530,7 @@ test('TUI-A07.destination 下载到配置所在目录时只允许安全落点', 
     assert.ok(config.equals(readFileSync(fx.config)), '账号配置应保持原样');
     // 落盘时客户端可能还没收到完成事件，等待任务结束再退出。
     await term.press('2');
-    await see(term, '历史 · 已完成  1');
+    await see(term, '已完成  1');
     await ui.quit();
   });
 });
@@ -484,6 +564,7 @@ test('TUI-A07.transfer 显式连接仅退出客户端与直接中断都保留已
     await ui.term.press('Enter');
     await see(ui.term, '任务详情');
     await see(ui.term, 'p 暂停任务');
+    await frame(ui.term, 'task');
     await see(ui.term, 'Del 取消任务');
     await see(ui.term, '目标目录');
     await see(ui.term, 'i 记录');
@@ -763,6 +844,8 @@ test('TUI-A04.paste 成组路径直接预览上传，返回选择保留来源，
     await see(ui.term, 'y 上传 2 项');
     await ui.term.press('Right', 'Right', 'Enter');
     await see(ui.term, '更改上传位置');
+    await see(ui.term, '项目/');
+    await frame(ui.term, 'target');
     await see(ui.term, 'F9 选用此目录');
     await ui.term.press('Escape');
     await see(ui.term, 'y 上传 2 项');
@@ -825,8 +908,10 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
       await ui.term.getByText(name).click();
     }
     await see(ui.term, '已选 2 项');
+    await frame(ui.term, 'picker');
     await ui.term.press('v');
     await see(ui.term, '已选来源');
+    await frame(ui.term, 'chosen');
     await ui.term.press('Space');
     await see(ui.term, '已选 1 项');
     await ui.term.press('Escape');
@@ -834,8 +919,11 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
     await ui.term.press('F9');
     await see(ui.term, 'y 上传 1 项');
     await see(ui.term, '退格 上一步');
+    await frame(ui.term, 'upload');
     await ui.term.press('t');
     await see(ui.term, '更改上传位置');
+    await see(ui.term, 'F9 选用此目录');
+    await frame(ui.term, 'target');
     await ui.term.press('Escape');
     await see(ui.term, 'y 上传 1 项');
     await ui.term.press('Escape');

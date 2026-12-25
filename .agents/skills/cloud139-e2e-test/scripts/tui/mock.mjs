@@ -18,7 +18,7 @@ const success = data => ({ success: true, data });
 
 export async function startMock({
   failSecondPage = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
-  holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
+  trashEntries, holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
 } = {}) {
   const rename = Promise.withResolvers();
   const root = nestedMkdir ? [{ fileId: 'new-dir', name: '新建的', type: 'folder' }] : rootEntries.slice();
@@ -82,6 +82,9 @@ export async function startMock({
         case '/tellin/authTokenRefresh.do':
           res.setHeader('Content-Type', 'application/xml');
           return res.end('<root><return>0</return><token>a|b|c|4102444800000</token><expiretime>2592000</expiretime></root>');
+        case '/recyclebin/list':
+          if (trashEntries) return send(page(trashEntries, null));
+          break;
         case listEndpoint: {
           if (listingDelayMs) await delay(listingDelayMs);
           if (nestedMkdir && cursor === '') {

@@ -43,7 +43,11 @@ impl Screen<'_, '_> {
         ) {
             self.trash_heading(area, draft, None);
             for (i, item) in draft.sources.iter().take(3).enumerate() {
-                self.path(line(y + 4 + i as u16), &item.path, FG);
+                self.path(
+                    line(y + 4 + i as u16),
+                    &super::files::label(item, false),
+                    FG,
+                );
             }
         } else {
             if !draft.sources.is_empty() {
