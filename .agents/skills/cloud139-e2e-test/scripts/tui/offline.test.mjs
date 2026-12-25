@@ -104,6 +104,55 @@ test('TUI-A10.interrupt 终端缩放与 Ctrl+C', async t => {
   });
 });
 
+test('TUI-A10.feedback 刷新只占消息栏，首屏和搜索在列表中央，选择器错误留在弹窗内', async t => {
+  const trashEntries = [{ fileId: 'old', type: 'file', name: '归档.txt', size: 8 }];
+  await runCase(t, { listingDelayMs: 950, denyRootOn: [3, 5], trashEntries }, async (fx, session) => {
+    const ui = session('TUI-A10.feedback', 'client', 0, [80, 24]);
+    const { term } = ui;
+    const check = async (name, label, bottom) => {
+      await see(term, label);
+      const text = await frame(term, name);
+      const lines = text.trimEnd().split('\n');
+      assert.equal(text.split(label).length, 2, text);
+      const y = lines.findIndex(line => line.includes(label));
+      assert.ok(bottom ? y === lines.length - 1 && lines[y].indexOf(label) <= 5 : y >= 8 && y <= 15, text);
+      return text;
+    };
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await check('initial', '正在加载…', false);
+    await see(term, '项目/');
+    await term.press('Space', 'F5');
+    assert.match(await check('refreshing', '正在刷新…', true), /已选 1 项[\s\S]*项目\//);
+    await check('refreshed', '已刷新', true);
+    await term.press('F5');
+    const failed = await check('refresh-error', '刷新失败', true);
+    assert.match(failed, /项目\/[\s\S]*Enter 重试[\s\S]*没有访问权限/);
+    await term.press('Enter');
+    await check('refresh-retry', '已刷新', true);
+    await term.press('c');
+    await check('picker-loading', '正在加载…', false);
+    await check('picker-error', '没有访问权限', false);
+    await term.press('Enter');
+    await term.getByText('正在加载…').wait({ state: 'hidden' });
+    await term.press('Escape');
+    await term.getByText('F9 复制到此处').wait({ state: 'hidden' });
+    await term.press('/');
+    await see(term, 'F9 搜索');
+    await term.type('报告');
+    await term.press('F9');
+    await check('searching', '正在搜索…', false);
+    await see(term, '报告-101.txt');
+    await term.press('4');
+    await check('trash-loading', '正在加载…', false);
+    await see(term, '归档.txt');
+    await term.press('F5');
+    assert.match(await check('trash-refresh', '正在刷新…', true), /归档.txt/);
+    await check('trash-refreshed', '已刷新', true);
+    await term.getByText('已刷新').wait({ state: 'hidden', timeout: 5000 });
+    await ui.quit();
+  });
+});
+
 test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
   await runCase(t, {}, async (fx, session) => {
     const ui = session('TUI-A10.layout');
@@ -876,6 +925,8 @@ for (const mouse of [false, true]) {
       else {
         await term.press('Enter', 'Enter');
         await see(term, '重试加载更多');
+        const failure = await frame(term, 'append-error');
+        assert.match(failure, /报告-100.txt[\s\S]*重试加载更多.*\]  [^ ]/);
         assert.deepEqual(fx.mock.cursors(), ['', 'page-2']);
         await term.press('Enter');
       }

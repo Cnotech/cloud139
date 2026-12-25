@@ -1,6 +1,7 @@
 mod concurrency;
 mod dialogs;
 mod download;
+mod feedback;
 mod layout;
 mod paging;
 mod recovery;

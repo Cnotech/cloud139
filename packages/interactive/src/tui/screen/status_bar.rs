@@ -124,6 +124,14 @@ impl Screen<'_, '_> {
         let line = Rect::new(2, bottom, area.width - 4, 1);
         if !app.ready() && !app.message.is_empty() {
             self.text(line, &format!("⚠ {}", app.message), GOLD);
+        } else if app.ready()
+            && match app.page {
+                Page::Files => app.files.refreshing(),
+                Page::Trash => app.trash.refreshing(),
+                _ => false,
+            }
+        {
+            self.text(line, "正在刷新…", GRAY);
         } else if let Some(notice) = &app.notice {
             self.notice(line, notice);
         }

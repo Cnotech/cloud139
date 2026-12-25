@@ -1,4 +1,4 @@
-use super::{Account, App, Dialog, Listing, Page, Request, Row, State, View};
+use super::{Account, App, Dialog, Listing, Page, Request, State, View};
 use crate::protocol::{Event, PLAN_PAGE};
 use qrcode::{Color, QrCode};
 
@@ -84,7 +84,7 @@ impl App {
                     listing.checked.clear();
                     listing.stale = false;
                 }
-                listing.updated = Some(chrono::Utc::now());
+                let manual = listing.refresh.take().is_some();
                 listing.path = path;
                 listing.pending = None;
                 listing.error = None;
@@ -134,13 +134,20 @@ impl App {
                         );
                     }
                 }
+                if manual && self.current_view(view) {
+                    self.notify(super::NoticeKind::Success, "已刷新");
+                }
             }
             Event::PrepareCancelled => self.cancelling = false,
             Event::PageError { view, message } => {
                 if let Some(listing) = self.find_view(view)
                     && listing.pending.take().is_some()
                 {
-                    listing.error = Some(message);
+                    let manual = listing.refresh.take().is_some();
+                    listing.error = Some(message.clone());
+                    if manual && self.current_view(view) {
+                        self.notify(super::NoticeKind::Error, format!("刷新失败，{message}"));
+                    }
                 }
             }
             Event::PreviewPage {
@@ -403,45 +410,49 @@ impl App {
         }
     }
 
+    fn current_view(&self, id: u64) -> bool {
+        matches!(self.page, Page::Files) && self.files.id == id
+            || matches!(self.page, Page::Trash) && self.trash.id == id
+    }
+
+    pub(super) fn retry_refresh(&mut self) {
+        let list = if self.page == Page::Trash {
+            &mut self.trash
+        } else {
+            &mut self.files
+        };
+        list.manual_refresh();
+        self.notice = None;
+        let view = list.id;
+        self.browse(view, 1);
+    }
+
+    pub(super) fn manual_refresh(&mut self) {
+        let listing = match self.page {
+            Page::Files => {
+                self.refresh_files();
+                self.outgoing.push(Request::Quota);
+                &mut self.files
+            }
+            Page::Trash => {
+                self.refresh_trash();
+                &mut self.trash
+            }
+            _ => return,
+        };
+        listing.manual_refresh();
+        self.notice = None;
+    }
+
     pub(super) fn refresh_files(&mut self) {
         let id = self.next_id();
-        // 显式刷新和变更通知都重新定位路径，避免继续使用已移走的目录标识。
-        let mut listing = Listing::new(id, self.files.query.clone());
-        listing.anchor = match self.files.row(self.files.cursor.index, self.has_parent()) {
-            Some(Row::Entry(item)) if !item.id.is_empty() => Some(item.id.clone()),
-            _ => self.files.anchor.clone(),
-        };
-        listing.restoring = self
-            .files
-            .checked
-            .union(&self.files.restoring)
-            .cloned()
-            .collect();
-        listing.updated = self.files.updated;
-        listing.stale = self.files.page > 0 || self.files.stale;
-        listing.items = std::mem::take(&mut self.files.items);
-        listing.checked = std::mem::take(&mut self.files.checked);
-        listing.cursor = self.files.cursor.clone();
-        self.files = listing;
+        self.files.restart(id, self.has_parent());
         self.browse(id, 1);
     }
 
     pub(super) fn refresh_trash(&mut self) {
         let id = self.next_id();
-        let mut listing = Listing::new(id, View::Trash);
-        listing.anchor = self.trash.focused(false).map(|item| item.id.clone());
-        listing.restoring = self
-            .trash
-            .checked
-            .union(&self.trash.restoring)
-            .cloned()
-            .collect();
-        listing.updated = self.trash.updated;
-        listing.stale = self.trash.page > 0 || self.trash.stale;
-        listing.items = std::mem::take(&mut self.trash.items);
-        listing.checked = std::mem::take(&mut self.trash.checked);
-        listing.cursor = self.trash.cursor.clone();
-        self.trash = listing;
+        self.trash.restart(id, false);
         self.browse(id, 1);
     }
 }

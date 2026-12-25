@@ -18,7 +18,7 @@ const success = data => ({ success: true, data });
 
 export async function startMock({
   failSecondPage = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
-  trashEntries, holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
+  trashEntries, denyRootOn = [], holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
 } = {}) {
   const rename = Promise.withResolvers();
   const root = nestedMkdir ? [{ fileId: 'new-dir', name: '新建的', type: 'folder' }] : rootEntries.slice();
@@ -83,10 +83,14 @@ export async function startMock({
           res.setHeader('Content-Type', 'application/xml');
           return res.end('<root><return>0</return><token>a|b|c|4102444800000</token><expiretime>2592000</expiretime></root>');
         case '/recyclebin/list':
+          if (listingDelayMs) await delay(listingDelayMs);
           if (trashEntries) return send(page(trashEntries, null));
           break;
         case listEndpoint: {
           if (listingDelayMs) await delay(listingDelayMs);
+          if (denyRootOn.length && parent === '/' && cursor === '' && denyRootOn.includes(++rootAttempts)) {
+            return send({ message: '模拟拒绝详情' }, 403);
+          }
           if (nestedMkdir && cursor === '') {
             const timeout = () => send({ success: false, code: '04000015', message: '模拟超时详情' });
             if (parent === '/' && ++rootAttempts === 3) return timeout();
@@ -148,6 +152,7 @@ export async function startMock({
           }
           break;
         case '/search/SearchFile':
+          if (listingDelayMs) await delay(listingDelayMs);
           return send({ success: true, resultCode: 0, count: 1, total: 1,
             rows: [{ type: '1', name: listItem(101).name, namePath: '/项目', size: 8 }],
           });

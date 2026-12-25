@@ -97,7 +97,7 @@ pub(super) struct Listing {
     pub pending: Option<u32>,
     pub error: Option<String>,
     pub stale: bool,
-    pub updated: Option<chrono::DateTime<chrono::Utc>>,
+    refresh: Option<Refresh>,
     anchor: Option<String>,
     restoring: HashSet<String>,
 }
@@ -109,7 +109,43 @@ pub(super) enum Row<'a> {
     More,
 }
 
+#[derive(Clone)]
+enum Refresh {
+    Waiting(Instant),
+    Visible,
+}
+
 impl Listing {
+    // 刷新期间保留最近一次成功的页面。替换请求标识，丢弃旧分页和目录标识。
+    fn restart(&mut self, id: u64, parent: bool) {
+        if let Some(item) = self.focused(parent).filter(|item| !item.id.is_empty()) {
+            self.anchor = Some(item.id.clone());
+        }
+        self.restoring.extend(self.checked.iter().cloned());
+        self.stale |= self.page > 0;
+        self.id = id;
+        self.directory_id = None;
+        self.pending = None;
+    }
+
+    fn manual_refresh(&mut self) {
+        if self.stale {
+            self.refresh = Some(Refresh::Waiting(
+                Instant::now() + std::time::Duration::from_millis(500),
+            ));
+        }
+    }
+    fn tick_refresh(&mut self, now: Instant) -> bool {
+        if matches!(self.refresh,Some(Refresh::Waiting(at)) if now>=at) {
+            self.refresh = Some(Refresh::Visible);
+            return true;
+        }
+        false
+    }
+    pub(super) fn refreshing(&self) -> bool {
+        matches!(self.refresh, Some(Refresh::Visible))
+    }
+
     fn new(id: u64, query: View) -> Self {
         let path = match &query {
             View::Directory(path) | View::Local(path) | View::Search { path, .. } => path.clone(),
@@ -129,7 +165,7 @@ impl Listing {
             pending: None,
             error: None,
             stale: false,
-            updated: None,
+            refresh: None,
             anchor: None,
             restoring: HashSet::new(),
         }
@@ -532,11 +568,12 @@ impl App {
     }
 
     pub(super) fn expire_notice(&mut self, now: Instant) -> bool {
+        let changed = self.files.tick_refresh(now) | self.trash.tick_refresh(now);
         if self.notice.as_ref().is_some_and(|n| now >= n.expires) {
             self.notice = None;
             return true;
         }
-        false
+        changed
     }
 
     pub(super) fn has_parent(&self) -> bool {

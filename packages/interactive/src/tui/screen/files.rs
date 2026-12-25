@@ -132,10 +132,16 @@ impl Screen<'_, '_> {
             }
         }
         if list.items.is_empty() && !list.more {
-            let message = if let Some(error) = &list.error {
+            let message = if let Some(error) = &list.error
+                && !list.stale
+            {
                 error.clone()
-            } else if list.pending.is_some() {
-                "正在加载…".into()
+            } else if !list.stale && list.pending.is_some() {
+                if search.is_some() {
+                    "正在搜索…".into()
+                } else {
+                    "正在加载…".into()
+                }
             } else if trash {
                 "回收站为空".into()
             } else if search.is_some() {
@@ -146,7 +152,7 @@ impl Screen<'_, '_> {
             self.center(
                 Rect::new(left, first, right - left, end - first),
                 &clipped(&message, (right - left).into()),
-                if list.error.is_some() {
+                if !list.stale && list.error.is_some() {
                     super::RED
                 } else {
                     GRAY
@@ -168,14 +174,7 @@ impl Screen<'_, '_> {
             match list.row(index, parent) {
                 Some(Row::Parent) => self.parent_row(Rect::new(check, y, 16, 1)),
                 Some(Row::More) => {
-                    let text = if list.pending.is_some() {
-                        "正在加载…"
-                    } else if list.error.is_some() {
-                        "[重试加载更多]"
-                    } else {
-                        "[加载更多]"
-                    };
-                    self.text(Rect::new(check, y, 20, 1), text, STRONG);
+                    self.more_row(Rect::new(check, y, right - check, 1), list);
                 }
                 Some(Row::Entry(item)) => {
                     let checked = list.checked.contains(&item.id);
@@ -242,24 +241,17 @@ impl Screen<'_, '_> {
             }
             y += stride;
         }
-        if !list.items.is_empty()
+    }
+
+    pub(super) fn more_row(&mut self, area: Rect, list: &super::super::app::Listing) {
+        if !list.stale && list.pending.is_some() {
+            self.text(area, "正在加载…", GRAY);
+        } else if !list.stale
             && let Some(error) = &list.error
         {
-            self.text(
-                Rect::new(left, area.y + 1, right - left, 1),
-                error,
-                super::RED,
-            );
-        } else if list.stale {
-            let msg = if list.error.is_some() {
-                format!(
-                    "上次更新 {} · Enter 重试",
-                    datetime(list.updated.map(|time| time.timestamp()))
-                )
-            } else {
-                "正在刷新…".to_string()
-            };
-            self.text(Rect::new(left, area.y + 1, right - left, 1), &msg, GOLD);
+            self.text(area, &format!("[重试加载更多]  {error}"), super::RED);
+        } else {
+            self.text(area, "[加载更多]", STRONG);
         }
     }
 

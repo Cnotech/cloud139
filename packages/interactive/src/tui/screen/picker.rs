@@ -1,6 +1,6 @@
 use super::super::app::{PickPurpose, Picker, Row, picker_parent};
 use super::{
-    FG, GOLD, GRAY, Hit, STRONG, Screen, actions::Action, details::parent, files::icon, size, width,
+    FG, GRAY, Hit, STRONG, Screen, actions::Action, details::parent, files::icon, size, width,
 };
 use crate::protocol::View;
 use crossterm::event::KeyCode;
@@ -175,13 +175,33 @@ impl Screen<'_, '_> {
             .div_ceil(stride);
         picker.listing.cursor.fit(count, viewport as usize);
         let hint = Rect::new(area.x, controls_y - 1, area.width, 1);
-        if picker.listing.items.is_empty()
-            && !picker.listing.more
-            && picker.listing.page > 0
-            && picker.listing.error.is_none()
-        {
-            self.text(
-                Rect::new(area.x + 2, y + 2, area.width - 2, 1),
+        let list = &picker.listing;
+        let body = Rect::new(
+            area.x,
+            y,
+            area.width,
+            if source {
+                controls_y - 3 - y
+            } else {
+                controls_y - 1 - y
+            },
+        );
+        if list.page == 0 {
+            if let Some(error) = &list.error {
+                self.center(
+                    body,
+                    &format!(
+                        "{} · Enter 重试",
+                        super::clipped(error, (area.width - 16).into())
+                    ),
+                    super::RED,
+                );
+            } else if list.pending.is_some() {
+                self.center(body, "正在加载…", GRAY);
+            }
+        } else if list.items.is_empty() && !list.more {
+            self.center(
+                body,
                 if source {
                     "当前目录为空"
                 } else {
@@ -190,14 +210,8 @@ impl Screen<'_, '_> {
                 GRAY,
             );
         }
-        let status = if let Some(error) = &picker.listing.error {
-            if picker.button.is_some() {
-                error.clone()
-            } else {
-                format!("{error} · Enter 重试")
-            }
-        } else if picker.listing.pending.is_some() {
-            "正在加载…".into()
+        let status = if list.page == 0 && list.error.is_some() {
+            String::new()
         } else if message.is_empty() {
             if picker.button.is_some() {
                 String::new()
@@ -224,12 +238,7 @@ impl Screen<'_, '_> {
             match picker.listing.row(index, parent) {
                 Some(Row::Parent) => self.parent_row(line),
                 Some(Row::More) => {
-                    let label = if picker.listing.pending.is_some() {
-                        "正在加载…"
-                    } else {
-                        "加载更多"
-                    };
-                    self.text(line, label, GOLD);
+                    self.more_row(line, &picker.listing);
                 }
                 Some(Row::Entry(item)) => {
                     let mut inset = if source { 4 } else { 0 };

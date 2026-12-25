@@ -48,7 +48,7 @@ impl App {
                         _ => {}
                     }
                 }
-                if list.page == 0 {
+                if list.page == 0 || list.stale {
                     if parent {
                         tools.push((Backspace, "退格 上一级"));
                     }
@@ -186,10 +186,12 @@ impl App {
     fn files_key(&mut self, key: KeyCode) {
         let parent = self.has_parent();
         match key {
-            KeyCode::Enter if self.files.page == 0 && self.files.pending.is_some() => {}
             KeyCode::Enter
-                if (self.files.page == 0 || self.files.stale) && self.files.error.is_some() =>
-            {
+                if (self.files.stale || self.files.page == 0) && self.files.pending.is_some() => {}
+            KeyCode::Enter if self.files.stale && self.files.error.is_some() => {
+                self.retry_refresh()
+            }
+            KeyCode::Enter if self.files.page == 0 && self.files.error.is_some() => {
                 self.browse(self.files.id, 1)
             }
             KeyCode::Enter => match self.files.row(self.files.cursor.index, parent) {
@@ -216,10 +218,7 @@ impl App {
             KeyCode::Char('/') => {
                 self.text_input("搜索关键词", Field::Search { scoped: false }, String::new())
             }
-            KeyCode::Char('r') | KeyCode::F(5) => {
-                self.refresh_files();
-                self.outgoing.push(super::Request::Quota);
-            }
+            KeyCode::Char('r') | KeyCode::F(5) => self.manual_refresh(),
             KeyCode::Char('u') => {
                 self.picker(PickPurpose::Source, View::Local(self.initial_local()))
             }
@@ -351,8 +350,9 @@ impl App {
     fn trash_key(&mut self, key: KeyCode) {
         match key {
             KeyCode::Enter if self.trash.stale && self.trash.error.is_some() => {
-                self.browse(self.trash.id, 1)
+                self.retry_refresh()
             }
+            KeyCode::Enter if self.trash.stale => {}
             KeyCode::Enter => match self.trash.row(self.trash.cursor.index, false) {
                 Some(Row::Entry(item)) if !self.trash.stale => self.file_info(item.clone(), true),
                 Some(Row::More) => self.browse(self.trash.id, self.trash.page + 1),
@@ -363,7 +363,7 @@ impl App {
             },
             KeyCode::Char(' ') => self.trash.toggle(false),
             KeyCode::Esc => self.trash.checked.clear(),
-            KeyCode::Char('g') | KeyCode::F(5) => self.refresh_trash(),
+            KeyCode::Char('g') | KeyCode::F(5) => self.manual_refresh(),
             KeyCode::Char('r') => self.operation(Operation::Restore, self.trash.selection(false)),
             KeyCode::Delete | KeyCode::Char('x') => {
                 self.operation(Operation::Purge, self.trash.selection(false))
