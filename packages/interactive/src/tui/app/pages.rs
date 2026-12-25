@@ -122,7 +122,8 @@ impl App {
                     Enter,
                     match self.settings.index {
                         2 | 3 => "Enter 切换",
-                        4 => "Enter 退出",
+                        4 => "Enter 检查更新",
+                        5 => "Enter 退出",
                         _ => "Enter 修改",
                     },
                 ));
@@ -159,7 +160,7 @@ impl App {
             Page::Transfers => self.filtered_tasks().count(),
             Page::Sync => self.rules.len(),
             Page::Trash => self.trash.count(false),
-            Page::Settings => 5,
+            Page::Settings => 6,
         };
         if let Some(delta) = movement(key) {
             self.page_cursor().shift(delta, count);
@@ -406,7 +407,13 @@ impl App {
             }
             (2, KeyCode::Enter) => self.color = !self.color,
             (3, KeyCode::Enter) => self.emoji = !self.emoji,
-            (4, KeyCode::Enter) => self.request_exit(),
+            (4, KeyCode::Enter) => self.dialog(
+                "版本更新",
+                super::Content::Version(crate::tui::version::Update::Checking(Default::default())),
+                vec![("关闭", Choice::Close)],
+                false,
+            ),
+            (5, KeyCode::Enter) => self.request_exit(),
             _ => {}
         }
     }

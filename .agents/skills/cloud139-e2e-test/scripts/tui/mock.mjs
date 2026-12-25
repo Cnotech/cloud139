@@ -52,7 +52,8 @@ export async function startMock({
       res.end(JSON.stringify(data));
     }
     if (method === 'GET' && url === '/repos/Cnotech/cloud139/releases/latest') {
-      return latestRelease ? send({ tag_name: await latestRelease }) : send({}, 503);
+      const tag = await latestRelease?.();
+      return tag ? send({ tag_name: tag }) : send({}, 503);
     }
     const requestedFile = /^\/performance-download\/(report-\d+)$/.exec(url)?.[1];
     if (holdDownloads && method === 'GET' && requestedFile) {

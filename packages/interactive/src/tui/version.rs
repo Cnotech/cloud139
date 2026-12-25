@@ -2,13 +2,42 @@ use std::time::Duration;
 
 use semver::Version;
 use serde::Deserialize;
+use tokio::task::JoinSet;
+
+use super::app::{App, Content, Dialog};
+
+pub(super) const CURRENT: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+
+pub(super) enum Update {
+    Checking(JoinSet<Option<Version>>),
+    Finished(Option<Version>),
+}
+
+// 任务归弹窗所有。事件循环可以反复等待同一请求，关闭弹窗会自动取消它。
+pub(super) async fn check(app: &mut App) {
+    let Some(Dialog::Text {
+        content: Content::Version(update),
+        ..
+    }) = app.dialogs.last_mut()
+    else {
+        return std::future::pending().await;
+    };
+    let Update::Checking(tasks) = update else {
+        return std::future::pending().await;
+    };
+    if tasks.is_empty() {
+        tasks.spawn(latest());
+    }
+    let latest = tasks.join_next().await.and_then(Result::ok).flatten();
+    *update = Update::Finished(latest);
+}
 
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
 }
 
-pub(super) async fn latest() -> Option<Version> {
+async fn latest() -> Option<Version> {
     #[cfg(not(feature = "offline-tui"))]
     let origin = "https://api.github.com";
     #[cfg(feature = "offline-tui")]

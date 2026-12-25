@@ -227,9 +227,12 @@ test('TUI-A10.feedback 刷新只占消息栏，首屏和搜索在列表中央，
   });
 });
 
-test('TUI-A10.version 设置页异步查询最新版本，同一会话只查一次', async t => {
-  const release = Promise.withResolvers();
-  await runCase(t, { latestRelease: release.promise }, async (fx, session) => {
+test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败和超时均无报错', async t => {
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const slow = Promise.withResolvers();
+  const responses = [first.promise, second.promise, null, slow.promise];
+  await runCase(t, { latestRelease: () => responses.shift() }, async (fx, session) => {
     const ui = session('TUI-A10.version', 'client', 0, [80, 24]);
     const { term } = ui;
     const checks = () => fx.mock.requests.filter(row => row.endpoint === '/repos/Cnotech/cloud139/releases/latest').length;
@@ -237,21 +240,39 @@ test('TUI-A10.version 设置页异步查询最新版本，同一会话只查一�
     await see(term, '项目/');
     assert.equal(checks(), 0);
     await term.press('5');
-    await see(term, '当前版本 v');
+    await see(term, '当前版本');
+    await term.press('End', 'Up');
+    await see(term, 'Enter 检查更新');
+    assert.equal(checks(), 0);
+    await term.press('Enter');
+    await see(term, '版本更新');
+    await see(term, '正在检查更新…');
     await until(checks, '首次检查版本');
-    assert.doesNotMatch((await term.state()).text, /最新版本|检查中|失败/);
-    await term.press('1');
-    await see(term, '项目/');
-    await term.press('5');
-    await see(term, '当前版本 v');
-    release.resolve('v7.1.2');
-    await see(term, '最新版本 v7.1.2');
-    await term.press('1');
-    await see(term, '项目/');
-    await term.press('5');
-    await see(term, '最新版本 v7.1.2');
+    await term.press('Escape');
+    await see(term, 'Enter 检查更新');
+    await term.getByText('当前版本').click();
+    await until(() => checks() === 2, '再次检查版本');
+    first.resolve('v7.0.0');
+    await see(term, '正在检查更新…');
+    second.resolve('v7.1.2');
+    await see(term, 'v7.1.2');
+    assert.match((await term.state()).text, /最新版本 +v7\.1\.2/);
+    await term.getByText('Esc 关闭').click();
+    for (const count of [3, 4]) {
+      await see(term, 'Enter 检查更新');
+      await term.press('Enter');
+      await see(term, '版本更新');
+      await until(() => checks() === count, '模拟发布接口故障');
+      await term.getByText('正在检查更新…').wait({ state: 'hidden', timeout: 8000 });
+      const text = (await term.state()).text;
+      assert.match(text, /版本更新[\s\S]*当前版本 +v\d+\.\d+\.\d+[\s\S]*Esc 关闭/);
+      assert.doesNotMatch(text, /最新版本|失败|超时|错误/);
+      await term.press('Escape');
+    }
+    slow.resolve('v7.1.3');
+    await see(term, 'Enter 检查更新');
     await ui.quit();
-    assert.equal(checks(), 1);
+    assert.equal(checks(), 4);
   });
 });
 
@@ -339,7 +360,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, 'cwd  ›');
     await see(term, '配置文件');
     const settings = await frame(term, 'settings-80');
-    assert.match(settings, /当前版本 v\d+\.\d+\.\d+/);
+    assert.match(settings, /当前版本 +v\d+\.\d+\.\d+ +›/);
     assert.doesNotMatch(settings, /最新版本|检查中|失败|超时/);
     await see(term, '退出');
     await term.press('Down', 'Enter');

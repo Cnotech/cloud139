@@ -52,13 +52,7 @@ impl Screen<'_, '_> {
             }
             Page::Transfers => ("传输".into(), String::new()),
             Page::Sync => ("同步".into(), format!("{} 条规则", app.rules.len())),
-            Page::Settings => {
-                let mut versions = format!("当前版本 v{}", env!("CARGO_PKG_VERSION"));
-                if let Some(latest) = &app.latest_version {
-                    versions.push_str(&format!(" · 最新版本 v{latest}"));
-                }
-                ("设置".into(), versions)
-            }
+            Page::Settings => ("设置".into(), String::new()),
         };
         let x = area.x + 2;
         let count = if count.is_empty() {
@@ -183,9 +177,10 @@ impl Screen<'_, '_> {
             ("下载目录", format!("{download}  ›")),
             ("界面颜色", toggle(app.color)),
             ("文件和导航图标", toggle(app.emoji)),
+            ("当前版本", format!("{}  ›", crate::tui::version::CURRENT)),
             ("退出", "›".into()),
         ];
-        let stride = if area.height >= 25 { 2 } else { 1 };
+        let stride = if area.height >= 26 { 2 } else { 1 };
         let x = area.x + 3;
         let mut y = area.y + 2;
         for (index, (name, value)) in settings.into_iter().enumerate() {
@@ -213,7 +208,7 @@ impl Screen<'_, '_> {
                 );
                 y += stride;
                 let path = app.config_path.as_deref().unwrap_or("—");
-                let rows = self.config_path(area, y, path);
+                let rows = self.config_path(area, y, path, stride);
                 y += stride.max(rows);
             }
             let focused = !app.nav && app.tools.is_none() && index == app.settings.index;
@@ -235,7 +230,7 @@ impl Screen<'_, '_> {
         }
     }
 
-    fn config_path(&mut self, area: Rect, y: u16, path: &str) -> u16 {
+    fn config_path(&mut self, area: Rect, y: u16, path: &str, stride: u16) -> u16 {
         let label = "配置文件";
         let x = area.x + 6;
         self.text(Rect::new(x, y, width(label), 1), label, FG);
@@ -246,9 +241,9 @@ impl Screen<'_, '_> {
             self.right(right, y, &path, GRAY);
             return 1;
         }
-        // 为退出行和页脚留出空间。超长路径在最后一行保留文件名。
+        // 为当前版本、退出和下边框留出空间。超长路径在最后一行保留文件名。
         let lines = super::files::wrapped(&path, right - start);
-        let rows = lines.len().min((area.bottom() - 3 - y).into());
+        let rows = lines.len().min((area.bottom() - 2 - stride - y).into());
         let mut remaining = path.as_str();
         for (i, line) in lines.iter().take(rows).enumerate() {
             let rect = Rect::new(start, y + i as u16, right - start, 1);

@@ -20,6 +20,7 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
             danger,
             ..
         } => match content {
+            Content::Version(_) => (50, 11, title),
             Content::Help(rows) => (60, 7 + rows.len() as u16, title),
             Content::File { .. } => (62, 15, title),
             // 多个批次和规则操作可能使按钮换行，保留最后一行说明或传输速度。

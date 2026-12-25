@@ -4,6 +4,7 @@ use super::{
     width,
 };
 use crate::protocol::{Item, Operation, Rule, Status, Task};
+use crate::tui::version::{CURRENT, Update};
 use ratatui::layout::Rect;
 
 pub(super) fn parent(item: &Item) -> &str {
@@ -60,6 +61,22 @@ impl Screen<'_, '_> {
         local: bool,
     ) {
         match content {
+            Content::Version(update) => {
+                self.info(area, 0, "当前版本", CURRENT);
+                match update {
+                    Update::Checking(_) => {
+                        self.text(
+                            Rect::new(area.x, area.y + 2, area.width, 1),
+                            "正在检查更新…",
+                            GRAY,
+                        );
+                    }
+                    Update::Finished(Some(version)) => {
+                        self.info(area, 2, "最新版本", &format!("v{version}"));
+                    }
+                    Update::Finished(None) => {}
+                }
+            }
             Content::Help(rows) => {
                 for (i, &(key, description)) in rows.iter().take(area.height.into()).enumerate() {
                     let y = area.y + i as u16;

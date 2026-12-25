@@ -742,21 +742,44 @@ fn windows_paths_are_shortened_for_display_only() {
 }
 
 #[test]
-fn settings_shows_client_version_and_only_adds_a_known_release() {
+fn settings_version_opens_a_read_only_dialog_and_preserves_focus() {
+    use crate::tui::{app::Content, version::Update};
+    use KeyCode::{Char, End, Enter, Esc, Up};
     let current = format!("当前版本v{}", env!("CARGO_PKG_VERSION"));
     for (w, h) in [(80, 24), (100, 30)] {
         let mut app = online(false);
-        key(&mut app, KeyCode::Char('5'));
+        app.take_requests();
+        key(&mut app, Char('5'));
+        key(&mut app, End);
+        key(&mut app, Up);
         let text = cells(&render(&mut app, w, h));
-        assert!(text.contains(&current));
-        assert!(!text.contains("最新版本"));
-        let exit = hit(&app, Hit::Row(4));
-        app.latest_version = Some(semver::Version::new(7, 1, 2));
+        let row = hit(&app, Hit::Row(4));
+        assert!(text.lines().nth(row.y.into()).unwrap().contains(&current));
+        assert!(text.contains("Enter检查更新") && !text.contains("最新版本"));
+        key(&mut app, Enter);
         let text = cells(&render(&mut app, w, h));
-        assert!(text.contains(&format!("{current}·最新版本v7.1.2")));
-        assert_eq!(hit(&app, Hit::Row(4)), exit);
-        key(&mut app, KeyCode::Char('1'));
-        assert!(!cells(&render(&mut app, w, h)).contains("版本"));
+        assert!(text.contains("版本更新") && text.contains("正在检查更新…"));
+        assert!(text.contains("Esc关闭") && text.contains(&current));
+        key(&mut app, Esc);
+        assert!(app.dialogs.is_empty());
+        render(&mut app, w, h);
+        click(&mut app, Hit::Row(4));
+        let Some(Dialog::Text {
+            content: Content::Version(update),
+            button: 0,
+            ..
+        }) = app.dialogs.last_mut()
+        else {
+            panic!("应重新打开版本更新弹窗并聚焦关闭按钮");
+        };
+        assert!(matches!(update, Update::Checking(_)));
+        *update = Update::Finished(Some(semver::Version::new(7, 1, 2)));
+        let text = cells(&render(&mut app, w, h));
+        assert!(text.contains("最新版本v7.1.2") && !text.contains("正在检查更新"));
+        click(&mut app, Hit::DialogButton(0));
+        assert!(app.dialogs.is_empty() && app.take_requests().is_empty());
+        assert_eq!(app.settings.index, 4);
+        assert!(!cells(&render(&mut app, w, h)).contains("最新版本"));
     }
 }
 
@@ -796,7 +819,7 @@ fn settings_shows_the_download_path_used_by_the_editor_and_picker() {
 fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
     use super::super::app::Quit;
     use KeyCode::{Char, Down, End, Enter, Up};
-    for (w, h) in [(80, 24), (100, 24), (100, 30), (120, 36)] {
+    for (w, h) in [(80, 24), (100, 24), (100, 29), (100, 30), (120, 36)] {
         let mut app = online(true);
         app.take_requests();
         key(&mut app, Char('5'));
@@ -809,8 +832,10 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
             .position(|line| line.contains("配置文件"))
             .unwrap() as u16;
         assert!(text.contains("账号.toml") && !text.contains("离开界面"));
-        let exit = hit(&app, Hit::Row(4));
-        assert!(row > hit(&app, Hit::Row(3)).y && exit.y > row);
+        let version = hit(&app, Hit::Row(4));
+        let exit = hit(&app, Hit::Row(5));
+        assert!(row > hit(&app, Hit::Row(3)).y && version.y > row && exit.y > version.y);
+        assert!(exit.y < h - 4);
         assert!(text.lines().nth(exit.y as usize).unwrap().contains("退出"));
         assert!(text.contains("Enter修改"));
         assert!(
@@ -820,9 +845,9 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
         );
         key(&mut app, End);
         key(&mut app, Up);
-        assert_eq!(app.settings.index, 3);
-        key(&mut app, Down);
         assert_eq!(app.settings.index, 4);
+        key(&mut app, Down);
+        assert_eq!(app.settings.index, 5);
         assert!(app.take_requests().is_empty());
         key(&mut app, Enter);
         assert_eq!(app.quit, Some(Quit::Server));
@@ -832,7 +857,7 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
     key(&mut remote, Char('5'));
     let screen = render(&mut remote, 80, 24);
     assert!(cells(&screen).contains("/服务主机/账号.toml"));
-    click(&mut remote, Hit::Row(4));
+    click(&mut remote, Hit::Row(5));
     assert!(cells(&render(&mut remote, 80, 24)).contains("仅退出客户端"));
     key(&mut remote, Enter);
     assert_eq!(remote.quit, Some(Quit::Client));
