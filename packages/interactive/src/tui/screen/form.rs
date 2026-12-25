@@ -115,9 +115,11 @@ impl Screen<'_, '_> {
             &format!("{before}{after}"),
             STRONG,
         );
-        self.frame
-            .set_cursor_position((area.x + 1 + width(before), y));
-        if !message.is_empty() && divider > y + 1 {
+        if !self.submitting {
+            self.frame
+                .set_cursor_position((area.x + 1 + width(before), y));
+        }
+        if !self.submitting && !message.is_empty() && divider > y + 1 {
             self.text(Rect::new(area.x, divider - 1, area.width, 1), message, GOLD);
         }
     }

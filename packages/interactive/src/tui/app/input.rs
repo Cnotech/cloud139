@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 
 impl App {
     pub(in crate::tui) fn input(&mut self, event: Event) {
+        if self.submitting.is_some() {
+            return;
+        }
         match event {
             Event::Key(key) => self.key(key),
             Event::Mouse(mouse) => self.mouse(mouse),
@@ -53,14 +56,6 @@ impl App {
             return;
         }
         let code = key.code;
-        if code == KeyCode::Esc && self.preparing.is_some() && key.kind != KeyEventKind::Repeat {
-            if let Some(preview) = &mut self.preparing {
-                preview.abandoned = true;
-            }
-            self.outgoing.push(super::Request::CancelPrepare);
-            self.message = "已取消本次预览".into();
-            return;
-        }
         if key.kind == KeyEventKind::Repeat
             && !matches!(
                 code,
@@ -238,6 +233,14 @@ impl App {
                 }
                 _ => {}
             },
+            Some(Dialog::Checking(check)) => {
+                if check.error.is_some()
+                    && key.kind != KeyEventKind::Repeat
+                    && matches!(code, KeyCode::Enter | KeyCode::F(9))
+                {
+                    self.retry_check();
+                }
+            }
             Some(Dialog::Picker(picker)) => {
                 if let Some(delta) = movement(code) {
                     let count = picker.listing.count(picker_parent(picker));
@@ -266,10 +269,17 @@ impl App {
                 button,
                 cursor,
                 plan,
-                retargetable,
+                conflict_task,
                 ..
             }) => {
-                if !*retargetable
+                if code == KeyCode::Char('r')
+                    && self.dialog_error.is_some()
+                    && key.kind != KeyEventKind::Repeat
+                {
+                    self.recheck_review();
+                    return;
+                }
+                if conflict_task.is_some()
                     && plan.rows.len() == 1
                     && matches!(code, KeyCode::Up | KeyCode::Down | KeyCode::Char('1'..='9'))
                 {
@@ -373,6 +383,8 @@ impl App {
                         picker.listing.cursor.index = index;
                         if matches!(hit, Hit::PickerCheck(_)) {
                             self.picker_check();
+                        } else if index == 0 && picker_parent(picker) {
+                            self.picker_up();
                         } else {
                             self.picker_open();
                         }
@@ -419,11 +431,17 @@ impl App {
                 self.nav = false;
                 self.tools = None;
                 self.page_cursor().index = index;
+                if self.ready()
+                    && self.page == Page::Files
+                    && matches!(self.files.row(index, self.has_parent()), Some(Row::Parent))
+                {
+                    self.up_files();
+                    return;
+                }
                 let prompt = match self.page {
-                    Page::Files => matches!(
-                        self.files.row(index, self.has_parent()),
-                        Some(Row::Parent | Row::More)
-                    ),
+                    Page::Files => {
+                        matches!(self.files.row(index, self.has_parent()), Some(Row::More))
+                    }
                     Page::Trash => matches!(self.trash.row(index, false), Some(Row::More)),
                     Page::Settings => true,
                     _ => false,

@@ -63,6 +63,7 @@ async fn remote_download_review_cancellation_and_commit_use_service_target() -> 
                 view,
                 query: View::Local(start),
                 page: 1,
+                directory_id: None,
             },
         ] = requests.as_slice()
         else {

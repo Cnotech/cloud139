@@ -1,0 +1,85 @@
+use super::{FG, GOLD, GRAY, Hit, RED, STRONG, Screen, actions::Action};
+use crate::{protocol::Operation, tui::app::Check};
+use crossterm::event::KeyCode;
+use ratatui::layout::Rect;
+
+pub(super) fn bounds(check: &Check) -> (u16, u16, &'static str) {
+    if check.conflict.is_some() {
+        return (68, 22, "处理同步冲突");
+    }
+    match check.draft.op {
+        Operation::Mkdir => (62, 14, "新建目录"),
+        Operation::Rename => (62, 14, "重命名"),
+        Operation::Copy => (74, 18, "复制到"),
+        Operation::Move => (74, 18, "移动到"),
+        Operation::Upload => (74, 18, "上传到云端"),
+        Operation::Download => (74, 18, "下载"),
+        Operation::Remove if check.draft.sources.len() <= 3 => (62, 14, "移入回收站"),
+        Operation::Remove => (68, 16, "移入回收站"),
+        Operation::Restore => (68, 16, "还原"),
+        Operation::Purge => (68, 16, "永久删除"),
+        Operation::Sync(_) => (74, 18, "同步预览"),
+    }
+}
+
+impl Screen<'_, '_> {
+    pub(super) fn checking(&mut self, area: Rect, check: &Check) {
+        let draft = &check.draft;
+        let mut actions = vec![Action::new("Esc", "取消", Hit::Key(KeyCode::Esc))];
+        if check.error.is_some() {
+            actions.push(Action::new("F9", "重试", Hit::Key(KeyCode::F(9))));
+        }
+        let divider = self.actions(area, &actions, None);
+        let line = |y| Rect::new(area.x, y, area.width, 1);
+        let mut y = area.y;
+        if let Operation::Sync(rule) = &draft.op {
+            self.text(line(y), &rule.name, STRONG);
+            let (from, to) = if rule.upload {
+                (&rule.local, &rule.cloud)
+            } else {
+                (&rule.cloud, &rule.local)
+            };
+            self.path(line(y + 2), &format!("来源  {from}"), FG);
+            self.path(line(y + 3), &format!("目标  {to}"), FG);
+        } else {
+            if !draft.sources.is_empty() {
+                let count = draft.sources.len();
+                let scope = if draft.sources.iter().any(|item| item.dir) {
+                    "，包含目录及子项"
+                } else {
+                    ""
+                };
+                self.text(line(y), &format!("已选 {count} 项{scope}"), STRONG);
+                y += 1;
+                for item in draft.sources.iter().take(3) {
+                    self.path(line(y), &item.path, FG);
+                    y += 1;
+                }
+            }
+            match draft.op {
+                Operation::Purge => self.text(line(y + 1), "永久删除后无法恢复。", RED),
+                Operation::Remove => self.text(line(y + 1), "移入后可在回收站还原。", GRAY),
+                Operation::Restore => self.text(line(y + 1), "实际还原位置由云端确认。", GRAY),
+                _ => self.path(line(y + 1), &format!("目标  {}", draft.target), FG),
+            }
+        }
+        if self.submitting {
+            return;
+        }
+        let message = match draft.op {
+            _ if check.conflict.is_some() => "正在核实两端的版本…",
+            Operation::Upload => "正在扫描上传来源并检查同名冲突…",
+            Operation::Download => "正在检查下载范围、冲突和可用空间…",
+            Operation::Sync(_) => "正在比较本地与云端目录…",
+            Operation::Restore | Operation::Purge => "正在核实回收站条目…",
+            Operation::Remove => "正在核实云端条目…",
+            Operation::Mkdir | Operation::Rename => "正在核实目标名称…",
+            Operation::Copy | Operation::Move => "正在核实来源和目标，检查同名冲突…",
+        };
+        if let Some(error) = &check.error {
+            self.text(line(divider - 1), error, RED);
+        } else {
+            self.text(line(divider - 1), message, GOLD);
+        }
+    }
+}

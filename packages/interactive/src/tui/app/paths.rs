@@ -11,10 +11,14 @@ impl App {
             return;
         }
         let id = self.next_id();
-        let old = std::mem::replace(&mut self.files, Listing::new(id, query));
-        self.back.push(old);
-        self.files.anchor = anchor;
-        self.browse(id, 1);
+        let mut listing = Listing::new(id, query);
+        listing.anchor = anchor;
+        self.open_listing(listing);
+    }
+
+    pub(super) fn open_listing(&mut self, listing: Listing) {
+        self.back.push(std::mem::replace(&mut self.files, listing));
+        self.browse(self.files.id, 1);
     }
 
     pub(super) fn up_files(&mut self) {
@@ -114,11 +118,12 @@ impl App {
         let Some(Dialog::Picker(picker)) = self.dialogs.last() else {
             return;
         };
-        if picker.listing.page == 0 && picker.listing.error.is_some() {
-            self.browse(picker.listing.id, 1);
+        if picker.listing.page == 0 {
+            if picker.listing.error.is_some() {
+                self.browse(picker.listing.id, 1);
+            }
             return;
         }
-        let local = matches!(picker.listing.query, View::Local(_));
         match picker
             .listing
             .row(picker.listing.cursor.index, picker_parent(picker))
@@ -126,12 +131,13 @@ impl App {
             Some(Row::Parent) => self.picker_up(),
             Some(Row::More) => self.browse(picker.listing.id, picker.listing.page + 1),
             Some(Row::Entry(item)) if item.dir => {
-                let query = if local {
-                    View::Local(item.path.clone())
-                } else {
-                    View::Directory(item.path.clone())
-                };
-                self.picker_navigate(query);
+                let item = item.clone();
+                let id = self.next_id();
+                if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
+                    picker.listing = picker.listing.child(id, &item);
+                    self.message.clear();
+                    self.browse(id, 1);
+                }
             }
             Some(Row::Entry(_)) => self.picker_check(),
             None if picker.listing.error.is_some() => {
@@ -228,22 +234,23 @@ impl App {
             self.picker_target();
             return;
         }
-        let Some(Dialog::Picker(picker)) = self.dialogs.pop() else {
-            return;
-        };
-        let path = picker.listing.path;
-        match picker.purpose {
+        let path = picker.listing.path.clone();
+        match picker.purpose.clone() {
             PickPurpose::Source => self.prepare(Draft {
                 op: Operation::Upload,
-                sources: picker.selected,
-                target: picker.cloud_target.unwrap_or_else(|| "/".into()),
+                sources: picker.selected.clone(),
+                target: picker.cloud_target.clone().unwrap_or_else(|| "/".into()),
             }),
             PickPurpose::Draft(mut draft) | PickPurpose::Retarget(mut draft) => {
                 draft.target = path;
                 self.prepare(draft);
             }
-            PickPurpose::DefaultDownload => self.save_download(path),
+            PickPurpose::DefaultDownload => {
+                self.close_dialog();
+                self.save_download(path);
+            }
             PickPurpose::PickerTarget => {
+                self.close_dialog();
                 if let Some(Dialog::Picker(source)) = self.dialogs.last_mut() {
                     source.cloud_target = Some(path);
                 }

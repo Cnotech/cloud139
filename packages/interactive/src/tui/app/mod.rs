@@ -8,6 +8,7 @@ mod pages;
 mod paths;
 mod rates;
 mod service_path;
+mod submission;
 
 use std::{collections::HashSet, time::Instant};
 
@@ -85,6 +86,7 @@ impl Cursor {
 pub(super) struct Listing {
     pub id: u64,
     pub query: View,
+    directory_id: Option<String>,
     pub path: String,
     pub items: Vec<Item>,
     pub checked: HashSet<String>,
@@ -116,6 +118,7 @@ impl Listing {
         Self {
             id,
             query,
+            directory_id: None,
             path,
             items: Vec::new(),
             checked: HashSet::new(),
@@ -130,6 +133,22 @@ impl Listing {
             anchor: None,
             restoring: HashSet::new(),
         }
+    }
+
+    // 只复用当前云端列表的真实目录标识，搜索结果使用的是临时标识。
+    fn child(&self, id: u64, item: &Item) -> Self {
+        if matches!(self.query, View::Local(_)) {
+            return Self::new(id, View::Local(item.path.clone()));
+        }
+        let mut child = Self::new(id, View::Directory(item.path.clone()));
+        if matches!(self.query, View::Directory(_))
+            && !self.stale
+            && !item.id.is_empty()
+            && !item.id.starts_with("search:")
+        {
+            child.directory_id = Some(item.id.clone());
+        }
+        child
     }
 
     pub(super) fn count(&self, parent: bool) -> usize {
@@ -278,10 +297,11 @@ pub(super) enum Dialog {
         field: Field,
     },
     Picker(Box<Picker>),
+    Checking(Box<Check>),
     Review {
         draft: Draft,
         plan: Plan,
-        retargetable: bool,
+        conflict_task: Option<String>,
         decisions: Vec<Decision>,
         summary: Option<(String, bool, usize)>,
         cursor: Cursor,
@@ -332,10 +352,18 @@ impl Filter {
     }
 }
 
-struct PendingPreview {
-    draft: Draft,
-    abandoned: bool,
-    retargetable: bool,
+pub(super) struct Check {
+    pub draft: Draft,
+    pub conflict: Option<String>,
+    pub error: Option<String>,
+    verifying: Option<(Plan, usize)>,
+    review_only: bool,
+}
+
+pub(super) struct Submission {
+    id: String,
+    close: usize,
+    discard_on_failure: Option<String>,
 }
 
 pub(super) struct App {
@@ -377,9 +405,12 @@ pub(super) struct App {
     pub tools: Option<usize>,
     epoch: Option<u64>,
     pub(super) local: bool,
+    direct_rename: bool,
     next_view: u64,
     outgoing: Vec<Request>,
-    preparing: Option<PendingPreview>,
+    cancelling: bool,
+    pub submitting: Option<Submission>,
+    pub dialog_error: Option<String>,
     last_click: Option<(Hit, Instant)>,
 }
 
@@ -424,9 +455,12 @@ impl App {
             tools: None,
             epoch: None,
             local,
+            direct_rename: false,
             next_view: 3,
             outgoing: Vec::new(),
-            preparing: None,
+            cancelling: false,
+            submitting: None,
+            dialog_error: None,
             last_click: None,
         }
     }

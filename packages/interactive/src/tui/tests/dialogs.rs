@@ -126,6 +126,7 @@ fn default_download_validates_current_service_path_and_ignores_cancelled_request
                 view,
                 query: View::Local(path),
                 page: 1,
+                directory_id: None,
             },
         ] = requests.as_slice()
         else {

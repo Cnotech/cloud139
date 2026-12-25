@@ -42,13 +42,14 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
             Field::Name(_) => (62, 14, "新建目录"),
             _ => (58, 11, title),
         },
+        Dialog::Checking(check) => super::check::bounds(check),
         Dialog::Picker(picker) => (74, if picker.is_source() { 26 } else { 24 }, picker.title),
         Dialog::Review {
             draft,
             plan,
-            retargetable,
+            conflict_task,
             ..
-        } => review::bounds(draft, plan, *retargetable),
+        } => review::bounds(draft, plan, conflict_task.is_some()),
     }
 }
 
@@ -88,6 +89,7 @@ impl Screen<'_, '_> {
         self.hit(interior, Hit::Body);
         match dialog {
             Dialog::Files(menu) => self.file_menu(rect, menu),
+            Dialog::Checking(check) => self.checking(interior, check),
             Dialog::Text {
                 title,
                 content,
@@ -165,6 +167,21 @@ impl Screen<'_, '_> {
             }
             Dialog::Picker(picker) => self.picker(interior, picker, &app.message),
             Dialog::Review { .. } => self.review(interior, dialog),
+        }
+        if self.submitting {
+            self.hits.clear();
+        } else if let Some(error) = &app.dialog_error {
+            let mut line = Rect::new(interior.x, interior.bottom() - 2, interior.width, 1);
+            if matches!(dialog, Dialog::Review { .. }) {
+                line.width -= 14;
+                self.button(
+                    Rect::new(line.right() + 1, line.y, 13, 1),
+                    "r 重新检查",
+                    Hit::Key(crossterm::event::KeyCode::Char('r')),
+                    false,
+                );
+            }
+            self.text(line, error, super::RED);
         }
     }
 

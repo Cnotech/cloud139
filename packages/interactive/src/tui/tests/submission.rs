@@ -1,0 +1,341 @@
+use super::*;
+use crate::protocol::{PLAN_PAGE, PlanKind, PlanMetric};
+use crossterm::event::KeyCode::{Char, Delete, Enter, Esc, F, Right};
+
+fn row(source: Item, target: String) -> PlanRow {
+    PlanRow {
+        source,
+        target,
+        decision: Decision::Apply,
+        choices: vec![Decision::Apply, Decision::Skip],
+        note: String::new(),
+    }
+}
+
+fn plan(rows: Vec<PlanRow>) -> Plan {
+    let metrics = rows
+        .iter()
+        .map(|r| PlanMetric {
+            decision: r.decision.clone(),
+            conflict: r.decision == Decision::Skip,
+            parent: None,
+            size: r.source.size,
+            kind: if r.source.dir {
+                PlanKind::Directory
+            } else {
+                PlanKind::File
+            },
+        })
+        .collect();
+    Plan {
+        id: "plan".into(),
+        rows: rows.into_iter().take(PLAN_PAGE).collect(),
+        metrics,
+        offset: 0,
+        summary: String::new(),
+        available: None,
+    }
+}
+
+fn files(n: usize) -> App {
+    let mut app = online(true);
+    let view = app.files.id;
+    page(&mut app, view, 1, (0..n).map(item).collect(), false);
+    app.take_requests();
+    app
+}
+
+fn select_target(app: &mut App, code: char) {
+    key(app, Char(code));
+    let requests = app.take_requests();
+    let [Request::Browse { view, .. }] = requests.as_slice() else {
+        panic!("未打开选择器")
+    };
+    app.receive(Event::Page {
+        view: *view,
+        path: "/目标".into(),
+        page: 1,
+        items: vec![],
+        more: false,
+        total: None,
+    });
+    key(app, F(9));
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Prepare(_)]
+    ));
+    assert!(matches!(app.dialogs.last(), Some(Dialog::Checking(_))));
+}
+
+#[test]
+fn mkdir_keeps_input_until_accepted_and_rechecks_after_rejection() {
+    let mut app = files(0);
+    key(&mut app, Char('n'));
+    app.input(Input::Paste("项目".into()));
+    let preview = plan(vec![row(
+        Item {
+            name: "项目".into(),
+            dir: true,
+            ..Default::default()
+        },
+        "/项目".into(),
+    )]);
+    for accepted in [false, true] {
+        key(&mut app, Enter);
+        assert!(cells(&render(&mut app, 80, 24)).contains("正在核实目标名称"));
+        assert!(
+            matches!(app.take_requests().as_slice(), [Request::Prepare(d)] if d.target == "/项目")
+        );
+        app.receive(Event::Preview(preview.clone()));
+        let requests = app.take_requests();
+        let [
+            Request::Write {
+                id,
+                write: Write::Commit { decisions, .. },
+            },
+        ] = requests.as_slice()
+        else {
+            panic!("应直接提交")
+        };
+        assert_eq!(decisions, &[Decision::Apply]);
+        app.receive(Event::Receipt {
+            id: "其他".into(),
+            accepted: Some(true),
+            message: "已接收".into(),
+        });
+        for code in [Enter, F(9), Esc, Char('q')] {
+            key(&mut app, code);
+        }
+        assert!(cells(&render(&mut app, 80, 24)).contains("正在提交"));
+        assert!(app.hits.is_empty() && !app.quit && app.take_requests().is_empty());
+        app.receive(Event::Receipt {
+            id: id.clone(),
+            accepted: Some(accepted),
+            message: if accepted {
+                "已创建"
+            } else {
+                "服务繁忙"
+            }
+            .into(),
+        });
+        if !accepted {
+            assert!(matches!(app.dialogs.last(), Some(Dialog::Input {value, ..}) if value=="项目"));
+            assert!(cells(&render(&mut app, 80, 24)).contains("服务繁忙"));
+            assert!(matches!(
+                app.take_requests().as_slice(),
+                [Request::Discard(_)]
+            ));
+        }
+    }
+    assert!(app.dialogs.is_empty());
+}
+
+#[test]
+fn copy_and_move_only_commit_matching_uncontested_plans() {
+    for code in ['c', 'v'] {
+        let mut app = files(1);
+        select_target(&mut app, code);
+        let mut entry = row(item(0), format!("/目标/{}", item(0).name));
+        app.receive(Event::Preview(plan(vec![entry.clone()])));
+        let requests = app.take_requests();
+        assert!(
+            matches!(requests.as_slice(),[Request::Write { write:Write::Commit{decisions,..},.. }] if decisions==&[Decision::Apply])
+        );
+        acknowledge(&mut app, &requests);
+        assert!(app.dialogs.is_empty());
+
+        select_target(&mut app, code);
+        entry.decision = Decision::Skip;
+        entry.choices = vec![Decision::Skip, Decision::KeepBoth];
+        app.receive(Event::Preview(plan(vec![entry])));
+        assert!(matches!(
+            app.dialogs.last(),
+            Some(Dialog::Review { button: 0, .. })
+        ));
+        assert!(app.take_requests().is_empty());
+        key(&mut app, Char(' '));
+        key(&mut app, Right);
+        key(&mut app, Enter);
+        let requests = app.take_requests();
+        let [Request::Write { id, .. }] = requests.as_slice() else {
+            panic!("未提交冲突决策")
+        };
+        app.receive(Event::Receipt {
+            id: id.clone(),
+            accepted: Some(false),
+            message: "提交失败".into(),
+        });
+        assert!(cells(&render(&mut app, 80, 24)).contains("提交失败"));
+        assert!(
+            matches!(app.dialogs.last(),Some(Dialog::Review {button:0,decisions,..}) if decisions==&[Decision::KeepBoth])
+        );
+        click(&mut app, Hit::Key(Char('r')));
+        assert!(matches!(
+            app.take_requests().as_slice(),
+            [Request::Discard(_), Request::Prepare(_)]
+        ));
+        app.receive(Event::Preview(plan(vec![row(
+            item(0),
+            format!("/目标/{}", item(0).name),
+        )])));
+        assert!(matches!(
+            app.dialogs.last(),
+            Some(Dialog::Review { button: 0, .. })
+        ));
+        assert!(app.take_requests().is_empty());
+    }
+}
+
+#[test]
+fn batch_move_checks_later_pages_before_writing() {
+    let mut app = files(PLAN_PAGE + 1);
+    app.files.checked = app.files.items.iter().map(|i| i.id.clone()).collect();
+    select_target(&mut app, 'v');
+    let rows: Vec<_> = app
+        .files
+        .items
+        .iter()
+        .map(|i| row(i.clone(), format!("/目标/{}", i.name)))
+        .collect();
+    app.receive(Event::Preview(plan(rows.clone())));
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::PreviewPage {
+            offset: PLAN_PAGE,
+            ..
+        }]
+    ));
+    let mut last = rows[PLAN_PAGE].clone();
+    last.source.id = "替换后的条目".into();
+    app.receive(Event::PreviewPage {
+        plan: "plan".into(),
+        offset: PLAN_PAGE,
+        rows: vec![last],
+    });
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Discard(_)]
+    ));
+    assert!(matches!(app.dialogs.last(), Some(Dialog::Picker(_))));
+    key(&mut app, F(9));
+    app.take_requests();
+    app.receive(Event::Preview(plan(rows.clone())));
+    app.take_requests();
+    app.receive(Event::PreviewPage {
+        plan: "plan".into(),
+        offset: PLAN_PAGE,
+        rows: rows[PLAN_PAGE..].to_vec(),
+    });
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Write{write:Write::Commit{decisions,..},..}] if decisions.len()==PLAN_PAGE+1)
+    );
+}
+
+#[test]
+fn removal_checks_are_modal_and_retryable_without_reselecting() {
+    let mut app = files(1);
+    key(&mut app, Delete);
+    app.take_requests();
+    let screen = cells(&render(&mut app, 80, 24));
+    assert!(screen.contains("正在核实云端条目") && screen.contains(&item(0).name));
+    for code in [Right, Enter, Delete, F(9), Char('2')] {
+        key(&mut app, code);
+    }
+    assert!(app.take_requests().is_empty() && app.page == Page::Files);
+    app.receive(Event::Error("网络异常".into()));
+    assert!(cells(&render(&mut app, 80, 24)).contains("网络异常"));
+    click(&mut app, Hit::Key(F(9)));
+    assert!(
+        matches!(app.take_requests().as_slice(), [Request::Prepare(d)] if d.sources==[item(0)])
+    );
+    key(&mut app, Esc);
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::CancelPrepare]
+    ));
+    app.receive(Event::Preview(plan(vec![row(item(0), item(0).path)])));
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Discard(_)]
+    ));
+}
+
+#[test]
+fn failed_upload_check_preserves_selection_and_target() {
+    let mut app = files(1);
+    key(&mut app, Char('u'));
+    let requests = app.take_requests();
+    let [Request::Browse { view, .. }] = requests.as_slice() else {
+        panic!("未打开上传来源")
+    };
+    page(&mut app, *view, 1, vec![item(0)], false);
+    key(&mut app, Char(' '));
+    key(&mut app, F(9));
+    let first = app.take_requests();
+    assert!(matches!(first.as_slice(), [Request::Prepare(_)]));
+    app.receive(Event::Error("来源不可读".into()));
+    assert!(cells(&render(&mut app, 80, 24)).contains("来源不可读"));
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.selected==[item(0)] && p.cloud_target.as_deref()==Some("/"))
+    );
+    key(&mut app, F(9));
+    assert!(matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if d.sources==[item(0)]));
+    app.receive(Event::Preview(plan(vec![row(item(0), item(0).path)])));
+    assert!(matches!(
+        app.dialogs.last(),
+        Some(Dialog::Review { button: 0, .. })
+    ));
+    assert!(app.take_requests().is_empty());
+}
+
+#[test]
+fn sync_preview_failure_and_cancel_return_to_the_rule_draft() {
+    let mut app = files(0);
+    for code in [Char('3'), Char('n'), Right, Enter] {
+        key(&mut app, code);
+    }
+    app.input(Input::Paste("归档".into()));
+    key(&mut app, Enter);
+    key(&mut app, Enter);
+    app.input(Input::Paste("*.tmp".into()));
+    key(&mut app, Enter);
+    for _ in 0..2 {
+        let requests = app.take_requests();
+        let [Request::Browse { view, .. }] = requests.as_slice() else {
+            panic!("应打开规则目录选择器")
+        };
+        page(&mut app, *view, 1, vec![], false);
+        key(&mut app, F(9));
+    }
+    let requests = app.take_requests();
+    let [Request::Prepare(draft)] = requests.as_slice() else {
+        panic!("应先预览规则")
+    };
+    assert!(
+        matches!(&draft.op, Operation::Sync(rule) if rule.name=="归档" && rule.excludes==["*.tmp"])
+    );
+    assert!(cells(&render(&mut app, 80, 24)).contains("正在比较本地与云端"));
+    app.receive(Event::Error("目录不可读".into()));
+    assert!(cells(&render(&mut app, 80, 24)).contains("目录不可读"));
+    for submit in [false, true] {
+        key(&mut app, F(9));
+        assert!(
+            matches!(app.take_requests().as_slice(), [Request::Prepare(retry)] if retry==draft)
+        );
+        app.receive(Event::Preview(plan(vec![row(item(0), item(0).path)])));
+        if submit {
+            key(&mut app, Right);
+            key(&mut app, Enter);
+            let requests = app.take_requests();
+            acknowledge(&mut app, &requests);
+            assert!(app.dialogs.is_empty());
+        } else {
+            key(&mut app, Esc);
+            assert!(matches!(
+                app.take_requests().as_slice(),
+                [Request::Discard(_)]
+            ));
+            assert!(matches!(app.dialogs.last(), Some(Dialog::Picker(_))));
+        }
+    }
+}

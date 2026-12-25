@@ -1,4 +1,5 @@
 mod actions;
+mod check;
 mod conflict;
 mod details;
 mod files;
@@ -42,6 +43,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
     let mut screen = Screen {
         frame,
         color: app.color,
+        submitting: app.submitting.is_some(),
         emoji: app.emoji,
         hits: Vec::new(),
     };
@@ -81,6 +83,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
 struct Screen<'a, 'b> {
     frame: &'a mut Frame<'b>,
     color: bool,
+    submitting: bool,
     emoji: bool,
     hits: Vec<(Rect, Hit)>,
 }

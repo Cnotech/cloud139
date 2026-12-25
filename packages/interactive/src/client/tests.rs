@@ -30,7 +30,7 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
         for round in 1..=2 {
             let client = TcpStream::connect(listener.local_addr()?).await?;
             let (mut peer, _) = listener.accept().await?;
-            let receive = session(client, &tx, &mut rx, false, &mut ids);
+            let receive = session(client, &tx, &mut rx, false, true, &mut ids);
             let drive = async {
                 wire::send(
                     &mut peer,
@@ -39,7 +39,11 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                 .await?;
                 assert!(matches!(
                     events.recv().await,
-                    Some(Event::Connected { local: false, .. })
+                    Some(Event::Connected {
+                        local: false,
+                        direct_rename: true,
+                        ..
+                    })
                 ));
                 assert!(matches!(
                     events.recv().await,
@@ -82,6 +86,7 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                     assert_eq!(cmd.epoch, 2);
                     assert!(matches!(cmd.request,Request::Lookup(id) if id=="request"));
                     let receipt = Event::Receipt {
+                        accepted: Some(true),
                         id: "request".into(),
                         message: "已接收".into(),
                     };

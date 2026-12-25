@@ -130,6 +130,67 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
   });
 });
 
+test('TUI-A05.dialogs 目录重名可修改，单次创建，回收核实期间不能确认', async t => {
+  await runCase(t, { allowMkdir: true, listingDelayMs: 300 }, async (fx, session) => {
+    const ui = session('TUI-A05.dialogs');
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目');
+    await term.press('n');
+    await see(term, '目录名称');
+    await term.type('项目');
+    await term.press('F9');
+    await see(term, '正在核实目标名称');
+    await see(term, '目标已存在');
+    await see(term, '目录名称');
+    await term.type('资料');
+    await term.press('Enter');
+    await see(term, '正在核实目标名称');
+    await term.getByText('新建目录').wait({ state: 'hidden' });
+    await see(term, '项目资料');
+    assert.equal(fx.mock.requests.filter(row => row.endpoint === '/file/create').length, 1);
+    await term.press('Home', 'Delete');
+    await see(term, '正在核实云端条目');
+    await term.press('Enter', 'Delete');
+    await see(term, '确认移入');
+    await term.press('Enter');
+    await term.getByText('移入回收站').wait({ state: 'hidden' });
+    await ui.quit();
+    assert.equal(fx.mock.requests.filter(row => row.endpoint === '/recyclebin/batchTrash').length, 0);
+  });
+});
+
+test('TUI-A05.rename 保存一次即提交，云端完成后自动刷新', async t => {
+  await runCase(t, { holdRename: true }, async (fx, session) => {
+    const ui = session('TUI-A05.rename');
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目');
+    await term.press('Enter');
+    await see(term, '报告-001.txt');
+    await term.press('Home', 'Down', 'Enter', 'F2');
+    await see(term, '新名称');
+    await term.press('Ctrl+U');
+    await term.type('季报.txt');
+    await term.press('Enter');
+    const writes = () => fx.mock.requests.filter(row => row.endpoint === '/file/update');
+    await until(() => writes().length, '重命名请求');
+    // 首次浏览和源身份复核各读一页，随后扫描三页排查同名。
+    assert.deepEqual(fx.mock.cursors(), ['', '', '', 'page-2', 'page-3']);
+    await see(term, '已提交重命名任务');
+    await term.getByText('新名称').wait({ state: 'hidden' });
+    await see(term, '报告-001.txt');
+    await term.getByText('季报.txt').wait({ state: 'hidden' });
+    fx.mock.releaseRename();
+    await see(term, '季报.txt');
+    await term.getByText('报告-001.txt').wait({ state: 'hidden' });
+    await ui.quit();
+    assert.equal(writes().length, 1);
+    // 核实新路径和刷新当前列表各读一次首页。
+    assert.deepEqual(fx.mock.cursors().slice(5), ['', '']);
+  });
+});
+
 test('TUI-A01.connect 显式连接和错误令牌', async t => {
   await runCase(t, {}, async (fx, session) => {
     const service = await headless(bin, fx, ['--log-file', join(fx.logs, 'headless.log')]);
@@ -366,6 +427,47 @@ test('TUI-A03.read 搜索与服务主机来源选择', async t => {
     await ui.term.getByText('选择本地文件').wait({ state: 'hidden' });
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/search/SearchFile').length, 1);
     assert.ok(fx.mock.requests.every(row => !row.endpoint.startsWith('/file/getDownloadUrl')));
+    await ui.quit();
+  });
+});
+
+test('TUI-A13.directory 逐层按标识进入，临时故障和手动重试都保留当前页', async t => {
+  await runCase(t, { nestedRead: true }, async (fx, session) => {
+    const log = join(fx.logs, 'directory.log');
+    const service = await headless(bin, fx, ['--log-file', log]);
+    const ui = session('TUI-A13.directory');
+    const { term } = ui;
+    const lists = () => fx.mock.requests.filter(r => r.endpoint === '/file/list');
+    await ui.run(bin, ['interactive', '--connect', service.address, '--token', service.token]);
+    await see(term, '项目/');
+    await term.press('Enter');
+    await see(term, '114/');
+    await term.press('Down', 'Enter');
+    await see(term, '一个/');
+    assert.deepEqual(lists().map(r => r.parent), ['/', 'project', 'folder-114', 'folder-114']);
+    await term.press('Down', 'Enter');
+    await see(term, '云端服务暂时不可用');
+    await see(term, 'Enter 重试');
+    assert.deepEqual(lists().slice(4).map(r => r.parent), ['child', 'child', 'child']);
+    await term.press('Enter');
+    await see(term, '没有访问权限');
+    assert.equal(lists().length, 8);
+    await term.press('Enter');
+    await see(term, '报告-001.txt');
+    await see(term, '/项目/114/一个');
+    assert.doesNotMatch((await term.state()).text, /没有访问权限|暂时不可用|Enter 重试/);
+    await term.press('Down', 'Space', 'End', 'Enter');
+    await see(term, '报告-002.txt');
+    await see(term, '已选 1');
+    assert.deepEqual(lists().slice(7).map(r => [r.parent, r.cursor]),
+      [['child', ''], ['child', ''], ['child', 'next'], ['child', 'next']]);
+    const diagnostics = readFileSync(log, 'utf8').split('\n')
+      .filter(line => line.includes('event=directory_read_failed'));
+    assert.equal(diagnostics.length, 6);
+    assert.match(diagnostics[3], /by_id=true phase=list kind=service status=- code=04000015 retries=2 retry=false/);
+    assert.match(diagnostics[4], /kind=forbidden status=403 code=- retries=0 retry=false/);
+    assert.match(diagnostics[5], /page=2 .*retry=true/);
+    assert.doesNotMatch(diagnostics.join('\n'), /模拟|项目|folder-114|一个|child/);
     await ui.quit();
   });
 });

@@ -53,6 +53,23 @@ pub(super) fn basic(op: Operation, source: Item, target: String, parent: Option<
     }
 }
 
+// 单项改名只允许改变末级名称。排队后由执行器核对源快照和实际写入的对象 ID。
+pub(super) fn rename(source: &Item, name: &str) -> Result<Step> {
+    cloud_path(&source.path)?;
+    ensure!(
+        source.path != "/"
+            && source.name == leaf(&source.path)
+            && !source.id.is_empty()
+            && !source.id.starts_with("search:"),
+        "请先选择可唯一定位的条目"
+    );
+    name_ok(name)?;
+    ensure!(!name.chars().any(char::is_control), "名称无效");
+    ensure!(source.name != name, "名称相同，无需重命名");
+    let target = join(parent(&source.path), name);
+    Ok(basic(Operation::Rename, source.clone(), target, None))
+}
+
 pub(crate) async fn build(
     guard: &Guard,
     drive: PersonalDrive<'_>,

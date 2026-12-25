@@ -168,7 +168,7 @@ fn summary_tracks_merged_parents_conflicts_and_edited_bytes() {
             offset: 0,
             available: Some(99),
         },
-        retargetable: false,
+        conflict_task: None,
         summary: None,
         cursor: Default::default(),
         button: 0,
@@ -184,4 +184,101 @@ fn summary_tracks_merged_parents_conflicts_and_edited_bytes() {
     key(&mut app, KeyCode::Up);
     key(&mut app, KeyCode::Char(' '));
     assert!(cells(&render(&mut app, 100, 30)).contains("新增0·替换0·跳过3·冲突0·预计0B"));
+}
+
+#[test]
+fn retry_stays_in_child_and_discards_stale_errors() {
+    let mut app = online(true);
+    let root = app.files.id;
+    let child = Item {
+        dir: true,
+        id: "folder-id".into(),
+        path: "/114".into(),
+        name: "114".into(),
+        ..Default::default()
+    };
+    page(&mut app, root, 1, vec![child], false);
+    app.take_requests();
+    for attempt in 0..3 {
+        key(&mut app, KeyCode::Enter);
+        let view = app.files.id;
+        let check = |app: &mut App| {
+            assert!(matches!(app.take_requests().as_slice(),
+                [Request::Browse {view: v, query: View::Directory(path), directory_id: Some(id), page: 1}]
+                    if *v == view && id == "folder-id" && path == "/114"));
+        };
+        check(&mut app);
+        let failure = Event::PageError {
+            view,
+            message: "网络请求超时".into(),
+        };
+        app.receive(failure.clone());
+        let screen = cells(&render(&mut app, 100, 30));
+        assert!(screen.contains("Enter重试"));
+        assert!(!screen.contains("/114·0项") && !screen.contains("已加载0/0"));
+        match attempt {
+            0 => key(&mut app, KeyCode::Esc),
+            1 => click(&mut app, Hit::Row(0)),
+            _ => {
+                key(&mut app, KeyCode::Enter);
+                key(&mut app, KeyCode::Enter);
+                check(&mut app);
+                page(&mut app, view, 1, vec![item(1)], false);
+                assert_eq!(app.files.id, view);
+            }
+        }
+        app.receive(failure);
+        if attempt != 2 {
+            assert_eq!(app.files.id, root);
+        }
+        assert!(!cells(&render(&mut app, 100, 30)).contains("网络请求超时"));
+    }
+}
+
+#[test]
+fn unsent_browse_error_clears_when_retrying_an_empty_directory() {
+    let mut app = online(true);
+    let root = app.files.id;
+    let request = app.take_requests().remove(0);
+    app.send_failed(request);
+    assert!(cells(&render(&mut app, 100, 30)).contains("请求暂未发送"));
+    key(&mut app, KeyCode::Enter);
+    assert!(!cells(&render(&mut app, 100, 30)).contains("请求暂未发送"));
+    page(&mut app, root, 1, vec![], false);
+    let screen = cells(&render(&mut app, 100, 30));
+    assert!(screen.contains("目录为空") && screen.contains("已加载0/0"));
+}
+
+#[test]
+fn cloud_picker_uses_directory_id_and_manual_location_drops_it() {
+    let mut app = online(true);
+    let root = app.files.id;
+    page(&mut app, root, 1, vec![item(1)], false);
+    app.take_requests();
+    key(&mut app, KeyCode::Char('c'));
+    let requests = app.take_requests();
+    let [Request::Browse { view, .. }] = requests.as_slice() else {
+        panic!("应打开云端目录选择器")
+    };
+    page(
+        &mut app,
+        *view,
+        1,
+        vec![Item {
+            dir: true,
+            path: "/项目".into(),
+            name: "项目".into(),
+            id: "project".into(),
+            ..Default::default()
+        }],
+        false,
+    );
+    key(&mut app, KeyCode::Enter);
+    assert!(matches!(app.take_requests().as_slice(),
+        [Request::Browse{directory_id:Some(id),query:View::Directory(path),..}] if id=="project" && path=="/项目"));
+    key(&mut app, KeyCode::Char('e'));
+    app.input(Input::Paste("/其他".into()));
+    key(&mut app, KeyCode::Enter);
+    assert!(matches!(app.take_requests().as_slice(),
+        [Request::Browse{directory_id:None,query:View::Directory(path),..}] if path=="/其他"));
 }

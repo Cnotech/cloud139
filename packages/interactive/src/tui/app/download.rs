@@ -9,6 +9,7 @@ impl App {
         self.outgoing.push(Request::Browse {
             view,
             query: View::Local(path),
+            directory_id: None,
             page: 1,
         });
     }

@@ -1,5 +1,5 @@
 use super::{Queue, Step, Work, plan};
-use crate::protocol::Decision;
+use crate::protocol::{Decision, Operation};
 use anyhow::{Context, Result, ensure};
 use cloud139::{Entry, EntryRef, PersonalDrive};
 use rusqlite::params;
@@ -7,6 +7,15 @@ use std::collections::HashSet;
 
 // 移动和改名保留对象 ID。保留两份时云端可以另取名称，不能直接返回预览路径。
 pub(super) async fn relocated(drive: PersonalDrive<'_>, step: &Step) -> Result<String> {
+    if step.op == Operation::Rename && step.decision == Decision::Apply {
+        ensure!(
+            plan::metadata(drive, &step.target)
+                .await?
+                .is_some_and(|entry| entry.id == step.source.id),
+            "尚未确认云端实际落点"
+        );
+        return Ok(step.target.clone());
+    }
     let path = drive.locate_entry(&step.source.id).await?;
     ensure!(
         path != step.source.path

@@ -3,7 +3,9 @@ use crate::{
     protocol::{Draft, Event, Item, View},
 };
 use anyhow::{Context, Result, bail, ensure};
-use cloud139::{Cloud139, EntryKind, search::SearchOptions, trash::TrashListOptions};
+use cloud139::{
+    ClientError, Cloud139, EntryKind, EntryRef, search::SearchOptions, trash::TrashListOptions,
+};
 use std::{collections::HashSet, time::UNIX_EPOCH};
 use tokio::sync::mpsc;
 
@@ -54,6 +56,7 @@ fn local(guard: &Guard, path: &str) -> Result<(String, Vec<Item>)> {
 pub(super) async fn serve(
     view: u64,
     query: View,
+    directory_id: Option<String>,
     cloud: Cloud139,
     guard: Guard,
     mut rx: Pages,
@@ -80,13 +83,13 @@ pub(super) async fn serve(
             ensure!(page == next && more && page < 1000000, "页码无效，请刷新");
             let (path, items, more, total) = match &query {
                 View::Directory(path) => {
-                    if pages.is_none() {
-                        pages = Some(drive.list_pages(path.as_str()).await?);
-                    }
-                    let result = pages
-                        .as_mut()
-                        .unwrap()
-                        .next_page()
+                    let target = match directory_id.as_deref() {
+                        Some(id) if path != "/" && id != "/" && !id.starts_with("search:") => {
+                            EntryRef::Id(id)
+                        }
+                        _ => EntryRef::Path(path),
+                    };
+                    let result = super::directory::read_page(drive, target, &mut pages, view, page)
                         .await?
                         .context("已经到达目录末尾")?;
                     let path = result.path.unwrap_or_else(|| path.clone());
@@ -206,8 +209,8 @@ pub(super) async fn serve(
                 event
             }
             Err(e) => {
-                let message = if e.downcast_ref::<cloud139::ClientError>().is_some() {
-                    "加载失败，请检查路径、网络和登录状态后重试".into()
+                let message = if let Some(error) = e.downcast_ref::<ClientError>() {
+                    super::directory::failure(error).1.into()
                 } else {
                     format!("读取失败，请重试或刷新。{e}")
                 };

@@ -25,7 +25,7 @@ fn search_location_loads_only_the_pages_needed_and_returns_to_search() {
     key(&mut app, KeyCode::Char('l'));
     let location = app.files.id;
     assert!(
-        matches!(&app.take_requests()[..], [Request::Browse { view, query: View::Directory(path), page: 1 }] if *view == location && path == "/项目")
+        matches!(&app.take_requests()[..], [Request::Browse { view, query: View::Directory(path), page: 1, directory_id: None }] if *view == location && path == "/项目")
     );
     page(&mut app, location, 1, vec![item(1)], true);
     assert!(
@@ -43,4 +43,33 @@ fn search_location_loads_only_the_pages_needed_and_returns_to_search() {
     assert_eq!(app.files.id, search);
     assert_eq!(app.files.cursor.index, 1);
     assert!(app.files.checked.contains("search:temp:1"));
+}
+
+#[test]
+fn opening_a_search_folder_resolves_its_path() {
+    let mut app = online(true);
+    let root = app.files.id;
+    page(&mut app, root, 1, vec![], false);
+    key(&mut app, KeyCode::Char('/'));
+    app.input(Input::Paste("目录".into()));
+    key(&mut app, KeyCode::Enter);
+    let search = app.files.id;
+    page(
+        &mut app,
+        search,
+        1,
+        vec![Item {
+            dir: true,
+            id: "search:1:1:0".into(),
+            path: "/项目/目录".into(),
+            name: "目录".into(),
+            ..Default::default()
+        }],
+        false,
+    );
+    app.take_requests();
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Enter);
+    assert!(matches!(app.take_requests().as_slice(),
+        [Request::Browse{query:View::Directory(path),directory_id:None,..}] if path=="/项目/目录"));
 }

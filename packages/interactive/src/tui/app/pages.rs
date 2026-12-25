@@ -102,14 +102,17 @@ impl App {
     fn files_key(&mut self, key: KeyCode) {
         let parent = self.has_parent();
         match key {
-            KeyCode::Enter if self.files.stale && self.files.error.is_some() => {
+            KeyCode::Enter if self.files.page == 0 && self.files.pending.is_some() => {}
+            KeyCode::Enter if self.files.page == 0 && self.files.error.is_some() => {
                 self.browse(self.files.id, 1)
             }
             KeyCode::Enter => match self.files.row(self.files.cursor.index, parent) {
                 Some(Row::Parent) => self.up_files(),
                 Some(Row::More) => self.browse(self.files.id, self.files.page + 1),
                 Some(Row::Entry(item)) if item.dir => {
-                    self.navigate(View::Directory(item.path.clone()), None)
+                    let item = item.clone();
+                    let id = self.next_id();
+                    self.open_listing(self.files.child(id, &item))
                 }
                 Some(Row::Entry(item)) if !self.files.stale => {
                     self.file_menu(vec![item.clone()], false)

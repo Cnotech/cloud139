@@ -63,11 +63,23 @@ async fn run(
     loop {
         let result = timeout(Duration::from_secs(15), open(&options, paths.as_ref())).await;
         match result {
-            Ok(Ok(stream)) => {
+            Ok(Ok((stream, welcome))) => {
                 first = false;
                 // 不重放断线期间积压的修改。只保留已尝试发送、尚未确认的请求号。
                 while rx.try_recv().is_ok() {}
-                let _ = session(stream, tx, &mut rx, paths.is_some(), &mut pending).await;
+                let direct_rename = welcome
+                    .capabilities
+                    .iter()
+                    .any(|c| c == wire::DIRECT_RENAME);
+                let _ = session(
+                    stream,
+                    tx,
+                    &mut rx,
+                    paths.is_some(),
+                    direct_rename,
+                    &mut pending,
+                )
+                .await;
                 if rx.is_closed() {
                     return Ok(());
                 }
@@ -87,7 +99,7 @@ async fn run(
     }
 }
 
-async fn open(options: &ClientOptions, paths: Option<&Paths>) -> Result<TcpStream> {
+async fn open(options: &ClientOptions, paths: Option<&Paths>) -> Result<(TcpStream, Welcome)> {
     let (address, token, instance) = if let Some(paths) = paths {
         let rec = discovery::automatic(paths, options.log_path.as_deref()).await?;
         (rec.address, rec.token, Some(rec.instance))
@@ -118,7 +130,7 @@ async fn open(options: &ClientOptions, paths: Option<&Paths>) -> Result<TcpStrea
         welcome.version == wire::VERSION && instance.is_none_or(|id| id == welcome.instance),
         "服务实例或协议版本已变化，请重试"
     );
-    Ok(stream)
+    Ok((stream, welcome))
 }
 
 async fn session(
@@ -126,6 +138,7 @@ async fn session(
     tx: &mpsc::Sender<Event>,
     rx: &mut mpsc::Receiver<Request>,
     local: bool,
+    direct_rename: bool,
     pending: &mut BTreeSet<String>,
 ) -> Result<()> {
     let peer = stream.peer_addr()?.to_string();
@@ -170,6 +183,7 @@ async fn session(
                 tx.send(Event::Connected {
                     peer: peer.clone(),
                     local,
+                    direct_rename,
                 })
                 .await?;
             }

@@ -1,0 +1,91 @@
+use cloud139::{
+    ClientError, EntryRef, PersonalDrive,
+    list::{ListPages, ListResult},
+};
+use std::time::Duration;
+
+// 消息和诊断分类均来自固定文本，不能将云端原始响应或目录信息写入日志。
+pub(super) fn failure(error: &ClientError) -> (&'static str, &'static str) {
+    match error {
+        ClientError::NotLoggedIn | ClientError::TokenExpired => ("auth", "登录已失效，请重新登录"),
+        _ if error.http_status() == Some(401) => ("auth", "登录已失效，请重新登录"),
+        _ if error.http_status() == Some(403) => ("forbidden", "没有访问权限"),
+        _ if error.is_not_found() => ("not_found", "目录不存在或已移动，请刷新上一级"),
+        ClientError::RemoteNotDirectory { .. } | ClientError::InvalidFilePath => {
+            ("invalid_path", "目录路径无效，请检查路径")
+        }
+        _ if error.is_timeout() => ("timeout", "网络请求超时，请重试"),
+        ClientError::ApiTransient(_) => ("service", "云端服务暂时不可用，请稍后重试"),
+        _ if error.is_transient() => ("network", "网络连接中断，请检查网络后重试"),
+        ClientError::Json(_) => ("decode", "云端返回的数据异常，请刷新"),
+        _ => ("other", "加载失败，请刷新后重试"),
+    }
+}
+
+// 只重试当前只读页。定位成功后保留分页器，失败时 SDK 不会推进游标。
+pub(super) async fn read_page<'a>(
+    drive: PersonalDrive<'a>,
+    target: EntryRef<'_>,
+    pages: &mut Option<ListPages<'a>>,
+    view: u64,
+    page: u32,
+) -> Result<Option<ListResult>, ClientError> {
+    let mut retries = 0;
+    loop {
+        let result = async {
+            let cursor = match pages {
+                Some(cursor) => cursor,
+                None => pages.insert(drive.list_pages(target).await?),
+            };
+            cursor.next_page().await
+        }
+        .await;
+        let Err(error) = result else { return result };
+        let retry = retries < 2 && error.is_transient();
+        let by_id = matches!(target, EntryRef::Id(_));
+        let phase = if pages.is_some() { "list" } else { "resolve" };
+        let status = error
+            .http_status()
+            .map_or_else(|| "-".to_owned(), |s| s.to_string());
+        let code = error
+            .api_code()
+            .filter(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()))
+            .unwrap_or("-");
+        log::debug!(target: "cloud139::debug",
+            "目录读取失败 event=directory_read_failed view={view} page={page} by_id={by_id} phase={phase} kind={} status={status} code={code} retries={retries} retry={retry}",
+            failure(&error).0);
+        log::logger().flush();
+        if !retry {
+            return Err(error);
+        }
+        tokio::time::sleep(Duration::from_secs(1 << retries)).await;
+        retries += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_failures_without_showing_raw_details() {
+        for (error, kind) in [
+            (ClientError::TokenExpired, "auth"),
+            (ClientError::FileNotFound, "not_found"),
+            (
+                ClientError::Io(std::io::ErrorKind::TimedOut.into()),
+                "timeout",
+            ),
+            (
+                ClientError::Io(std::io::ErrorKind::ConnectionReset.into()),
+                "network",
+            ),
+            (ClientError::ApiTransient("私密内容".into()), "service"),
+            (ClientError::Api("私密内容".into()), "other"),
+        ] {
+            let (actual, message) = failure(&error);
+            assert_eq!(actual, kind);
+            assert!(!message.contains("私密内容"));
+        }
+    }
+}

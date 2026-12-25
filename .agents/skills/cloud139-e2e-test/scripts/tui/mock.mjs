@@ -18,15 +18,21 @@ const success = data => ({ success: true, data });
 
 export async function startMock({
   failSecondPage = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
+  holdRename = false, allowMkdir = false, nestedRead = false,
 } = {}) {
+  const rename = Promise.withResolvers();
+  const root = [project];
   const listing = directoryEntries === 230
-    ? items
+    ? items.slice()
     : Array.from({ length: directoryEntries }, (_, index) => listItem(index + 1));
   const requests = [];
   const unexpected = [];
   let origin;
   let poll = 0;
   let failedSecondPage = false;
+  let folderAttempts = 0;
+  let childAttempts = 0;
+  let nextAttempts = 0;
   const pendingDownloads = new Map();
   const server = createServer(async (req, res) => {
     const { method, url } = req;
@@ -76,7 +82,27 @@ export async function startMock({
           return res.end('<root><return>0</return><token>a|b|c|4102444800000</token><expiretime>2592000</expiretime></root>');
         case listEndpoint: {
           if (listingDelayMs) await delay(listingDelayMs);
-          if (parent === '/' && cursor === '') return send(page([project]));
+          if (parent === '/' && cursor === '') return send(page(root));
+          if (nestedRead) {
+            const timeout = () => send({ success: false, code: '04000015', message: '模拟超时详情' });
+            if (parent === 'project' && cursor === '') {
+              return send(page([{ fileId: 'folder-114', name: '114', type: 'folder' }]));
+            }
+            if (parent === 'folder-114' && cursor === '') {
+              if (++folderAttempts === 1) return timeout();
+              return send(page([{ fileId: 'child', name: '一个', type: 'folder' }]));
+            }
+            if (parent === 'child' && cursor === '') {
+              if (++childAttempts <= 3) return timeout();
+              if (childAttempts === 4) return send({ message: '模拟拒绝详情' }, 403);
+              return send(page([listItem(1)], 'next'));
+            }
+            if (parent === 'child' && cursor === 'next') {
+              if (++nextAttempts === 1) return timeout();
+              return send(page([listItem(2)]));
+            }
+            break;
+          }
           if (parent !== 'project') break;
           const pageNumber = cursor === '' ? 1 : Number(/^page-(\d+)$/.exec(cursor ?? '')?.[1]);
           const first = (pageNumber - 1) * 100;
@@ -87,6 +113,19 @@ export async function startMock({
           }
           const end = first + 100;
           return send(page(listing.slice(first, end), end < listing.length ? `page-${pageNumber + 1}` : ''));
+        }
+        case '/file/create': {
+          if (!allowMkdir || parent !== '/' || !body.name || root.some(item => item.name === body.name)) break;
+          const folder = { fileId: 'added-' + root.length, name: body.name, type: 'folder' };
+          root.push(folder);
+          return send(success(folder));
+        }
+        case '/file/update': {
+          const index = listing.findIndex(item => item.fileId === body.fileId);
+          if (!holdRename || index < 0 || !body.name || listing.some(item => item.name === body.name)) break;
+          await rename.promise;
+          listing[index] = { ...listing[index], name: body.name };
+          return send(success({}));
         }
         case '/file/getDownloadUrl':
           if (holdDownloads && /^report-\d+$/.test(body.fileId)) {
@@ -107,6 +146,7 @@ export async function startMock({
   origin = `http://127.0.0.1:${server.address().port}`;
   return {
     origin, requests, unexpected,
+    releaseRename: rename.resolve,
     activeDownloads: () => pendingDownloads.size,
     releaseDownloads() {
       for (const response of pendingDownloads.values()) response.end('5678');

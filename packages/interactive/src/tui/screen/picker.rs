@@ -98,8 +98,8 @@ impl Screen<'_, '_> {
                 PickPurpose::RuleCloud(_) => "预览同步",
                 PickPurpose::PickerTarget => "选用此目录",
                 PickPurpose::Draft(d) | PickPurpose::Retarget(d) => match d.op {
-                    Operation::Copy => "预览复制",
-                    Operation::Move => "预览移动",
+                    Operation::Copy => "复制到此处",
+                    Operation::Move => "移动到此处",
                     Operation::Download => "预览下载",
                     _ => "预览上传",
                 },

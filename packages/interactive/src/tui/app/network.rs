@@ -1,5 +1,5 @@
-use super::{Account, App, Dialog, Draft, Listing, Page, Request, Row, State, View};
-use crate::protocol::{Event, PLAN_PAGE, Write};
+use super::{Account, App, Dialog, Listing, Page, Request, Row, State, View};
+use crate::protocol::{Event, PLAN_PAGE};
 use qrcode::{Color, QrCode};
 
 impl App {
@@ -9,9 +9,14 @@ impl App {
         }
         match event {
             Event::Heartbeat => {}
-            Event::Connected { peer, local } => {
+            Event::Connected {
+                peer,
+                local,
+                direct_rename,
+            } => {
                 self.peer = peer;
                 self.local = local;
+                self.direct_rename = direct_rename;
                 self.message = "正在读取服务状态…".into();
             }
             Event::Disconnected(message) => self.disconnected(&message),
@@ -113,12 +118,12 @@ impl App {
                     }
                 }
             }
-            Event::PrepareCancelled => self.preparing = None,
+            Event::PrepareCancelled => self.cancelling = false,
             Event::PageError { view, message } => {
-                if let Some(listing) = self.find_view(view) {
-                    listing.pending = None;
-                    listing.error = Some(message.clone());
-                    self.message = message;
+                if let Some(listing) = self.find_view(view)
+                    && listing.pending.take().is_some()
+                {
+                    listing.error = Some(message);
                 }
             }
             Event::PreviewPage {
@@ -126,6 +131,10 @@ impl App {
                 offset,
                 rows,
             } => {
+                if matches!(self.dialogs.last(), Some(Dialog::Checking(_))) {
+                    self.verify_page(id, offset, rows);
+                    return;
+                }
                 if let Some(Dialog::Review {
                     plan,
                     cursor,
@@ -147,55 +156,17 @@ impl App {
                     *button = 0;
                 }
             }
-            Event::Preview(plan) => {
-                if self
-                    .preparing
-                    .as_ref()
-                    .is_some_and(|preview| preview.abandoned)
-                {
-                    self.outgoing.push(Request::Discard(plan.id));
-                    return;
-                }
-                match self.preparing.take() {
-                    Some(preview) if self.ready() => {
-                        if plan.offset != 0
-                            || (!plan.metrics.is_empty()
-                                && plan.rows.len() != plan.metrics.len().min(PLAN_PAGE))
-                        {
-                            self.outgoing.push(Request::Discard(plan.id));
-                            self.message = "预览范围不完整，请重新生成".into();
-                            return;
-                        }
-                        let decisions = if plan.metrics.is_empty() {
-                            plan.rows.iter().map(|row| row.decision.clone()).collect()
-                        } else {
-                            plan.metrics.iter().map(|m| m.decision.clone()).collect()
-                        };
-                        self.dialogs.push(Dialog::Review {
-                            draft: preview.draft,
-                            plan,
-                            retargetable: preview.retargetable,
-                            decisions,
-                            summary: None,
-                            cursor: Default::default(),
-                            button: 0,
-                        });
-                        self.message = "已生成预览，请核对范围".into();
-                    }
-                    _ => self.outgoing.push(Request::Discard(plan.id)),
-                }
+            Event::Preview(plan) => self.preview_ready(plan),
+            Event::Receipt {
+                id,
+                accepted,
+                message,
+            } => {
+                // 早期协议 v2 的拒绝回执只有固定前缀。
+                let accepted = accepted.unwrap_or_else(|| !message.starts_with("没有提交，"));
+                self.receipt(&id, accepted, message);
             }
-            Event::Receipt { message, .. } => self.message = message,
-            Event::Error(message) => {
-                if self
-                    .preparing
-                    .as_ref()
-                    .is_some_and(|preview| !preview.abandoned)
-                {
-                    self.preparing = None;
-                }
-                self.message = message;
-            }
+            Event::Error(message) => self.check_failed(message),
         }
     }
 
@@ -212,7 +183,7 @@ impl App {
             self.transfer = Default::default();
             self.dialogs.clear();
             self.back.clear();
-            self.preparing = None;
+            self.reset_submission();
             self.quota = None;
             self.transfer_scope = None;
             self.rule_scope = None;
@@ -299,7 +270,7 @@ impl App {
                     self.back.clear();
                     self.files.checked.clear();
                     self.trash.checked.clear();
-                    self.preparing = None;
+                    self.reset_submission();
                     self.qr = None;
                 }
                 self.message = "登录已失效，请重新扫码".into();
@@ -314,7 +285,7 @@ impl App {
         self.rates = Default::default();
         self.login_running = false;
         self.dialogs.clear();
-        self.preparing = None;
+        self.reset_submission();
         self.qr = None;
         self.files.pending = None;
         self.trash.pending = None;
@@ -323,13 +294,21 @@ impl App {
 
     pub(in crate::tui) fn send_failed(&mut self, request: Request) {
         match request {
-            Request::Browse { view, .. } => self.receive(Event::PageError {
-                view,
-                message: "请求暂未发送，请重试".into(),
-            }),
-            Request::Prepare(_) | Request::PrepareConflict { .. } | Request::CancelPrepare => {
-                self.preparing = None
+            Request::Browse { view, .. } => {
+                self.receive(Event::PageError {
+                    view,
+                    message: "请求暂未发送，请重试".into(),
+                });
+                return;
             }
+            Request::Prepare(_) | Request::PrepareConflict { .. } | Request::PreviewPage { .. } => {
+                self.check_failed("请求暂未发送，请重试".into());
+            }
+            Request::CancelPrepare => {
+                // 取消未送达，原预览仍在运行，不能把它的响应交给下一次检查。
+                self.outgoing.push(Request::CancelPrepare);
+            }
+            Request::Write { id, .. } => self.receipt(&id, false, "请求暂未发送，请重试".into()),
             Request::LoginStart => self.login_running = false,
             _ => {}
         }
@@ -382,12 +361,19 @@ impl App {
             listing.pending = Some(page);
             listing.error = None;
             let query = listing.query.clone();
-            self.outgoing.push(Request::Browse { view, query, page });
+            let directory_id = listing.directory_id.clone();
+            self.outgoing.push(Request::Browse {
+                view,
+                query,
+                page,
+                directory_id,
+            });
         }
     }
 
     pub(super) fn refresh_files(&mut self) {
         let id = self.next_id();
+        // 显式刷新和变更通知都重新定位路径，避免继续使用已移走的目录标识。
         let mut listing = Listing::new(id, self.files.query.clone());
         listing.anchor = match self.files.row(self.files.cursor.index, self.has_parent()) {
             Some(Row::Entry(item)) if !item.id.is_empty() => Some(item.id.clone()),
@@ -425,49 +411,6 @@ impl App {
         listing.cursor = self.trash.cursor.clone();
         self.trash = listing;
         self.browse(id, 1);
-    }
-
-    pub(super) fn prepare(&mut self, draft: Draft) {
-        if !self.ready() || self.preparing.is_some() {
-            self.message = "当前无法预览，请等待连接或上一项预览".into();
-            return;
-        }
-        self.preparing = Some(super::PendingPreview {
-            draft: draft.clone(),
-            abandoned: false,
-            retargetable: true,
-        });
-        self.message = "正在生成预览…".into();
-        self.outgoing.push(Request::Prepare(draft));
-    }
-
-    pub(super) fn prepare_conflict(&mut self, task: super::Task) {
-        if !self.ready() || self.preparing.is_some() {
-            self.message = "正在等待连接或上一项预览".into();
-            return;
-        }
-        self.preparing = Some(super::PendingPreview {
-            draft: Draft {
-                op: task.op,
-                sources: Vec::new(),
-                target: task.target,
-            },
-            abandoned: false,
-            retargetable: false,
-        });
-        self.message = "正在核实两端的版本…".into();
-        self.outgoing
-            .push(Request::PrepareConflict { task: task.id });
-    }
-
-    pub(super) fn write(&mut self, write: Write) {
-        if !self.ready() {
-            self.message = "连接不可用，无法提交".into();
-            return;
-        }
-        let id = uuid::Uuid::new_v4().to_string();
-        self.message = "等待服务确认…".into();
-        self.outgoing.push(Request::Write { id, write });
     }
 }
 

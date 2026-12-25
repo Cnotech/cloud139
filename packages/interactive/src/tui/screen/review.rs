@@ -57,20 +57,25 @@ fn preview_summary(plan: &Plan, decisions: &[Decision], operation: &Operation) -
     )
 }
 
-fn conflict(draft: &Draft, retargetable: bool) -> bool {
-    !retargetable && matches!(draft.op, Operation::Upload | Operation::Download)
-}
-
-pub(super) fn bounds(draft: &Draft, plan: &Plan, retargetable: bool) -> (u16, u16, &'static str) {
-    if conflict(draft, retargetable) {
+pub(super) fn bounds(draft: &Draft, plan: &Plan, conflict: bool) -> (u16, u16, &'static str) {
+    if conflict {
         return (68, 22, "处理同步冲突");
     }
     let title = match draft.op {
         Operation::Download => "确认下载",
         Operation::Upload => "确认上传",
-        Operation::Copy => "确认复制",
-        Operation::Move => "确认移动",
-        Operation::Rename => "确认重命名",
+        Operation::Copy | Operation::Move | Operation::Rename => {
+            let conflict = plan.metrics.iter().any(|m| m.conflict)
+                || plan.rows.iter().any(|r| r.decision == Decision::Skip);
+            match (&draft.op, conflict) {
+                (Operation::Copy, true) => "复制冲突",
+                (Operation::Move, true) => "移动冲突",
+                (Operation::Rename, true) => "重命名冲突",
+                (Operation::Copy, false) => "复制预览",
+                (Operation::Move, false) => "移动预览",
+                _ => "重命名预览",
+            }
+        }
         Operation::Mkdir => "确认新建目录",
         Operation::Sync(_) => "同步预览",
         Operation::Purge => return (68, 16, "永久删除"),
@@ -134,7 +139,7 @@ impl Screen<'_, '_> {
             plan,
             decisions,
             summary,
-            retargetable,
+            conflict_task,
             cursor,
             button,
         } = dialog
@@ -155,7 +160,7 @@ impl Screen<'_, '_> {
                 || decisions.contains(&Decision::Overwrite);
             (text, danger, count)
         });
-        let conflict = conflict(draft, *retargetable);
+        let conflict = conflict_task.is_some();
         let upload = draft.op == Operation::Upload && !conflict;
         let upload_label;
         let action = match draft.op {
@@ -173,7 +178,7 @@ impl Screen<'_, '_> {
             Operation::Copy => "确认复制",
             Operation::Move => "确认移动",
             Operation::Mkdir => "确认创建",
-            Operation::Rename => "确认重命名",
+            Operation::Rename => label(&decisions[0]),
             Operation::Sync(_) => "确认同步",
         };
         let mut actions = Vec::new();
@@ -190,7 +195,7 @@ impl Screen<'_, '_> {
         actions.push(Action::new("", action, Hit::DialogButton(1)).danger(*danger));
         let divider = self.actions(area, &actions, Some(selected));
         let hint_y = divider - 1;
-        let hint = match (&draft.op, *retargetable) {
+        let hint = match (&draft.op, !conflict) {
             _ if conflict => "↑↓ 或数字键选择   ←→ 选择操作   Enter 确认",
             (Operation::Upload, true) => "↑↓ 移动   空格 切换处理   ←→ 选择操作   Enter 确认",
             (Operation::Download | Operation::Copy | Operation::Move, true) => {
@@ -201,7 +206,9 @@ impl Screen<'_, '_> {
             }
             _ => "↑↓ 查看项目   ←→ 选择操作   Enter 确认",
         };
-        self.text(Rect::new(area.x, hint_y, area.width, 1), hint, GRAY);
+        if !self.submitting {
+            self.text(Rect::new(area.x, hint_y, area.width, 1), hint, GRAY);
+        }
         if conflict && let [row] = plan.rows.as_slice() {
             self.conflict(
                 area,

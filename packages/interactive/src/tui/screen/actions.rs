@@ -47,6 +47,12 @@ impl Screen<'_, '_> {
         actions: &[Action<'_>],
         selected: Option<usize>,
     ) -> u16 {
+        if self.submitting {
+            let divider = area.bottom() - 3;
+            self.divider(area, divider);
+            self.right(area.right(), area.bottom() - 1, "正在提交…", STRONG);
+            return divider;
+        }
         let needed = actions.iter().map(|a| a.columns() + 5).sum::<u16>();
         let pad = if needed <= area.width + 1 { 2 } else { 1 };
         let mut rows = vec![(0, 0u16)];

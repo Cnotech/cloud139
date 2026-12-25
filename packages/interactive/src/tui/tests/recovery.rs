@@ -50,6 +50,7 @@ fn pending_task_actions_use_current_item_and_never_repeat_original_write() {
         [Request::Write { write: Write::Control { scope: Scope::Task(id), action: Action::Recheck, revision: 7 }, .. }]
         if id == "task"
     ));
+    acknowledge(&mut app, &requests);
 
     key(&mut app, KeyCode::Enter);
     render(&mut app, 80, 24);
@@ -66,6 +67,7 @@ fn pending_task_actions_use_current_item_and_never_repeat_original_write() {
         [Request::Write { write: Write::Control { scope: Scope::Task(id), action: Action::Forget, revision: 7 }, .. }]
         if id == "task"
     ));
+    acknowledge(&mut app, &requests);
     assert!(app.dialogs.is_empty());
 }
 
@@ -121,7 +123,7 @@ fn folder_removal_confirms_scope_and_invalidates_older_views_after_completion() 
     assert_ne!(root, refreshed);
     assert!(app.files.stale);
     assert!(
-        matches!(app.take_requests().as_slice(), [Request::Browse { view, query: View::Directory(path), page: 1 }] if *view == refreshed && path == "/")
+        matches!(app.take_requests().as_slice(), [Request::Browse { view, query: View::Directory(path), page: 1, directory_id: None }] if *view == refreshed && path == "/")
     );
     page(&mut app, refreshed, 1, vec![item(1)], false);
     assert!(!app.files.stale);
@@ -142,8 +144,9 @@ fn queue_toolbar_controls_all_and_waiting_batch_reorders_by_batch_id() {
     key(&mut app, KeyCode::Char('x'));
     key(&mut app, KeyCode::Right);
     key(&mut app, KeyCode::Enter);
+    let requests = app.take_requests();
     assert!(matches!(
-        app.take_requests().as_slice(),
+        requests.as_slice(),
         [Request::Write {
             write: Write::Control {
                 scope: Scope::All,
@@ -153,6 +156,7 @@ fn queue_toolbar_controls_all_and_waiting_batch_reorders_by_batch_id() {
             ..
         }]
     ));
+    acknowledge(&mut app, &requests);
 
     key(&mut app, KeyCode::Enter);
     render(&mut app, 80, 24);

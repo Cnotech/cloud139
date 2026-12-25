@@ -432,6 +432,7 @@ dependencies = [
  "hex",
  "httpmock",
  "libc",
+ "log",
  "qrcode",
  "ratatui",
  "rusqlite",

@@ -1,6 +1,6 @@
 use super::{
     App, Choice, Dialog, Draft, Field, Filter, Item, Page, PickPurpose, Request, Status, View,
-    paths::cloud_resolve,
+    paths::{cloud_parent, cloud_resolve},
 };
 use crate::protocol::{Action, Decision, Operation, Scope, Write};
 use crossterm::event::KeyCode;
@@ -35,8 +35,15 @@ impl App {
     }
 
     pub(super) fn close_dialog(&mut self) {
-        if let Some(Dialog::Review { plan, .. }) = self.dialogs.pop() {
-            self.outgoing.push(Request::Discard(plan.id));
+        self.dialog_error = None;
+        match self.dialogs.pop() {
+            Some(Dialog::Review { plan, .. }) => self.outgoing.push(Request::Discard(plan.id)),
+            Some(Dialog::Checking(check)) if check.error.is_none() => {
+                self.cancelling = true;
+                self.outgoing.push(Request::CancelPrepare);
+                self.message = "已取消本次检查".into();
+            }
+            _ => {}
         }
     }
 
@@ -88,28 +95,16 @@ impl App {
             Choice::Commit => {
                 let Some(Dialog::Review {
                     plan, decisions, ..
-                }) = self.dialogs.pop()
+                }) = self.dialogs.last()
                 else {
                     return;
                 };
                 self.write(Write::Commit {
-                    plan: plan.id,
-                    decisions,
+                    plan: plan.id.clone(),
+                    decisions: decisions.clone(),
                 });
             }
-            Choice::Write(write) => {
-                self.close_dialog();
-                if matches!(
-                    write,
-                    Write::Control {
-                        action: Action::Forget | Action::Release,
-                        ..
-                    }
-                ) {
-                    self.close_dialog();
-                }
-                self.write(write);
-            }
+            Choice::Write(write) => self.write(write),
             Choice::Operation(op, items) => {
                 self.close_dialog();
                 self.operation(op, items);
@@ -137,10 +132,14 @@ impl App {
     }
 
     pub(super) fn input_submit(&mut self) {
-        let Some(Dialog::Input { value, field, .. }) = self.dialogs.pop() else {
+        let Some(Dialog::Input { value, field, .. }) = self.dialogs.last() else {
             return;
         };
         let value = value.trim().to_string();
+        let field = field.clone();
+        if !matches!(field, Field::Name(_) | Field::Parallel) {
+            self.dialogs.pop();
+        }
         match field {
             Field::Download(_) => self.validate_download(value),
             Field::Path => {
@@ -166,14 +165,11 @@ impl App {
             Field::UploadPath => self.upload_paths(&value),
             Field::Name(mut draft) => {
                 if !valid_name(&value) {
-                    self.text_input("输入名称", Field::Name(draft), value);
                     self.message = "请输入单个名称，不能包含路径分隔符".into();
+                } else if draft.op == Operation::Rename {
+                    self.submit_rename(draft, value);
                 } else {
-                    draft.target = if draft.op == Operation::Mkdir {
-                        cloud_resolve(&draft.target, &value)
-                    } else {
-                        value
-                    };
+                    draft.target = cloud_resolve(&draft.target, &value);
                     self.prepare(draft);
                 }
             }
@@ -183,7 +179,6 @@ impl App {
                     revision: self.revision,
                 }),
                 _ => {
-                    self.text_input("并行任务数（1–16）", Field::Parallel, value);
                     self.message = "请输入 1–16 的整数".into();
                 }
             },
@@ -235,6 +230,32 @@ impl App {
                     *summary = None;
                 }
             }
+        }
+    }
+
+    fn submit_rename(&mut self, mut draft: Draft, name: String) {
+        let [source] = draft.sources.as_slice() else {
+            self.message = "重命名只支持一个条目".into();
+            return;
+        };
+        if source.name == name {
+            self.close_dialog();
+            self.message = "名称相同，无需重命名".into();
+            return;
+        }
+        // 搜索结果需先定位真实 ID，已知同名项保留冲突选择。旧服务也走预览协议。
+        let target = cloud_resolve(&cloud_parent(&source.path), &name);
+        if !self.direct_rename
+            || source.id.starts_with("search:")
+            || self.files.items.iter().any(|item| item.path == target)
+        {
+            draft.target = name;
+            self.prepare(draft);
+        } else {
+            self.write(Write::Rename {
+                source: draft.sources.remove(0),
+                name,
+            });
         }
     }
 
@@ -354,7 +375,7 @@ impl App {
     pub(super) fn retarget_review(&mut self) {
         let Some(Dialog::Review {
             draft,
-            retargetable: true,
+            conflict_task: None,
             ..
         }) = self.dialogs.last()
         else {
@@ -375,7 +396,7 @@ impl App {
     pub(super) fn back_review(&mut self) {
         let Some(Dialog::Review {
             draft,
-            retargetable: true,
+            conflict_task: None,
             ..
         }) = self.dialogs.last()
         else {

@@ -4,7 +4,7 @@ use super::{
     browse,
 };
 use crate::protocol::{
-    Account, Event, Request, View,
+    Account, Event, Request, View, Write,
     wire::{self, Command, Update},
 };
 use anyhow::{Result, ensure};
@@ -16,7 +16,14 @@ use tokio::{
     time::{MissedTickBehavior, interval, timeout},
 };
 
-type Views = BTreeMap<u64, (View, mpsc::Sender<u32>, tokio::task::AbortHandle)>;
+struct ActiveView {
+    query: View,
+    directory_id: Option<String>,
+    pages: mpsc::Sender<u32>,
+    handle: tokio::task::AbortHandle,
+}
+
+type Views = BTreeMap<u64, ActiveView>;
 
 // 只回收未确认的预览。已持久化的任务与连接生命周期无关。
 struct Plans(crate::queue::Queue, String);
@@ -297,32 +304,49 @@ fn dispatch(
     let tx = tx.clone();
     ensure!(tasks.len() < 64, "会话请求过多");
     match request {
-        Request::Browse { view, query, page } => {
+        Request::Browse {
+            view,
+            query,
+            page,
+            directory_id,
+        } => {
             if !views.contains_key(&view) {
                 if views.len() >= 32
-                    && let Some((_, (_, _, handle))) = views.pop_first()
+                    && let Some((_, old)) = views.pop_first()
                 {
-                    handle.abort();
+                    old.handle.abort();
                 }
                 let (send, recv) = mpsc::channel(2);
                 let handle = tasks.spawn(browse::serve(
                     view,
                     query.clone(),
+                    directory_id.clone(),
                     cloud,
                     backend.guard.clone(),
                     recv,
                     tx.clone(),
                 ));
-                views.insert(view, (query.clone(), send, handle));
+                views.insert(
+                    view,
+                    ActiveView {
+                        query: query.clone(),
+                        directory_id: directory_id.clone(),
+                        pages: send,
+                        handle,
+                    },
+                );
             }
-            let (original, send, _) = &views[&view];
-            if *original != query || send.is_closed() {
+            let active = &views[&view];
+            if active.query != query
+                || active.directory_id != directory_id
+                || active.pages.is_closed()
+            {
                 tx.try_send(Event::PageError {
                     view,
                     message: "目录视图已变化，请刷新".into(),
                 })?;
             } else {
-                let _ = send.try_send(page);
+                let _ = active.pages.try_send(page);
             }
         }
         Request::Quota => {
@@ -350,15 +374,29 @@ fn dispatch(
         }
         Request::Discard(plan) => queue.discard(&key, session, &plan)?,
         Request::Write { id, write } => {
-            let message = crate::store::blocking(|| queue.write(&key, session, &id, write))
-                .unwrap_or_else(|e| format!("没有提交，{e}"));
-            tx.try_send(Event::Receipt { id, message })?;
+            let rename = matches!(write, Write::Rename { .. });
+            let result = crate::store::blocking(|| queue.write(&key, session, &id, write));
+            let accepted = Some(result.is_ok());
+            let message = match result {
+                Ok(_) if rename => "已提交重命名任务，按 2 查看进度".into(),
+                Ok(message) => message,
+                Err(e) => format!("没有提交，{e}"),
+            };
+            tx.try_send(Event::Receipt {
+                id,
+                accepted,
+                message,
+            })?;
         }
         Request::Lookup(id) => {
-            let message = queue
-                .lookup(&key, &id)
-                .unwrap_or_else(|_| "没有找到回执，请重新预览，未重复提交".into());
-            tx.try_send(Event::Receipt { id, message })?;
+            let result = queue.lookup(&key, &id);
+            let accepted = Some(result.is_ok());
+            let message = result.unwrap_or_else(|_| "没有找到回执，请重新预览，未重复提交".into());
+            tx.try_send(Event::Receipt {
+                id,
+                accepted,
+                message,
+            })?;
         }
         Request::LoginStart | Request::LoginCancel => {
             tx.try_send(Event::Error("当前账号无法发起扫码".into()))?;

@@ -27,6 +27,7 @@ impl Screen<'_, '_> {
                 };
                 let loaded = list.items.len();
                 let count = match list.total {
+                    _ if list.page == 0 => String::new(),
                     Some(total) => format!("{total} 项"),
                     None if list.more => format!("已加载 {loaded} 项"),
                     _ => format!("{loaded} 项"),

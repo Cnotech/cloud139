@@ -231,6 +231,10 @@ impl Queue {
                 return receipt(tx, account, &job);
             }
             let (plan, result) = match &write {
+                Write::Rename { source, name } => {
+                    let step = plan::rename(source, name)?;
+                    (None, insert_job(tx, account, None, &[step])?)
+                }
                 Write::Commit { plan, decisions } => {
                     let preview = runtime.plans.get(plan).context("预览不存在或已失效")?;
                     ensure!(

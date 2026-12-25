@@ -63,6 +63,7 @@ async fn remote_upload_cancellation_and_confirmation_use_service_file() -> anyho
                 view,
                 query: View::Local(default_dir),
                 page: 1,
+                directory_id: None,
             },
         ] = requests.as_slice()
         else {

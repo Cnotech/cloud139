@@ -191,6 +191,10 @@ pub enum Scope {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Write {
+    Rename {
+        source: Item,
+        name: String,
+    },
     Commit {
         plan: String,
         decisions: Vec<Decision>,
@@ -225,14 +229,28 @@ pub enum Request {
     LoginStart,
     LoginCancel,
     Quota,
-    Browse { view: u64, query: View, page: u32 },
+    Browse {
+        view: u64,
+        query: View,
+        page: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        directory_id: Option<String>,
+    },
     Prepare(Draft),
-    PrepareConflict { task: String },
+    PrepareConflict {
+        task: String,
+    },
     CancelPrepare,
     Tasks(TaskQuery),
-    PreviewPage { plan: String, offset: usize },
+    PreviewPage {
+        plan: String,
+        offset: usize,
+    },
     Discard(String),
-    Write { id: String, write: Write },
+    Write {
+        id: String,
+        write: Write,
+    },
     Lookup(String),
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -248,6 +266,7 @@ pub enum Event {
     Connected {
         peer: String,
         local: bool,
+        direct_rename: bool,
     },
     Disconnected(String),
     Fatal(String),
@@ -285,6 +304,8 @@ pub enum Event {
     PrepareCancelled,
     Receipt {
         id: String,
+        #[serde(default)]
+        accepted: Option<bool>,
         message: String,
     },
     Error(String),

@@ -4,7 +4,9 @@ mod download;
 mod layout;
 mod paging;
 mod recovery;
+mod rename;
 mod search;
+mod submission;
 mod upload;
 #[cfg(windows)]
 mod windows;
@@ -24,6 +26,17 @@ use ratatui::{Terminal, backend::TestBackend, style::Color};
 
 fn key(app: &mut App, code: KeyCode) {
     app.input(Input::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+}
+
+fn acknowledge(app: &mut App, requests: &[Request]) {
+    let [Request::Write { id, .. }] = requests else {
+        panic!("应只有一个写请求")
+    };
+    app.receive(Event::Receipt {
+        id: id.clone(),
+        accepted: Some(true),
+        message: "已接收".into(),
+    });
 }
 
 fn click(app: &mut App, target: Hit) {
@@ -82,6 +95,7 @@ fn online(local: bool) -> App {
     app.receive(Event::Connected {
         peer: "127.0.0.1:37654".into(),
         local,
+        direct_rename: true,
     });
     snapshot(&mut app, 1, Account::Ready, Vec::new());
     app
@@ -394,6 +408,7 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
     app.receive(Event::Connected {
         peer: "127.0.0.1:1234".into(),
         local: true,
+        direct_rename: true,
     });
     snapshot(&mut app, 1, Account::Missing, vec![]);
     snapshot(&mut app, 1, Account::Missing, vec![]);
@@ -460,7 +475,7 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
         app.dialogs.last(),
         Some(Dialog::Review {
             button: 0,
-            retargetable: false,
+            conflict_task: Some(_),
             ..
         })
     ));

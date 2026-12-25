@@ -1,5 +1,6 @@
 mod account;
 mod browse;
+mod directory;
 pub(crate) mod discovery;
 mod session;
 #[cfg(test)]
@@ -201,7 +202,7 @@ async fn authenticate(
         instance: record.instance.clone(),
         session: session.clone(),
         version: wire::VERSION,
-        capabilities: vec!["personal_new".into()],
+        capabilities: vec!["personal_new".into(), wire::DIRECT_RENAME.into()],
     };
     timeout(Duration::from_secs(5), wire::send(&mut stream, &welcome)).await??;
     session::serve(stream, backend, identity, session).await

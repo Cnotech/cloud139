@@ -310,9 +310,10 @@ async fn execute(
             Some(step.target.clone())
         }
         Operation::Rename => {
+            // 按已核实的路径查找同级冲突，写入意图仍须匹配所选 ID，避免从根目录反查。
             drive
                 .rename_with_options(
-                    EntryRef::Id(&step.source.id),
+                    EntryRef::Path(&step.source.path),
                     plan::leaf(&step.target),
                     policy,
                 )

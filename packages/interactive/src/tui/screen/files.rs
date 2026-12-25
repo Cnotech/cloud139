@@ -240,7 +240,9 @@ impl Screen<'_, '_> {
         } else {
             self.text(Rect::new(left, bottom, 18, 1), &selected, GRAY);
             let loaded = list.items.len();
-            let info = if let Some(total) = list.total {
+            let info = if list.page == 0 {
+                String::new()
+            } else if let Some(total) = list.total {
                 format!("已加载 {loaded} / {total}")
             } else if list.more {
                 format!("第 {} 页", list.page)

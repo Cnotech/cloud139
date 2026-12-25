@@ -134,8 +134,16 @@ impl Screen<'_, '_> {
                 self.right(right, y, hint, GRAY);
             }
         }
-        if !app.message.is_empty() && area.height >= 3 {
-            self.text(notice, &app.message, if app.ready() { GRAY } else { GOLD });
+        // 列表错误只属于当前视图，返回上一级或重试时立即撤下。
+        let error = match app.page {
+            Page::Files => app.files.error.as_deref(),
+            Page::Trash => app.trash.error.as_deref(),
+            _ => None,
+        }
+        .filter(|_| app.ready() && app.dialogs.is_empty());
+        let message = error.unwrap_or(&app.message);
+        if !message.is_empty() && area.height >= 3 {
+            self.text(notice, message, if app.ready() { GRAY } else { GOLD });
         }
     }
 }

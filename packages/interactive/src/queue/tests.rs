@@ -26,6 +26,54 @@ pub(super) fn fake_cloud(mock: &MockServer) -> Cloud139 {
 }
 
 #[tokio::test]
+async fn direct_rename_rechecks_the_source_and_rejects_late_conflicts() -> Result<()> {
+    let server = MockServer::start();
+    let list = server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[
+            {"fileId":"source","name":"原名","type":"file","size":8},
+            {"fileId":"other","name":"已存在","type":"file","size":8}
+        ]}}));
+    });
+    let update = server.mock(|when, then| {
+        when.method(POST).path("/file/update");
+        then.json_body(json!({"success":true}));
+    });
+    for (id, name) in [("旧标识", "新名"), ("source", "已存在")] {
+        let (_temp, queue) = fixture();
+        let source = Item {
+            id: id.into(),
+            name: "原名".into(),
+            path: "/原名".into(),
+            size: Some(8),
+            ..Item::default()
+        };
+        for invalid in ["", ".", "..", "../跨目录", "原名"] {
+            let write = Write::Rename {
+                source: source.clone(),
+                name: invalid.into(),
+            };
+            assert!(queue.write("a", "s", "invalid", write).is_err());
+        }
+        let write = Write::Rename {
+            source,
+            name: name.into(),
+        };
+        let receipt = queue.write("a", "s", "request", write.clone())?;
+        assert_eq!(queue.write("a", "s", "request", write)?, receipt);
+        assert_eq!(queue.state_for_test("a")?.totals.waiting, 1);
+        queue.tick("a", fake_cloud(&server)).await?;
+        queue.drain().await?;
+        let state = queue.state_for_test("a")?;
+        assert_eq!(state.tasks[0].status, Status::Failed);
+        assert_eq!(state.totals.files_changed, 0);
+    }
+    list.assert_calls(3);
+    update.assert_calls(0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn commit_is_idempotent_and_account_scoped_across_restart() {
     let (temporary, queue) = fixture();
     let server = MockServer::start();

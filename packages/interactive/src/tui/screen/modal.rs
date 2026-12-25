@@ -46,6 +46,9 @@ impl Screen<'_, '_> {
             &format!(" {title} "),
             STRONG,
         );
+        if self.submitting {
+            return;
+        }
         self.button(
             Rect::new(rect.right() - w - 2, rect.y, w, 1),
             close,
