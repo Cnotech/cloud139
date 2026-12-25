@@ -70,7 +70,7 @@ fn automatic_refresh_keeps_rows_without_announcing_success() {
 }
 
 #[test]
-fn more_menu_keeps_copy_feedback_and_focus_until_closed() {
+fn more_menu_keeps_copy_failure_for_retry_then_closes_with_a_footer_notice() {
     use super::super::app::NoticeKind;
     for dir in [false, true] {
         let mut app = online(true);
@@ -91,17 +91,24 @@ fn more_menu_keeps_copy_feedback_and_focus_until_closed() {
         }
         assert_eq!(app.clipboard.take().as_ref(), Some(&target.path));
         app.copy_notice(NoticeKind::Error, "复制失败");
+        assert!(app.notice.is_none());
         let text = cells(&render(&mut app, 80, 24));
         assert!(text.contains("›复制路径p") && text.contains("复制失败"));
         assert!(text.contains("上传u") && text.contains("Esc关闭"));
         key(&mut app, KeyCode::Enter);
         assert_eq!(app.clipboard.take().as_ref(), Some(&target.path));
         app.copy_notice(NoticeKind::Success, "已向终端请求复制路径");
+        assert!(app.dialogs.is_empty());
+        let screen = render(&mut app, 80, 24);
+        let text = cells(&screen);
+        assert!(!text.contains("更多操作") && !text.contains("复制失败"));
+        assert_eq!(text.matches("已向终端请求复制路径").count(), 1);
+        assert_eq!(text.lines().last(), Some("✓已向终端请求复制路径"));
+        assert_eq!(screen.backend().buffer()[(2, 23)].symbol(), "✓");
         assert!(app.expire_notice(Instant::now() + Duration::from_secs(4)));
         let text = cells(&render(&mut app, 80, 24));
-        assert!(text.contains("更多操作") && !text.contains("已向终端请求复制路径"));
-        key(&mut app, KeyCode::Esc);
-        assert!(app.dialogs.is_empty() && app.notice.is_none() && app.take_requests().is_empty());
+        assert!(!text.contains("已向终端请求复制路径"));
+        assert!(app.notice.is_none() && app.take_requests().is_empty());
     }
 }
 

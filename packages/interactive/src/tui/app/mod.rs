@@ -592,7 +592,10 @@ impl App {
     }
 
     pub(super) fn copy_notice(&mut self, kind: NoticeKind, text: &str) {
-        if let Some(notice) = self.dialogs.last_mut().and_then(Dialog::notice_mut) {
+        if kind == NoticeKind::Success && matches!(self.dialogs.last(), Some(Dialog::Files(_))) {
+            self.close_dialog();
+            self.notify(kind, text);
+        } else if let Some(notice) = self.dialogs.last_mut().and_then(Dialog::notice_mut) {
             *notice = Some(Notice::new(kind, text));
         }
     }

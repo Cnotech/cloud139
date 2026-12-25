@@ -256,8 +256,18 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     assert.match(menu, /选中目录[\s\S]*查看详情[^\n]* i\s*[│][^\n]*\n[^\n]*下载[^\n]* d\s*[│][\s\S]*当前目录[\s\S]*新建文件夹[\s\S]*上传/);
     assert.doesNotMatch(menu, /手动输入路径|下载到本地|新建目录/);
     assert.match(menu, /复制路径 +p +│/);
+    const checkCopyToast = async name => {
+      const label = '已向终端请求复制路径';
+      await see(term, label);
+      const text = await frame(term, name);
+      assert.doesNotMatch(text, /更多操作|Esc 关闭/);
+      assert.equal(text.split(label).length, 2);
+      assert.match(text.trimEnd().split('\n').at(-1), /^ {2}✓ 已向终端请求复制路径$/);
+      await term.getByText(label).wait({ state: 'hidden' });
+    };
     await term.press('p');
-    await see(term, '已向终端请求复制路径');
+    await checkCopyToast('directory-copy-toast');
+    await term.press('F10');
     await see(term, '选中目录');
     await term.getByText('新建文件夹').click();
     await see(term, '创建位置');
@@ -287,11 +297,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.press('F10');
     await see(term, '选中文件');
     await term.getByText('复制路径').click();
-    await see(term, '已向终端请求复制路径');
-    const fileMenu = await frame(term, 'file-copy-path-80');
-    assert.match(fileMenu, /选中文件 +报告-001.txt[\s\S]*上传 +u[\s\S]*已向终端请求复制路径[\s\S]*Esc 关闭/);
-    await term.press('Escape');
-    await term.getByText('已向终端请求复制路径').wait({ state: 'hidden' });
+    await checkCopyToast('file-copy-toast-80');
     await term.press('m');
     await see(term, 'F9 移动到此处');
     await see(term, '报告-001.txt  ·  /项目');

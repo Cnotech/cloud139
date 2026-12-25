@@ -174,9 +174,15 @@ fn more_menu_copies_checked_paths_in_list_order_and_keeps_copy_to_separate() {
         app.clipboard.take().as_deref(),
         Some("/工作区/资料 夹\n/工作区/表格 2.txt")
     );
+    app.copy_notice(
+        super::super::app::NoticeKind::Success,
+        "已向终端请求复制路径",
+    );
+    assert!(app.dialogs.is_empty());
     assert_eq!(app.files.checked.len(), 2);
     assert_eq!(app.files.cursor.index, 2);
     assert!(app.take_requests().is_empty());
+    key(&mut app, F(10));
     key(&mut app, Char('c'));
     assert!(matches!(app.dialogs.as_slice(), [Dialog::Picker(p)]
         if matches!(&p.purpose, PickPurpose::Draft(draft)

@@ -85,7 +85,8 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                         app.input(input);
                     }
                     dirty = true;
-                    if app.quit.is_some() {
+                    // 先处理复制结果，避免同一轮的后续按键切换弹窗或焦点。
+                    if app.quit.is_some() || app.clipboard.is_some() {
                         break;
                     }
                 }
