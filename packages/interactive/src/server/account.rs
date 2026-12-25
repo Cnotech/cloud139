@@ -34,7 +34,7 @@ impl Identity {
 
 // 生产构建不读取测试环境变量。离线构建缺少回环端点时拒绝启动。
 #[cfg(feature = "offline-tui")]
-pub(super) fn mock() -> Result<String> {
+pub(crate) fn mock() -> Result<String> {
     let origin = std::env::var("CLOUD139_TUI_MOCK").context("缺少离线模拟服务地址")?;
     ensure!(
         origin

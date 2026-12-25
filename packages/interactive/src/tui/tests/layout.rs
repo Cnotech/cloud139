@@ -742,6 +742,25 @@ fn windows_paths_are_shortened_for_display_only() {
 }
 
 #[test]
+fn settings_shows_client_version_and_only_adds_a_known_release() {
+    let current = format!("当前版本v{}", env!("CARGO_PKG_VERSION"));
+    for (w, h) in [(80, 24), (100, 30)] {
+        let mut app = online(false);
+        key(&mut app, KeyCode::Char('5'));
+        let text = cells(&render(&mut app, w, h));
+        assert!(text.contains(&current));
+        assert!(!text.contains("最新版本"));
+        let exit = hit(&app, Hit::Row(4));
+        app.latest_version = Some(semver::Version::new(7, 1, 2));
+        let text = cells(&render(&mut app, w, h));
+        assert!(text.contains(&format!("{current}·最新版本v7.1.2")));
+        assert_eq!(hit(&app, Hit::Row(4)), exit);
+        key(&mut app, KeyCode::Char('1'));
+        assert!(!cells(&render(&mut app, w, h)).contains("版本"));
+    }
+}
+
+#[test]
 fn settings_shows_the_download_path_used_by_the_editor_and_picker() {
     use KeyCode::{Char, Down, Enter, Tab};
     let mut local = online(true);

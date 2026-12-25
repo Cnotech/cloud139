@@ -52,7 +52,13 @@ impl Screen<'_, '_> {
             }
             Page::Transfers => ("传输".into(), String::new()),
             Page::Sync => ("同步".into(), format!("{} 条规则", app.rules.len())),
-            Page::Settings => ("设置".into(), String::new()),
+            Page::Settings => {
+                let mut versions = format!("当前版本 v{}", env!("CARGO_PKG_VERSION"));
+                if let Some(latest) = &app.latest_version {
+                    versions.push_str(&format!(" · 最新版本 v{latest}"));
+                }
+                ("设置".into(), versions)
+            }
         };
         let x = area.x + 2;
         let count = if count.is_empty() {

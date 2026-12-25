@@ -5,6 +5,9 @@ mod session;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "offline-tui")]
+pub(crate) use account::mock as mock_origin;
+
 use crate::{
     ServerOptions,
     paths::{Guard, Paths},

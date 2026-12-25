@@ -1,6 +1,7 @@
 mod app;
 mod screen;
 mod terminal;
+mod version;
 #[cfg(windows)]
 mod windows_drop;
 
@@ -34,11 +35,20 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
     let mut windows_drop = windows_drop::WindowsDrop::default();
     let mut dirty = false;
     let mut open = true;
+    // 每个客户端会话只在首次打开设置时检查一次，退出时取消未完成的请求。
+    let mut check_version = Some(version::latest());
+    let mut checks = tokio::task::JoinSet::new();
     loop {
         tokio::select! {
             result = &mut interrupt => {
                 result.context("无法监听中断信号")?;
                 return Ok(Exit::Interrupted);
+            }
+            result = checks.join_next(), if !checks.is_empty() => {
+                if let Some(Ok(Some(version))) = result {
+                    app.latest_version = Some(version);
+                    dirty |= app.page == app::Page::Settings;
+                }
             }
             response = link.events.recv(), if open => {
                 match response {
@@ -133,6 +143,11 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
         if dirty {
             terminal.draw(&mut app).context("无法绘制交互界面")?;
             dirty = false;
+            if app.page == app::Page::Settings
+                && let Some(check) = check_version.take()
+            {
+                checks.spawn(check);
+            }
         }
     }
 }

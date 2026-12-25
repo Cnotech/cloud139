@@ -227,6 +227,34 @@ test('TUI-A10.feedback 刷新只占消息栏，首屏和搜索在列表中央，
   });
 });
 
+test('TUI-A10.version 设置页异步查询最新版本，同一会话只查一次', async t => {
+  const release = Promise.withResolvers();
+  await runCase(t, { latestRelease: release.promise }, async (fx, session) => {
+    const ui = session('TUI-A10.version', 'client', 0, [80, 24]);
+    const { term } = ui;
+    const checks = () => fx.mock.requests.filter(row => row.endpoint === '/repos/Cnotech/cloud139/releases/latest').length;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目/');
+    assert.equal(checks(), 0);
+    await term.press('5');
+    await see(term, '当前版本 v');
+    await until(checks, '首次检查版本');
+    assert.doesNotMatch((await term.state()).text, /最新版本|检查中|失败/);
+    await term.press('1');
+    await see(term, '项目/');
+    await term.press('5');
+    await see(term, '当前版本 v');
+    release.resolve('v7.1.2');
+    await see(term, '最新版本 v7.1.2');
+    await term.press('1');
+    await see(term, '项目/');
+    await term.press('5');
+    await see(term, '最新版本 v7.1.2');
+    await ui.quit();
+    assert.equal(checks(), 1);
+  });
+});
+
 test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
   await runCase(t, {}, async (fx, session) => {
     const ui = session('TUI-A10.layout');
@@ -310,7 +338,9 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, '已连接');
     await see(term, 'cwd  ›');
     await see(term, '配置文件');
-    await frame(term, 'settings-80');
+    const settings = await frame(term, 'settings-80');
+    assert.match(settings, /当前版本 v\d+\.\d+\.\d+/);
+    assert.doesNotMatch(settings, /最新版本|检查中|失败|超时/);
     await see(term, '退出');
     await term.press('Down', 'Enter');
     await see(term, '默认保存目录');
