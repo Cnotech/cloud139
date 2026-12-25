@@ -23,18 +23,51 @@ impl From<Vec<String>> for Content {
     }
 }
 
-// 弹窗中的操作提示与键盘分发共用快捷键，确认按钮只由焦点或鼠标触发。
-pub(in crate::tui) fn shortcut(label: &str) -> Option<(KeyCode, &'static str)> {
-    Some(match label {
-        "关闭" | "取消" | "返回" => (Esc, "Esc"),
-        "暂停" | "暂停任务" | "继续任务" | "启用规则" | "暂停规则" => {
-            (Char('p'), "p")
+impl Choice {
+    // 绑定随操作走，文案、任务状态和按钮顺序变化时仍与实际动作一致。
+    pub(in crate::tui) fn shortcut(&self) -> (KeyCode, &'static str) {
+        const CONFIRM: (KeyCode, &str) = (Char('y'), "y");
+        match self {
+            Self::Close => (Esc, "Esc"),
+            Self::Exit | Self::Commit => CONFIRM,
+            Self::Write(Write::Control { action, scope, .. }) => match action {
+                Action::Resume if matches!(scope, Scope::Job(_)) => (Char('s'), "s"),
+                Action::Pause | Action::Resume => (Char('p'), "p"),
+                Action::Retry | Action::Recheck => (Char('r'), "r"),
+                Action::Up => (Char('u'), "u"),
+                Action::Down => (Char('d'), "d"),
+                Action::RunNow => (Char('g'), "g"),
+                Action::Cancel
+                | Action::Delete
+                | Action::Clear
+                | Action::Forget
+                | Action::Release => CONFIRM,
+            },
+            Self::Write(_) => CONFIRM,
+            Self::Operation(op, _) => match op {
+                Operation::Download => (Char('d'), "d"),
+                Operation::Restore => (Char('r'), "r"),
+                Operation::Purge | Operation::Remove => (Delete, "Del"),
+                Operation::Upload => (Char('u'), "u"),
+                Operation::Mkdir => (Char('n'), "n"),
+                Operation::Rename => (KeyCode::F(2), "F2"),
+                Operation::Copy => (Char('c'), "c"),
+                Operation::Move => (Char('m'), "m"),
+                Operation::Sync(_) => (Char('s'), "s"),
+            },
+            Self::NewRule(true) => (Char('u'), "u"),
+            Self::NewRule(false) => (Char('d'), "d"),
+            Self::Job(_) | Self::RuleTasks(_) => (Char('b'), "b"),
+            Self::JobTasks(_) | Self::TaskTarget(_) => (Char('t'), "t"),
+            Self::LocateRule(_) => (Char('s'), "s"),
+            Self::RuleDelete(_)
+            | Self::TaskCancel(_)
+            | Self::ClearTask { .. }
+            | Self::JobCancel(_) => (Delete, "Del"),
+            Self::TaskForget(_) | Self::Release(_) => (Char('x'), "x"),
+            Self::CopyPath(_) | Self::ReviewConflict(_) => (Char('c'), "c"),
         }
-        "取消任务" | "移除任务" | "删除规则" | "永久删除" => (Delete, "Del"),
-        "还原" | "重新查询" => (Char('r'), "r"),
-        "下载" => (Char('d'), "d"),
-        _ => return None,
-    })
+    }
 }
 
 fn task_record(task: &Task) -> Vec<String> {

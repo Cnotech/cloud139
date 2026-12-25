@@ -14,6 +14,7 @@ impl App {
             value,
             at,
             field,
+            button: None,
         });
     }
 
@@ -24,9 +25,20 @@ impl App {
         buttons: Vec<(&'static str, Choice)>,
         danger: bool,
     ) {
+        let content = content.into();
+        debug_assert!(
+            buttons.iter().enumerate().all(|(i, (_, choice))| {
+                let code = choice.shortcut().0;
+                !(content.has_record() && code == KeyCode::Char('i'))
+                    && buttons[..i]
+                        .iter()
+                        .all(|(_, other)| other.shortcut().0 != code)
+            }),
+            "同一弹窗内的按钮快捷键不能重复"
+        );
         self.dialogs.push(Dialog::Text {
             title: title.into(),
-            content: content.into(),
+            content,
             scroll: 0,
             buttons,
             button: 0,

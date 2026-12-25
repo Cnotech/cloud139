@@ -4,6 +4,32 @@ use super::{
     service_path::{insert_source, service_name, service_parent, service_resolve},
 };
 use crate::protocol::Operation;
+use crossterm::event::KeyCode;
+
+impl PickPurpose {
+    // 渲染、焦点顺序和 Enter 共用同一组操作，上传来源选择器多一个更改目标按钮。
+    fn actions(&self) -> Vec<(&'static str, &'static str, KeyCode)> {
+        let mut actions = vec![("手动输入路径", "e", KeyCode::Char('e'))];
+        if matches!(self, Self::Source) {
+            actions.push(("更改目标", "t", KeyCode::Char('t')));
+        }
+        actions.push(("取消", "Esc", KeyCode::Esc));
+        let confirm = match self {
+            PickPurpose::Source | PickPurpose::RuleLocal(_) => "下一步",
+            PickPurpose::DefaultDownload => "保存",
+            PickPurpose::RuleCloud(_) => "预览同步",
+            PickPurpose::PickerTarget => "选用此目录",
+            PickPurpose::Draft(d) | PickPurpose::Retarget(d) => match d.op {
+                Operation::Copy => "复制到此处",
+                Operation::Move => "移动到此处",
+                Operation::Download => "预览下载",
+                _ => "预览上传",
+            },
+        };
+        actions.push((confirm, "F9", KeyCode::F(9)));
+        actions
+    }
+}
 
 impl App {
     pub(super) fn navigate(&mut self, query: View, anchor: Option<String>) {
@@ -98,9 +124,11 @@ impl App {
         self.dialogs.push(Dialog::Picker(Box::new(Picker {
             title,
             listing: Listing::new(id, query),
+            actions: purpose.actions(),
             purpose,
             selected: Vec::new(),
             cloud_target,
+            button: None,
         })));
         self.browse(id, 1);
     }
@@ -109,6 +137,7 @@ impl App {
         self.message.clear();
         let id = self.next_id();
         if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
+            picker.button = None;
             picker.listing = Listing::new(id, query);
             self.browse(id, 1);
         }

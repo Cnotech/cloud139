@@ -1,6 +1,7 @@
 //! cloud139 的终端界面和后台服务。
 use std::{net::IpAddr, path::PathBuf};
 mod client;
+mod cloud_read;
 mod paths;
 mod protocol;
 mod queue;

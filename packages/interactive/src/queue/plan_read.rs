@@ -1,10 +1,10 @@
-use anyhow::{Context, Result, bail, ensure};
-use cloud139::{ClientError, Entry, PersonalDrive};
+use anyhow::{Context, Result, ensure};
+use cloud139::{ClientError, Entry, EntryRef, PersonalDrive};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, io::Read, path::Path};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::protocol::Item;
+use crate::{cloud_read, protocol::Item};
 
 pub(crate) fn name_ok(name: &str) -> Result<()> {
     ensure!(
@@ -102,12 +102,34 @@ pub(crate) fn sha(entry: &Entry) -> Option<String> {
         .map(|digest| digest.to_ascii_lowercase())
 }
 
+fn path_error(error: ClientError) -> anyhow::Error {
+    anyhow::anyhow!(cloud_read::failure(&error).1)
+}
+
 pub(crate) async fn metadata(drive: PersonalDrive<'_>, path: &str) -> Result<Option<Entry>> {
-    match drive.metadata(path).await {
-        Ok(entry) => Ok(Some(entry)),
-        Err(ClientError::FileNotFound) => Ok(None),
-        Err(_) => bail!("无法核实云端路径"),
+    cloud_read::metadata(drive, path).await.map_err(path_error)
+}
+
+// 复用已经核实的父目录标识，避免从根目录重复查找，并确保查重与计划中的父目录一致。
+pub(super) async fn check_new_directory(
+    drive: PersonalDrive<'_>,
+    parent_id: &str,
+    name: &str,
+) -> Result<()> {
+    let mut pages = None;
+    let mut page = 1;
+    while let Some(result) =
+        cloud_read::read_page(drive, EntryRef::Id(parent_id), &mut pages, "mkdir", page)
+            .await
+            .map_err(path_error)?
+    {
+        ensure!(
+            !result.items.iter().any(|item| item.name == name),
+            "目标已存在"
+        );
+        page += 1;
     }
+    Ok(())
 }
 
 pub(crate) async fn resolve(drive: PersonalDrive<'_>, source: &Item) -> Result<Item> {

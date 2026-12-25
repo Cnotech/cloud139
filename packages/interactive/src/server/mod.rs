@@ -1,6 +1,5 @@
 mod account;
 mod browse;
-mod directory;
 pub(crate) mod discovery;
 mod session;
 #[cfg(test)]

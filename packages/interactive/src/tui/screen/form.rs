@@ -1,4 +1,4 @@
-use super::super::app::Field;
+use super::super::app::{Dialog, Field};
 use super::{GOLD, GRAY, Hit, STRONG, Screen, actions::Action, safe, width};
 use crate::protocol::Operation;
 use crossterm::event::KeyCode;
@@ -20,15 +20,18 @@ pub(super) fn tail(value: &str, room: u16) -> &str {
 }
 
 impl Screen<'_, '_> {
-    pub(super) fn form(
-        &mut self,
-        area: Rect,
-        value: &str,
-        at: usize,
-        field: &Field,
-        message: &str,
-        base: &str,
-    ) {
+    pub(super) fn form(&mut self, area: Rect, dialog: &Dialog, message: &str, base: &str) {
+        let Dialog::Input {
+            value,
+            at,
+            field,
+            button,
+            ..
+        } = dialog
+        else {
+            unreachable!()
+        };
+        let at = *at;
         let (label, action) = match field {
             Field::Search { scoped: false } => ("按名称搜索个人云   ·   Tab 切换范围", "搜索"),
             Field::Search { scoped: true } => ("当前目录及子目录   ·   Tab 切换范围", "搜索"),
@@ -54,7 +57,7 @@ impl Screen<'_, '_> {
                 Action::new("Esc", cancel, Hit::Key(KeyCode::Esc)),
                 Action::new("F9", action, Hit::Key(KeyCode::F(9))),
             ],
-            Some(1),
+            *button,
         );
         if matches!(field, Field::Download(_)) {
             self.button(
@@ -89,9 +92,11 @@ impl Screen<'_, '_> {
             }
         }
         self.text(Rect::new(area.x, y - 1, area.width, 1), label, GRAY);
+        let rows = if multiline { divider - y - 2 } else { 1 };
+        self.hit(Rect::new(area.x, y, area.width, rows), Hit::Input);
         let y = if multiline {
             let current = value[..at].bytes().filter(|b| *b == b'\n').count();
-            let rows = (divider - y - 2) as usize;
+            let rows = rows as usize;
             let first = (current + 1).saturating_sub(rows);
             for (i, line) in value.split('\n').skip(first).take(rows).enumerate() {
                 if first + i != current {
@@ -109,13 +114,15 @@ impl Screen<'_, '_> {
         let before = safe(value[..at].rsplit('\n').next().unwrap_or(""));
         let after = safe(value[at..].split('\n').next().unwrap_or(""));
         let before = tail(&before, area.width.saturating_sub(3));
-        self.highlight(Rect::new(area.x, y, area.width, 1));
+        if button.is_none() {
+            self.highlight(Rect::new(area.x, y, area.width, 1));
+        }
         self.text(
             Rect::new(area.x + 1, y, area.width - 2, 1),
             &format!("{before}{after}"),
             STRONG,
         );
-        if !self.submitting {
+        if !self.submitting && button.is_none() {
             self.frame
                 .set_cursor_position((area.x + 1 + width(before), y));
         }

@@ -26,6 +26,71 @@ pub(super) fn fake_cloud(mock: &MockServer) -> Cloud139 {
 }
 
 #[tokio::test]
+async fn download_rechecks_protected_targets_inside_an_allowed_directory() -> Result<()> {
+    let server = MockServer::start();
+    let names = ["cloud139rc.toml", "service.log", "alias.png", "image.png"];
+    let items: Vec<_> = names
+        .iter()
+        .map(|name| json!({"fileId":name,"name":name,"type":"file","size":8}))
+        .collect();
+    server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":items}}));
+    });
+    let link = server.mock(|when, then| {
+        when.method(POST).path("/file/getDownloadUrl");
+        then.status(500);
+    });
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().canonicalize()?;
+    let config = root.join(names[0]);
+    let log = root.join(names[1]);
+    let state = root.join("state");
+    std::fs::create_dir(&state)?;
+    std::fs::write(&config, b"original")?;
+    std::fs::hard_link(&config, root.join(names[2]))?;
+    let guard = Guard::new(vec![config.clone(), log, state.clone()])?;
+    let queue = Queue::open(&state.join("queue.sqlite3"), guard)?;
+    let draft = |name: &str| Draft {
+        op: Operation::Download,
+        sources: vec![Item {
+            path: format!("/{name}"),
+            name: name.into(),
+            id: name.into(),
+            ..Item::default()
+        }],
+        target: root.to_string_lossy().into_owned(),
+    };
+    for name in &names[..3] {
+        let error = queue
+            .prepare("a", "s", fake_cloud(&server), draft(name))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("不能选择账号配置"));
+    }
+    let plan = queue
+        .prepare("a", "s", fake_cloud(&server), draft(names[3]))
+        .await?;
+    queue.write(
+        "a",
+        "s",
+        "download",
+        Write::Commit {
+            plan: plan.id,
+            decisions: vec![Decision::Apply],
+        },
+    )?;
+    // 提交后才出现的硬链接也必须在请求正文前被拒绝。
+    std::fs::hard_link(&config, root.join(names[3]))?;
+    queue.tick("a", fake_cloud(&server)).await?;
+    queue.drain().await?;
+    assert_eq!(queue.state_for_test("a")?.tasks[0].status, Status::Failed);
+    link.assert_calls(0);
+    assert_eq!(std::fs::read(config)?, b"original");
+    Ok(())
+}
+
+#[tokio::test]
 async fn direct_rename_rechecks_the_source_and_rejects_late_conflicts() -> Result<()> {
     let server = MockServer::start();
     let list = server.mock(|when, then| {

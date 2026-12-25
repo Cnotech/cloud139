@@ -18,6 +18,7 @@ impl App {
                     value: field,
                     at,
                     field: kind,
+                    button,
                     ..
                 }) = self.dialogs.last_mut()
                 {
@@ -29,6 +30,7 @@ impl App {
                         .chars()
                         .filter(|&c| !c.is_control() || (multiline && c == '\n'))
                         .collect();
+                    *button = None;
                     field.insert_str(*at, &value);
                     *at += value.len();
                 } else if self.dialogs.is_empty() && !self.small && (self.wide || !self.nav) {
@@ -123,6 +125,7 @@ impl App {
 
     fn dialog_key(&mut self, key: KeyEvent) {
         let code = key.code;
+        let plain_press = key.kind == KeyEventKind::Press && key.modifiers.is_empty();
         if matches!(code, KeyCode::Esc) {
             if key.kind != KeyEventKind::Repeat {
                 self.close_dialog();
@@ -131,7 +134,11 @@ impl App {
         }
         match self.dialogs.last_mut() {
             Some(Dialog::Input {
-                value, at, field, ..
+                value,
+                at,
+                field,
+                button,
+                ..
             }) => {
                 if matches!(field, Field::Download(Some(_)))
                     || key.kind == KeyEventKind::Repeat
@@ -139,26 +146,48 @@ impl App {
                 {
                     return;
                 }
+                if button.is_none() && code == KeyCode::Tab && key.modifiers.is_empty() {
+                    match field {
+                        Field::Download(_) => {
+                            let path = value.clone();
+                            self.close_dialog();
+                            self.picker(PickPurpose::DefaultDownload, super::View::Local(path));
+                            return;
+                        }
+                        Field::Search { scoped } => {
+                            *scoped = !*scoped;
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+                if move_focus(button, 2, key) {
+                    return;
+                }
                 match code {
+                    KeyCode::Enter if *button == Some(0) => self.close_dialog(),
                     KeyCode::Enter
-                        if key.modifiers.contains(KeyModifiers::SHIFT)
+                        if button.is_none()
+                            && key.modifiers.contains(KeyModifiers::SHIFT)
                             && matches!(field, Field::UploadPath | Field::RuleExcludes(_)) =>
                     {
                         value.insert(*at, '\n');
                         *at += 1;
                     }
-                    KeyCode::Enter | KeyCode::F(9) => self.input_submit(),
-                    KeyCode::Tab if matches!(field, Field::Download(_)) => {
-                        let path = value.clone();
-                        self.close_dialog();
-                        self.picker(PickPurpose::DefaultDownload, super::View::Local(path));
+                    KeyCode::Enter | KeyCode::F(9) => {
+                        *button = None;
+                        self.input_submit();
                     }
-                    KeyCode::Tab if matches!(field, Field::Search { .. }) => {
-                        if let Field::Search { scoped } = field {
-                            *scoped = !*scoped;
-                        }
+                    KeyCode::Char(_)
+                    | KeyCode::Home
+                    | KeyCode::End
+                    | KeyCode::Backspace
+                    | KeyCode::Delete => {
+                        *button = None;
+                        edit_text(value, at, key);
                     }
-                    _ => edit_text(value, at, key),
+                    _ if button.is_none() => edit_text(value, at, key),
+                    _ => {}
                 }
             }
             Some(Dialog::Files(menu)) => {
@@ -218,16 +247,17 @@ impl App {
                 KeyCode::Right | KeyCode::Tab if !buttons.is_empty() => {
                     *button = (*button + 1) % buttons.len()
                 }
-                KeyCode::Enter if key.kind != KeyEventKind::Repeat => {
+                KeyCode::Enter if plain_press => {
                     let selected = *button;
                     self.activate(selected);
                 }
                 KeyCode::Up => *scroll = scroll.saturating_sub(1),
                 KeyCode::Down => *scroll = scroll.saturating_add(1),
-                _ if key.kind != KeyEventKind::Repeat => {
-                    if let Some(index) = buttons.iter().position(|(label, _)| {
-                        super::shortcut(label).is_some_and(|(binding, _)| binding == code)
-                    }) {
+                _ if plain_press => {
+                    if let Some(index) = buttons
+                        .iter()
+                        .position(|(_, choice)| choice.shortcut().0 == code)
+                    {
                         self.activate(index);
                     }
                 }
@@ -243,6 +273,10 @@ impl App {
             }
             Some(Dialog::Picker(picker)) => {
                 if let Some(delta) = movement(code) {
+                    if picker.button.take().is_some() && matches!(code, KeyCode::Up | KeyCode::Down)
+                    {
+                        return;
+                    }
                     let count = picker.listing.count(picker_parent(picker));
                     picker.listing.cursor.shift(delta, count);
                     return;
@@ -250,7 +284,16 @@ impl App {
                 if key.kind == KeyEventKind::Repeat {
                     return;
                 }
+                if move_focus(&mut picker.button, picker.actions.len(), key) {
+                    return;
+                }
+                let code = match (picker.button, code) {
+                    (Some(i), KeyCode::Enter) => picker.actions[i].2,
+                    (Some(_), KeyCode::Char(' ')) => return,
+                    _ => code,
+                };
                 match code {
+                    KeyCode::Esc => self.close_dialog(),
                     KeyCode::Enter => self.picker_open(),
                     KeyCode::Left | KeyCode::Backspace => self.picker_up(),
                     KeyCode::Char(' ') => self.picker_check(),
@@ -295,9 +338,12 @@ impl App {
                 match code {
                     KeyCode::Char('[') => self.preview_page(false),
                     KeyCode::Char(']') => self.preview_page(true),
+                    _ if plain_press && code == super::Choice::Commit.shortcut().0 => {
+                        self.activate(1)
+                    }
                     KeyCode::Left | KeyCode::BackTab => *button = 0,
                     KeyCode::Right | KeyCode::Tab => *button = 1 - *button,
-                    KeyCode::Enter if key.kind != KeyEventKind::Repeat => {
+                    KeyCode::Enter if plain_press => {
                         let selected = *button;
                         self.activate(selected);
                     }
@@ -376,10 +422,19 @@ impl App {
     fn click(&mut self, hit: Hit, double: bool) {
         if !self.dialogs.is_empty() {
             match hit {
-                Hit::Key(key) => self.dialog_key(KeyEvent::new(key, KeyModifiers::NONE)),
+                Hit::Input | Hit::Key(_) => {
+                    // 点击表单快捷键时按输入区的绑定执行，包括 Tab 浏览目录。
+                    if let Some(Dialog::Input { button, .. }) = self.dialogs.last_mut() {
+                        *button = None;
+                    }
+                    if let Hit::Key(key) = hit {
+                        self.dialog_key(KeyEvent::new(key, KeyModifiers::NONE));
+                    }
+                }
                 Hit::DialogButton(index) => self.activate(index),
                 Hit::PickerRow(index) | Hit::PickerCheck(index) => {
                     if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
+                        picker.button = None;
                         picker.listing.cursor.index = index;
                         if matches!(hit, Hit::PickerCheck(_)) {
                             self.picker_check();
@@ -456,6 +511,27 @@ impl App {
             _ => {}
         }
     }
+}
+
+// None 表示正文（输入框或目录列表）。Tab 遍历正文与按钮，左右键只在按钮之间循环。
+fn move_focus(button: &mut Option<usize>, count: usize, key: KeyEvent) -> bool {
+    let next = match (*button, key.code) {
+        (current, KeyCode::Tab | KeyCode::BackTab) => {
+            if key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT) {
+                current.map_or(Some(count - 1), |i| i.checked_sub(1))
+            } else {
+                current.map_or(Some(0), |i| (i + 1 < count).then_some(i + 1))
+            }
+        }
+        (Some(i), KeyCode::Left) => Some((i + count - 1) % count),
+        (Some(i), KeyCode::Right) => Some((i + 1) % count),
+        (Some(_), KeyCode::Up | KeyCode::Down) => None,
+        _ => return false,
+    };
+    if key.kind != KeyEventKind::Repeat {
+        *button = next;
+    }
+    true
 }
 
 fn edit_text(value: &mut String, at: &mut usize, key: KeyEvent) {

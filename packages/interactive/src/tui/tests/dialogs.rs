@@ -208,3 +208,70 @@ fn pasted_upload_sources_are_visible_together() {
     let text = cells(&render(&mut app, 80, 24));
     assert!(text.contains("/目录/一.txt") && text.contains("/目录/二.txt"));
 }
+
+#[test]
+fn rule_direction_shortcuts_remain_text_inside_the_name_field() {
+    for (code, upload) in [('u', true), ('d', false)] {
+        let mut app = online(true);
+        app.take_requests();
+        key(&mut app, Char('3'));
+        key(&mut app, Char('n'));
+        let screen = cells(&render(&mut app, 80, 24));
+        assert!(screen.contains("u本机→云端") && screen.contains("d云端→本机"));
+        key(&mut app, Char(code));
+        let screen = cells(&render(&mut app, 80, 24));
+        assert!(screen.contains("Esc取消") && screen.contains("F9下一步"));
+        for c in "yudpic123".chars() {
+            key(&mut app, Char(c));
+        }
+        app.input(Input::Paste("y".into()));
+        assert!(matches!(app.dialogs.last(), Some(Dialog::Input {
+            value, field: super::super::app::Field::RuleName(rule), ..
+        }) if value=="yudpic123y" && rule.upload==upload));
+        assert!(app.take_requests().is_empty());
+    }
+}
+
+#[test]
+fn batch_buttons_show_distinct_bindings_and_cancel_requires_confirmation() {
+    let mut app = online(true);
+    snapshot(
+        &mut app,
+        1,
+        Account::Ready,
+        vec![recovery::task(Status::Waiting)],
+    );
+    key(&mut app, Char('2'));
+    app.take_requests();
+    key(&mut app, Enter);
+    let text = cells(&render(&mut app, 80, 24));
+    for label in ["b批次", "p暂停", "u提前", "d延后", "Del取消任务", "i记录"] {
+        assert!(text.contains(label), "{label} {text}");
+    }
+    key(&mut app, Char('b'));
+    let text = cells(&render(&mut app, 80, 24));
+    for label in [
+        "Esc关闭",
+        "t查看子项",
+        "p暂停",
+        "s恢复批次",
+        "r重试失败项",
+        "u提前批次",
+        "d延后批次",
+        "Del取消批次",
+    ] {
+        assert!(text.contains(label), "{label} {text}");
+    }
+    key(&mut app, Delete);
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("Esc取消") && text.contains("y确认取消"));
+    for code in [Delete, F(9), Char('q')] {
+        key(&mut app, code);
+    }
+    assert!(app.take_requests().is_empty() && !app.quit);
+    key(&mut app, Char('y'));
+    key(&mut app, Char('y'));
+    assert!(matches!(app.take_requests().as_slice(),[Request::Write{
+        write:Write::Control{scope:Scope::Job(id),action:Action::Cancel,..},..
+    }] if id=="job"));
+}

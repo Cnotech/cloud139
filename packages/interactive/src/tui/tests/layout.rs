@@ -273,6 +273,17 @@ fn source_picker_preserves_its_tools_and_resolves_relative_paths() {
             }
             assert_eq!(hit(&app, Hit::Key(KeyCode::Char('a'))).y, row - 3);
         }
+        key(&mut app, KeyCode::Tab);
+        key(&mut app, KeyCode::Tab);
+        key(&mut app, KeyCode::Enter);
+        assert!(cells(&render(&mut app, 80, 24)).contains("选择上传目录"));
+        app.take_requests();
+        key(&mut app, KeyCode::Esc);
+        render(&mut app, 80, 24);
+        click(&mut app, Hit::PickerCheck(1));
+        assert!(matches!(app.dialogs.last(), Some(Dialog::Picker(p))
+            if p.button.is_none() && p.selected == [item(1)]));
+        render(&mut app, 80, 24);
         click(&mut app, Hit::Key(KeyCode::Char('e')));
         assert!(matches!(app.dialogs.last(),Some(Dialog::Input{value,..}) if value.is_empty()));
         let manual = cells(&render(&mut app, 80, 24));
@@ -407,4 +418,154 @@ fn zero_byte_completed_upload_has_a_full_meter_and_cloud_parent() {
     assert!(
         text.contains("100%0B") && text.contains("目标目录/") && !text.contains("目标目录/空文件")
     );
+}
+
+#[test]
+fn download_picker_tabs_between_rows_and_visible_buttons() {
+    use KeyCode::{BackTab, Char, Down, Enter, Esc, F, Left, Right, Tab, Up};
+    for (w, h) in [(80, 24), (120, 36)] {
+        let mut app = online(true);
+        app.color = true;
+        let root = app.files.id;
+        page(&mut app, root, 1, vec![item(1)], false);
+        app.take_requests();
+        key(&mut app, Char('d'));
+        let requests = app.take_requests();
+        let [Request::Browse { view, .. }] = requests.as_slice() else {
+            panic!("应打开下载目录")
+        };
+        app.receive(Event::Page {
+            view: *view,
+            path: "/保存位置".into(),
+            page: 1,
+            more: false,
+            total: None,
+            items: (1..=2)
+                .map(|i| Item {
+                    dir: true,
+                    ..item(i)
+                })
+                .collect(),
+        });
+        key(&mut app, Down);
+        let list = render(&mut app, w, h);
+        let row = hit(&app, Hit::PickerRow(2));
+        assert_eq!(list.backend().buffer()[(row.x, row.y)].symbol(), "›");
+        for (code, action) in [
+            (Tab, Char('e')),
+            (Tab, Esc),
+            (Right, F(9)),
+            (Left, Esc),
+            (BackTab, Char('e')),
+        ] {
+            key(&mut app, code);
+            let screen = render(&mut app, w, h);
+            // 关闭图标和底部取消共用 Esc，检查列表下方的按钮。
+            let button = app
+                .hits
+                .iter()
+                .find(|(r, h)| r.y > row.y && *h == Hit::Key(action))
+                .unwrap()
+                .0;
+            let buffer = screen.backend().buffer();
+            assert_eq!(buffer[(button.x, button.y)].bg, Color::Rgb(250, 250, 250));
+            assert_ne!(buffer[(row.x, row.y)].symbol(), "›");
+        }
+        key(&mut app, Enter);
+        assert!(cells(&render(&mut app, w, h)).contains("F9定位"));
+        key(&mut app, Esc);
+        key(&mut app, Up);
+        let list = render(&mut app, w, h);
+        assert_eq!(list.backend().buffer()[(row.x, row.y)].symbol(), "›");
+        key(&mut app, BackTab);
+        key(&mut app, Tab);
+        assert!(
+            matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.button.is_none() && p.listing.cursor.index==2)
+        );
+        app.input(Input::Key(KeyEvent::new(Tab, KeyModifiers::SHIFT)));
+        assert!(app.take_requests().is_empty());
+        key(&mut app, Enter);
+        assert!(
+            matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if d.op == Operation::Download && d.target == "/保存位置")
+        );
+    }
+}
+
+#[test]
+fn mkdir_tabs_highlight_only_the_focused_control_and_keep_the_caret() {
+    use KeyCode::{BackTab, Char, Enter, Esc, F, Left, Right, Tab, Up};
+    for (w, h) in [(80, 24), (120, 36)] {
+        let mut app = online(true);
+        app.color = true;
+        let view = app.files.id;
+        page(&mut app, view, 1, vec![], false);
+        app.take_requests();
+        key(&mut app, Char('n'));
+        app.input(Input::Paste("你是个".into()));
+        key(&mut app, Left);
+        let form = render(&mut app, w, h);
+        let input = hit(&app, Hit::Input);
+        let message_is_blank = |screen: &Terminal<TestBackend>| {
+            (input.x..input.right())
+                .all(|x| screen.backend().buffer()[(x, input.y + 2)].symbol() == " ")
+        };
+        assert!(message_is_blank(&form));
+        assert_eq!(
+            form.backend().buffer()[(input.x, input.y)].bg,
+            Color::Rgb(48, 48, 48)
+        );
+        for (code, action) in [
+            (Tab, Esc),
+            (Tab, F(9)),
+            (Right, Esc),
+            (Left, F(9)),
+            (BackTab, Esc),
+        ] {
+            key(&mut app, code);
+            let screen = render(&mut app, w, h);
+            assert!(message_is_blank(&screen));
+            let button = app
+                .hits
+                .iter()
+                .find(|(r, h)| r.y > input.y && *h == Hit::Key(action))
+                .unwrap()
+                .0;
+            let buffer = screen.backend().buffer();
+            assert_eq!(buffer[(button.x, button.y)].bg, Color::Rgb(250, 250, 250));
+            assert_ne!(buffer[(input.x, input.y)].bg, Color::Rgb(48, 48, 48));
+        }
+        click(&mut app, Hit::Input);
+        assert!(matches!(
+            app.dialogs.last(),
+            Some(Dialog::Input { button: None, .. })
+        ));
+        app.input(Input::Key(KeyEvent::new(Tab, KeyModifiers::SHIFT)));
+        assert!(matches!(
+            app.dialogs.last(),
+            Some(Dialog::Input {
+                button: Some(1),
+                ..
+            })
+        ));
+        key(&mut app, Up);
+        key(&mut app, Char('一'));
+        key(&mut app, BackTab);
+        key(&mut app, Tab);
+        assert!(
+            matches!(app.dialogs.last(), Some(Dialog::Input {button: None, value, ..}) if value == "你是一个")
+        );
+        assert!(app.take_requests().is_empty());
+        key(&mut app, BackTab);
+        key(&mut app, Enter);
+        assert!(
+            matches!(app.take_requests().as_slice(), [Request::Prepare(d)] if d.target == "/你是一个")
+        );
+        app.receive(Event::Error("创建前检查失败，没有访问权限".into()));
+        assert!(
+            matches!(app.dialogs.last(), Some(Dialog::Input {button: None, value, at, ..}) if value == "你是一个" && *at == "你是一".len())
+        );
+        key(&mut app, Tab);
+        key(&mut app, Enter);
+        assert!(app.dialogs.is_empty() && app.take_requests().is_empty());
+    }
 }

@@ -18,10 +18,12 @@ const success = data => ({ success: true, data });
 
 export async function startMock({
   failSecondPage = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
-  holdRename = false, allowMkdir = false, nestedRead = false,
+  holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
 } = {}) {
   const rename = Promise.withResolvers();
-  const root = [project];
+  const root = nestedMkdir ? [{ fileId: 'new-dir', name: '新建的', type: 'folder' }] : rootEntries.slice();
+  const children = [];
+  let rootAttempts = 0;
   const listing = directoryEntries === 230
     ? items.slice()
     : Array.from({ length: directoryEntries }, (_, index) => listItem(index + 1));
@@ -82,6 +84,15 @@ export async function startMock({
           return res.end('<root><return>0</return><token>a|b|c|4102444800000</token><expiretime>2592000</expiretime></root>');
         case listEndpoint: {
           if (listingDelayMs) await delay(listingDelayMs);
+          if (nestedMkdir && cursor === '') {
+            const timeout = () => send({ success: false, code: '04000015', message: '模拟超时详情' });
+            if (parent === '/' && ++rootAttempts === 3) return timeout();
+            if (parent === 'new-dir') {
+              if (++folderAttempts === 2) return send({ message: '模拟拒绝详情' }, 403);
+              if (folderAttempts === 3) return timeout();
+              return send(page(children));
+            }
+          }
           if (parent === '/' && cursor === '') return send(page(root));
           if (nestedRead) {
             const timeout = () => send({ success: false, code: '04000015', message: '模拟超时详情' });
@@ -115,9 +126,10 @@ export async function startMock({
           return send(page(listing.slice(first, end), end < listing.length ? `page-${pageNumber + 1}` : ''));
         }
         case '/file/create': {
-          if (!allowMkdir || parent !== '/' || !body.name || root.some(item => item.name === body.name)) break;
-          const folder = { fileId: 'added-' + root.length, name: body.name, type: 'folder' };
-          root.push(folder);
+          const target = nestedMkdir && parent === 'new-dir' ? children : allowMkdir && parent === '/' ? root : null;
+          if (!target || !body.name || target.some(item => item.name === body.name)) break;
+          const folder = { fileId: 'added-' + target.length, name: body.name, type: 'folder' };
+          target.push(folder);
           return send(success(folder));
         }
         case '/file/update': {

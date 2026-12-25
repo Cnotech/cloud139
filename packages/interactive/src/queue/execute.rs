@@ -149,10 +149,9 @@ async fn execute(
     writable(queue, account, work)?;
     if step.relative.is_some() {
         crate::sync::check_roots(&queue.guard, drive, step).await?;
-    }
-    if let Some(root) = &step.root_local {
+    } else if let Some(root) = &step.root_local {
         ensure!(
-            queue.guard.check(root, true)? == *root
+            queue.guard.check(root, false)? == *root
                 && Some(crate::sync::local_identity(root)?) == step.root_local_id,
             "本地目标根身份已变化"
         );

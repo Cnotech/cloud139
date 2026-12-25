@@ -94,10 +94,7 @@ pub(crate) async fn build_filtered(
                 .await?
                 .context("上级目录不存在")?;
             ensure!(parent_entry.is_folder(), "上级路径不是目录");
-            ensure!(
-                metadata(drive, &draft.target).await?.is_none(),
-                "目标已存在"
-            );
+            check_new_directory(drive, &parent_entry.id, leaf(&draft.target)).await?;
             let mut step = basic(
                 draft.op.clone(),
                 Item {
@@ -242,7 +239,8 @@ pub(crate) async fn build_filtered(
             }
         }
         Operation::Download => {
-            let root = guard.check(Path::new(&draft.target), true)?;
+            // 普通下载只把保存目录作为起点，下面逐项核实落点。同步仍须保护整个本地根。
+            let root = guard.check(Path::new(&draft.target), scope.is_some())?;
             ensure!(root.is_dir(), "本地目标目录不存在");
             let root_id = crate::sync::local_identity(&root)?;
             let mut work = VecDeque::new();

@@ -89,9 +89,10 @@ pub(super) async fn serve(
                         }
                         _ => EntryRef::Path(path),
                     };
-                    let result = super::directory::read_page(drive, target, &mut pages, view, page)
-                        .await?
-                        .context("已经到达目录末尾")?;
+                    let result =
+                        crate::cloud_read::read_page(drive, target, &mut pages, view, page)
+                            .await?
+                            .context("已经到达目录末尾")?;
                     let path = result.path.unwrap_or_else(|| path.clone());
                     let items = result
                         .items
@@ -210,7 +211,7 @@ pub(super) async fn serve(
             }
             Err(e) => {
                 let message = if let Some(error) = e.downcast_ref::<ClientError>() {
-                    super::directory::failure(error).1.into()
+                    crate::cloud_read::failure(error).1.into()
                 } else {
                     format!("读取失败，请重试或刷新。{e}")
                 };

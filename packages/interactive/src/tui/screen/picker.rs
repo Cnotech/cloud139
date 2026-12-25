@@ -3,7 +3,7 @@ use super::{
     FG, GOLD, GRAY, Hit, STRONG, Screen, actions::Action, clipped, details::parent, files::icon,
     safe, size, width,
 };
-use crate::protocol::{Operation, View};
+use crate::protocol::View;
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
@@ -81,32 +81,12 @@ impl Screen<'_, '_> {
         let source = picker.is_source();
         let rule = self.picker_heading(area, picker);
         self.divider(area, rule);
-        let mut tools = vec![Action::new(
-            "e",
-            "手动输入路径",
-            Hit::Key(KeyCode::Char('e')),
-        )];
-        if source {
-            tools.push(Action::new("t", "更改目标", Hit::Key(KeyCode::Char('t'))));
-        }
-        tools.push(Action::new("Esc", "取消", Hit::Key(KeyCode::Esc)));
-        tools.push(Action::new(
-            "F9",
-            match &picker.purpose {
-                PickPurpose::Source | PickPurpose::RuleLocal(_) => "下一步",
-                PickPurpose::DefaultDownload => "保存",
-                PickPurpose::RuleCloud(_) => "预览同步",
-                PickPurpose::PickerTarget => "选用此目录",
-                PickPurpose::Draft(d) | PickPurpose::Retarget(d) => match d.op {
-                    Operation::Copy => "复制到此处",
-                    Operation::Move => "移动到此处",
-                    Operation::Download => "预览下载",
-                    _ => "预览上传",
-                },
-            },
-            Hit::Key(KeyCode::F(9)),
-        ));
-        let controls_y = self.actions(area, &tools, None);
+        let tools: Vec<_> = picker
+            .actions
+            .iter()
+            .map(|&(label, key, code)| Action::new(key, label, Hit::Key(code)))
+            .collect();
+        let controls_y = self.actions(area, &tools, picker.button);
         let y = rule + 2;
         let stride = if area.height >= 20 { 2 } else { 1 };
         let available = controls_y.saturating_sub(y + 1);
@@ -133,7 +113,11 @@ impl Screen<'_, '_> {
             );
         }
         let status = if let Some(error) = &picker.listing.error {
-            format!("{error} · Enter 重试")
+            if picker.button.is_some() {
+                error.clone()
+            } else {
+                format!("{error} · Enter 重试")
+            }
         } else if picker.listing.pending.is_some() {
             "正在加载…".into()
         } else if message.is_empty() {
@@ -156,6 +140,10 @@ impl Screen<'_, '_> {
                     Hit::Key(KeyCode::Char('x')),
                     false,
                 );
+            }
+            if picker.button.is_some() {
+                String::new()
+            } else if source {
                 "↑↓ 移动   Enter 进入   空格 勾选".into()
             } else {
                 "↑↓ 移动   Enter 进入   ← 上一级   F9 使用当前目录".into()
@@ -169,7 +157,7 @@ impl Screen<'_, '_> {
             .enumerate()
         {
             let line = Rect::new(area.x, y + offset as u16 * stride, area.width, 1);
-            if picker.listing.cursor.index == index {
+            if picker.button.is_none() && picker.listing.cursor.index == index {
                 self.highlight(Rect::new(line.x - 1, line.y, line.width + 2, 1));
                 self.text(line, "›", STRONG);
             }

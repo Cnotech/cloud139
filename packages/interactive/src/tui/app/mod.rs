@@ -15,7 +15,7 @@ use std::{collections::HashSet, time::Instant};
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
-pub(super) use details::{Content, shortcut};
+pub(super) use details::Content;
 pub(super) use menu::FileMenu;
 pub(super) use service_path::service_parent;
 
@@ -209,6 +209,7 @@ pub(super) enum Hit {
     Nav(Page),
     NavArea,
     Body,
+    Input,
     Key(KeyCode),
     Row(usize),
     Check(usize),
@@ -225,6 +226,8 @@ pub(super) struct Picker {
     pub purpose: PickPurpose,
     pub selected: Vec<Item>,
     pub cloud_target: Option<String>,
+    pub actions: Vec<(&'static str, &'static str, KeyCode)>,
+    pub button: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -295,6 +298,7 @@ pub(super) enum Dialog {
         value: String,
         at: usize,
         field: Field,
+        button: Option<usize>,
     },
     Picker(Box<Picker>),
     Checking(Box<Check>),

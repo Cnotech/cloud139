@@ -1,4 +1,4 @@
-use super::super::app::{Cursor, Dialog};
+use super::super::app::{Choice, Cursor, Dialog};
 use super::{FG, GOLD, GRAY, Hit, RED, STRONG, Screen, actions::Action};
 use crate::protocol::{Decision, Draft, Operation, Plan, PlanKind};
 use crossterm::event::KeyCode;
@@ -191,8 +191,14 @@ impl Screen<'_, '_> {
             actions.push(Action::new("t", "更改目标", Hit::Key(KeyCode::Char('t'))));
         }
         let selected = actions.len() + *button;
-        actions.push(Action::new("Esc", "取消", Hit::DialogButton(0)));
-        actions.push(Action::new("", action, Hit::DialogButton(1)).danger(*danger));
+        actions.push(Action::new(
+            Choice::Close.shortcut().1,
+            "取消",
+            Hit::DialogButton(0),
+        ));
+        actions.push(
+            Action::new(Choice::Commit.shortcut().1, action, Hit::DialogButton(1)).danger(*danger),
+        );
         let divider = self.actions(area, &actions, Some(selected));
         let hint_y = divider - 1;
         let hint = match (&draft.op, !conflict) {

@@ -14,6 +14,7 @@ pub(super) struct Action<'a> {
 
 impl<'a> Action<'a> {
     pub(super) fn new(key: &'a str, label: &'a str, hit: Hit) -> Self {
+        debug_assert!(!key.is_empty(), "弹窗按钮缺少快捷键：{label}");
         Self {
             key,
             label,
@@ -26,7 +27,7 @@ impl<'a> Action<'a> {
         self
     }
     fn columns(&self) -> u16 {
-        width(self.key) + u16::from(!self.key.is_empty()) + width(self.label)
+        width(self.key) + 1 + width(self.label)
     }
 }
 
@@ -84,8 +85,7 @@ impl Screen<'_, '_> {
                 };
                 let rect = Rect::new(start, y, w, 1);
                 let color = if action.danger { RED } else { STRONG };
-                let sep = if action.key.is_empty() { "" } else { " " };
-                let value = format!("{}{sep}{}", action.key, action.label);
+                let value = format!("{} {}", action.key, action.label);
                 if selected == Some(j) {
                     let style = if self.color {
                         Style::default()

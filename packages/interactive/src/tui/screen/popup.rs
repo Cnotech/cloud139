@@ -1,4 +1,4 @@
-use super::super::app::{App, Content, Dialog, Field, shortcut};
+use super::super::app::{App, Content, Dialog, Field};
 use super::{
     FG, GRAY, Hit, STRONG, Screen, actions::Action, details::HELP, files::wrapped, review, safe,
 };
@@ -11,11 +11,13 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
         Dialog::Text {
             title,
             content,
+            buttons,
             danger,
             ..
         } => match content {
             Content::Help => (60, 7 + HELP.len() as u16, title),
             Content::File { trash: false, .. } => (62, 15, title),
+            Content::Task(_) if buttons.len() > 4 => (74, 19, title),
             Content::File { trash: true, .. } | Content::Task(_) | Content::Rule(_) => {
                 (62, 19, title)
             }
@@ -87,6 +89,7 @@ impl Screen<'_, '_> {
         self.modal(rect, title, matches!(dialog, Dialog::Files(_)));
         let interior = Rect::new(rect.x + 3, rect.y + 2, width - 6, height - 4);
         self.hit(interior, Hit::Body);
+        let mut error_y = interior.bottom() - 2;
         match dialog {
             Dialog::Files(menu) => self.file_menu(rect, menu),
             Dialog::Checking(check) => self.checking(interior, check),
@@ -101,8 +104,8 @@ impl Screen<'_, '_> {
                 let actions: Vec<_> = buttons
                     .iter()
                     .enumerate()
-                    .map(|(i, (label, _))| {
-                        let key = shortcut(label).map_or("", |(_, key)| key);
+                    .map(|(i, (label, choice))| {
+                        let (_, key) = choice.shortcut();
                         let destructive = (*danger && i != 0)
                             || matches!(
                                 *label,
@@ -119,6 +122,7 @@ impl Screen<'_, '_> {
                     })
                     .collect();
                 let divider = self.actions(interior, &actions, Some(*button));
+                error_y = divider + 1;
                 let mut body = Rect {
                     height: divider - interior.y,
                     ..interior
@@ -156,14 +160,12 @@ impl Screen<'_, '_> {
                     }
                 }
             }
-            Dialog::Input {
-                value, at, field, ..
-            } => {
+            Dialog::Input { .. } => {
                 let base = match stack.last() {
                     Some(Dialog::Picker(picker)) => picker.listing.path.as_str(),
                     _ => "",
                 };
-                self.form(interior, value, *at, field, &app.message, base);
+                self.form(interior, dialog, &app.message, base);
             }
             Dialog::Picker(picker) => self.picker(interior, picker, &app.message),
             Dialog::Review { .. } => self.review(interior, dialog),
@@ -171,7 +173,7 @@ impl Screen<'_, '_> {
         if self.submitting {
             self.hits.clear();
         } else if let Some(error) = &app.dialog_error {
-            let mut line = Rect::new(interior.x, interior.bottom() - 2, interior.width, 1);
+            let mut line = Rect::new(interior.x, error_y, interior.width, 1);
             if matches!(dialog, Dialog::Review { .. }) {
                 line.width -= 14;
                 self.button(

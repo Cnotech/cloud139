@@ -339,3 +339,45 @@ fn sync_preview_failure_and_cancel_return_to_the_rule_draft() {
         }
     }
 }
+
+#[test]
+fn download_shortcut_only_confirms_a_ready_review_once() {
+    use crossterm::event::KeyEventKind;
+    let mut app = files(1);
+    select_target(&mut app, 'd');
+    key(&mut app, Char('y'));
+    assert!(app.take_requests().is_empty());
+    app.receive(Event::Preview(plan(vec![row(
+        item(0),
+        "/目标/文件".into(),
+    )])));
+    for (w, h) in [(80, 24), (100, 30)] {
+        let text = cells(&render(&mut app, w, h));
+        assert!(text.contains("y开始下载") && text.contains("Esc取消"));
+    }
+    for (modifiers, kind) in [
+        (KeyModifiers::NONE, KeyEventKind::Repeat),
+        (KeyModifiers::NONE, KeyEventKind::Release),
+        (KeyModifiers::CONTROL, KeyEventKind::Press),
+        (KeyModifiers::ALT, KeyEventKind::Press),
+    ] {
+        app.input(Input::Key(KeyEvent::new_with_kind(
+            Char('y'),
+            modifiers,
+            kind,
+        )));
+    }
+    app.input(Input::Paste("y".into()));
+    key(&mut app, F(9));
+    assert!(app.take_requests().is_empty());
+    assert!(matches!(
+        app.dialogs.last(),
+        Some(Dialog::Review { button: 0, .. })
+    ));
+    key(&mut app, Char('y'));
+    key(&mut app, Char('y'));
+    key(&mut app, Enter);
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Write {write:Write::Commit {plan,decisions},..}] if plan=="plan" && decisions==&[Decision::Apply])
+    );
+}

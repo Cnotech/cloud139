@@ -4,7 +4,7 @@ use super::{
     browse,
 };
 use crate::protocol::{
-    Account, Event, Request, View, Write,
+    Account, Event, Operation, Request, View, Write,
     wire::{self, Command, Update},
 };
 use anyhow::{Result, ensure};
@@ -269,6 +269,7 @@ async fn preview(
     let Some(cloud) = user.cloud else {
         return Event::Error("请先登录".into());
     };
+    let mkdir = matches!(&request, Request::Prepare(draft) if draft.op == Operation::Mkdir);
     let plan = match request {
         Request::Prepare(mut draft) => {
             if browse::identify(&cloud, &mut draft).await.is_err() {
@@ -285,6 +286,7 @@ async fn preview(
     };
     match plan {
         Ok(plan) => Event::Preview(plan),
+        Err(e) if mkdir => Event::Error(format!("创建前检查失败，{e}")),
         Err(e) => Event::Error(format!("预览失败，{e}")),
     }
 }

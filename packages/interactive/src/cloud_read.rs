@@ -1,5 +1,5 @@
 use cloud139::{
-    ClientError, EntryRef, PersonalDrive,
+    ClientError, Entry, EntryRef, PersonalDrive,
     list::{ListPages, ListResult},
 };
 use std::time::Duration;
@@ -22,12 +22,55 @@ pub(super) fn failure(error: &ClientError) -> (&'static str, &'static str) {
     }
 }
 
+fn retry_delay(
+    error: &ClientError,
+    retries: u32,
+    context: std::fmt::Arguments<'_>,
+) -> Option<Duration> {
+    let retry = retries < 2 && error.is_transient();
+    let status = error
+        .http_status()
+        .map_or_else(|| "-".to_owned(), |s| s.to_string());
+    let code = error
+        .api_code()
+        .filter(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()))
+        .unwrap_or("-");
+    log::debug!(target: "cloud139::debug",
+        "云端读取失败 {context} kind={} status={status} code={code} retries={retries} retry={retry}",
+        failure(error).0);
+    log::logger().flush();
+    retry.then(|| Duration::from_secs(1 << retries))
+}
+
+// 只有路径查找明确返回缺失才能按不存在处理，不能把 HTTP 错误视为允许创建。
+pub(super) async fn metadata(
+    drive: PersonalDrive<'_>,
+    path: &str,
+) -> Result<Option<Entry>, ClientError> {
+    let mut retries = 0;
+    loop {
+        match drive.metadata(path).await {
+            Ok(entry) => return Ok(Some(entry)),
+            Err(ClientError::FileNotFound) => return Ok(None),
+            Err(error) => {
+                let Some(delay) =
+                    retry_delay(&error, retries, format_args!("event=metadata_read_failed"))
+                else {
+                    return Err(error);
+                };
+                tokio::time::sleep(delay).await;
+                retries += 1;
+            }
+        }
+    }
+}
+
 // 只重试当前只读页。定位成功后保留分页器，失败时 SDK 不会推进游标。
 pub(super) async fn read_page<'a>(
     drive: PersonalDrive<'a>,
     target: EntryRef<'_>,
     pages: &mut Option<ListPages<'a>>,
-    view: u64,
+    view: impl std::fmt::Display,
     page: u32,
 ) -> Result<Option<ListResult>, ClientError> {
     let mut retries = 0;
@@ -41,24 +84,18 @@ pub(super) async fn read_page<'a>(
         }
         .await;
         let Err(error) = result else { return result };
-        let retry = retries < 2 && error.is_transient();
         let by_id = matches!(target, EntryRef::Id(_));
         let phase = if pages.is_some() { "list" } else { "resolve" };
-        let status = error
-            .http_status()
-            .map_or_else(|| "-".to_owned(), |s| s.to_string());
-        let code = error
-            .api_code()
-            .filter(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()))
-            .unwrap_or("-");
-        log::debug!(target: "cloud139::debug",
-            "目录读取失败 event=directory_read_failed view={view} page={page} by_id={by_id} phase={phase} kind={} status={status} code={code} retries={retries} retry={retry}",
-            failure(&error).0);
-        log::logger().flush();
-        if !retry {
+        let Some(delay) = retry_delay(
+            &error,
+            retries,
+            format_args!(
+                "event=directory_read_failed view={view} page={page} by_id={by_id} phase={phase}"
+            ),
+        ) else {
             return Err(error);
-        }
-        tokio::time::sleep(Duration::from_secs(1 << retries)).await;
+        };
+        tokio::time::sleep(delay).await;
         retries += 1;
     }
 }

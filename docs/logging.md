@@ -65,7 +65,7 @@
 
 ## 请求计数
 
-交互服务启用 `--log-file` 后，每次云端目录读取失败都会记录 `event=directory_read_failed`。用 `view` 和 `page` 关联同一视图的分页请求，`by_id` 表示是否按目录 ID 读取，`phase=resolve|list` 区分定位目录和读取页面。`kind`、`status`、`code` 分别为错误类别、HTTP 错误状态和八位数字业务码，缺失的状态或业务码显示为 `-`。`retries` 为已经重试的次数，`retry` 表示是否继续自动重试。事件不包含路径、对象 ID 或服务端响应原文。客户端与服务分别记录日志，排查云端请求时查看服务端日志。
+交互服务启用 `--log-file` 后，每次云端目录读取失败都会记录 `event=directory_read_failed`。`view=mkdir` 表示新建目录前查重，数字 `view` 表示浏览视图。`page` 表示页码，`by_id` 表示是否按目录 ID 读取，`phase=resolve|list` 区分定位目录和读取页面。`kind`、`status`、`code` 分别为错误类别、HTTP 错误状态和八位数字业务码，缺失的状态或业务码显示为 `-`。`retries` 为已经重试的次数，`retry` 表示是否继续自动重试。云端路径核实失败记录 `event=metadata_read_failed`，沿用上述错误类别、状态、业务码和重试字段。正常查无目标不记为故障。事件不包含路径、对象 ID 或服务端响应原文。客户端与服务分别记录日志，排查云端请求时查看服务端日志。
 
 每次调用请求封装时记录 `event=http_request_start`，重试也单独记录。按 `endpoint` 统计开始事件即可得到尝试次数。用 `request_id` 配对 `event=http_request_end` 查看 `status`、`elapsed_ms` 和 `outcome`。未获得响应时 `status=-`。请求尚未返回就停止等待时，记录一次 `status=- outcome=dropped` 并刷新日志。这只说明本地等待结束，云端写入结果仍需核实。进程被强制终止或日志写入失败时仍可能缺少结束事件。
 

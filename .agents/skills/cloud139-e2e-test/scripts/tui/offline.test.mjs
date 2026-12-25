@@ -151,12 +151,53 @@ test('TUI-A05.dialogs 目录重名可修改，单次创建，回收核实期间�
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/file/create').length, 1);
     await term.press('Home', 'Delete');
     await see(term, '正在核实云端条目');
-    await term.press('Enter', 'Delete');
-    await see(term, '确认移入');
+    await term.press('Enter', 'Delete', 'y');
+    await see(term, 'y 确认移入');
     await term.press('Enter');
     await term.getByText('移入回收站').wait({ state: 'hidden' });
     await ui.quit();
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/recyclebin/batchTrash').length, 0);
+  });
+});
+
+test('TUI-A05.mkdir 中文目录支持 Tab，拒绝时保留名称，临时读取失败后只创建一次', async t => {
+  await runCase(t, { nestedMkdir: true }, async (fx, session) => {
+    const log = join(fx.logs, 'mkdir.log');
+    const service = await headless(bin, fx, ['--log-file', log]);
+    const ui = session('TUI-A05.mkdir');
+    const { term } = ui;
+    const creates = () => fx.mock.requests.filter(r => r.endpoint === '/file/create');
+    await ui.run(bin, ['interactive', '--connect', service.address, '--token', service.token]);
+    await see(term, '新建的/');
+    await term.press('Enter');
+    await see(term, '目录为空');
+    await term.press('n');
+    await see(term, '目录名称');
+    await term.type('你是一个');
+    await term.press('Tab', 'Enter');
+    await term.getByText('目录名称').wait({ state: 'hidden' });
+    assert.equal(creates().length, 0);
+    await term.press('n');
+    await see(term, '目录名称');
+    await term.type('你是一个');
+    await term.press('Tab', 'Tab', 'Enter');
+    await see(term, '没有访问权限');
+    await see(term, '你是一个');
+    assert.equal(creates().length, 0);
+    assert.deepEqual(fx.mock.requests.filter(r => r.endpoint === '/file/list').map(r => r.parent),
+      ['/', 'new-dir', '/', 'new-dir']);
+    await term.press('Enter');
+    await see(term, '正在核实目标名称');
+    await see(term, '你是一个/');
+    assert.deepEqual(creates().map(r => r.parent), ['new-dir']);
+    const diagnostics = readFileSync(log, 'utf8').split('\n')
+      .filter(line => /event=(metadata|directory)_read_failed/.test(line));
+    assert.equal(diagnostics.length, 3);
+    assert.match(diagnostics[0], /view=mkdir .*kind=forbidden status=403 .*retry=false/);
+    assert.match(diagnostics[1], /event=metadata_read_failed .*code=04000015 .*retry=true/);
+    assert.match(diagnostics[2], /view=mkdir .*by_id=true .*code=04000015 .*retry=true/);
+    assert.doesNotMatch(diagnostics.join('\n'), /模拟|新建的|你是一个|new-dir/);
+    await ui.quit();
   });
 });
 
@@ -233,7 +274,8 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await see(term, '100%');
     await see(term, 'Del 移除任务');
     await term.press('i');
-    await see(term, '复制路径');
+    await see(term, 'c 复制路径');
+    await see(term, 'b 批次');
     const names = ['报告-001.txt', '报告-002.txt'];
     const chosen = await term.getByText('来源：/项目/' + names[0]).count() ? 0 : 1;
     await see(term, '来源：/项目/' + names[chosen]);
@@ -249,7 +291,8 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await term.press('Delete');
     await see(term, '仅移除记录');
     const requests = fx.mock.requests.length;
-    await term.press('Right', 'Enter');
+    await see(term, 'y 移除');
+    await term.press('y');
     await see(term, '历史 · 已完成  1');
     await see(term, names[1 - chosen]);
     assert.equal(await term.getByText(names[chosen]).count(), 0);
@@ -290,6 +333,43 @@ test('TUI-A07.quit 离开时收尾当前列表请求，其他终端仍可连接'
   });
 });
 
+test('TUI-A07.destination 下载到配置所在目录时只允许安全落点', async t => {
+  const name = 'xaizaizhijia.png';
+  const rootEntries = [
+    { fileId: 'report-1', name: 'cloud139rc.toml', type: 'file', size: 8 },
+    { fileId: 'report-2', name, type: 'file', size: 8 },
+  ];
+  await runCase(t, { holdDownloads: true, rootEntries }, async (fx, session) => {
+    const ui = session('TUI-A07.destination');
+    const { term } = ui;
+    const links = () => fx.mock.requests.filter(r => r.endpoint === '/file/getDownloadUrl');
+    const config = readFileSync(fx.config);
+    mkdirSync(join(fx.cwd, '位置标记'));
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, name);
+    await term.press('Home', 'd');
+    await see(term, '位置标记');
+    await term.press('F9');
+    await see(term, '不能选择账号配置');
+    assert.equal(links().length, 0);
+    await term.press('Escape');
+    await term.getByText('预览下载').wait({ state: 'hidden' });
+    await term.press('End', 'd');
+    await see(term, '位置标记');
+    await term.press('F9');
+    await see(term, '确认下载');
+    await term.press('y');
+    await until(() => fx.mock.activeDownloads() === 1, '图片开始下载');
+    fx.mock.releaseDownloads();
+    const file = join(fx.cwd, name);
+    await until(() => existsSync(file), '图片保存到配置所在目录');
+    assert.equal(readFileSync(file, 'utf8'), '12345678');
+    assert.equal(links().length, 1);
+    assert.ok(config.equals(readFileSync(fx.config)), '账号配置应保持原样');
+    await ui.quit();
+  });
+});
+
 test('TUI-A07.transfer 确认离开与直接中断都保留已接收的下载', async t => {
   await runCase(t, { holdDownloads: true }, async (fx, session) => {
     const destination = join(fx.cwd, '后台下载');
@@ -309,7 +389,10 @@ test('TUI-A07.transfer 确认离开与直接中断都保留已接收的下载', 
     await ui.term.getByText('正在加载…').wait({ state: 'hidden' });
     await ui.term.press('F9');
     await see(ui.term, '确认下载');
-    await ui.term.press('Right', 'Enter');
+    await see(ui.term, 'y 开始下载');
+    await ui.term.press('F9');
+    await see(ui.term, 'y 开始下载');
+    await ui.term.press('y');
     await until(() => fx.mock.activeDownloads() === 1, '下载正文在途');
     await ui.term.press('2');
     await see(ui.term, '进行中');
@@ -321,7 +404,7 @@ test('TUI-A07.transfer 确认离开与直接中断都保留已接收的下载', 
     await see(ui.term, 'i 记录');
     await ui.term.press('i');
     await see(ui.term, '有回执步骤');
-    await see(ui.term, '批次');
+    await see(ui.term, 'b 批次');
     await ui.term.press('Escape');
     await see(ui.term, '任务详情');
     await ui.term.press('Escape');
@@ -389,6 +472,39 @@ test('TUI-A02.refresh 模拟启动续期', async t => {
     await see(ui.term, '项目');
     assert.notEqual(readFileSync(fx.config, 'utf8'), previous);
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/tellin/authTokenRefresh.do').length, 1);
+    await ui.quit();
+  });
+});
+
+test('TUI-A03.tab 下载目录的列表与底部操作可用键盘切换', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    mkdirSync(join(fx.cwd, '子目录'));
+    const ui = session('TUI-A03.tab');
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目/');
+    await term.press('Enter');
+    await see(term, '报告-001.txt');
+    await term.press('Down', 'Space', 'd');
+    await see(term, '子目录/');
+    await see(term, 'F9 使用当前目录');
+    await term.press('Tab', 'Enter');
+    await see(term, 'F9 定位');
+    await term.press('Escape');
+    await see(term, '子目录/');
+    await term.press('Up');
+    await see(term, 'F9 使用当前目录');
+    await term.press('Enter');
+    await see(term, '没有子目录');
+    await term.press('Tab', 'Right', 'Right', 'Enter');
+    await see(term, '确认下载');
+    await term.press('Escape');
+    await see(term, '已选 1');
+    await term.press('d');
+    await see(term, '子目录/');
+    await term.press('Tab', 'Tab', 'Enter');
+    await term.getByText('预览下载').wait({ state: 'hidden' });
+    assert.ok(fx.mock.requests.every(row => !row.endpoint.startsWith('/file/getDownloadUrl')));
     await ui.quit();
   });
 });
