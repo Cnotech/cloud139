@@ -241,6 +241,8 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     assert.equal(checks(), 0);
     await term.press('5');
     await see(term, '当前版本');
+    const current = (await term.state()).text.match(/当前版本 +(v\S+)/)[1];
+    responses.push(current);
     await term.press('End', 'Up');
     await see(term, 'Enter 检查更新');
     assert.equal(checks(), 0);
@@ -271,8 +273,14 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     }
     slow.resolve('v7.1.3');
     await see(term, 'Enter 检查更新');
+    await term.press('Enter');
+    await see(term, '当前已是最新版本');
+    const result = (await term.state()).text;
+    assert.equal(result.match(/最新版本 +(v\S+)/)[1], current);
+    await term.press('Escape');
+    await see(term, 'Enter 检查更新');
     await ui.quit();
-    assert.equal(checks(), 4);
+    assert.equal(checks(), 5);
   });
 });
 

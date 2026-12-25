@@ -72,7 +72,15 @@ impl Screen<'_, '_> {
                         );
                     }
                     Update::Finished(Some(version)) => {
-                        self.info(area, 2, "最新版本", &format!("v{version}"));
+                        let latest = format!("v{version}");
+                        self.info(area, 2, "最新版本", &latest);
+                        if latest == CURRENT {
+                            self.text(
+                                Rect::new(area.x, area.y + 3, area.width, 1),
+                                "当前已是最新版本",
+                                super::GREEN,
+                            );
+                        }
                     }
                     Update::Finished(None) => {}
                 }

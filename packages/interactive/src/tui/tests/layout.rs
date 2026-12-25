@@ -784,6 +784,32 @@ fn settings_version_opens_a_read_only_dialog_and_preserves_focus() {
 }
 
 #[test]
+fn version_dialog_confirms_only_a_matching_release() {
+    use crate::tui::{app::Content, version::Update};
+    let current = semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
+    let mut newer = current.clone();
+    newer.patch += 1;
+    for (latest, confirmed) in [(Some(current), true), (Some(newer), false), (None, false)] {
+        let mut app = online(true);
+        key(&mut app, KeyCode::Char('5'));
+        key(&mut app, KeyCode::End);
+        key(&mut app, KeyCode::Up);
+        key(&mut app, KeyCode::Enter);
+        let Some(Dialog::Text {
+            content: Content::Version(update),
+            ..
+        }) = app.dialogs.last_mut()
+        else {
+            panic!("应打开版本更新弹窗");
+        };
+        *update = Update::Finished(latest);
+        let text = cells(&render(&mut app, 80, 24));
+        assert_eq!(text.contains("当前已是最新版本"), confirmed);
+        assert!(text.contains("Esc关闭"));
+    }
+}
+
+#[test]
 fn settings_shows_the_download_path_used_by_the_editor_and_picker() {
     use KeyCode::{Char, Down, Enter, Tab};
     let mut local = online(true);
