@@ -68,12 +68,17 @@ impl App {
 
     pub(super) fn close_dialog(&mut self) {
         self.dialog_error = None;
+        if self.ready() {
+            self.message.clear();
+        }
         match self.dialogs.pop() {
             Some(Dialog::Review { plan, .. }) => self.outgoing.push(Request::Discard(plan.id)),
             Some(Dialog::Checking(check)) if check.error.is_none() => {
                 self.cancelling = true;
                 self.outgoing.push(Request::CancelPrepare);
-                self.message = "已取消本次检查".into();
+                if self.dialogs.is_empty() {
+                    self.notify(super::NoticeKind::Success, "已取消本次检查");
+                }
             }
             _ => {}
         }
@@ -303,12 +308,12 @@ impl App {
 
     fn submit_rename(&mut self, mut draft: Draft, name: String) {
         let [source] = draft.sources.as_slice() else {
-            self.message = "重命名只支持一个条目".into();
+            self.notify(super::NoticeKind::Warning, "重命名只支持一个条目");
             return;
         };
         if source.name == name {
             self.close_dialog();
-            self.message = "名称相同，无需重命名".into();
+            self.notify(super::NoticeKind::Warning, "名称相同，无需重命名");
             return;
         }
         // 搜索结果需先定位真实 ID，已知同名项保留冲突选择。旧服务也走预览协议。
@@ -337,7 +342,7 @@ impl App {
                     .iter()
                     .any(|source| source.id.is_empty() || source.path == "/"))
         {
-            self.message = "请先选择可唯一定位的条目".into();
+            self.notify(super::NoticeKind::Warning, "请先选择可唯一定位的条目");
             return;
         }
         let mut draft = Draft {

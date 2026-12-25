@@ -113,7 +113,9 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.type('报告');
     await see(term, '完整路径');
     await see(term, '/报告');
-    await term.press('Escape', 'e');
+    await term.press('Escape');
+    await term.getByText('创建位置').wait({ state: 'hidden' });
+    await term.press('e');
     await see(term, '云端路径');
     await term.press('Escape');
     await term.getByText('云端路径').wait({ state: 'hidden' });
@@ -149,6 +151,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, '默认保存目录');
     await term.press('F9');
     await see(term, '已更新本次会话的下载目录');
+    await term.getByText('已更新本次会话的下载目录').wait({ state: 'hidden', timeout: 5000 });
     await term.press('End', 'Enter');
     await ui.waitExit();
   });

@@ -59,6 +59,7 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                 dirty = true;
             }
             _ = tick.tick() => {
+                dirty |= app.expire_notice(std::time::Instant::now());
                 // 每轮限制输入数量，使连续滚动时网络与绘制也能及时运行。
                 for _ in 0..32 {
                     if !event::poll(INPUT_TIMEOUT).context("无法读取终端事件")? {
@@ -120,11 +121,12 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
             return Ok(Exit::Quit);
         }
         if let Some(path) = app.clipboard.take() {
-            app.message = if terminal.copy_path(path).is_ok() {
-                "已向终端请求复制路径".into()
+            let (kind, text) = if terminal.copy_path(path).is_ok() {
+                (app::NoticeKind::Success, "已向终端请求复制路径")
             } else {
-                "终端无法复制路径，可从详情中选择".into()
+                (app::NoticeKind::Error, "终端无法复制路径，可从详情中选择")
             };
+            app.notify(kind, text);
             dirty = true;
         }
         if dirty {

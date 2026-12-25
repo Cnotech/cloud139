@@ -30,7 +30,7 @@ fn windows_drop_keeps_path_and_timeout_across_focus_and_motion() {
     input.input(&mut app, moved, now + Duration::from_millis(119));
     assert!(!input.flush(&mut app, now + Duration::from_millis(119)));
     assert!(app.take_requests().is_empty());
-    assert!(!app.message.contains("无法识别"));
+    assert!(app.notice.is_none());
     assert!(input.flush(&mut app, now + Duration::from_millis(120)));
     assert!(matches!(
         &app.take_requests()[..],
@@ -85,7 +85,7 @@ fn windows_drag_text_isolated_from_file_shortcuts() {
     assert!(remote.dialogs.is_empty());
     assert!(remote.take_requests().is_empty());
     assert!(remote.quit.is_none());
-    assert!(remote.message.contains("服务主机"));
+    assert!(remote.notice.unwrap().text.contains("服务主机"));
 
     for ch in r#"c:相对路径 q  u"#.chars() {
         input.input(
@@ -109,5 +109,5 @@ fn windows_drag_text_isolated_from_file_shortcuts() {
     assert!(unclear.dialogs.is_empty());
     assert!(unclear.take_requests().is_empty());
     assert!(unclear.quit.is_none());
-    assert!(unclear.message.contains("无法识别"));
+    assert!(unclear.notice.unwrap().text.contains("无法识别"));
 }

@@ -1,3 +1,4 @@
+use super::super::app::NoticeKind;
 use super::{App, GOLD, GRAY, Hit, Page, RED, STRONG, Screen, Status, width};
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -125,12 +126,19 @@ impl Screen<'_, '_> {
                 }
             }
         }
-        if !app.message.is_empty() && area.height >= 3 {
-            self.text(
-                Rect::new(2, bottom, area.width - 4, 1),
-                &app.message,
-                if app.ready() { GRAY } else { GOLD },
-            );
+        let line = Rect::new(2, bottom, area.width - 4, 1);
+        if !app.ready() && !app.message.is_empty() {
+            self.text(line, &format!("⚠ {}", app.message), GOLD);
+        } else if let Some(notice) = &app.notice {
+            self.notice(line, notice);
         }
+    }
+    pub(super) fn notice(&mut self, line: Rect, notice: &super::super::app::Notice) {
+        let (icon, color) = match notice.kind {
+            NoticeKind::Success => ("✓", super::GREEN),
+            NoticeKind::Warning => ("!", GOLD),
+            NoticeKind::Error => ("×", RED),
+        };
+        self.text(line, &format!("{icon} {}", notice.text), color);
     }
 }

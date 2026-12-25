@@ -63,6 +63,6 @@ impl App {
 
     pub(super) fn save_download(&mut self, path: String) {
         self.download = Some(path);
-        self.message = "已更新本次会话的下载目录".into();
+        self.notify(super::NoticeKind::Success, "已更新本次会话的下载目录");
     }
 }

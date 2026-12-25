@@ -75,7 +75,12 @@ impl App {
 
     fn start_check(&mut self, draft: Draft, conflict: Option<String>, review_only: bool) {
         if !self.ready() || self.cancelling {
-            self.message = "请等待连接或上一次取消完成后重试".into();
+            let text = "请等待连接或上一次取消完成后重试";
+            if self.dialogs.is_empty() {
+                self.notify(super::NoticeKind::Warning, text);
+            } else {
+                self.message = text.into();
+            }
             return;
         }
         self.dialogs.push(Dialog::Checking(Box::new(Check {
@@ -102,6 +107,10 @@ impl App {
     }
 
     pub(super) fn check_failed(&mut self, message: String) {
+        if self.dialogs.is_empty() && self.ready() {
+            self.notify(super::NoticeKind::Error, message);
+            return;
+        }
         self.message = message.clone();
         if let Some(Dialog::Checking(check)) = self.dialogs.last_mut() {
             if let Some((plan, _)) = check.verifying.take() {
@@ -191,7 +200,7 @@ impl App {
             cursor: Default::default(),
             button: 0,
         });
-        self.message = "已生成预览，请核对范围".into();
+        self.message.clear();
     }
 
     fn continue_check(&mut self, plan: Plan, offset: usize) {
@@ -262,7 +271,7 @@ impl App {
             });
             self.dialog_error = None;
         }
-        self.message = "正在提交…".into();
+        self.message.clear();
         self.outgoing.push(Request::Write { id, write });
     }
 
@@ -291,6 +300,12 @@ impl App {
                 }
             }
         }
-        self.message = message;
+        if accepted {
+            self.notify(super::NoticeKind::Success, message);
+        } else if self.dialogs.is_empty() {
+            self.notify(super::NoticeKind::Error, message);
+        } else {
+            self.message = message;
+        }
     }
 }

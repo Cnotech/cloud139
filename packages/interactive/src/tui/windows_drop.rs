@@ -193,5 +193,8 @@ fn plain_character(key: KeyEvent) -> Option<char> {
 }
 
 fn ambiguous(app: &mut App) {
-    app.message = "无法识别拖入路径，请按 u 选择上传来源".into();
+    app.notify(
+        super::app::NoticeKind::Warning,
+        "无法识别拖入路径，请按 u 选择上传来源",
+    );
 }

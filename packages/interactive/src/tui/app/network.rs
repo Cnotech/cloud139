@@ -26,7 +26,9 @@ impl App {
                     home_dir.unwrap_or_default()
                 };
                 self.direct_rename = direct_rename;
-                self.message = "正在读取服务状态…".into();
+                if self.epoch.is_none() {
+                    self.message = "正在读取服务状态…".into();
+                }
             }
             Event::Disconnected(message) => self.disconnected(&message),
             Event::Fatal(message) => {
@@ -121,9 +123,15 @@ impl App {
                     if more && page < 100 {
                         self.browse(view, page + 1);
                     } else if more {
-                        self.message = "目标在后续页，继续加载以查找此项目".into();
+                        self.notify(
+                            super::NoticeKind::Warning,
+                            "目标在后续页，继续加载以查找此项目",
+                        );
                     } else {
-                        self.message = "目录中未确认该搜索结果，请刷新搜索".into();
+                        self.notify(
+                            super::NoticeKind::Warning,
+                            "目录中未确认该搜索结果，请刷新搜索",
+                        );
                     }
                 }
             }
@@ -183,6 +191,7 @@ impl App {
         let was_connected = self.connected;
         let epoch_changed = self.epoch != Some(epoch);
         let was_ready = self.account == Account::Ready;
+        let restored = self.epoch.is_some() && !was_connected && was_ready;
         let first = !was_connected || epoch_changed || self.account != account;
         if !first && self.account == account && state.revision < self.revision {
             return;
@@ -203,6 +212,9 @@ impl App {
             self.files = Listing::new(files_id, View::Directory("/".into()));
             let trash_id = self.next_id();
             self.trash = Listing::new(trash_id, View::Trash);
+        }
+        if first {
+            self.notice = None;
         }
         self.connected = true;
         self.epoch = Some(epoch);
@@ -253,6 +265,9 @@ impl App {
                 self.login_running = false;
                 self.qr = None;
                 self.message.clear();
+                if restored {
+                    self.notify(super::NoticeKind::Success, "已重新连接");
+                }
                 self.back.clear();
                 self.refresh_files();
                 self.outgoing.push(Request::Quota);
@@ -292,6 +307,9 @@ impl App {
 
     pub(in crate::tui) fn disconnected(&mut self, message: &str) {
         self.connected = false;
+        self.nav = false;
+        self.tools = None;
+        self.notice = None;
         self.rates = Default::default();
         self.login_running = false;
         self.dialogs.clear();
@@ -322,7 +340,11 @@ impl App {
             Request::LoginStart => self.login_running = false,
             _ => {}
         }
-        self.message = "请求暂未发送，请重试".into();
+        if self.ready() && self.dialogs.is_empty() {
+            self.notify(super::NoticeKind::Error, "请求暂未发送，请重试");
+        } else {
+            self.message = "请求暂未发送，请重试".into();
+        }
     }
 
     pub(super) fn find_view(&mut self, id: u64) -> Option<&mut Listing> {

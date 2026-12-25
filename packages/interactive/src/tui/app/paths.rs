@@ -352,7 +352,10 @@ impl App {
     pub(in crate::tui) fn windows_paths(&mut self, value: &str) {
         if !self.local {
             log::debug!(target: "cloud139::debug", "忽略跨机拖入 event=drop_paths reason=remote");
-            self.message = "请按 u 选择服务主机上的文件，跨机拖入不会上传".into();
+            self.notify(
+                super::NoticeKind::Warning,
+                "请按 u 选择服务主机上的文件，跨机拖入不会上传",
+            );
             return;
         }
         match parse_paths(value, true) {
@@ -368,7 +371,10 @@ impl App {
             Err(reason) => log::debug!(target: "cloud139::debug",
                 "拖入路径解析失败：{reason} event=drop_paths reason=invalid_format"),
         }
-        self.message = "无法识别拖入路径，请按 u 选择上传来源".into();
+        self.notify(
+            super::NoticeKind::Warning,
+            "无法识别拖入路径，请按 u 选择上传来源",
+        );
     }
 
     pub(super) fn pasted_paths(&mut self, value: &str) {
@@ -376,7 +382,10 @@ impl App {
             return;
         }
         if !self.local {
-            self.message = "请按 u 选择服务主机上的文件，跨机拖入不会上传".into();
+            self.notify(
+                super::NoticeKind::Warning,
+                "请按 u 选择服务主机上的文件，跨机拖入不会上传",
+            );
             return;
         }
         match parse_paths(value, true) {
@@ -384,7 +393,10 @@ impl App {
             Err(reason) => {
                 log::debug!(target: "cloud139::debug",
                     "粘贴路径解析失败：{reason} event=drop_paths reason=invalid_format");
-                self.message = "路径格式不明确，请按 u 选择来源".into();
+                self.notify(
+                    super::NoticeKind::Warning,
+                    "路径格式不明确，请按 u 选择来源",
+                );
             }
         }
     }
@@ -396,7 +408,10 @@ impl App {
             let Some(item) = upload_source(&base, &path) else {
                 log::debug!(target: "cloud139::debug",
                     "拖入路径无法定位 event=drop_paths reason=resolve_failed");
-                self.message = "无法识别拖入路径，请按 u 选择上传来源".into();
+                self.notify(
+                    super::NoticeKind::Warning,
+                    "无法识别拖入路径，请按 u 选择上传来源",
+                );
                 return;
             };
             insert_source(&mut sources, item);

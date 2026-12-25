@@ -699,3 +699,29 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
     key(&mut remote, Enter);
     assert_eq!(remote.quit, Some(Quit::Client));
 }
+
+#[test]
+fn message_bar_expires_by_priority_and_survives_disconnection() {
+    use super::super::app::NoticeKind;
+    use std::time::{Duration, Instant};
+    let mut app = online(true);
+    let root = app.files.id;
+    page(&mut app, root, 1, vec![item(1)], false);
+    let now = Instant::now();
+    app.notify(NoticeKind::Warning, "路径提醒");
+    app.notify(NoticeKind::Success, "成功");
+    assert!(!app.expire_notice(now + Duration::from_secs(4)));
+    let screen = cells(&render(&mut app, 80, 24));
+    assert!(screen.lines().last().unwrap().contains("路径提醒"));
+    assert!(app.expire_notice(now + Duration::from_secs(6)));
+    app.receive(Event::Disconnected("连接已断开".into()));
+    app.notify(NoticeKind::Error, "失败");
+    let screen = cells(&render(&mut app, 80, 24));
+    assert!(
+        screen.contains("我的文件1.txt") && screen.lines().last().unwrap().contains("连接已断开")
+    );
+    assert!(!app.hits.iter().any(|(_, h)| matches!(h, Hit::Row(_))));
+    snapshot(&mut app, 1, Account::Ready, vec![]);
+    assert!(cells(&render(&mut app, 80, 24)).contains("已重新连接"));
+    assert!(app.expire_notice(Instant::now() + Duration::from_secs(4)));
+}

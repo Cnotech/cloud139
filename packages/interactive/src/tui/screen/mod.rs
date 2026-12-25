@@ -74,13 +74,16 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
     } else {
         let x = if app.wide { 24 } else { 1 };
         let body = Rect::new(x, 1, area.width - x - 1, area.height - 4);
-        if app.ready() {
+        if app.ready() || (!app.connected && app.account == Account::Ready && app.fatal.is_none()) {
             if app.wide {
                 screen.navigation(Rect::new(1, body.y, 21, body.height), app);
             }
             screen.main(body, app);
         } else {
             screen.connection(Rect::new(1, 1, area.width - 2, area.height - 4), app);
+        }
+        if !app.ready() {
+            screen.hits.clear();
         }
         screen.status(area, app);
         if app.ready() && !app.wide && app.nav && app.dialogs.is_empty() {

@@ -76,7 +76,7 @@ fn save_queues_one_rename_and_only_completion_refreshes_the_selection() {
 fn invalid_unchanged_or_cancelled_rename_does_not_submit() {
     let mut app = rename_form(vec![item(1)]);
     key(&mut app, Enter);
-    assert!(app.message.contains("名称相同"));
+    assert!(app.notice.as_ref().unwrap().text.contains("名称相同"));
     assert!(app.take_requests().is_empty());
 
     let mut app = rename_form(vec![item(1)]);

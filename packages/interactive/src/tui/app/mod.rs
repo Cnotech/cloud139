@@ -383,6 +383,19 @@ pub(super) struct Submission {
     discard_on_failure: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum NoticeKind {
+    Success,
+    Warning,
+    Error,
+}
+
+pub(super) struct Notice {
+    pub text: String,
+    pub kind: NoticeKind,
+    expires: Instant,
+}
+
 pub(super) struct App {
     pub page: Page,
     pub nav: bool,
@@ -395,6 +408,7 @@ pub(super) struct App {
     pub config_path: Option<String>,
     pub account: Account,
     pub message: String,
+    pub notice: Option<Notice>,
     pub login_message: String,
     pub qr: Option<Vec<String>>,
     pub quota: Option<(u64, u64)>,
@@ -446,7 +460,8 @@ impl App {
             peer: String::new(),
             config_path: None,
             account: Account::Missing,
-            message: "正在连接…".into(),
+            message: String::new(),
+            notice: None,
             login_message: String::new(),
             qr: None,
             quota: None,
@@ -492,6 +507,32 @@ impl App {
 
     pub(super) fn ready(&self) -> bool {
         self.connected && self.account == Account::Ready
+    }
+
+    pub(super) fn notify(&mut self, kind: NoticeKind, text: impl Into<String>) {
+        let now = Instant::now();
+        if !self.ready()
+            || self
+                .notice
+                .as_ref()
+                .is_some_and(|old| old.kind > kind && old.expires > now)
+        {
+            return;
+        }
+        let seconds = if kind == NoticeKind::Success { 3 } else { 5 };
+        self.notice = Some(Notice {
+            kind,
+            text: text.into(),
+            expires: now + std::time::Duration::from_secs(seconds),
+        });
+    }
+
+    pub(super) fn expire_notice(&mut self, now: Instant) -> bool {
+        if self.notice.as_ref().is_some_and(|n| now >= n.expires) {
+            self.notice = None;
+            return true;
+        }
+        false
     }
 
     pub(super) fn has_parent(&self) -> bool {
