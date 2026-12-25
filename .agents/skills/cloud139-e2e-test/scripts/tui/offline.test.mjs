@@ -231,8 +231,10 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
   const first = Promise.withResolvers();
   const second = Promise.withResolvers();
   const slow = Promise.withResolvers();
-  const responses = [first.promise, second.promise, null, slow.promise];
-  await runCase(t, { latestRelease: () => responses.shift() }, async (fx, session) => {
+  const responses = [first.promise, second.promise, null, slow.promise, 403];
+  const redirects = [null, slow.promise];
+  const options = { latestRelease: () => responses.shift(), releaseRedirect: () => redirects.shift() };
+  await runCase(t, options, async (fx, session) => {
     const ui = session('TUI-A10.version', 'client', 0, [80, 24]);
     const { term } = ui;
     const checks = () => fx.mock.requests.filter(row => row.endpoint === '/repos/Cnotech/cloud139/releases/latest').length;
@@ -242,7 +244,7 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     await term.press('5');
     await see(term, '当前版本');
     const current = (await term.state()).text.match(/当前版本 +(v\S+)/)[1];
-    responses.push(current);
+    redirects.push(current);
     await term.press('End', 'Up');
     await see(term, 'Enter 检查更新');
     assert.equal(checks(), 0);
@@ -259,6 +261,7 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     second.resolve('v7.1.2');
     await see(term, 'v7.1.2');
     assert.match((await term.state()).text, /最新版本 +v7\.1\.2/);
+    assert.equal(redirects.length, 3);
     await term.getByText('Esc 关闭').click();
     for (const count of [3, 4]) {
       await see(term, 'Enter 检查更新');
@@ -281,6 +284,7 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     await see(term, 'Enter 检查更新');
     await ui.quit();
     assert.equal(checks(), 5);
+    assert.equal(redirects.length, 0);
   });
 });
 

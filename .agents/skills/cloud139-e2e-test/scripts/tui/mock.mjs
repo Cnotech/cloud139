@@ -17,7 +17,7 @@ const page = (items, nextPageCursor = '') => ({ success: true, data: { items, ne
 const success = data => ({ success: true, data });
 
 export async function startMock({
-  latestRelease,
+  latestRelease, releaseRedirect,
   failSecondPage = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
   trashEntries, denyRootOn = [], holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
 } = {}) {
@@ -53,7 +53,14 @@ export async function startMock({
     }
     if (method === 'GET' && url === '/repos/Cnotech/cloud139/releases/latest') {
       const tag = await latestRelease?.();
+      if (tag === 403) return send({}, 403);
       return tag ? send({ tag_name: tag }) : send({}, 503);
+    }
+    if (method === 'HEAD' && url === '/Cnotech/cloud139/releases/latest') {
+      const tag = await releaseRedirect?.();
+      if (!tag) return send({}, 503);
+      res.writeHead(302, { Location: `${origin}/Cnotech/cloud139/releases/tag/${tag}` });
+      return res.end();
     }
     const requestedFile = /^\/performance-download\/(report-\d+)$/.exec(url)?.[1];
     if (holdDownloads && method === 'GET' && requestedFile) {
