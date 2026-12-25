@@ -56,7 +56,7 @@ fn separator(host: HostPath, ch: char) -> bool {
 }
 
 /// 服务主机决定路径语法，客户端仅按路径中的根标记处理导航。
-pub(super) fn service_parent(path: &str) -> Option<&str> {
+pub(in crate::tui) fn service_parent(path: &str) -> Option<&str> {
     let (host, prefix) = root(path)?;
     let tail = path[prefix..].trim_end_matches(|ch| separator(host, ch));
     if tail.is_empty() {

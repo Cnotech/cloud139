@@ -364,9 +364,9 @@ impl Screen<'_, '_> {
             self.hit(r.x + 1, row, r.width - 2, Target::Row(index));
             let item = match drive.row(index) {
                 Some(Row::Parent) => {
-                    // 返回行不参与勾选，箭头借用复选框的三列，给宽字形留出空间。
+                    // 返回行不参与勾选，两个点借用勾选列。
                     if a.emoji {
-                        self.text(check_x, row, 3, "⮌  ", GRAY);
+                        self.text(check_x, row, 2, "..", GRAY);
                     }
                     self.text(if a.emoji { file } else { check_x }, row, 6, "上一级", GRAY);
                     continue;

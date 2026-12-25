@@ -76,7 +76,7 @@ impl Screen<'_, '_> {
             match u.local.row(i) {
                 Some(Row::Parent) => {
                     if a.emoji {
-                        self.text(check, row, 3, "⮌  ", GRAY);
+                        self.text(check, row, 2, "..", GRAY);
                     }
                     self.text(if a.emoji { file } else { check }, row, 6, "上一级", GRAY);
                 }

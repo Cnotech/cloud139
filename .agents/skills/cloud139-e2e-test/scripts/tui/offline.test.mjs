@@ -82,6 +82,54 @@ test('TUI-A10.interrupt 终端缩放与 Ctrl+C', async t => {
   });
 });
 
+test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const ui = session('TUI-A10.layout');
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目');
+    await see(term, '名称');
+    await see(term, '已加载 1 / 1');
+    await see(term, 'F5 刷新');
+    await term.getByText('F10 更多').click();
+    await see(term, '新建目录');
+    await term.getByText('手动输入路径').click();
+    await see(term, '云端路径');
+    await term.press('Escape');
+    await term.getByText('云端路径').wait({ state: 'hidden' });
+    await term.getByText('更多操作').wait({ state: 'hidden' });
+    await term.press('Enter');
+    await see(term, '报告-001.txt');
+    await see(term, '..  上一级');
+    await term.press('Home', 'Down', 'Enter');
+    await see(term, '文件操作');
+    await see(term, '移入回收站');
+    await term.press('i');
+    await see(term, '文件详情');
+    await see(term, 'Esc 关闭');
+    await see(term, 'd 下载');
+    await term.press('Escape');
+    await term.resize(80, 24);
+    await see(term, 'm 菜单');
+    await term.press('m');
+    await see(term, '设置');
+    await term.getByText('设置').click();
+    await see(term, '文件和导航图标');
+    await term.press('Down', 'Enter');
+    await see(term, '默认保存目录');
+    await see(term, 'Tab 浏览目录');
+    await term.press('Tab');
+    await see(term, '仅更改本次会话的默认下载目录');
+    await term.press('Escape');
+    await term.getByText('仅更改本次会话的默认下载目录').wait({ state: 'hidden' });
+    await term.press('Enter');
+    await see(term, '默认保存目录');
+    await term.press('F9');
+    await see(term, '已更新本次会话的下载目录');
+    await ui.quit();
+  });
+});
+
 test('TUI-A01.connect 显式连接和错误令牌', async t => {
   await runCase(t, {}, async (fx, session) => {
     const service = await headless(bin, fx, ['--log-file', join(fx.logs, 'headless.log')]);
@@ -94,6 +142,59 @@ test('TUI-A01.connect 显式连接和错误令牌', async t => {
     await see(ui.term, '项目');
     await ui.quit();
     assert.equal(service.process.child.exitCode, null);
+  });
+});
+
+test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件', async t => {
+  await runCase(t, { holdDownloads: true }, async (fx, session) => {
+    const destination = join(fx.cwd, '完成目录');
+    mkdirSync(join(destination, '位置标记'), { recursive: true });
+    const ui = session('TUI-A06.done');
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目');
+    await term.press('Enter');
+    await see(term, '报告-002.txt');
+    await term.press('Home', 'Down', 'Space', 'Down', 'Space');
+    await see(term, '已选 2');
+    await term.press('d');
+    await term.getByText('完成目录').click();
+    await see(term, '位置标记');
+    await term.press('F9');
+    await see(term, '确认下载');
+    await term.press('Right', 'Enter');
+    await until(() => fx.mock.activeDownloads() === 2, '两条下载正文在途');
+    fx.mock.releaseDownloads();
+    await term.press('2');
+    await see(term, '历史 · 已完成  2');
+    await term.press('Home', 'Enter');
+    await see(term, '目标目录');
+    await see(term, '100%');
+    await see(term, 'Del 移除任务');
+    await term.press('i');
+    await see(term, '复制路径');
+    const names = ['报告-001.txt', '报告-002.txt'];
+    const chosen = await term.getByText('来源：/项目/' + names[0]).count() ? 0 : 1;
+    await see(term, '来源：/项目/' + names[chosen]);
+    await term.press('Escape');
+    await see(term, '任务详情');
+    await term.press('Delete');
+    await see(term, '仅移除记录');
+    await term.press('Delete', 'Enter');
+    await term.getByText('仅移除记录').wait({ state: 'hidden' });
+    await see(term, '历史 · 已完成  2');
+    await term.press('Enter');
+    await see(term, 'Del 移除任务');
+    await term.press('Delete');
+    await see(term, '仅移除记录');
+    const requests = fx.mock.requests.length;
+    await term.press('Right', 'Enter');
+    await see(term, '历史 · 已完成  1');
+    await see(term, names[1 - chosen]);
+    assert.equal(await term.getByText(names[chosen]).count(), 0);
+    for (const name of names) assert.equal(readFileSync(join(destination, name), 'utf8'), '12345678');
+    assert.equal(fx.mock.requests.length, requests);
+    await ui.quit();
   });
 });
 
@@ -141,15 +242,29 @@ test('TUI-A07.transfer 确认离开与直接中断都保留已接收的下载', 
     await see(ui.term, '报告-001.txt');
     await ui.term.press('Home', 'Down', 'd');
     await see(ui.term, '后台下载');
+    await see(ui.term, '..  上一级');
     await ui.term.getByText('后台下载').click();
     await see(ui.term, '位置标记');
     await ui.term.getByText('正在加载…').wait({ state: 'hidden' });
     await ui.term.press('F9');
-    await see(ui.term, '确认操作');
+    await see(ui.term, '确认下载');
     await ui.term.press('Right', 'Enter');
     await until(() => fx.mock.activeDownloads() === 1, '下载正文在途');
     await ui.term.press('2');
     await see(ui.term, '进行中');
+    await ui.term.press('Enter');
+    await see(ui.term, '任务详情');
+    await see(ui.term, 'p 暂停任务');
+    await see(ui.term, 'Del 取消任务');
+    await see(ui.term, '目标目录');
+    await see(ui.term, 'i 记录');
+    await ui.term.press('i');
+    await see(ui.term, '有回执步骤');
+    await see(ui.term, '批次');
+    await ui.term.press('Escape');
+    await see(ui.term, '任务详情');
+    await ui.term.press('Escape');
+    await ui.term.getByText('任务详情').wait({ state: 'hidden' });
     await ui.term.press('q');
     await see(ui.term, '进行中 1 项');
     await ui.term.press('Enter');
@@ -224,18 +339,31 @@ test('TUI-A03.read 搜索与服务主机来源选择', async t => {
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '项目');
     await ui.term.press('/');
-    await see(ui.term, '搜索关键词');
+    await see(ui.term, '搜索文件');
+    await see(ui.term, 'F9 搜索');
     await ui.term.type('报告');
     await see(ui.term, '报告');
-    await ui.term.press('Enter');
+    await ui.term.press('F9');
     await see(ui.term, '报告-101.txt');
     await ui.term.press('Backspace');
     await see(ui.term, '项目');
     await ui.term.press('u');
-    await see(ui.term, '选择服务主机上的来源');
+    await see(ui.term, '选择本地文件');
     await see(ui.term, '选择此文件.txt');
+    await see(ui.term, '..  上一级');
+    await see(ui.term, 'F9 下一步');
+    await ui.term.press('t');
+    await see(ui.term, '选择上传目录');
+    await see(ui.term, 'F9 选用此目录');
     await ui.term.press('Escape');
-    await ui.term.getByText('选择服务主机上的来源').wait({ state: 'hidden' });
+    await see(ui.term, '选择本地文件');
+    await ui.term.press('e');
+    await see(ui.term, '手动输入路径');
+    await see(ui.term, 'F9 定位');
+    await ui.term.press('Escape');
+    await see(ui.term, '选择本地文件');
+    await ui.term.press('Escape');
+    await ui.term.getByText('选择本地文件').wait({ state: 'hidden' });
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/search/SearchFile').length, 1);
     assert.ok(fx.mock.requests.every(row => !row.endpoint.startsWith('/file/getDownloadUrl')));
     await ui.quit();
@@ -289,7 +417,7 @@ test('TUI-A04.paste 成组路径只进入来源选择且取消无写入', {
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '项目');
     await ui.term.write(`\x1b[200~"${first}" "${second}"\x1b[201~`);
-    await see(ui.term, '选择服务主机上的来源');
+    await see(ui.term, '选择本地文件');
     await see(ui.term, '已选 2 项');
     await ui.term.press('Escape');
     await see(ui.term, '项目');
@@ -310,7 +438,7 @@ test('TUI-A04.windows ConPTY 注入未成组的中文拖入路径', {
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '项目');
     await ui.term.write(sources.map(source => `"${source}"`).join(' '));
-    await see(ui.term, '选择服务主机上的来源');
+    await see(ui.term, '选择本地文件');
     await see(ui.term, '已选 2 项');
     await ui.term.press('Escape');
     await see(ui.term, '项目');
@@ -329,7 +457,7 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '项目');
     await ui.term.press('u');
-    await see(ui.term, '选择服务主机上的来源');
+    await see(ui.term, '选择本地文件');
     for (const name of ['上传 中文 1.txt', '上传 中文 2.txt']) {
       await see(ui.term, name);
       await ui.term.getByText(name).click();
@@ -358,7 +486,7 @@ test('TUI-A15.limit 两个客户端观察并行任务数并拒绝非法值', asy
     await see(second.term, '并行任务数 5');
     async function setLimit(value) {
       await first.term.press('Enter');
-      await see(first.term, 'Enter 提交 · Esc 取消');
+      await see(first.term, 'F9 保存');
       await first.term.press('Home', 'Delete', 'Delete');
       await first.term.write(`\x1b[200~${value}\x1b[201~`);
       await first.term.press('Enter');
@@ -366,7 +494,7 @@ test('TUI-A15.limit 两个客户端观察并行任务数并拒绝非法值', asy
     // 等两个客户端都应用新修订号。只匹配前缀会把 16 也当成 1。
     for (const value of ['16', '1']) {
       await setLimit(value);
-      await see(first.term, `并行任务数   ${value}  （1–16）`);
+      await first.term.getByText(`并行任务数\\s+${value} 个\\s+›`, { regex: true }).expect({ timeout: 10_000 });
       await second.term.getByText(`并行任务数 ${value}\\b`, { regex: true }).expect({ timeout: 10_000 });
     }
     for (const invalid of ['0', '17', '1.5']) {
@@ -374,7 +502,7 @@ test('TUI-A15.limit 两个客户端观察并行任务数并拒绝非法值', asy
       await see(first.term, '请输入 1–16 的整数');
       await second.term.getByText('并行任务数 1\\b', { regex: true }).expect({ timeout: 10_000 });
       await first.term.press('Escape');
-      await first.term.getByText('Enter 提交 · Esc 取消').wait({ state: 'hidden' });
+      await first.term.getByText('F9 保存').wait({ state: 'hidden' });
     }
     await first.quit();
     await second.quit();

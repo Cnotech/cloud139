@@ -80,7 +80,7 @@ impl Screen<'_, '_> {
             let up = parent && i == 0;
             let name_x = if a.emoji {
                 if up {
-                    self.text(x + 2, row, 3, "⮌  ", GRAY);
+                    self.text(x + 2, row, 2, "..", GRAY);
                 } else {
                     self.text(x + 2, row, 2, "📁", FG);
                 }

@@ -1,0 +1,209 @@
+use super::*;
+use crate::protocol::{Action, Rule, RuleSpec, Scope};
+use crossterm::event::KeyCode::{Char, Delete, Down, Enter, Esc, F, Tab};
+
+fn check_bounds(app: &mut App, width: u16, height: u16) {
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let terminal = render(app, w, h);
+        let b = terminal.backend().buffer();
+        let (x, y) = ((w - width) / 2, (h - height) / 2);
+        assert_eq!(b[(x, y)].symbol(), "╭");
+        assert_eq!(b[(x + width - 1, y + height - 1)].symbol(), "╯");
+    }
+}
+
+#[test]
+fn more_menu_path_shortcut_does_not_add_a_row() {
+    let mut app = online(true);
+    let id = app.files.id;
+    page(&mut app, id, 1, vec![item(1), item(2)], false);
+    key(&mut app, F(10));
+    check_bounds(&mut app, 50, 21);
+    click(&mut app, Hit::Key(Char('e')));
+    assert!(cells(&render(&mut app, 80, 24)).contains("云端路径"));
+    key(&mut app, Esc);
+    key(&mut app, Char('n'));
+    check_bounds(&mut app, 62, 14);
+    key(&mut app, Esc);
+    for code in [Char(' '), Down, Char(' '), F(10)] {
+        key(&mut app, code);
+    }
+    check_bounds(&mut app, 50, 17);
+    key(&mut app, Char('e'));
+    assert!(cells(&render(&mut app, 80, 24)).contains("云端路径"));
+}
+
+#[test]
+fn transfer_actions_keep_records_and_cancel_separate() {
+    for (status, label, action) in [
+        (Status::Running, "p暂停任务", Action::Pause),
+        (Status::Paused, "p继续任务", Action::Resume),
+    ] {
+        let mut app = online(true);
+        snapshot(
+            &mut app,
+            1,
+            Account::Ready,
+            vec![Task {
+                op: Operation::Download,
+                target: "/tmp/test.txt".into(),
+                ..recovery::task(status)
+            }],
+        );
+        key(&mut app, Char('2'));
+        app.take_requests();
+        key(&mut app, Enter);
+        check_bounds(&mut app, 62, 19);
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(
+            text.contains("目标目录/tmp") && text.contains(label) && text.contains("Del取消任务")
+        );
+        assert!(!text.contains("移除任务") && !text.contains("批次"));
+        click(&mut app, Hit::Key(Char('i')));
+        assert!(cells(&render(&mut app, 80, 24)).contains("回执步骤"));
+        key(&mut app, Esc);
+        for code in [Delete, Delete, Enter, Enter, Char('p')] {
+            key(&mut app, code);
+        }
+        assert!(
+            matches!(app.take_requests().as_slice(),[Request::Write{write:Write::Control{scope:Scope::Task(id),action:a,..},..}] if id=="task" && *a==action)
+        );
+    }
+}
+
+#[test]
+fn rule_detail_keeps_secondary_actions_in_record() {
+    let mut app = online(true);
+    app.rules.push(Rule {
+        id: "rule".into(),
+        revision: 3,
+        last_attempt: None,
+        last_success: None,
+        next_run: 0,
+        last_error: None,
+        issues: 1,
+        detail: String::new(),
+        paused: false,
+        spec: RuleSpec {
+            name: "资料".into(),
+            local: "/tmp".into(),
+            cloud: "/同步".into(),
+            upload: true,
+            interval_minutes: 15,
+            excludes: vec![],
+        },
+    });
+    key(&mut app, Char('3'));
+    key(&mut app, Enter);
+    check_bounds(&mut app, 62, 19);
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("p暂停规则") && !text.contains("立即运行"));
+    key(&mut app, Char('i'));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("传输批次") && text.contains("立即运行") && text.contains("Del删除规则"));
+    app.take_requests();
+    for code in [Esc, Delete, Delete, Enter] {
+        key(&mut app, code);
+    }
+    assert!(app.dialogs.is_empty() && app.take_requests().is_empty());
+}
+
+#[test]
+fn default_download_validates_current_service_path_and_ignores_cancelled_requests() {
+    let mut app = online(false);
+    app.take_requests();
+    for code in [Char('5'), Down, Enter] {
+        key(&mut app, code);
+    }
+    check_bounds(&mut app, 74, 11);
+    app.input(Input::Paste("/service".into()));
+    let submit = |app: &mut App| {
+        key(app, F(9));
+        key(app, F(9));
+        let requests = app.take_requests();
+        let [
+            Request::Browse {
+                view,
+                query: View::Local(path),
+                page: 1,
+            },
+        ] = requests.as_slice()
+        else {
+            panic!("应只验证一次")
+        };
+        assert_eq!(path, "/service");
+        *view
+    };
+    let old = submit(&mut app);
+    key(&mut app, Esc);
+    key(&mut app, Enter);
+    app.input(Input::Paste("/service".into()));
+    let current = submit(&mut app);
+    let response = |view| Event::Page {
+        view,
+        path: "/service/verified".into(),
+        page: 1,
+        items: vec![],
+        more: false,
+        total: Some(0),
+    };
+    app.receive(response(old));
+    assert!(app.download.is_empty());
+    app.receive(Event::PageError {
+        view: current,
+        message: "目录不存在".into(),
+    });
+    assert!(cells(&render(&mut app, 80, 24)).contains("目录不存在"));
+    let view = submit(&mut app);
+    app.receive(response(view));
+    assert_eq!(app.download, "/service/verified");
+    assert!(app.dialogs.is_empty());
+    key(&mut app, Enter);
+    key(&mut app, Tab);
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.listing.query==View::Local(app.download.clone()))
+    );
+}
+
+#[test]
+fn empty_picker_and_failed_first_page_keep_their_own_actions() {
+    let mut app = online(true);
+    let files = app.files.id;
+    page(&mut app, files, 1, vec![item(1)], false);
+    app.take_requests();
+    key(&mut app, Char('d'));
+    let requests = app.take_requests();
+    let [Request::Browse { view, .. }] = requests.as_slice() else {
+        panic!("应加载目录")
+    };
+    app.receive(Event::PageError {
+        view: *view,
+        message: "无权访问".into(),
+    });
+    assert!(cells(&render(&mut app, 80, 24)).contains("Enter重试"));
+    key(&mut app, Enter);
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Browse{view:id,page:1,..}] if id==view)
+    );
+    app.receive(Event::Page {
+        view: *view,
+        path: "/下载".into(),
+        page: 1,
+        items: vec![],
+        more: false,
+        total: Some(0),
+    });
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("..上一级") && text.contains("没有子目录，可直接选用当前目录"));
+}
+
+#[test]
+fn pasted_upload_sources_are_visible_together() {
+    let mut app = online(true);
+    key(&mut app, Char('u'));
+    key(&mut app, Char('a'));
+    app.input(Input::Paste("/目录/一.txt\n/目录/二.txt".into()));
+    check_bounds(&mut app, 74, 15);
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("/目录/一.txt") && text.contains("/目录/二.txt"));
+}

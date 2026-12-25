@@ -1,63 +1,175 @@
-use super::{App, Choice, Item, Status};
+use super::{App, Choice, Dialog, Item, Status};
 use crate::protocol::{Action, Operation, Rule, Scope, Task, Write};
 
+use crossterm::event::KeyCode::{self, Char, Delete, Esc};
+
+pub(in crate::tui) enum Content {
+    File { item: Item, trash: bool },
+    Task(Box<Task>),
+    Rule(Box<Rule>),
+    Help,
+    Message(Vec<String>),
+}
+
+impl Content {
+    pub(in crate::tui) fn has_record(&self) -> bool {
+        matches!(self, Self::Task(_) | Self::Rule(_))
+    }
+}
+
+impl From<Vec<String>> for Content {
+    fn from(lines: Vec<String>) -> Self {
+        Self::Message(lines)
+    }
+}
+
+// 弹窗中的操作提示与键盘分发共用快捷键，确认按钮只由焦点或鼠标触发。
+pub(in crate::tui) fn shortcut(label: &str) -> Option<(KeyCode, &'static str)> {
+    Some(match label {
+        "关闭" | "取消" | "返回" => (Esc, "Esc"),
+        "暂停" | "暂停任务" | "继续任务" | "启用规则" | "暂停规则" => {
+            (Char('p'), "p")
+        }
+        "取消任务" | "移除任务" | "删除规则" | "永久删除" => (Delete, "Del"),
+        "还原" | "重新查询" => (Char('r'), "r"),
+        "下载" => (Char('d'), "d"),
+        _ => return None,
+    })
+}
+
+fn task_record(task: &Task) -> Vec<String> {
+    let mut lines = vec![
+        format!(
+            "{}  {}",
+            super::super::screen::status(task.status),
+            task.name
+        ),
+        format!("来源：{}", task.source),
+        format!(
+            "目标：{}",
+            if task.target.is_empty() {
+                "实际落点尚未确认"
+            } else {
+                &task.target
+            }
+        ),
+        format!("任务：{}  批次：{}", task.id, task.job),
+        task.detail.clone(),
+    ];
+    if task.status == Status::Unknown {
+        lines.push("该条目的结果尚未确认。".into());
+    }
+    let evidence = &task.evidence;
+    let time = super::super::screen::datetime;
+    lines.push(format!(
+        "提交 {} · 尝试 {} 次 · 有回执步骤 {} 个",
+        time(Some(evidence.created)),
+        evidence.attempt,
+        evidence.receipts
+    ));
+    lines.push(format!(
+        "来源修改 {} · 大小 {}",
+        time(evidence.modified),
+        task.total
+            .map(|n| format!("{n} B"))
+            .unwrap_or_else(|| "未知".into())
+    ));
+    if let Some(hash) = &evidence.hash {
+        lines.push(format!("源 SHA-256 {hash}"));
+    }
+    if let Some(hash) = &evidence.existing_hash {
+        lines.push(format!("原目标 SHA-256 {hash}"));
+    }
+    lines
+}
+
+fn completed_dialog(task: Task) -> Dialog {
+    let remove = Choice::ClearTask {
+        id: task.id.clone(),
+        name: task.name.clone(),
+        revision: task.revision,
+    };
+    Dialog::Text {
+        title: "任务详情".into(),
+        content: Content::Task(Box::new(task)),
+        scroll: 0,
+        buttons: vec![("关闭", Choice::Close), ("移除任务", remove)],
+        button: 0,
+        danger: false,
+    }
+}
+
 impl App {
-    pub(super) fn file_menu(&mut self, items: Vec<Item>) {
-        if items.is_empty() {
-            return;
+    // 传输完成时只替换同一任务的详情，避免把原先的暂停焦点留在移除按钮上。
+    pub(super) fn refresh_completed_detail(&mut self) {
+        for dialog in &mut self.dialogs {
+            if let Dialog::Text {
+                content: Content::Task(previous),
+                ..
+            } = dialog
+                && previous.status != Status::Done
+                && let Some(task) = self
+                    .tasks
+                    .iter()
+                    .find(|t| t.id == previous.id && t.status == Status::Done)
+            {
+                *dialog = completed_dialog(task.clone());
+            }
         }
-        let caption = if items.len() == 1 {
-            items[0].path.clone()
-        } else {
-            format!("已选 {} 项", items.len())
+    }
+
+    pub(super) fn open_record(&mut self) {
+        let task = match self.dialogs.last() {
+            Some(Dialog::Text {
+                content: Content::Rule(rule),
+                ..
+            }) => return self.rule_record(*rule.clone()),
+            Some(Dialog::Text {
+                content: Content::Task(task),
+                ..
+            }) => task,
+            _ => return,
         };
-        let mut actions = vec![
+        let mut buttons = vec![
             ("关闭", Choice::Close),
-            (
-                "下载",
-                Choice::Operation(Operation::Download, items.clone()),
-            ),
-            ("复制", Choice::Operation(Operation::Copy, items.clone())),
-            ("移动", Choice::Operation(Operation::Move, items.clone())),
+            ("批次", Choice::Job(task.job.clone())),
         ];
-        if items.len() == 1 {
-            actions.push(("改名", Choice::Operation(Operation::Rename, items.clone())));
+        if task.status == Status::Done && !task.target.is_empty() {
+            buttons.push(("复制路径", Choice::CopyPath(task.target.clone())));
         }
-        actions.push(("回收", Choice::Operation(Operation::Remove, items)));
-        self.dialog("文件操作", vec![caption], actions, false);
+        if let Some(rule) = &task.rule {
+            buttons.push(("同步规则", Choice::LocateRule(rule.clone())));
+        }
+        self.dialog("记录", task_record(task), buttons, false);
     }
 
     pub(super) fn file_info(&mut self, item: Item, trash: bool) {
-        let mut lines = vec![
-            item.path.clone(),
-            format!(
-                "大小：{}  修改时间 (UTC+8)：{}",
-                super::super::screen::size(&item),
-                super::super::screen::datetime(item.modified)
-            ),
-        ];
         let mut actions = vec![("关闭", Choice::Close)];
         if trash {
-            lines.push(format!(
-                "剩余保留期：{}",
-                item.remaining_days
-                    .map(|days| format!("{days} 天"))
-                    .unwrap_or_else(|| "未知".into())
-            ));
-            if item.dir {
-                lines.push("此目录的操作包含其子项。".into());
-            }
             actions.push((
                 "还原",
                 Choice::Operation(Operation::Restore, vec![item.clone()]),
             ));
-            actions.push(("永久删除", Choice::Operation(Operation::Purge, vec![item])));
-        } else if item.id.is_empty() {
-            lines.push("云端未提供唯一标识，此条目无法提交操作。".into());
-        } else {
-            actions.push(("下载", Choice::Operation(Operation::Download, vec![item])));
+            actions.push((
+                "永久删除",
+                Choice::Operation(Operation::Purge, vec![item.clone()]),
+            ));
+        } else if !item.id.is_empty() {
+            actions.push((
+                "下载",
+                Choice::Operation(Operation::Download, vec![item.clone()]),
+            ));
         }
-        self.dialog("条目详情", lines, actions, false);
+        self.dialog(
+            if trash {
+                "回收站详情"
+            } else {
+                "文件详情"
+            },
+            Content::File { item, trash },
+            actions,
+            false,
+        );
     }
 
     pub(super) fn confirm_control(
@@ -68,13 +180,21 @@ impl App {
         action: Action,
         revision: u64,
     ) {
+        let confirm = match action {
+            Action::Clear => "清除",
+            Action::Cancel => "确认取消",
+            Action::Delete => "确认删除",
+            Action::Forget => "确认结束",
+            Action::Release => "确认解除",
+            _ => "确认",
+        };
         self.dialog(
             title,
             vec![message],
             vec![
                 ("取消", Choice::Close),
                 (
-                    "确认",
+                    confirm,
                     Choice::Write(Write::Control {
                         scope,
                         action,
@@ -87,6 +207,10 @@ impl App {
     }
 
     pub(super) fn task_info(&mut self, task: Task) {
+        if task.status == Status::Done {
+            self.dialogs.push(completed_dialog(task));
+            return;
+        }
         let scope = Scope::Task(task.id.clone());
         let control = |action| {
             Choice::Write(Write::Control {
@@ -95,48 +219,9 @@ impl App {
                 revision: task.revision,
             })
         };
-        let mut buttons = vec![
-            ("关闭", Choice::Close),
-            ("批次", Choice::Job(task.job.clone())),
-        ];
-        let mut lines = vec![
-            format!(
-                "{}  {}",
-                super::super::screen::status(task.status),
-                task.name
-            ),
-            format!("来源：{}", task.source),
-            format!(
-                "目标：{}",
-                if task.target.is_empty() {
-                    "实际落点尚未确认"
-                } else {
-                    &task.target
-                }
-            ),
-            format!("任务：{}  批次：{}", task.id, task.job),
-            task.detail.clone(),
-        ];
-        let evidence = &task.evidence;
-        let time = super::super::screen::datetime;
-        lines.push(format!(
-            "提交 {} · 尝试 {} 次 · 有回执步骤 {} 个",
-            time(Some(evidence.created)),
-            evidence.attempt,
-            evidence.receipts
-        ));
-        lines.push(format!(
-            "来源修改 {} · 大小 {}",
-            time(evidence.modified),
-            task.total
-                .map(|n| format!("{n} B"))
-                .unwrap_or_else(|| "未知".into())
-        ));
-        if let Some(hash) = &evidence.hash {
-            lines.push(format!("源 SHA-256 {hash}"));
-        }
-        if let Some(hash) = &evidence.existing_hash {
-            lines.push(format!("原目标 SHA-256 {hash}"));
+        let mut buttons = vec![("关闭", Choice::Close)];
+        if !matches!(task.status, Status::Running | Status::Paused) {
+            buttons.push(("批次", Choice::Job(task.job.clone())));
         }
         match task.status {
             Status::Waiting => buttons.extend([
@@ -146,11 +231,11 @@ impl App {
                 ("取消任务", Choice::TaskCancel(task.clone())),
             ]),
             Status::Running => buttons.extend([
-                ("暂停", control(Action::Pause)),
+                ("暂停任务", control(Action::Pause)),
                 ("取消任务", Choice::TaskCancel(task.clone())),
             ]),
             Status::Paused => buttons.extend([
-                ("继续", control(Action::Resume)),
+                ("继续任务", control(Action::Resume)),
                 ("取消任务", Choice::TaskCancel(task.clone())),
             ]),
             Status::Skipped if super::sync_conflict(&task) => {
@@ -158,7 +243,6 @@ impl App {
             }
             Status::Failed => buttons.push(("重试失败项", control(Action::Retry))),
             Status::Unknown => {
-                lines.push("该条目的结果尚未确认。".into());
                 buttons.extend([
                     ("查看目标", Choice::TaskTarget(task.clone())),
                     ("重新查询", control(Action::Recheck)),
@@ -171,16 +255,30 @@ impl App {
             }
             _ => {}
         }
-        if task.status == Status::Done && !task.target.is_empty() {
-            buttons.push(("复制路径", Choice::CopyPath(task.target.clone())));
-        }
-        if let Some(rule) = &task.rule {
-            buttons.push(("同步规则", Choice::LocateRule(rule.clone())));
-        }
-        self.dialog("任务详情", lines, buttons, false);
+
+        self.dialog("任务详情", Content::Task(Box::new(task)), buttons, false);
     }
 
     pub(super) fn rule_info(&mut self, rule: Rule) {
+        let (label, action) = if rule.paused {
+            ("启用规则", Action::Resume)
+        } else {
+            ("暂停规则", Action::Pause)
+        };
+        let toggle = Choice::Write(Write::Control {
+            scope: Scope::Rule(rule.id.clone()),
+            action,
+            revision: rule.revision,
+        });
+        self.dialog(
+            "同步规则",
+            Content::Rule(Box::new(rule)),
+            vec![("关闭", Choice::Close), (label, toggle)],
+            false,
+        );
+    }
+
+    fn rule_record(&mut self, rule: Rule) {
         let scope = Scope::Rule(rule.id.clone());
         let control = |action| {
             Choice::Write(Write::Control {
@@ -190,9 +288,9 @@ impl App {
             })
         };
         let direction = if rule.spec.upload {
-            "本机 → 云端"
+            "服务主机 → 云端"
         } else {
-            "云端 → 本机"
+            "云端 → 服务主机"
         };
         let phase = if rule.paused {
             "已暂停"
@@ -234,16 +332,11 @@ impl App {
             ("关闭", Choice::Close),
             ("传输批次", Choice::RuleTasks(rule.id.clone())),
         ];
-        if rule.paused {
-            buttons.push(("启用", control(Action::Resume)));
-        } else {
-            buttons.extend([
-                ("暂停", control(Action::Pause)),
-                ("立即运行", control(Action::RunNow)),
-            ]);
+        if !rule.paused {
+            buttons.push(("立即运行", control(Action::RunNow)));
         }
         buttons.push(("删除规则", Choice::RuleDelete(rule)));
-        self.dialog("同步规则", lines, buttons, false);
+        self.dialog("记录", lines, buttons, false);
     }
 
     pub(super) fn job_info(&mut self, job: String) {
@@ -262,7 +355,7 @@ impl App {
             ("关闭", Choice::Close),
             ("查看子项", Choice::JobTasks(job.clone())),
             ("暂停", control(Action::Pause)),
-            ("继续", control(Action::Resume)),
+            ("恢复批次", control(Action::Resume)),
             ("重试失败项", control(Action::Retry)),
         ];
         if waiting {

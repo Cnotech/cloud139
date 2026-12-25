@@ -4,6 +4,9 @@ use qrcode::{Color, QrCode};
 
 impl App {
     pub(in crate::tui) fn receive(&mut self, event: Event) {
+        if self.download_response(&event) {
+            return;
+        }
         match event {
             Event::Heartbeat => {}
             Event::Connected { peer, local } => {
@@ -43,8 +46,10 @@ impl App {
             } => {
                 let files_parent = self.has_parent();
                 let files_id = self.files.id;
-                let folders_only = self.dialogs.iter().any(|dialog| matches!(dialog,
-                    Dialog::Picker(picker) if picker.listing.id == view && !matches!(picker.purpose, super::PickPurpose::Source)));
+                let picker = self.dialogs.iter().find_map(|dialog| match dialog {
+                    Dialog::Picker(picker) if picker.listing.id == view => Some(picker.is_source()),
+                    _ => None,
+                });
                 let mut parent = files_parent;
                 let Some(listing) = self.find_view(view) else {
                     return;
@@ -74,8 +79,11 @@ impl App {
                 if page > 1 && !items.is_empty() {
                     listing.cursor.index = listing.items.len() + extra;
                 }
-                if folders_only {
+                if picker == Some(false) {
                     items.retain(|item| item.dir);
+                }
+                if page == 1 && picker.is_some() && !items.is_empty() {
+                    listing.cursor.index = extra;
                 }
                 listing.items.append(&mut items);
                 for (index, item) in listing.items.iter().enumerate() {
@@ -232,6 +240,21 @@ impl App {
         self.limit = state.limit;
         self.rates.update(&state.tasks, std::time::Instant::now());
         self.tasks = state.tasks;
+        self.refresh_completed_detail();
+        // 只调整当前页显示顺序，同组保留服务端优先级，焦点仍按任务标识恢复。
+        self.tasks.sort_by_key(|task| {
+            use super::Status::*;
+            match task.status {
+                Running => 0,
+                Waiting => 1,
+                Paused => 2,
+                Unknown => 3,
+                Failed => 4,
+                Skipped => 5,
+                Done => 6,
+                Cancelled => 7,
+            }
+        });
         self.rules = state.rules;
         if let Some(id) = old_task {
             let index = self.filtered_tasks().position(|task| task.id == id);
@@ -248,7 +271,7 @@ impl App {
             Account::Ready if first => {
                 self.login_running = false;
                 self.qr = None;
-                self.message = "已连接".into();
+                self.message.clear();
                 self.back.clear();
                 self.refresh_files();
                 self.outgoing.push(Request::Quota);
@@ -300,12 +323,10 @@ impl App {
 
     pub(in crate::tui) fn send_failed(&mut self, request: Request) {
         match request {
-            Request::Browse { view, .. } => {
-                if let Some(listing) = self.find_view(view) {
-                    listing.pending = None;
-                    listing.error = Some("请求暂未发送，请重试".into());
-                }
-            }
+            Request::Browse { view, .. } => self.receive(Event::PageError {
+                view,
+                message: "请求暂未发送，请重试".into(),
+            }),
             Request::Prepare(_) | Request::PrepareConflict { .. } | Request::CancelPrepare => {
                 self.preparing = None
             }

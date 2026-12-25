@@ -1,0 +1,124 @@
+use super::super::app::Field;
+use super::{GOLD, GRAY, Hit, STRONG, Screen, actions::Action, safe, width};
+use crate::protocol::Operation;
+use crossterm::event::KeyCode;
+use ratatui::layout::Rect;
+use unicode_width::UnicodeWidthChar;
+
+pub(super) fn tail(value: &str, room: u16) -> &str {
+    let mut remaining = room;
+    let mut start = value.len();
+    for (index, ch) in value.char_indices().rev() {
+        let w = ch.width().unwrap_or_default() as u16;
+        if w > remaining {
+            break;
+        }
+        start = index;
+        remaining -= w;
+    }
+    &value[start..]
+}
+
+impl Screen<'_, '_> {
+    pub(super) fn form(
+        &mut self,
+        area: Rect,
+        value: &str,
+        at: usize,
+        field: &Field,
+        message: &str,
+        base: &str,
+    ) {
+        let (label, action) = match field {
+            Field::Search { scoped: false } => ("按名称搜索个人云   ·   Tab 切换范围", "搜索"),
+            Field::Search { scoped: true } => ("当前目录及子目录   ·   Tab 切换范围", "搜索"),
+            Field::Path | Field::PickerPath => ("输入绝对路径或相对当前目录的路径", "定位"),
+            Field::Name(draft) if draft.op == Operation::Rename => ("新名称", "保存"),
+            Field::Name(_) => ("目录名称", "创建"),
+            Field::Parallel => ("上传、下载和同步合计，按文件计数（1–16）", "保存"),
+            Field::UploadPath => ("每行一条来源路径，支持粘贴多行", "添加"),
+            Field::RuleExcludes(_) => ("每行一项，可留空", "下一步"),
+            Field::Download(_) => ("默认保存目录", "保存"),
+            Field::RuleInterval(_) => ("请输入正整数，单位为分钟", "下一步"),
+            Field::RuleName(_) => ("为这条同步规则命名", "下一步"),
+            Field::DecisionName { .. } => ("另存为", "保存"),
+        };
+        let cancel = if matches!(field, Field::PickerPath) {
+            "返回"
+        } else {
+            "取消"
+        };
+        let divider = self.actions(
+            area,
+            &[
+                Action::new("Esc", cancel, Hit::Key(KeyCode::Esc)),
+                Action::new("F9", action, Hit::Key(KeyCode::F(9))),
+            ],
+            Some(1),
+        );
+        if matches!(field, Field::Download(_)) {
+            self.button(
+                Rect::new(area.right() - 12, area.y, 12, 1),
+                "Tab 浏览目录",
+                Hit::Key(KeyCode::Tab),
+                false,
+            );
+        }
+        let multiline = matches!(field, Field::UploadPath | Field::RuleExcludes(_));
+        let y = if multiline {
+            area.y + 1
+        } else {
+            divider.saturating_sub(3).max(area.y + 1)
+        };
+        if y > area.y + 1 {
+            match field {
+                Field::Name(draft) => {
+                    if let Some(item) = draft.sources.first() {
+                        self.subject(area, item, super::details::parent(item));
+                    } else {
+                        self.text(area, "当前目录", STRONG);
+                        self.path(
+                            Rect::new(area.x, area.y + 1, area.width, 1),
+                            &draft.target,
+                            GRAY,
+                        );
+                    }
+                }
+                Field::PickerPath => self.path(area, base, STRONG),
+                _ => {}
+            }
+        }
+        self.text(Rect::new(area.x, y - 1, area.width, 1), label, GRAY);
+        let y = if multiline {
+            let current = value[..at].bytes().filter(|b| *b == b'\n').count();
+            let rows = (divider - y - 2) as usize;
+            let first = (current + 1).saturating_sub(rows);
+            for (i, line) in value.split('\n').skip(first).take(rows).enumerate() {
+                if first + i != current {
+                    self.text(
+                        Rect::new(area.x + 1, y + i as u16, area.width - 2, 1),
+                        line,
+                        STRONG,
+                    );
+                }
+            }
+            y + (current - first) as u16
+        } else {
+            y
+        };
+        let before = safe(value[..at].rsplit('\n').next().unwrap_or(""));
+        let after = safe(value[at..].split('\n').next().unwrap_or(""));
+        let before = tail(&before, area.width.saturating_sub(3));
+        self.highlight(Rect::new(area.x, y, area.width, 1));
+        self.text(
+            Rect::new(area.x + 1, y, area.width - 2, 1),
+            &format!("{before}{after}"),
+            STRONG,
+        );
+        self.frame
+            .set_cursor_position((area.x + 1 + width(before), y));
+        if !message.is_empty() && divider > y + 1 {
+            self.text(Rect::new(area.x, divider - 1, area.width, 1), message, GOLD);
+        }
+    }
+}

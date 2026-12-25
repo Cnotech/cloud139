@@ -3,8 +3,11 @@ use super::{
     paths::cloud_resolve,
 };
 use crate::protocol::{Action, Decision, Operation, Scope, Write};
+use crossterm::event::KeyCode;
+
 impl App {
     pub(super) fn text_input(&mut self, title: &'static str, field: Field, value: String) {
+        self.message.clear();
         let at = value.len();
         self.dialogs.push(Dialog::Input {
             title,
@@ -17,13 +20,14 @@ impl App {
     pub(super) fn dialog(
         &mut self,
         title: impl Into<String>,
-        lines: Vec<String>,
+        content: impl Into<super::Content>,
         buttons: Vec<(&'static str, Choice)>,
         danger: bool,
     ) {
         self.dialogs.push(Dialog::Text {
             title: title.into(),
-            lines,
+            content: content.into(),
+            scroll: 0,
             buttons,
             button: 0,
             danger,
@@ -55,8 +59,7 @@ impl App {
             "离开交互模式",
             vec![
                 format!("进行中 {running} 项，排队 {waiting} 项，已暂停 {paused} 项。"),
-                format!("已启用 {rules} 条同步规则。"),
-                "仅离开当前界面，后台服务会继续运行。".into(),
+                format!("已启用 {rules} 条同步规则，后台服务会继续运行。"),
             ],
             vec![("返回", Choice::Close), ("离开", Choice::Exit)],
             false,
@@ -65,6 +68,7 @@ impl App {
 
     pub(super) fn activate(&mut self, index: usize) {
         match self.dialogs.last() {
+            Some(Dialog::Files(_)) => self.activate_file(index),
             Some(Dialog::Text { buttons, .. }) => {
                 if let Some((_, choice)) = buttons.get(index) {
                     let choice = choice.clone();
@@ -117,6 +121,16 @@ impl App {
                 ) {
                     self.close_dialog();
                 }
+                if matches!(
+                    other,
+                    Choice::Job(_)
+                        | Choice::LocateRule(_)
+                        | Choice::RuleTasks(_)
+                        | Choice::RuleDelete(_)
+                ) && matches!(self.dialogs.last(),Some(Dialog::Text{content,..}) if content.has_record())
+                {
+                    self.close_dialog();
+                }
                 self.special_choice(other);
             }
         }
@@ -128,6 +142,7 @@ impl App {
         };
         let value = value.trim().to_string();
         match field {
+            Field::Download(_) => self.validate_download(value),
             Field::Path => {
                 let path = cloud_resolve(&self.cwd_cloud(), &value);
                 self.navigate(View::Directory(path), None);
@@ -269,12 +284,31 @@ impl App {
         }
     }
 
-    pub(super) fn review_decision(&mut self) {
+    pub(super) fn preview_page(&mut self, forward: bool) {
+        let Some(Dialog::Review { plan, .. }) = self.dialogs.last() else {
+            return;
+        };
+        let page = crate::protocol::PLAN_PAGE;
+        let offset = if forward {
+            plan.offset + page
+        } else {
+            plan.offset.saturating_sub(page)
+        };
+        if offset != plan.offset && offset < plan.metrics.len() {
+            self.outgoing.push(Request::PreviewPage {
+                plan: plan.id.clone(),
+                offset,
+            });
+        }
+    }
+
+    pub(super) fn review_decision(&mut self, code: KeyCode) {
         let Some(Dialog::Review {
             plan,
             decisions,
             summary,
             cursor,
+            button,
             ..
         }) = self.dialogs.last_mut()
         else {
@@ -290,13 +324,21 @@ impl App {
             .choices
             .iter()
             .position(|choice| std::mem::discriminant(choice) == std::mem::discriminant(current));
-        let next = position.map_or(0, |position| position + 1);
-        match row
-            .choices
-            .get(next)
-            .or_else(|| row.choices.first())
-            .cloned()
-        {
+        let choice = match code {
+            KeyCode::Char(n @ '1'..='9') => row.choices.get(n as usize - '1' as usize),
+            KeyCode::Up => position
+                .and_then(|i| i.checked_sub(1))
+                .and_then(|i| row.choices.get(i))
+                .or_else(|| row.choices.last()),
+            KeyCode::Down | KeyCode::Char(' ') => position
+                .and_then(|i| row.choices.get(i + 1))
+                .or_else(|| row.choices.first()),
+            _ => None,
+        };
+        if choice.is_some() {
+            *button = 0;
+        }
+        match choice.cloned() {
             Some(Decision::Rename(_)) => {
                 let name = row.source.name.clone();
                 self.text_input("输入另存名称", Field::DecisionName { row: index }, name);
@@ -381,6 +423,12 @@ impl App {
                 Scope::Rule(rule.id),
                 Action::Delete,
                 rule.revision,
+            ),
+            Choice::ClearTask{id,name,revision}=>self.dialog(
+                "移除任务",
+                vec![format!("{name} · 仅移除记录，保留文件。")],
+                vec![("取消",Choice::Close),("移除",Choice::Write(Write::Control{scope:Scope::Task(id),action:Action::Clear,revision}))],
+                true,
             ),
             Choice::TaskCancel(task) => self.confirm_control(
                 "取消任务",

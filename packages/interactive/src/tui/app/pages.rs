@@ -6,38 +6,55 @@ use crate::protocol::{Action, Operation, Scope, Write};
 use crossterm::event::KeyCode;
 
 impl App {
-    pub(in super::super) fn toolbar(&self) -> Vec<(char, &'static str)> {
+    pub(in super::super) fn toolbar(&self) -> Vec<(KeyCode, &'static str)> {
+        use KeyCode::{Char, Delete, F};
         match self.page {
             Page::Files => vec![
-                ('/', "搜索"),
-                ('e', "路径"),
-                ('u', "上传"),
-                ('d', "下载"),
-                ('n', "新建"),
-                ('r', "刷新"),
+                (Char('/'), "/ 搜索"),
+                (Char('u'), "u 上传"),
+                (Char('d'), "d 下载"),
+                (F(5), "F5 刷新"),
+                (F(10), "F10 更多"),
             ],
             Page::Transfers => {
-                let mut tools = vec![('f', "筛选"), ('p', "暂停／继续全部")];
-                if self.totals.running + self.totals.waiting + self.totals.paused > 0
-                    || self.tasks.iter().any(|task| {
-                        matches!(
-                            task.status,
-                            Status::Waiting | Status::Running | Status::Paused
-                        )
-                    })
+                let mut tools = vec![(Char('f'), "f 筛选")];
+                let active = self.active_transfers();
+                if active
+                    || self.totals.paused > 0
+                    || self.tasks.iter().any(|task| task.status == Status::Paused)
                 {
-                    tools.push(('x', "取消全部"));
+                    tools.push((
+                        Char('p'),
+                        if active {
+                            "p 全部暂停"
+                        } else {
+                            "p 全部继续"
+                        },
+                    ));
+                    tools.push((Char('x'), "x 取消全部"));
                 }
                 if self.totals.has_done || self.tasks.iter().any(|task| task.status == Status::Done)
                 {
-                    tools.push(('c', "清除已完成"));
+                    tools.push((Char('c'), "c 清除已完成"));
                 }
                 tools
             }
-            Page::Sync => vec![('n', "新建规则")],
-            Page::Trash => vec![('r', "还原"), ('x', "永久删除"), ('g', "刷新")],
+            Page::Sync => vec![(Char('n'), "n 新建规则")],
+            Page::Trash => vec![
+                (Char('r'), "r 还原"),
+                (Delete, "Del 永久删除"),
+                (Char('g'), "g 刷新"),
+            ],
             Page::Settings => vec![],
         }
+    }
+
+    fn active_transfers(&self) -> bool {
+        self.totals.running + self.totals.waiting > 0
+            || self
+                .tasks
+                .iter()
+                .any(|t| matches!(t.status, Status::Running | Status::Waiting))
     }
 
     pub(super) fn set_page(&mut self, page: Page) {
@@ -57,7 +74,7 @@ impl App {
             Page::Transfers => self.filtered_tasks().count(),
             Page::Sync => self.rules.len(),
             Page::Trash => self.trash.count(false),
-            Page::Settings => 4,
+            Page::Settings => 5,
         };
         if let Some(delta) = movement(key) {
             self.page_cursor().shift(delta, count);
@@ -94,7 +111,9 @@ impl App {
                 Some(Row::Entry(item)) if item.dir => {
                     self.navigate(View::Directory(item.path.clone()), None)
                 }
-                Some(Row::Entry(item)) if !self.files.stale => self.file_menu(vec![item.clone()]),
+                Some(Row::Entry(item)) if !self.files.stale => {
+                    self.file_menu(vec![item.clone()], false)
+                }
                 None if self.files.error.is_some() => {
                     self.browse(self.files.id, self.files.page + 1)
                 }
@@ -122,7 +141,8 @@ impl App {
             KeyCode::Char('c') => self.operation(Operation::Copy, self.files.selection(parent)),
             KeyCode::Char('v') => self.operation(Operation::Move, self.files.selection(parent)),
             KeyCode::Delete => self.operation(Operation::Remove, self.files.selection(parent)),
-            KeyCode::Char('a') => self.file_menu(self.files.selection(parent)),
+            KeyCode::Char('a') => self.file_menu(self.files.selection(parent), false),
+            KeyCode::F(10) => self.file_menu(self.files.selection(parent), true),
             KeyCode::Char('i') => {
                 if !self.files.stale
                     && let Some(item) = self.files.focused(parent)
@@ -142,11 +162,6 @@ impl App {
 
     fn transfer_key(&mut self, key: KeyCode) {
         let task = self.filtered_tasks().nth(self.transfer.index).cloned();
-        let all_running = self.totals.running + self.totals.waiting > 0
-            || self
-                .tasks
-                .iter()
-                .any(|task| matches!(task.status, Status::Waiting | Status::Running));
         match key {
             KeyCode::Enter => {
                 if let Some(task) = task {
@@ -166,7 +181,7 @@ impl App {
                 self.task_page(0);
             }
             KeyCode::Char('p') => {
-                let action = if all_running {
+                let action = if self.active_transfers() {
                     Action::Pause
                 } else {
                     Action::Resume
@@ -191,22 +206,34 @@ impl App {
                     });
                 }
             }
-            KeyCode::Char('x') if self.toolbar().iter().any(|(key, _)| *key == 'x') => self
-                .confirm_control(
+            KeyCode::Char('x')
+                if self
+                    .toolbar()
+                    .iter()
+                    .any(|(key, _)| *key == KeyCode::Char('x')) =>
+            {
+                self.confirm_control(
                     "取消全部传输",
                     "取消整个队列中尚未结束的传输。服务会核查已提交的步骤。".into(),
                     Scope::All,
                     Action::Cancel,
                     self.revision,
-                ),
-            KeyCode::Char('c') if self.toolbar().iter().any(|(key, _)| *key == 'c') => self
-                .confirm_control(
-                    "清除已完成",
+                )
+            }
+            KeyCode::Char('c')
+                if self
+                    .toolbar()
+                    .iter()
+                    .any(|(key, _)| *key == KeyCode::Char('c')) =>
+            {
+                self.confirm_control(
+                    "清除已完成记录",
                     "清除已完成的记录，保留文件与未确认任务。".into(),
                     Scope::All,
                     Action::Clear,
                     self.revision,
-                ),
+                )
+            }
             _ => {}
         }
     }
@@ -277,10 +304,11 @@ impl App {
                 } else {
                     self.download.clone()
                 };
-                self.picker(PickPurpose::DefaultDownload, View::Local(path));
+                self.text_input("下载目录", Field::Download(None), path);
             }
             (2, KeyCode::Enter) => self.color = !self.color,
             (3, KeyCode::Enter) => self.emoji = !self.emoji,
+            (4, KeyCode::Enter) => self.request_exit(),
             _ => {}
         }
     }
@@ -288,14 +316,7 @@ impl App {
     pub(super) fn help(&mut self) {
         self.dialog(
             "快捷键",
-            vec![
-                "1–5 切页 · ← 聚焦导航 · ↑↓ 移动 · Enter 打开 · Tab 操作栏".into(),
-                "文件：/ 搜索（Tab 切换搜索范围） · e 路径 · r 刷新 · l 定位 · i 详情".into(),
-                "文件：Space 勾选 · a 批量操作 · u 上传 · d 下载 · Del 回收".into(),
-                "传输：f 筛选 · Space 暂停或继续当前任务 · p 控制全部".into(),
-                "回收站：r 还原 · Del 永久删除 · g 刷新".into(),
-                "Esc 返回或取消 · q 离开 · Ctrl+C 中断当前客户端".into(),
-            ],
+            super::Content::Help,
             vec![("关闭", Choice::Close)],
             false,
         );

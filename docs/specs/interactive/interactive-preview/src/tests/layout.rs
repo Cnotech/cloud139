@@ -207,8 +207,9 @@ fn parent_uses_the_checkbox_column_without_a_checkbox() {
             let y = parent.y;
             assert_eq!(buffer[(x, check.y)].symbol(), "[");
             if icons {
-                assert_eq!(buffer[(x, y)].symbol(), "⮌");
-                for gap in 1..=3 {
+                assert_eq!(buffer[(x, y)].symbol(), ".");
+                assert_eq!(buffer[(x + 1, y)].symbol(), ".");
+                for gap in 2..=3 {
                     assert_eq!(buffer[(x + gap, y)].symbol(), " ");
                 }
             }

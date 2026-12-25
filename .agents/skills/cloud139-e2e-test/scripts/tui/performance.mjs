@@ -46,7 +46,7 @@ try {
     await see(term, '位置标记');
     await term.getByText('正在加载…').wait({ state: 'hidden', timeout: 5_000 });
     await term.press('F9');
-    await term.getByText('确认操作').expect({ timeout: 50_000 });
+    await term.getByText('确认下载').expect({ timeout: 50_000 });
     await term.press('Right', 'Enter');
     await until(() => fx.mock.activeDownloads() === 5, '五个下载均已收到部分正文', 50_000);
     await see(term, '报告-001.txt');

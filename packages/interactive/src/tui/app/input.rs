@@ -18,6 +18,9 @@ impl App {
                     ..
                 }) = self.dialogs.last_mut()
                 {
+                    if matches!(kind, Field::Download(Some(_))) {
+                        return;
+                    }
                     let multiline = matches!(kind, Field::UploadPath | Field::RuleExcludes(_));
                     let value: String = value
                         .chars()
@@ -25,7 +28,7 @@ impl App {
                         .collect();
                     field.insert_str(*at, &value);
                     *at += value.len();
-                } else if self.dialogs.is_empty() && !self.small {
+                } else if self.dialogs.is_empty() && !self.small && (self.wide || !self.nav) {
                     self.pasted_paths(&value);
                 }
             }
@@ -37,8 +40,10 @@ impl App {
         if key.kind == KeyEventKind::Release {
             return;
         }
-        if self.small && self.dialogs.is_empty() {
-            if key.code == KeyCode::Char('q') {
+        if self.small {
+            if key.code == KeyCode::Esc && !self.dialogs.is_empty() {
+                self.close_dialog();
+            } else if key.code == KeyCode::Char('q') && self.dialogs.is_empty() {
                 self.request_exit();
             }
             return;
@@ -80,14 +85,13 @@ impl App {
             }
             return;
         }
-        if matches!(code, KeyCode::Char('1'..='5')) {
-            if let KeyCode::Char(value) = code {
-                self.set_page(Page::ALL[value as usize - '1' as usize]);
-                self.nav = false;
-            }
+        if let KeyCode::Char(value @ '1'..='5') = code {
+            self.set_page(Page::ALL[value as usize - '1' as usize]);
+            self.nav = false;
             return;
         }
         if code == KeyCode::Char('m') && (self.nav || !self.wide) {
+            self.tools = None;
             self.nav = !self.nav;
             return;
         }
@@ -108,7 +112,7 @@ impl App {
                 KeyCode::Down | KeyCode::Esc | KeyCode::Tab | KeyCode::BackTab => self.tools = None,
                 KeyCode::Enter => {
                     if let Some((key, _)) = self.toolbar().get(index) {
-                        self.page_key(KeyCode::Char(*key));
+                        self.page_key(*key);
                     }
                 }
                 _ => self.page_key(code),
@@ -134,8 +138,9 @@ impl App {
             Some(Dialog::Input {
                 value, at, field, ..
             }) => {
-                if key.kind == KeyEventKind::Repeat
-                    && matches!(code, KeyCode::Enter | KeyCode::F(9))
+                if matches!(field, Field::Download(Some(_)))
+                    || key.kind == KeyEventKind::Repeat
+                        && matches!(code, KeyCode::Enter | KeyCode::F(9))
                 {
                     return;
                 }
@@ -147,7 +152,12 @@ impl App {
                         value.insert(*at, '\n');
                         *at += 1;
                     }
-                    KeyCode::Enter => self.input_submit(),
+                    KeyCode::Enter | KeyCode::F(9) => self.input_submit(),
+                    KeyCode::Tab if matches!(field, Field::Download(_)) => {
+                        let path = value.clone();
+                        self.close_dialog();
+                        self.picker(PickPurpose::DefaultDownload, super::View::Local(path));
+                    }
                     KeyCode::Tab if matches!(field, Field::Search { .. }) => {
                         if let Field::Search { scoped } = field {
                             *scoped = !*scoped;
@@ -156,10 +166,57 @@ impl App {
                     _ => edit_text(value, at, key),
                 }
             }
+            Some(Dialog::Files(menu)) => {
+                if let Some(delta) = movement(code) {
+                    menu.selected = menu
+                        .selected
+                        .saturating_add_signed(delta)
+                        .min(menu.actions.len() - 1);
+                } else if key.kind != KeyEventKind::Repeat {
+                    match code {
+                        KeyCode::Char('e') if menu.path_shortcut => {
+                            self.close_dialog();
+                            self.page_key(code);
+                        }
+                        KeyCode::Tab | KeyCode::Right => {
+                            menu.selected = (menu.selected + 1) % menu.actions.len()
+                        }
+                        KeyCode::BackTab | KeyCode::Left => {
+                            menu.selected = menu.selected.saturating_sub(1)
+                        }
+                        KeyCode::Enter => {
+                            let index = menu.selected;
+                            self.activate(index);
+                        }
+                        _ => {
+                            if let Some(index) =
+                                menu.actions.iter().position(|(_, _, key)| *key == code)
+                            {
+                                self.activate(index);
+                            }
+                        }
+                    }
+                }
+            }
+            Some(Dialog::Text {
+                content: super::Content::Rule(rule),
+                ..
+            }) if code == KeyCode::Delete && key.kind != KeyEventKind::Repeat => {
+                let choice = super::Choice::RuleDelete(*rule.clone());
+                self.close_dialog();
+                self.special_choice(choice);
+            }
+            Some(Dialog::Text { content, .. })
+                if content.has_record()
+                    && code == KeyCode::Char('i')
+                    && key.kind != KeyEventKind::Repeat =>
+            {
+                self.open_record();
+            }
             Some(Dialog::Text {
                 buttons,
                 button,
-                danger,
+                scroll,
                 ..
             }) => match code {
                 KeyCode::Left | KeyCode::BackTab => *button = button.saturating_sub(1),
@@ -170,26 +227,12 @@ impl App {
                     let selected = *button;
                     self.activate(selected);
                 }
-                KeyCode::Char('p') if !*danger && key.kind != KeyEventKind::Repeat => {
-                    if let Some(index) = buttons
-                        .iter()
-                        .position(|(label, _)| matches!(*label, "暂停" | "继续"))
-                    {
-                        self.activate(index);
-                    }
-                }
-                KeyCode::Delete if !*danger && key.kind != KeyEventKind::Repeat => {
+                KeyCode::Up => *scroll = scroll.saturating_sub(1),
+                KeyCode::Down => *scroll = scroll.saturating_add(1),
+                _ if key.kind != KeyEventKind::Repeat => {
                     if let Some(index) = buttons.iter().position(|(label, _)| {
-                        matches!(*label, "取消任务" | "永久删除" | "删除规则")
+                        super::shortcut(label).is_some_and(|(binding, _)| binding == code)
                     }) {
-                        self.activate(index);
-                    }
-                }
-                KeyCode::Char('r') if !*danger && key.kind != KeyEventKind::Repeat => {
-                    if let Some(index) = buttons
-                        .iter()
-                        .position(|(label, _)| matches!(*label, "还原" | "重新查询"))
-                    {
                         self.activate(index);
                     }
                 }
@@ -223,27 +266,25 @@ impl App {
                 button,
                 cursor,
                 plan,
+                retargetable,
                 ..
             }) => {
+                if !*retargetable
+                    && plan.rows.len() == 1
+                    && matches!(code, KeyCode::Up | KeyCode::Down | KeyCode::Char('1'..='9'))
+                {
+                    if key.kind != KeyEventKind::Repeat {
+                        self.review_decision(code);
+                    }
+                    return;
+                }
                 if let Some(delta) = movement(code) {
                     cursor.shift(delta, plan.rows.len());
                     return;
                 }
                 match code {
-                    KeyCode::Char('[' | ']') => {
-                        let page = crate::protocol::PLAN_PAGE;
-                        let next = if code == KeyCode::Char('[') {
-                            plan.offset.saturating_sub(page)
-                        } else {
-                            plan.offset + page
-                        };
-                        if next != plan.offset && next < plan.metrics.len() {
-                            self.outgoing.push(super::Request::PreviewPage {
-                                plan: plan.id.clone(),
-                                offset: next,
-                            });
-                        }
-                    }
+                    KeyCode::Char('[') => self.preview_page(false),
+                    KeyCode::Char(']') => self.preview_page(true),
                     KeyCode::Left | KeyCode::BackTab => *button = 0,
                     KeyCode::Right | KeyCode::Tab => *button = 1 - *button,
                     KeyCode::Enter if key.kind != KeyEventKind::Repeat => {
@@ -251,7 +292,7 @@ impl App {
                         self.activate(selected);
                     }
                     KeyCode::Char(' ') if key.kind != KeyEventKind::Repeat => {
-                        self.review_decision()
+                        self.review_decision(code)
                     }
                     KeyCode::Char('t') if key.kind != KeyEventKind::Repeat => {
                         self.retarget_review()
@@ -284,8 +325,12 @@ impl App {
                     if matches!(target, Hit::Nav(_) | Hit::NavArea) {
                         self.nav = true;
                         self.set_page(self.page.shift(amount));
-                    } else if matches!(target, Hit::Body | Hit::Row(_) | Hit::Check(_)) {
+                    } else if matches!(
+                        target,
+                        Hit::Body | Hit::Row(_) | Hit::Check(_) | Hit::Pause(_)
+                    ) {
                         self.nav = false;
+                        self.tools = None;
                         self.page_key(if amount == 1 {
                             KeyCode::Down
                         } else {
@@ -337,7 +382,7 @@ impl App {
                     if let Some(Dialog::Review { cursor, .. }) = self.dialogs.last_mut() {
                         cursor.index = index;
                         if double {
-                            self.review_decision();
+                            self.review_decision(KeyCode::Char(' '));
                         }
                     }
                 }
@@ -347,13 +392,24 @@ impl App {
         }
         match hit {
             Hit::Nav(page) => {
-                self.nav = true;
+                self.nav = self.wide;
                 self.set_page(page);
             }
-            Hit::NavArea => self.nav = true,
+            Hit::NavArea => {
+                self.nav = true;
+                self.tools = None;
+            }
+            Hit::Pause(index) if self.page == Page::Transfers => {
+                self.nav = false;
+                self.tools = None;
+                self.transfer.index = index;
+                self.page_key(KeyCode::Char(' '));
+            }
+            Hit::Key(KeyCode::Esc) if self.nav && !self.wide => self.nav = false,
             Hit::Key(key) => {
-                if !matches!(key, KeyCode::Char('m' | 'q' | '?')) && self.ready() {
+                if !matches!(key, KeyCode::Char('m' | 'q' | '?' | '1'..='5')) && self.ready() {
                     self.nav = false;
+                    self.tools = None;
                     self.page_key(key);
                 } else {
                     self.key(KeyEvent::new(key, KeyModifiers::NONE));

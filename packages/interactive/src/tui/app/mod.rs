@@ -1,6 +1,8 @@
 mod details;
 mod dialogs;
+mod download;
 mod input;
+mod menu;
 mod network;
 mod pages;
 mod paths;
@@ -11,6 +13,10 @@ use std::{collections::HashSet, time::Instant};
 
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
+
+pub(super) use details::{Content, shortcut};
+pub(super) use menu::FileMenu;
+pub(super) use service_path::service_parent;
 
 use crate::protocol::{
     Account, Decision, Draft, Item, Plan, Request, Rule, RuleSpec, State, Status, Task, View,
@@ -187,6 +193,7 @@ pub(super) enum Hit {
     Key(KeyCode),
     Row(usize),
     Check(usize),
+    Pause(usize),
     PickerRow(usize),
     PickerCheck(usize),
     DialogButton(usize),
@@ -196,13 +203,13 @@ pub(super) enum Hit {
 pub(super) struct Picker {
     pub title: &'static str,
     pub listing: Listing,
-    purpose: PickPurpose,
+    pub purpose: PickPurpose,
     pub selected: Vec<Item>,
     pub cloud_target: Option<String>,
 }
 
 #[derive(Clone)]
-enum PickPurpose {
+pub(super) enum PickPurpose {
     Source,
     PickerTarget,
     Draft(Draft),
@@ -217,6 +224,7 @@ pub(super) enum Field {
     Path,
     Search { scoped: bool },
     PickerPath,
+    Download(Option<u64>),
     UploadPath,
     Name(Draft),
     Parallel,
@@ -239,6 +247,11 @@ pub(super) enum Choice {
     RuleTasks(String),
     RuleDelete(Rule),
     TaskCancel(Task),
+    ClearTask {
+        id: String,
+        name: String,
+        revision: u64,
+    },
     TaskForget(Task),
     Release(Task),
     ReviewConflict(Task),
@@ -249,9 +262,11 @@ pub(super) enum Choice {
 }
 
 pub(super) enum Dialog {
+    Files(FileMenu),
     Text {
         title: String,
-        lines: Vec<String>,
+        content: Content,
+        scroll: usize,
         buttons: Vec<(&'static str, Choice)>,
         button: usize,
         danger: bool,
@@ -268,7 +283,7 @@ pub(super) enum Dialog {
         plan: Plan,
         retargetable: bool,
         decisions: Vec<Decision>,
-        summary: Option<(String, bool)>,
+        summary: Option<(String, bool, usize)>,
         cursor: Cursor,
         button: usize,
     },
@@ -361,7 +376,7 @@ pub(super) struct App {
     pub login_running: bool,
     pub tools: Option<usize>,
     epoch: Option<u64>,
-    local: bool,
+    pub(super) local: bool,
     next_view: u64,
     outgoing: Vec<Request>,
     preparing: Option<PendingPreview>,

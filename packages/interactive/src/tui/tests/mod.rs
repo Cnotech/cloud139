@@ -1,5 +1,7 @@
 mod concurrency;
+mod dialogs;
 mod download;
+mod layout;
 mod paging;
 mod recovery;
 mod search;
@@ -284,7 +286,12 @@ fn destructive_review_defaults_to_cancel_and_only_commits_once() {
     app.take_requests();
     app.receive(Event::Preview(plan));
     key(&mut app, KeyCode::Delete);
+    key(&mut app, KeyCode::F(9));
+    render(&mut app, 60, 18);
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Enter);
     assert!(app.take_requests().is_empty());
+    render(&mut app, 80, 24);
     key(&mut app, KeyCode::Right);
     key(&mut app, KeyCode::Enter);
     key(&mut app, KeyCode::Enter);
@@ -359,7 +366,7 @@ fn display_handles_size_layout_and_100_percent_without_confirmed_status() {
     key(&mut app, KeyCode::Char('2'));
     let terminal = render(&mut app, 100, 30);
     let text = cells(&terminal);
-    assert!(text.contains("[进行中]"));
+    assert!(text.contains("进行中1"));
     assert!(text.contains("100%"));
     assert!(text.contains("并行任务数5"));
     key(&mut app, KeyCode::Char('q'));
@@ -457,7 +464,27 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
             ..
         })
     ));
+    let preview = cells(&render(&mut app, 80, 24));
+    assert!(
+        preview.contains("处理同步冲突")
+            && preview.contains("目标有独立改动")
+            && preview.contains("(●)1跳过本次")
+    );
     key(&mut app, KeyCode::Char(' '));
+    let overwrite = cells(&render(&mut app, 80, 24));
+    assert!(overwrite.contains("(●)2使用个人云版本覆盖本地文件") && overwrite.contains("确认覆盖"));
+    key(&mut app, KeyCode::Right);
+    click(&mut app, Hit::Key(KeyCode::Char('1')));
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Review{button:0,decisions,..}) if decisions==&[Decision::Skip])
+    );
+    key(&mut app, KeyCode::Up);
+    assert!(cells(&render(&mut app, 80, 24)).contains("确认覆盖"));
+    key(&mut app, KeyCode::Down);
+    assert!(cells(&render(&mut app, 80, 24)).contains("(●)1跳过本次"));
+    key(&mut app, KeyCode::Char('2'));
+    key(&mut app, KeyCode::Char('9'));
+    key(&mut app, KeyCode::F(9));
     assert!(app.take_requests().is_empty());
     key(&mut app, KeyCode::Right);
     key(&mut app, KeyCode::Enter);

@@ -1,411 +1,210 @@
 use super::{
-    App, FG, GOLD, GRAY, Hit, Page, Screen, bytes, clipped, datetime, safe, size, status, width,
+    App, FG, GOLD, GRAY, Hit, Page, RED, SOFT, STRONG, Screen, clipped, datetime, safe, width,
 };
-use crate::protocol::{Status, Task, View};
+use crate::protocol::View;
 use crossterm::event::KeyCode;
-use ratatui::{
-    layout::Rect,
-    text::{Line, Span},
-};
-use unicode_width::UnicodeWidthChar;
-
-use super::super::app::{Listing, Row};
+use ratatui::layout::Rect;
 
 impl Screen<'_, '_> {
     pub(super) fn main(&mut self, area: Rect, app: &mut App) {
-        self.border(area, app.page.title(), !app.nav);
-        let body = Rect::new(area.x + 2, area.y + 1, area.width - 4, area.height - 2);
-        self.hit(body, Hit::Body);
-        self.toolbar(body, app);
-        let contents = Rect::new(body.x, body.y + 2, body.width, body.height - 2);
+        self.border(area, "", true);
+        self.hit(area, Hit::Body);
+        let right = self.toolbar(area, app);
+        let (title, count) = match app.page {
+            Page::Files | Page::Trash => {
+                let list = if app.page == Page::Trash {
+                    &app.trash
+                } else {
+                    &app.files
+                };
+                let title = match &list.query {
+                    View::Search { keyword, path } => format!(
+                        "搜索「{keyword}」 · {}",
+                        if path == "/" { "全盘" } else { path }
+                    ),
+                    View::Trash => "回收站".into(),
+                    _ => list.path.clone(),
+                };
+                let loaded = list.items.len();
+                let count = match list.total {
+                    Some(total) => format!("{total} 项"),
+                    None if list.more => format!("已加载 {loaded} 项"),
+                    _ => format!("{loaded} 项"),
+                };
+                (title, count)
+            }
+            Page::Transfers => {
+                let count = app.filtered_tasks().count();
+                let label = if app.totals.page > 0 || app.totals.more {
+                    format!("本页 {count} 项")
+                } else {
+                    format!("{count} 项")
+                };
+                ("传输".into(), label)
+            }
+            Page::Sync => ("同步".into(), format!("{} 条规则", app.rules.len())),
+            Page::Settings => ("设置".into(), String::new()),
+        };
+        let x = area.x + 2;
+        let count = if count.is_empty() {
+            count
+        } else {
+            format!("· {count} ")
+        };
+        let room = right.saturating_sub(x + 3);
+        let n = width(&count).min(room.saturating_sub(6));
+        let title = format!(
+            " {} ",
+            clipped(&safe(&title), room.saturating_sub(n + 2) as usize)
+        );
+        self.text(Rect::new(x, area.y, room, 1), &title, STRONG);
+        self.text(Rect::new(x + width(&title), area.y, n, 1), &count, GRAY);
         match app.page {
-            Page::Files => self.files(contents, app, false),
-            Page::Trash => self.files(contents, app, true),
-            Page::Transfers => self.transfers(contents, app),
-            Page::Sync => self.rules(contents, app),
-            Page::Settings => self.settings(contents, app),
+            Page::Files | Page::Trash => self.files(area, app),
+            Page::Transfers => self.transfers(area, app),
+            Page::Sync => self.rules(area, app),
+            Page::Settings => self.settings(area, app),
         }
     }
 
-    fn toolbar(&mut self, area: Rect, app: &App) {
-        let mut x = area.x;
-        for (index, (code, text)) in app.toolbar().into_iter().enumerate() {
-            let label = format!("{code} {text}");
-            if area.right().saturating_sub(x) < width(&label) {
-                break;
+    fn toolbar(&mut self, area: Rect, app: &App) -> u16 {
+        let tools = app.toolbar();
+        let split = if app.page == Page::Files {
+            3
+        } else {
+            tools.len()
+        };
+        let mut start = area.right() - 3;
+        for (offset, group) in [(0, &tools[..split]), (split, &tools[split..])] {
+            if group.is_empty() {
+                continue;
             }
-            let used = self.button(
-                Rect::new(x, area.y, area.right() - x, 1),
-                &label,
-                Hit::Key(KeyCode::Char(code)),
-                app.tools == Some(index),
-            );
-            x += used + 2;
-        }
-    }
-
-    fn files(&mut self, area: Rect, app: &mut App, trash: bool) {
-        let parent = !trash && app.has_parent();
-        let listing = if trash {
-            &mut app.trash
-        } else {
-            &mut app.files
-        };
-        let caption = match &listing.query {
-            View::Search { path, keyword } => format!(
-                "搜索「{keyword}」 · {}",
-                if path == "/" { "全盘" } else { path }
-            ),
-            View::Trash => "回收站项目".into(),
-            _ => listing.path.clone(),
-        };
-        let loaded = listing.items.len();
-        let selected = listing.checked.len();
-        let count = if let Some(total) = listing.total {
-            format!("{loaded}/{total} 项")
-        } else if listing.more {
-            format!("已加载 {loaded} 项")
-        } else {
-            format!("{loaded} 项")
-        };
-        let count = if listing.stale && listing.error.is_some() {
-            format!(
-                "上次更新 {} · Enter 重试",
-                datetime(listing.updated.map(|time| time.timestamp()))
-            )
-        } else if listing.stale {
-            format!("{count} · 正在刷新")
-        } else {
-            count
-        };
-        let suffix = if selected == 0 {
-            count
-        } else {
-            format!("{count} · 已选 {selected}")
-        };
-        let space = area.width.saturating_sub(width(&suffix) + 2);
-        self.text(Rect::new(area.x, area.y, space, 1), &caption, FG);
-        self.text(
-            Rect::new(
-                area.right().saturating_sub(width(&suffix)),
-                area.y,
-                width(&suffix),
-                1,
-            ),
-            &suffix,
-            GRAY,
-        );
-        let columns = if trash {
-            "   剩余    大小   修改时间 (UTC+8)   原路径"
-        } else {
-            "     大小   修改时间 (UTC+8)   云端路径"
-        };
-        self.text(Rect::new(area.x, area.y + 1, area.width, 1), columns, GRAY);
-        let rows = Rect::new(area.x, area.y + 2, area.width, area.height - 2);
-        self.list_rows(rows, listing, parent, trash);
-    }
-
-    fn list_rows(&mut self, area: Rect, listing: &mut Listing, parent: bool, trash: bool) {
-        let count = listing.count(parent);
-        let visible = area.height as usize;
-        listing.cursor.fit(count, visible.saturating_sub(1));
-        if count == 0 {
-            let message = if let Some(error) = &listing.error {
-                format!("{error} · Enter 重试")
-            } else if listing.pending.is_some() {
-                "正在加载…".into()
+            let len = group.iter().map(|(_, s)| width(s) + 3).sum::<u16>() - 3;
+            let (mut x, y) = if offset == 0 {
+                start -= len;
+                self.text(
+                    Rect::new(start - 1, area.y, len + 2, 1),
+                    &" ".repeat((len + 2).into()),
+                    FG,
+                );
+                (start, area.y)
             } else {
-                "没有项目".into()
+                (area.x + (area.width - len) / 2, area.bottom() - 2)
             };
-            self.text(area, &message, GRAY);
-            return;
-        }
-        let mut y = area.y;
-        // 当前项之前的过长路径仍限制为一行，确保光标行在可见范围内。
-        for index in listing.cursor.top..count {
-            if y >= area.bottom() {
-                break;
-            }
-            let row = Rect::new(area.x, y, area.width, 1);
-            let focused = index == listing.cursor.index;
-            if focused {
-                self.highlight(row);
-            }
-            self.hit(row, Hit::Row(index));
-            match listing.row(index, parent) {
-                Some(Row::Parent) => self.text(row, "  ⮌ 上一级", GRAY),
-                Some(Row::More) => {
-                    let label = if listing.pending.is_some() {
-                        "正在加载…"
-                    } else if listing.error.is_some() {
-                        "重试加载更多"
-                    } else {
-                        "加载更多"
-                    };
-                    self.text(row, &format!("  {label}"), GOLD);
+            for (i, &(key, label)) in group.iter().enumerate() {
+                let w = width(label);
+                let rect = Rect::new(x, y, w, 1);
+                let focus = !app.nav && app.tools == Some(i + offset);
+                if focus {
+                    self.highlight(Rect::new(x - 1, y, w + 2, 1));
                 }
-                Some(Row::Entry(item)) => {
-                    let selected = listing.checked.contains(&item.id);
-                    let mark = if selected { "[×]" } else { "[ ]" };
-                    self.text(
-                        Rect::new(area.x, y, 3, 1),
-                        mark,
-                        if selected { GOLD } else { GRAY },
-                    );
-                    self.hit(Rect::new(area.x, y, 3, 1), Hit::Check(index));
-                    let directory = if item.dir && !item.path.ends_with('/') {
-                        "/"
-                    } else {
-                        ""
-                    };
-                    let icon = if self.emoji && item.dir { "📁 " } else { "" };
-                    let path = safe(&format!("{icon}{}{directory}", item.path));
-                    let prefix = if trash {
-                        let days = item
-                            .remaining_days
-                            .map(|value| format!("{value} 天"))
-                            .unwrap_or_else(|| "?".into());
-                        format!(
-                            " {days:>5}  {:>8}  {:19}  ",
-                            size(item),
-                            datetime(item.modified)
-                        )
-                    } else {
-                        format!(" {:>8}  {:19}  ", size(item), datetime(item.modified))
-                    };
-                    let compact = format!(" {:>8}  ", size(item));
-                    let gap = area.width.saturating_sub(3);
-                    let prefix = if width(&path).saturating_add(width(&prefix)) <= gap {
-                        &prefix
-                    } else if width(&path).saturating_add(width(&compact)) <= gap {
-                        &compact
-                    } else {
-                        " "
-                    };
-                    let prefix_width = width(prefix);
-                    self.text(Rect::new(area.x + 3, y, prefix_width, 1), prefix, GRAY);
-                    let x = area.x + 3 + prefix_width;
-                    let path_width = area.right().saturating_sub(x);
-                    let search = match &listing.query {
-                        View::Search { keyword, .. } => Some(keyword.as_str()),
-                        _ => None,
-                    };
-                    if focused && width(&path) > path_width {
-                        let parts = wrapped(&path, path_width);
-                        let room = area.bottom() - y;
-                        let occupied = (parts.len() as u16).min(room);
-                        for (offset, part) in parts.into_iter().take(room as usize).enumerate() {
-                            let line = Rect::new(x, y + offset as u16, path_width, 1);
-                            if offset > 0 {
-                                self.highlight(Rect::new(area.x, line.y, area.width, 1));
-                                self.hit(Rect::new(area.x, line.y, area.width, 1), Hit::Row(index));
-                            }
-                            self.path_line(line, part, search);
-                        }
-                        y += occupied.saturating_sub(1);
-                    } else {
-                        self.path_line(
-                            Rect::new(x, y, path_width, 1),
-                            &clipped(&path, path_width as usize),
-                            search,
-                        );
-                    }
+                let color = if matches!(key, KeyCode::Delete | KeyCode::Char('x')) {
+                    RED
+                } else if focus {
+                    STRONG
+                } else if offset == 0 {
+                    FG
+                } else {
+                    GRAY
+                };
+                self.text(rect, label, color);
+                if let Some((shortcut, _)) = label.split_once(' ') {
+                    self.text(rect, shortcut, GRAY);
                 }
-                None => {}
+                self.hit(rect, Hit::Key(key));
+                x += w + 3;
             }
-            y += 1;
         }
+        start
     }
 
-    fn path_line(&mut self, area: Rect, text: &str, search: Option<&str>) {
-        let Some(keyword) = search.filter(|value| !value.is_empty()) else {
-            self.line(area, Line::styled(text, self.style(FG)));
-            return;
-        };
-        let searchable = text.to_ascii_lowercase();
-        let keyword = keyword.to_ascii_lowercase();
-        let mut spans = Vec::new();
-        let mut last = 0;
-        for (at, value) in searchable.match_indices(&keyword) {
-            spans.push(Span::styled(&text[last..at], self.style(FG)));
-            let ink = self
-                .style(GOLD)
-                .add_modifier(ratatui::style::Modifier::UNDERLINED);
-            spans.push(Span::styled(&text[at..at + value.len()], ink));
-            last = at + value.len();
-        }
-        spans.push(Span::styled(&text[last..], self.style(FG)));
-        self.line(area, Line::from(spans));
-    }
-
-    fn transfers(&mut self, area: Rect, app: &mut App) {
-        let label = format!(
-            "筛选：{}{}",
-            app.filter.label(),
-            if app.transfer_scope.is_some() {
-                " · 当前批次"
-            } else if app.rule_scope.is_some() {
-                " · 规则轮次"
-            } else {
-                ""
-            }
-        );
-        let label = if app.totals.more || app.totals.page > 0 {
-            format!(
-                "{label} · 第 {} 页  [ 上页  ] 下页",
-                u64::from(app.totals.page) + 1
-            )
+    pub(super) fn group(&mut self, area: Rect, y: u16, label: &str, suffix: &str) {
+        let x = area.x + 3;
+        let right = area.right() - 3;
+        self.text(Rect::new(x, y, area.width - 6, 1), label, GRAY);
+        let start = x + width(label) + 2;
+        let gap = if suffix.is_empty() {
+            0
         } else {
-            label
+            width(suffix) + 2
         };
-        self.text(area, &label, GRAY);
-        self.text(
-            Rect::new(area.x, area.bottom() - 1, area.width, 1),
-            &format!("并行任务数 {}", app.limit),
-            GRAY,
-        );
-        let capacity = (area.height.saturating_sub(2) / 3) as usize;
-        let count = app.filtered_tasks().count();
-        app.transfer.fit(count, capacity.max(1));
-        if count == 0 {
-            self.text(
-                Rect::new(area.x, area.y + 2, area.width, 1),
-                "没有传输任务",
-                GRAY,
-            );
-            return;
-        }
-        let mut y = area.y + 1;
-        let mut group = None;
-        for (index, task) in app
-            .filtered_tasks()
-            .enumerate()
-            .skip(app.transfer.top)
-            .take(capacity)
-        {
-            let section = match task.status {
-                Status::Running => "传输中",
-                Status::Waiting => "排队",
-                Status::Paused => "暂停",
-                Status::Unknown | Status::Failed => "待处理",
-                _ => "历史",
-            };
-            if group != Some(section) {
-                self.text(Rect::new(area.x, y, area.width, 1), section, GRAY);
-                group = Some(section);
-                y += 1;
-            }
-            let row = Rect::new(area.x, y, area.width, 2);
-            if index == app.transfer.index {
-                self.highlight(row);
-            }
-            self.hit(row, Hit::Row(index));
-            let direction = match task.op {
-                crate::protocol::Operation::Upload => "↑ ",
-                crate::protocol::Operation::Download => "↓ ",
-                _ => "",
-            };
-            let label = format!("[{}] {direction}{}", status(task.status), task.name);
-            let color = if matches!(task.status, Status::Unknown | Status::Failed) {
-                GOLD
-            } else {
-                FG
-            };
-            self.text(row, &label, color);
-            self.progress(
-                Rect::new(area.x + 2, y + 1, area.width - 2, 1),
-                task,
-                app.rates.speed(task),
-            );
-            y += 2;
-        }
+        let n = right.saturating_sub(start + gap);
+        self.text(Rect::new(start, y, n, 1), &"─".repeat(n.into()), SOFT);
+        self.right(right, y, suffix, GRAY);
     }
 
-    fn progress(&mut self, area: Rect, task: &Task, speed: Option<u64>) {
-        let rate = speed.filter(|rate| *rate > 0);
-        let speed = rate
-            .map(|rate| format!(" · {}/s", bytes(rate)))
-            .unwrap_or_default();
-        let Some(total) = task.total.filter(|total| *total > 0) else {
-            self.text(
-                area,
-                &format!("{}{}  {}", bytes(task.bytes), speed, task.detail),
-                GRAY,
-            );
-            return;
-        };
-        let fraction = (task.bytes as f64 / total as f64).min(1.0);
-        let eta = rate
-            .filter(|_| task.bytes < total)
-            .map(|rate| {
-                let seconds = (total - task.bytes).div_ceil(rate);
-                format!(" · 剩余 {seconds}s")
-            })
-            .unwrap_or_default();
-        let suffix = format!(
-            " {:>3}% · {}/{}{speed}{eta}",
-            (fraction * 100.0).floor() as u8,
-            bytes(task.bytes),
-            bytes(total)
-        );
-        let cells = area.width.saturating_sub(width(&suffix) + 2).min(30) as usize;
-        let filled = (fraction * cells as f64).round() as usize;
-        let head = usize::from(filled > 0 && filled < cells && fraction < 1.0);
-        let line = Line::from(vec![
-            Span::styled(
-                format!("[{}{}", "=".repeat(filled - head), ">".repeat(head)),
-                self.style(FG),
-            ),
-            Span::styled("-".repeat(cells - filled), self.style(GRAY)),
-            Span::styled(format!("]{suffix}"), self.style(GRAY)),
-        ]);
-        self.line(area, line);
+    pub(super) fn entry(&mut self, row: Rect, index: usize, focused: bool) {
+        if focused {
+            self.highlight(row);
+        }
+        self.hit(row, Hit::Row(index));
     }
 
     fn rules(&mut self, area: Rect, app: &mut App) {
-        let capacity = (area.height / 2) as usize;
-        app.sync.fit(app.rules.len(), capacity);
+        let x = area.x + 3;
+        let right = area.right() - 3;
+        let stride = if area.height >= 25 { 4 } else { 3 };
+        let capacity = (area.height - 5) / stride;
+        app.sync.fit(app.rules.len(), capacity.into());
+        let enabled = app.rules.iter().filter(|rule| !rule.paused).count();
+        self.group(area, area.y + 2, "同步规则", &format!("{enabled} 条已启用"));
         if app.rules.is_empty() {
-            self.text(area, "没有同步规则", GRAY);
+            self.text(
+                Rect::new(x, area.y + 4, area.width - 6, 1),
+                "没有同步规则 · 按 n 新建规则",
+                GRAY,
+            );
             return;
         }
         for (offset, rule) in app
             .rules
             .iter()
             .skip(app.sync.top)
-            .take(capacity)
+            .take(capacity.into())
             .enumerate()
         {
             let index = app.sync.top + offset;
-            let row = Rect::new(area.x, area.y + 2 * offset as u16, area.width, 2);
-            if index == app.sync.index {
-                self.highlight(row);
+            let y = area.y + 4 + offset as u16 * stride;
+            let focused = !app.nav && app.tools.is_none() && index == app.sync.index;
+            self.entry(Rect::new(x - 1, y, area.width - 4, 2), index, focused);
+            if focused {
+                self.text(Rect::new(x, y, 1, 1), "›", STRONG);
             }
-            self.hit(row, Hit::Row(index));
-            let state = if rule.paused { "已暂停" } else { "启用" };
-            let direction = if rule.spec.upload {
-                "本机 → 云端"
+            let (label, color) = if rule.issues > 0 {
+                (format!("! 待处理 {}", rule.issues), GOLD)
+            } else if rule.paused {
+                ("已暂停".into(), GRAY)
             } else {
-                "云端 → 本机"
+                ("已启用".into(), FG)
+            };
+            self.right(right, y, &label, color);
+            let interval = format!("每 {} 分钟", rule.spec.interval_minutes);
+            let room = right - x - 9 - width(&interval) - width(&label);
+            let name = clipped(&safe(&rule.spec.name), room.into());
+            self.text(Rect::new(x + 3, y, room, 1), &name, STRONG);
+            self.text(
+                Rect::new(x + 6 + width(&name), y, width(&interval), 1),
+                &interval,
+                GRAY,
+            );
+            let (source, target) = if rule.spec.upload {
+                (&rule.spec.local, &rule.spec.cloud)
+            } else {
+                (&rule.spec.cloud, &rule.spec.local)
             };
             self.text(
-                row,
-                &format!(
-                    "[{state}] {}  {direction}  每 {} 分钟",
-                    rule.spec.name, rule.spec.interval_minutes
-                ),
-                FG,
+                Rect::new(x + 3, y + 1, right - x - 3, 1),
+                &format!("{source}  →  {target}"),
+                GRAY,
             );
+        }
+        if let Some(rule) = app.rules.get(app.sync.index) {
             let detail = if rule.detail.is_empty() {
-                format!("{}  ↔  {}", rule.spec.local, rule.spec.cloud)
+                format!("上次扫描 {}", datetime(rule.last_attempt))
             } else {
                 rule.detail.clone()
             };
-            self.text(
-                Rect::new(row.x + 2, row.y + 1, row.width - 2, 1),
-                &detail,
-                GRAY,
-            );
+            self.text(Rect::new(x, area.bottom() - 2, right - x, 1), &detail, GRAY);
         }
     }
 
@@ -415,46 +214,41 @@ impl Screen<'_, '_> {
         } else {
             &app.download
         };
-        for (index, label) in [
-            format!("并行任务数   {}  （1–16）", app.limit),
-            format!("下载目录     {download}"),
-            format!("颜色         {}", if app.color { "开启" } else { "关闭" }),
-            format!("图标         {}", if app.emoji { "开启" } else { "关闭" }),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let row = Rect::new(area.x, area.y + 2 * index as u16, area.width, 1);
-            if index == app.settings.index {
-                self.highlight(row);
+        let toggle = |on| if on { "[x] 开启" } else { "[ ] 关闭" }.to_owned();
+        let settings = [
+            ("并行任务数", format!("{} 个  ›", app.limit)),
+            ("下载目录", format!("{download}  ›")),
+            ("界面颜色", toggle(app.color)),
+            ("文件和导航图标", toggle(app.emoji)),
+            ("离开界面", "›".into()),
+        ];
+        let stride = if area.height >= 25 { 2 } else { 1 };
+        let x = area.x + 3;
+        let mut y = area.y + 2;
+        for (index, (name, value)) in settings.into_iter().enumerate() {
+            if index % 2 == 0 {
+                self.group(area, y, ["传输", "界面", "会话"][index / 2], "");
+                y += 2;
             }
-            self.text(row, &label, FG);
-            self.hit(row, Hit::Row(index));
+            let focused = !app.nav && index == app.settings.index;
+            self.entry(Rect::new(x - 1, y, area.width - 4, 1), index, focused);
+            if focused {
+                self.text(Rect::new(x, y, 1, 1), "›", STRONG);
+            }
+            self.text(Rect::new(x + 3, y, 20, 1), name, FG);
+            let label = clipped(&safe(&value), (area.width - 30).into());
+            self.right(
+                area.right() - 3,
+                y,
+                &label,
+                if label.starts_with("[ ]") { GRAY } else { FG },
+            );
+            y += stride + (index % 2) as u16;
         }
         self.text(
-            Rect::new(area.x, area.bottom() - 1, area.width, 1),
-            "Enter 修改 · + / - 调整并行任务数",
+            Rect::new(x, area.bottom() - 2, area.width - 6, 1),
+            "Enter 修改 · + / - 调整并行任务数（1–16）",
             GRAY,
         );
     }
-}
-
-pub(super) fn wrapped(value: &str, columns: u16) -> Vec<&str> {
-    if columns < 2 {
-        return vec![value];
-    }
-    let mut start = 0;
-    let mut used = 0;
-    let mut lines = Vec::new();
-    for (index, ch) in value.char_indices() {
-        let columns_used = ch.width().unwrap_or(0) as u16;
-        if used + columns_used > columns {
-            lines.push(&value[start..index]);
-            start = index;
-            used = 0;
-        }
-        used += columns_used;
-    }
-    lines.push(&value[start..]);
-    lines
 }

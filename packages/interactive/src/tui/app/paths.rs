@@ -71,7 +71,18 @@ impl App {
             return;
         }
         let id = self.next_id();
-        let title = match purpose {
+        self.message.clear();
+        let title = match &purpose {
+            PickPurpose::Draft(draft) | PickPurpose::Retarget(draft) => match draft.op {
+                Operation::Download if self.local => "下载到本地",
+                Operation::Download => "下载到服务主机",
+                Operation::Copy => "复制到",
+                Operation::Move => "移动到",
+                _ => "选择云端目录",
+            },
+            PickPurpose::DefaultDownload => "下载目录",
+            PickPurpose::PickerTarget => "选择上传目录",
+            PickPurpose::Source if self.local => "选择本地文件",
             PickPurpose::Source => "选择服务主机上的来源",
             _ if matches!(query, View::Local(_)) => "选择服务主机上的目录",
             _ => "选择云端目录",
@@ -91,6 +102,7 @@ impl App {
     }
 
     fn picker_navigate(&mut self, query: View) {
+        self.message.clear();
         let id = self.next_id();
         if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
             picker.listing = Listing::new(id, query);
@@ -102,6 +114,10 @@ impl App {
         let Some(Dialog::Picker(picker)) = self.dialogs.last() else {
             return;
         };
+        if picker.listing.page == 0 && picker.listing.error.is_some() {
+            self.browse(picker.listing.id, 1);
+            return;
+        }
         let local = matches!(picker.listing.query, View::Local(_));
         match picker
             .listing
@@ -140,8 +156,8 @@ impl App {
     }
 
     pub(super) fn picker_path(&mut self) {
-        if let Some(Dialog::Picker(picker)) = self.dialogs.last() {
-            self.text_input("定位目录", Field::PickerPath, picker.listing.path.clone());
+        if matches!(self.dialogs.last(), Some(Dialog::Picker(_))) {
+            self.text_input("定位目录", Field::PickerPath, String::new());
         }
     }
 
@@ -171,6 +187,7 @@ impl App {
         let Some(item) = picker.listing.focused(picker_parent(picker)).cloned() else {
             return;
         };
+        self.message.clear();
         if let Some(index) = picker
             .selected
             .iter()
@@ -225,10 +242,7 @@ impl App {
                 draft.target = path;
                 self.prepare(draft);
             }
-            PickPurpose::DefaultDownload => {
-                self.download = path;
-                self.message = "已更新本次会话的下载目录".into();
-            }
+            PickPurpose::DefaultDownload => self.save_download(path),
             PickPurpose::PickerTarget => {
                 if let Some(Dialog::Picker(source)) = self.dialogs.last_mut() {
                     source.cloud_target = Some(path);

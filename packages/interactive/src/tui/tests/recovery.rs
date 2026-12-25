@@ -25,7 +25,11 @@ fn pending_task_actions_use_current_item_and_never_repeat_original_write() {
     snapshot(&mut app, 1, Account::Ready, vec![task(Status::Unknown)]);
     app.take_requests();
     key(&mut app, KeyCode::Char('2'));
-    assert!(!app.toolbar().iter().any(|(key, _)| *key == 'c'));
+    assert!(
+        !app.toolbar()
+            .iter()
+            .any(|(key, _)| *key == KeyCode::Char('c'))
+    );
     key(&mut app, KeyCode::Enter);
     let terminal = render(&mut app, 80, 24);
     let visible = cells(&terminal);
