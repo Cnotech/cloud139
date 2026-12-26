@@ -150,3 +150,317 @@ async fn copy_uses_unique_new_object_not_existing_namesake() -> Result<()> {
     );
     Ok(())
 }
+
+use super::{
+    record::record,
+    recover::{Recovery, recover},
+};
+use cloud139::execution::{BatchItem, Event, Receipt, Step as Effect};
+
+fn running(queue: &Queue, step: Step) -> Result<Work> {
+    queue.runtime.lock().unwrap().active_account = Some("a".into());
+    queue.store.write(|tx| {
+        let job = insert_job(tx, "a", None, &[step])?;
+        tx.execute("UPDATE items SET state='running' WHERE job=?1", [&job])?;
+        Ok(scheduler::works(tx, "a")?
+            .into_iter()
+            .find(|w| w.job == job)
+            .unwrap())
+    })
+}
+
+#[tokio::test]
+async fn published_download_requires_digest_and_no_staging_file_or_matching_directory_id()
+-> Result<()> {
+    let (dir, queue) = fixture();
+    let server = MockServer::start();
+    let cloud = fake_cloud(&server);
+    let root = dir.path().canonicalize()?;
+    let path = root.join("目标");
+    let temporary = root.join("临时");
+    let target = path.to_string_lossy().into_owned();
+    let step = plan::basic(Operation::Download, Item::default(), target.clone(), None);
+    let work = running(&queue, step.clone())?;
+    let check = || recover(&queue, "a", cloud.personal(), &work);
+    assert!(matches!(check().await?, Recovery::Unknown));
+    std::fs::write(&path, b"ok")?;
+    std::fs::write(&temporary, b"ok")?;
+    record(
+        &queue,
+        "a",
+        &work,
+        Event::Intent(Effect::Publish {
+            path: path.clone(),
+            temporary: temporary.clone(),
+            sha256: plan::digest(&path)?,
+        }),
+    )?;
+    assert!(matches!(check().await?, Recovery::Unknown));
+    std::fs::remove_file(&temporary)?;
+    assert!(matches!(check().await?, Recovery::Done(Some(p)) if p==target));
+    std::fs::write(&path, b"changed")?;
+    assert!(matches!(check().await?, Recovery::Unknown));
+
+    std::fs::remove_file(&path)?;
+    std::fs::create_dir(&path)?;
+    let mut folder = step;
+    folder.source.dir = true;
+    let work = running(&queue, folder)?;
+    let check = || recover(&queue, "a", cloud.personal(), &work);
+    record(
+        &queue,
+        "a",
+        &work,
+        Event::Intent(Effect::Publish {
+            path: path.clone(),
+            temporary: path.clone(),
+            sha256: String::new(),
+        }),
+    )?;
+    assert!(matches!(check().await?, Recovery::Unknown));
+    record(
+        &queue,
+        "a",
+        &work,
+        Event::Receipt(Receipt::Object(crate::sync::local_identity(&path)?)),
+    )?;
+    assert!(matches!(check().await?, Recovery::Done(Some(p)) if p==target));
+    std::fs::rename(&path, &temporary)?;
+    std::fs::create_dir(&path)?;
+    assert!(matches!(check().await?, Recovery::Unknown));
+    Ok(())
+}
+
+#[tokio::test]
+async fn recovered_upload_validates_parent_object_size_and_hash_before_accepting_actual_name()
+-> Result<()> {
+    let (dir, queue) = fixture();
+    let server = MockServer::start();
+    let cloud = fake_cloud(&server);
+    let hash = "ab".repeat(32);
+    let local = dir.path().canonicalize()?.join("file");
+    std::fs::write(&local, b"data")?;
+    let mut step = plan::basic(
+        Operation::Upload,
+        Item {
+            path: local.to_string_lossy().into_owned(),
+            ..Default::default()
+        },
+        "/file".into(),
+        None,
+    );
+    step.destination_id = Some("/".into());
+    step.hash = Some(hash.clone());
+    let work = running(&queue, step.clone())?;
+    let check = || recover(&queue, "a", cloud.personal(), &work);
+    record(
+        &queue,
+        "a",
+        &work,
+        Event::Intent(Effect::Upload {
+            parent: "/".into(),
+            name: "file".into(),
+            size: 4,
+            sha256: hash.clone(),
+        }),
+    )?;
+    assert!(matches!(check().await?, Recovery::Unknown));
+    record(
+        &queue,
+        "a",
+        &work,
+        Event::Receipt(Receipt::Upload {
+            id: "new".into(),
+            completed: false,
+        }),
+    )?;
+    let listing = |id: &str, size: u64, digest: &str| {
+        server.mock(|when,then|{
+        when.path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[{"fileId":id,"type":"file","name":"file (1)","size":size,"contentHash":digest,"contentHashAlgorithm":"SHA256"}]}}));
+    })
+    };
+    for (id, size, digest) in [
+        ("other", 4, hash.as_str()),
+        ("new", 5, &hash),
+        ("new", 4, &"cd".repeat(32)),
+    ] {
+        let mut listed = listing(id, size, digest);
+        assert!(matches!(check().await?, Recovery::Unknown));
+        listed.delete();
+    }
+    let _listed = listing("new", 4, &hash);
+    assert!(matches!(check().await?,Recovery::Done(Some(p)) if p=="/file (1)"));
+    for parent in ["/", "replaced"] {
+        record(
+            &queue,
+            "a",
+            &work,
+            Event::Intent(Effect::CompleteUpload {
+                parent: parent.into(),
+                id: "new".into(),
+                size: 4,
+                sha256: hash.clone(),
+            }),
+        )?;
+        if parent == "/" {
+            assert!(matches!(check().await?,Recovery::Done(Some(p)) if p=="/file (1)"));
+        } else {
+            assert!(check().await.is_err());
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn overwrite_needs_both_backup_removal_and_verified_new_content() -> Result<()> {
+    let (dir, queue) = fixture();
+    let server = MockServer::start();
+    let cloud = fake_cloud(&server);
+    let hash = "ab".repeat(32);
+    let local = dir.path().canonicalize()?.join("file");
+    std::fs::write(&local, b"data")?;
+    let mut step = plan::basic(
+        Operation::Upload,
+        Item {
+            path: local.to_string_lossy().into_owned(),
+            ..Default::default()
+        },
+        "/file".into(),
+        None,
+    );
+    step.destination_id = Some("/".into());
+    step.existing_id = Some("old".into());
+    step.decision = Decision::Overwrite;
+    step.hash = Some(hash.clone());
+    let work = running(&queue, step)?;
+    let check = || recover(&queue, "a", cloud.personal(), &work);
+    let intent = |effect| record(&queue, "a", &work, Event::Intent(effect));
+    intent(Effect::Upload {
+        parent: "/".into(),
+        name: ".cloud139-upload-stage".into(),
+        size: 4,
+        sha256: hash.clone(),
+    })?;
+    record(
+        &queue,
+        "a",
+        &work,
+        Event::Receipt(Receipt::Upload {
+            id: "new".into(),
+            completed: true,
+        }),
+    )?;
+    assert!(
+        intent(Effect::Rename {
+            id: "other".into(),
+            name: "file".into()
+        })
+        .is_err()
+    );
+    intent(Effect::Rename {
+        id: "old".into(),
+        name: ".cloud139-backup-file".into(),
+    })?;
+    intent(Effect::Rename {
+        id: "new".into(),
+        name: "file".into(),
+    })?;
+    assert!(matches!(check().await?, Recovery::Unknown));
+    intent(Effect::Batch {
+        operation: "remove".into(),
+        sources: vec!["old".into()],
+        target: None,
+    })?;
+    assert!(matches!(check().await?, Recovery::Unknown));
+    record(
+        &queue,
+        "a",
+        &work,
+        Event::Receipt(Receipt::BatchResults(vec![BatchItem::Done])),
+    )?;
+    for (id, digest, ok) in [
+        ("other", hash.as_str(), false),
+        ("new", &"cd".repeat(32), false),
+        ("new", &hash, true),
+    ] {
+        let mut listing=server.mock(|when,then|{
+            when.path("/file/list");
+            then.json_body(json!({"success":true,"data":{"items":[{"fileId":id,"type":"file","name":"file","size":4,"contentHash":digest,"contentHashAlgorithm":"SHA256"}]}}));
+        });
+        match check().await? {
+            Recovery::Done(Some(p)) => assert!(ok && p == "/file"),
+            Recovery::Unknown => assert!(!ok),
+            _ => panic!("覆盖恢复状态错误"),
+        }
+        listing.delete();
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn rename_mkdir_and_batch_recovery_require_matching_evidence() -> Result<()> {
+    let (_dir, queue) = fixture();
+    let server = MockServer::start();
+    let cloud = fake_cloud(&server);
+    let _listing = server.mock(|when, then| {
+        when.path("/file/list");
+        then.json_body(
+            json!({"success":true,"data":{"items":[{"fileId":"a","name":"new","type":"folder"}]}}),
+        );
+    });
+    for op in [
+        Operation::Mkdir,
+        Operation::Upload,
+        Operation::Rename,
+        Operation::Copy,
+        Operation::Move,
+        Operation::Restore,
+    ] {
+        let source = Item {
+            id: "a".into(),
+            name: "old".into(),
+            path: "/old".into(),
+            dir: true,
+            ..Default::default()
+        };
+        let work = running(&queue, plan::basic(op.clone(), source, "/new".into(), None))?;
+        let check = || recover(&queue, "a", cloud.personal(), &work);
+        let intent = |effect| record(&queue, "a", &work, Event::Intent(effect));
+        let receipt = |r| record(&queue, "a", &work, Event::Receipt(r));
+        match op {
+            Operation::Mkdir | Operation::Upload => {
+                intent(Effect::Mkdir {
+                    parent: "/".into(),
+                    name: "new".into(),
+                })?;
+                receipt(Receipt::Object("different".into()))?;
+                assert!(matches!(check().await?, Recovery::Unknown));
+                receipt(Receipt::Object("a".into()))?;
+            }
+            Operation::Rename => intent(Effect::Rename {
+                id: "a".into(),
+                name: "new".into(),
+            })?,
+            _ => {
+                intent(Effect::Batch {
+                    operation: format!("{op:?}"),
+                    sources: vec!["a".into()],
+                    target: None,
+                })?;
+                if op == Operation::Move {
+                    assert!(matches!(check().await?,Recovery::Done(Some(p)) if p=="/new"));
+                }
+                receipt(Receipt::BatchResults(vec![BatchItem::Failed]))?;
+                assert!(matches!(check().await?, Recovery::Failed));
+                receipt(Receipt::BatchResults(vec![BatchItem::Done]))?;
+            }
+        }
+        let expected = if op == Operation::Upload { "a" } else { "/new" };
+        assert!(
+            matches!(check().await?,Recovery::Done(Some(p)) if p==expected),
+            "{op:?}"
+        );
+    }
+    Ok(())
+}
