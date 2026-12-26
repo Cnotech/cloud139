@@ -145,6 +145,7 @@ impl App {
     }
 
     pub(super) fn set_page(&mut self, page: Page) {
+        self.sorting = None;
         self.page = page;
         self.tools = None;
         if page == Page::Trash && self.trash.page == 0 {
@@ -214,7 +215,7 @@ impl App {
                 _ => {}
             },
             KeyCode::Backspace => self.up_files(),
-            KeyCode::Esc if !self.files.checked.is_empty() => self.files.checked.clear(),
+            KeyCode::Esc if !self.files.checked.is_empty() => self.files.clear_selection(),
             KeyCode::Esc => self.up_files(),
             KeyCode::Char(' ') => self.files.toggle(parent),
             KeyCode::Char('e') => self.text_input("跳转到云端目录", Field::Path, String::new()),
@@ -238,6 +239,7 @@ impl App {
                 self.operation(Operation::Move, self.files.selection(parent))
             }
             KeyCode::Delete => self.operation(Operation::Remove, self.files.selection(parent)),
+            KeyCode::Char('s') => self.sort_menu(),
             KeyCode::Char('a') => self.file_menu(self.files.selection(parent), false),
             KeyCode::F(10) => self.file_menu(self.files.selection(parent), true),
             KeyCode::Char('i') => {
@@ -475,6 +477,9 @@ impl App {
                     rows.push(("l", "打开搜索结果所在目录"));
                 } else {
                     rows.push(("e", "输入路径跳转到云端目录"));
+                    if self.can_sort() {
+                        rows.push(("s", "排序方式，点击列头切换升降序"));
+                    }
                 }
             }
             Page::Transfers => {

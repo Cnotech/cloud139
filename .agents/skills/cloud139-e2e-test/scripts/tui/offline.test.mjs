@@ -1512,6 +1512,39 @@ test('TUI-A13.directory 逐层按标识进入，临时故障和手动重试都�
   });
 });
 
+test('TUI-A13.sort 目录排序使用独立游标并保留各页方向', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const ui = session('TUI-A13.sort');
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目');
+    await term.press('Enter');
+    await see(term, '报告-001.txt');
+    await see(term, '修改时间 ↓');
+    await term.press('s');
+    await see(term, '名称降序');
+    await term.press('Up', 'Escape');
+    await see(term, 'F10 更多');
+    await term.press('F10');
+    await see(term, '排序方式…');
+    await term.press('s');
+    await see(term, '名称降序');
+    await term.getByText('名称降序').click();
+    await see(term, '报告-230.txt');
+    await see(term, '名称 ↓');
+    await term.press('End', 'Enter');
+    await see(term, '报告-130.txt');
+    await term.getByText('名称 ↓').click();
+    await see(term, '名称 ↑');
+    await see(term, '报告-001.txt');
+    assert.deepEqual(fx.mock.requests.filter(r => r.parent === 'project')
+      .map(r => [r.orderBy, r.orderDirection, r.cursor]), [
+      ['updated_at', 'DESC', ''], ['name', 'DESC', ''], ['name', 'DESC', 'page-2'], ['name', 'ASC', ''],
+    ]);
+    await ui.quit();
+  });
+});
+
 for (const mouse of [false, true]) {
   const id = mouse ? 'TUI-A13.mouse' : 'TUI-A13.retry';
   test(`${id} 追加分页和保留选择`, async t => {

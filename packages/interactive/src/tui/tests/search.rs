@@ -34,7 +34,7 @@ fn search_location_loads_only_the_pages_needed_and_returns_to_search() {
     key(&mut app, KeyCode::Char('l'));
     let location = app.files.id;
     assert!(
-        matches!(&app.take_requests()[..], [Request::Browse { view, query: View::Directory(path), page: 1, directory_id: None }] if *view == location && path == "/项目")
+        matches!(&app.take_requests()[..], [Request::Browse { view, query: View::Directory(path), page: 1, directory_id: None, .. }] if *view == location && path == "/项目")
     );
     page(&mut app, location, 1, vec![item(1)], true);
     assert!(

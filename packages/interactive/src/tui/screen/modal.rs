@@ -1,5 +1,6 @@
-use super::super::app::FileMenu;
+use super::super::app::{FileMenu, SORTS, SortMenu};
 use super::{App, EDGE, FG, GRAY, Hit, Page, RED, STRONG, Screen, width};
+use cloud139::list::ListOrder;
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
@@ -91,10 +92,11 @@ impl Screen<'_, '_> {
         }
     }
 
-    pub(super) fn file_menu(&mut self, area: Rect, menu: &FileMenu) {
+    pub(super) fn file_menu(&mut self, area: Rect, menu: &FileMenu, overflow: u16) {
         let x = area.x + 3;
         let w = area.width - 6;
-        let mut y = area.y + 2;
+        // 30 行终端的完整菜单收起标题下的一行留白，保留组内间距和反馈位置。
+        let mut y = area.y + 2 - overflow.min(1);
         if menu.directory_start > 0 {
             let label = match menu.items.as_slice() {
                 [item] => format!(
@@ -124,36 +126,90 @@ impl Screen<'_, '_> {
             } else if index > 0 {
                 y += self.row_gap;
             }
-            let row = Rect::new(x - 1, y, w + 2, 1);
-            let selected = menu.selected == index;
-            if selected {
-                self.option(row);
-                self.text(Rect::new(x, y, 1, 1), "›", STRONG);
-            }
-            let color = if code == KeyCode::Delete {
-                RED
-            } else if selected {
-                STRONG
-            } else {
-                FG
-            };
-            self.text(Rect::new(x + 3, y, w - 8, 1), label, color);
-            self.right(area.right() - 3, y, key, GRAY);
-            self.hit(row, Hit::DialogButton(index));
+            self.menu_row(
+                Rect::new(x, y, w, 1),
+                index,
+                menu.selected,
+                label,
+                key,
+                code == KeyCode::Delete,
+            );
             y += 1;
         }
         let inner = Rect::new(x, area.y + 2, w, area.height - 4);
-        let divider = self.actions(
+        let divider = self.menu_close(inner, menu.selected == menu.actions.len());
+        if let Some(notice) = &menu.notice {
+            self.notice(Rect::new(x, divider - 1, w, 1), notice);
+        }
+    }
+
+    pub(super) fn sort_menu(
+        &mut self,
+        area: Rect,
+        menu: &SortMenu,
+        current: ListOrder,
+        pending: bool,
+    ) {
+        for (i, &(order, label)) in SORTS.iter().enumerate() {
+            let y = area.y + i as u16 * (self.row_gap + 1);
+            let mark = if order == current { "✓" } else { "" };
+            self.menu_row(
+                Rect::new(area.x, y, area.width, 1),
+                i,
+                menu.selected,
+                label,
+                mark,
+                false,
+            );
+        }
+        let divider = self.menu_close(area, menu.selected == SORTS.len());
+        let line = Rect::new(area.x, divider - 1, area.width, 1);
+        if pending {
+            self.text(line, "正在排序…", GRAY);
+        } else if let Some(message) = &menu.error {
+            self.text(line, message, RED);
+        }
+    }
+
+    fn menu_row(
+        &mut self,
+        line: Rect,
+        index: usize,
+        focus: usize,
+        label: &str,
+        key: &str,
+        danger: bool,
+    ) {
+        let row = Rect::new(line.x - 1, line.y, line.width + 2, 1);
+        if focus == index {
+            self.option(row);
+            self.text(line, "›", STRONG);
+        }
+        let color = if danger {
+            RED
+        } else if focus == index {
+            STRONG
+        } else {
+            FG
+        };
+        self.text(
+            Rect::new(line.x + 3, line.y, line.width - 8, 1),
+            label,
+            color,
+        );
+        self.right(line.right(), line.y, key, GRAY);
+        self.hit(row, Hit::DialogButton(index));
+    }
+
+    fn menu_close(&mut self, inner: Rect, focused: bool) -> u16 {
+        self.actions(
             inner,
             &[super::actions::Action::new(
                 "Esc",
                 "关闭",
                 Hit::Key(KeyCode::Esc),
             )],
-            (menu.selected == menu.actions.len()).then_some(0),
-        );
-        if let Some(notice) = &menu.notice {
-            self.notice(Rect::new(x, divider - 1, w, 1), notice);
-        }
+            focused.then_some(0),
+        )
     }
 }

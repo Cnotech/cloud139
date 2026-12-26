@@ -322,6 +322,8 @@ pub enum Request {
         page: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         directory_id: Option<String>,
+        #[serde(default)]
+        order: cloud139::list::ListOrder,
     },
     Prepare(Draft),
     PrepareConflict {
@@ -361,6 +363,8 @@ pub enum Event {
         home_dir: Option<String>,
         local: bool,
         direct_rename: bool,
+        #[serde(default)]
+        directory_order: bool,
     },
     Disconnected(String),
     Fatal(String),

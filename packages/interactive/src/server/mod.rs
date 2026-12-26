@@ -266,6 +266,7 @@ async fn authenticate(
         capabilities: vec![
             "personal_new".into(),
             wire::DIRECT_RENAME.into(),
+            wire::DIRECTORY_ORDER.into(),
             wire::RELOGIN.into(),
             wire::LOGIN.into(),
             wire::SHUTDOWN.into(),

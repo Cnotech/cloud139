@@ -1,4 +1,4 @@
-// 云端模拟只保留端点、目录及页游标，避免登记凭据和原始请求体。
+// 云端模拟只保留端点、目录、排序方式及页游标，避免登记凭据和原始请求体。
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -47,7 +47,7 @@ export async function startMock({
     try { body = JSON.parse(Buffer.concat(bytes)); } catch { body = {}; }
     const parent = body.parentFileId;
     const cursor = body.pageInfo?.pageCursor;
-    requests.push({ method, endpoint: url, parent, cursor });
+    requests.push({ method, endpoint: url, parent, cursor, orderBy: body.orderBy, orderDirection: body.orderDirection });
     function send(data, status = 200) {
       res.statusCode = status;
       res.setHeader('Content-Type', 'application/json');
@@ -161,7 +161,10 @@ export async function startMock({
             return send({ success: false, message: '模拟分页失败' });
           }
           const end = first + 100;
-          return send(page(listing.slice(first, end), end < listing.length ? `page-${pageNumber + 1}` : ''));
+          const ordered = body.orderBy === 'name'
+            ? listing.toSorted((a, b) => a.name.localeCompare(b.name) * (body.orderDirection === 'DESC' ? -1 : 1))
+            : listing;
+          return send(page(ordered.slice(first, end), end < listing.length ? `page-${pageNumber + 1}` : ''));
         }
         case '/file/create': {
           const target = nestedMkdir && parent === 'new-dir' ? children : allowMkdir && parent === '/' ? root : null;

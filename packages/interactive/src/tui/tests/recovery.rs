@@ -124,7 +124,7 @@ fn folder_removal_confirms_scope_and_invalidates_older_views_after_completion() 
     assert_ne!(root, refreshed);
     assert!(app.files.stale);
     assert!(
-        matches!(app.take_requests().as_slice(), [Request::Browse { view, query: View::Directory(path), page: 1, directory_id: None }] if *view == refreshed && path == "/")
+        matches!(app.take_requests().as_slice(), [Request::Browse { view, query: View::Directory(path), page: 1, directory_id: None, .. }] if *view == refreshed && path == "/")
     );
     page(&mut app, refreshed, 1, vec![item(1)], false);
     assert!(!app.files.stale);

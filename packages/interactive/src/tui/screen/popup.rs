@@ -27,6 +27,11 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
                 "后台操作"
             },
         ),
+        Dialog::Sort(_) => (
+            44,
+            8 + list_height(super::super::app::SORTS.len()),
+            "排序方式",
+        ),
         Dialog::Files(menu) => {
             let items = list_height(menu.directory_start);
             let directory = list_height(menu.actions.len() - menu.directory_start);
@@ -103,10 +108,8 @@ impl Screen<'_, '_> {
         }
         let (w, h, title) = bounds(dialog, self.row_gap);
         let width = w.min(area.width - 4);
-        let margin = if matches!(dialog, Dialog::Login(_)) {
+        let margin = if matches!(dialog, Dialog::Login(_) | Dialog::Files(_)) {
             0
-        } else if matches!(dialog, Dialog::Files(_)) {
-            1
         } else {
             2
         };
@@ -124,7 +127,8 @@ impl Screen<'_, '_> {
         match dialog {
             Dialog::Login(login) => self.login(rect, login),
             Dialog::Background(view) => self.activity(interior, view, &app.totals.background),
-            Dialog::Files(menu) => self.file_menu(rect, menu),
+            Dialog::Files(menu) => self.file_menu(rect, menu, h.saturating_sub(height)),
+            Dialog::Sort(menu) => self.sort_menu(interior, menu, app.order, app.sorting.is_some()),
             Dialog::Checking(check) => self.checking(interior, check),
             Dialog::Text {
                 title,

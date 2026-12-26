@@ -43,14 +43,21 @@ impl App {
     }
 
     pub(super) fn open_listing(&mut self, listing: Listing) {
+        self.sorting = None;
         self.back.push(std::mem::replace(&mut self.files, listing));
         self.browse(self.files.id, 1);
     }
 
     pub(super) fn up_files(&mut self) {
+        self.sorting = None;
         if let Some(old) = self.back.pop() {
             self.files = old;
-            if self.files.stale {
+            let reordered =
+                matches!(self.files.query, View::Directory(_)) && self.files.order != self.order;
+            if reordered {
+                self.files.off_page = self.files.checked_items();
+            }
+            if self.files.stale || reordered {
                 self.refresh_files();
                 return;
             }

@@ -9,6 +9,12 @@ use cloud139::{
 use std::{collections::HashSet, time::UNIX_EPOCH};
 use tokio::sync::mpsc;
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(super) struct Directory {
+    pub id: Option<String>,
+    pub order: cloud139::list::ListOrder,
+}
+
 pub(super) type Pages = mpsc::Receiver<u32>;
 pub(super) type Events = mpsc::Sender<Event>;
 
@@ -56,7 +62,7 @@ fn local(guard: &Guard, path: &str) -> Result<(String, Vec<Item>)> {
 pub(super) async fn serve(
     view: u64,
     query: View,
-    directory_id: Option<String>,
+    directory: Directory,
     cloud: Cloud139,
     guard: Guard,
     mut rx: Pages,
@@ -83,16 +89,22 @@ pub(super) async fn serve(
             ensure!(page == next && more && page < 1000000, "页码无效，请刷新");
             let (path, items, more, total) = match &query {
                 View::Directory(path) => {
-                    let target = match directory_id.as_deref() {
+                    let target = match directory.id.as_deref() {
                         Some(id) if path != "/" && id != "/" && !id.starts_with("search:") => {
                             EntryRef::Id(id)
                         }
                         _ => EntryRef::Path(path),
                     };
-                    let result =
-                        crate::cloud_read::read_page(drive, target, &mut pages, view, page)
-                            .await?
-                            .context("已经到达目录末尾")?;
+                    let result = crate::cloud_read::read_page(
+                        drive,
+                        target,
+                        &mut pages,
+                        view,
+                        page,
+                        directory.order,
+                    )
+                    .await?
+                    .context("已经到达目录末尾")?;
                     let path = result.path.unwrap_or_else(|| path.clone());
                     let items = result
                         .items

@@ -233,7 +233,7 @@ fn retry_stays_in_child_and_discards_stale_errors() {
         let view = app.files.id;
         let check = |app: &mut App| {
             assert!(matches!(app.take_requests().as_slice(),
-                [Request::Browse {view: v, query: View::Directory(path), directory_id: Some(id), page: 1}]
+                [Request::Browse {view: v, query: View::Directory(path), directory_id: Some(id), page: 1, ..}]
                     if *v == view && id == "folder-id" && path == "/114"));
         };
         check(&mut app);

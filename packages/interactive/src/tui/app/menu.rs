@@ -39,6 +39,9 @@ impl App {
         let directory_start = actions.len();
         if more && !search {
             actions.extend([("新建文件夹", "n", Char('n')), ("上传", "u", Char('u'))]);
+            if self.can_sort() {
+                actions.push(("排序方式…", "s", Char('s')));
+            }
         }
         if !actions.is_empty() {
             self.dialogs.push(Dialog::Files(FileMenu {
@@ -75,7 +78,7 @@ impl App {
             return;
         };
         let op = match code {
-            Char('n' | 'u') => {
+            Char('n' | 'u' | 's') => {
                 self.page_key(code);
                 return;
             }

@@ -182,7 +182,7 @@ fn file_menu_spacing_tracks_resize_within_each_group() {
     let mut app = online(true);
     let view = app.files.id;
     page(&mut app, view, 1, vec![item(1)], false);
-    for (code, count) in [(KeyCode::Enter, 6), (KeyCode::F(10), 9)] {
+    for (code, count) in [(KeyCode::Enter, 6), (KeyCode::F(10), 10)] {
         key(&mut app, code);
         for (height, stride) in [(29, 1), (30, 2), (36, 2), (24, 1)] {
             let text = cells(&render(&mut app, 80, height));
@@ -191,8 +191,8 @@ fn file_menu_spacing_tracks_resize_within_each_group() {
                 let distance = if i == 7 { 4 } else { stride };
                 assert_eq!(row(i).y - row(i - 1).y, distance);
             }
-            let last = if count == 9 {
-                "上传u"
+            let last = if count == 10 {
+                "排序方式…s"
             } else {
                 "移入回收站Del"
             };
@@ -859,6 +859,7 @@ fn windows_paths_are_shortened_for_display_only() {
             home_dir: Some(raw.into()),
             local: false,
             direct_rename: true,
+            directory_order: true,
         });
         app.take_requests();
         key(&mut app, Char('5'));
@@ -1049,6 +1050,7 @@ fn settings_opens_the_picker_at_the_displayed_download_directory() {
         home_dir: Some("/home/用户".into()),
         local: false,
         direct_rename: true,
+        directory_order: true,
     });
     key(&mut remote, Char('5'));
     assert!(cells(&render(&mut remote, 80, 24)).contains("下载目录/home/用户›"));

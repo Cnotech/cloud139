@@ -10,10 +10,12 @@ mod pages;
 mod paths;
 mod rates;
 mod service_path;
+mod sort;
 mod submission;
 
 use std::{collections::HashSet, time::Instant};
 
+use cloud139::list::ListOrder;
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
@@ -22,6 +24,7 @@ pub(super) use details::Content;
 pub(super) use login::LoginDialog;
 pub(super) use menu::FileMenu;
 pub(super) use service_path::service_parent;
+pub(super) use sort::{SORTS, SortMenu};
 
 use crate::protocol::{
     Account, Decision, Draft, Item, Plan, Request, Rule, RuleSpec, State, Status, Task, TaskQuery,
@@ -95,6 +98,9 @@ pub(super) struct Listing {
     pub path: String,
     pub items: Vec<Item>,
     pub checked: HashSet<String>,
+    pub order: ListOrder,
+    // 排序后尚未重新加载的已选项，保留原操作范围。
+    off_page: Vec<Item>,
     pub cursor: Cursor,
     pub more: bool,
     pub page: u32,
@@ -163,6 +169,8 @@ impl Listing {
             path,
             items: Vec::new(),
             checked: HashSet::new(),
+            order: ListOrder::default(),
+            off_page: Vec::new(),
             cursor: Cursor::default(),
             more: false,
             page: 0,
@@ -223,12 +231,43 @@ impl Listing {
         } else if self.checked.is_empty() {
             self.focused(parent).cloned().into_iter().collect()
         } else {
-            self.items
-                .iter()
-                .filter(|item| self.checked.contains(&item.id))
-                .cloned()
-                .collect()
+            self.checked_items()
         }
+    }
+
+    fn checked_items(&self) -> Vec<Item> {
+        if self.checked.is_empty() {
+            return Vec::new();
+        }
+        self.items
+            .iter()
+            .chain(&self.off_page)
+            .filter(|item| self.checked.contains(&item.id))
+            .cloned()
+            .collect()
+    }
+
+    fn clear_selection(&mut self) {
+        self.checked.clear();
+        self.off_page.clear();
+        self.restoring.clear();
+    }
+
+    // 只在已选项进入新页时替换其快照，读到末页后丢弃已不存在的条目。
+    fn restore_sorted_selection(&mut self, items: &[Item], more: bool) {
+        if self.off_page.is_empty() {
+            return;
+        }
+        let arrived: HashSet<_> = items.iter().map(|item| &item.id).collect();
+        self.off_page.retain(|item| {
+            let loaded = arrived.contains(&item.id);
+            if loaded || more {
+                self.checked.insert(item.id.clone());
+            } else {
+                self.checked.remove(&item.id);
+            }
+            more && !loaded
+        });
     }
 
     fn toggle(&mut self, parent: bool) {
@@ -259,6 +298,7 @@ pub(super) enum Hit {
     DialogButton(usize),
     PlanRow(usize),
     ConflictChoice(usize),
+    Sort(ListOrder),
     BackgroundRow(usize),
 }
 
@@ -346,6 +386,7 @@ pub(super) enum Dialog {
     Login(LoginDialog),
     Background(Activity),
     Files(FileMenu),
+    Sort(SortMenu),
     Text {
         title: String,
         content: Content,
@@ -515,6 +556,9 @@ pub(super) struct App {
     epoch: Option<u64>,
     pub(super) local: bool,
     direct_rename: bool,
+    directory_order: bool,
+    pub order: ListOrder,
+    pub sorting: Option<(u64, ListOrder)>,
     next_view: u64,
     outgoing: Vec<Request>,
     cancelling: bool,
@@ -570,6 +614,9 @@ impl App {
             epoch: None,
             local,
             direct_rename: false,
+            directory_order: false,
+            order: ListOrder::default(),
+            sorting: None,
             next_view: 3,
             outgoing: Vec::new(),
             cancelling: false,

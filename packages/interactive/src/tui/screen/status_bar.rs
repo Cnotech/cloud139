@@ -135,6 +135,8 @@ impl Screen<'_, '_> {
         } else if let Some(notice) = urgent {
             self.notice(line, notice);
             self.hit(line, Hit::Key(KeyCode::F(8)));
+        } else if app.sorting.is_some() {
+            self.text(line, "正在排序…", GRAY);
         } else if app.ready()
             && match app.page {
                 Page::Files => app.files.refreshing(),

@@ -3,6 +3,7 @@ use super::{
     App, FG, GOLD, GRAY, Hit, Item, Page, STRONG, Screen, clipped, datetime, safe, size, width,
 };
 use crate::protocol::View;
+use cloud139::list::ListOrder;
 use ratatui::{
     layout::Rect,
     text::{Line, Span},
@@ -45,6 +46,50 @@ pub(super) fn label(item: &Item, search: bool) -> String {
 }
 
 impl Screen<'_, '_> {
+    fn sort_headers(&mut self, area: Rect, right: u16, time: bool, order: ListOrder) {
+        use ListOrder::*;
+        let (name, next_name) = match order {
+            NameAsc => ("名称 ↑", NameDesc),
+            NameDesc => ("名称 ↓", NameAsc),
+            _ => ("名称", NameAsc),
+        };
+        let name_area = Rect {
+            width: width(name),
+            ..area
+        };
+        self.text(
+            name_area,
+            name,
+            if matches!(order, NameAsc | NameDesc) {
+                STRONG
+            } else {
+                GRAY
+            },
+        );
+        self.hit(name_area, Hit::Sort(next_name));
+        let (modified, next_time) = match (order, time) {
+            (ModifiedAsc, true) => ("修改时间 ↑ (UTC+8)", ModifiedDesc),
+            (ModifiedDesc, true) => ("修改时间 ↓ (UTC+8)", ModifiedAsc),
+            (ModifiedAsc, false) => ("按修改时间 ↑", ModifiedDesc),
+            (ModifiedDesc, false) => ("按修改时间 ↓", ModifiedAsc),
+            (_, true) => ("修改时间 (UTC+8)", ModifiedDesc),
+            (_, false) => return,
+        };
+        let end = if time { right } else { area.right() };
+        self.right(
+            end,
+            area.y,
+            modified,
+            if matches!(order, ModifiedAsc | ModifiedDesc) {
+                STRONG
+            } else {
+                GRAY
+            },
+        );
+        let w = width(modified);
+        self.hit(Rect::new(end - w, area.y, w, 1), Hit::Sort(next_time));
+    }
+
     pub(super) fn parent_row(&mut self, area: Rect) {
         // 两个点借用勾选列，文字与下方的文件图标对齐。
         let label = if self.emoji {
@@ -56,6 +101,7 @@ impl Screen<'_, '_> {
     }
 
     pub(super) fn files(&mut self, area: Rect, app: &mut App) {
+        let sortable = app.can_sort();
         let trash = app.page == Page::Trash;
         let parent = !trash && app.has_parent();
         let focus = !app.nav && app.tools.is_none();
@@ -106,26 +152,35 @@ impl Screen<'_, '_> {
         let size_end = meta_right - if time { 22 } else { 0 };
         let name_width = size_end - name_x - if sized { 12 } else { 0 };
         if !list.items.is_empty() {
-            let column = if search.is_some() {
-                "云端路径"
+            if sortable {
+                self.sort_headers(
+                    Rect::new(file, header, name_width, 1),
+                    meta_right,
+                    time,
+                    list.order,
+                );
             } else {
-                "名称"
-            };
-            self.text(Rect::new(file, header, name_width, 1), column, GRAY);
+                let column = if search.is_some() {
+                    "云端路径"
+                } else {
+                    "名称"
+                };
+                self.text(Rect::new(file, header, name_width, 1), column, GRAY);
+                if time {
+                    self.right(
+                        meta_right,
+                        header,
+                        if trash {
+                            "删除时间 (UTC+8)"
+                        } else {
+                            "修改时间 (UTC+8)"
+                        },
+                        GRAY,
+                    );
+                }
+            }
             if sized {
                 self.right(size_end, header, "大小", GRAY);
-            }
-            if time {
-                self.right(
-                    meta_right,
-                    header,
-                    if trash {
-                        "删除时间 (UTC+8)"
-                    } else {
-                        "修改时间 (UTC+8)"
-                    },
-                    GRAY,
-                );
             }
             if trash {
                 self.right(right, header, "剩余", GRAY);

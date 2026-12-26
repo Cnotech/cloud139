@@ -8,6 +8,7 @@ mod recovery;
 mod relogin;
 mod rename;
 mod search;
+mod sort;
 mod submission;
 mod upload;
 #[cfg(windows)]
@@ -124,6 +125,7 @@ fn connected(local: bool, version: Option<&str>) -> Event {
         home_dir: None,
         local,
         direct_rename: true,
+        directory_order: true,
     }
 }
 
@@ -638,6 +640,7 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
         home_dir: None,
         local: true,
         direct_rename: true,
+        directory_order: true,
     });
     snapshot(&mut app, 1, Account::Missing, vec![]);
     snapshot(&mut app, 1, Account::Missing, vec![]);

@@ -116,6 +116,7 @@ impl App {
             self.message.clear();
         }
         match self.dialogs.pop() {
+            Some(Dialog::Sort(_)) => self.sorting = None,
             Some(Dialog::Login(login)) if login.pending.is_some() => {
                 self.outgoing.push(Request::LoginCancel);
             }
@@ -218,6 +219,7 @@ impl App {
     pub(super) fn activate(&mut self, index: usize) {
         match self.dialogs.last() {
             Some(Dialog::Files(_)) => self.activate_file(index),
+            Some(Dialog::Sort(_)) => self.activate_sort(index),
             Some(Dialog::Text { buttons, .. }) => {
                 if let Some((_, choice)) = buttons.get(index) {
                     let choice = choice.clone();

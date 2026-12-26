@@ -276,6 +276,7 @@ async fn session(
                     home_dir: welcome.home_dir.clone(),
                     local,
                     direct_rename,
+                    directory_order: capabilities.iter().any(|c| c == wire::DIRECTORY_ORDER),
                 })
                 .await?;
             }

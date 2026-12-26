@@ -13,6 +13,7 @@ impl App {
                 home_dir,
                 local,
                 direct_rename,
+                directory_order,
             } => {
                 self.peer = peer;
                 self.server_version =
@@ -25,6 +26,10 @@ impl App {
                     home_dir.unwrap_or_default()
                 };
                 self.direct_rename = direct_rename;
+                self.directory_order = directory_order;
+                if !directory_order {
+                    self.order = Default::default();
+                }
             }
             Event::Disconnected(message) => self.disconnected(&message),
             Event::Fatal(message) => {
@@ -49,6 +54,10 @@ impl App {
                 more,
                 total,
             } => {
+                if page == 1 {
+                    self.finish_sort(view, None);
+                }
+                let order = self.order;
                 let files_parent = self.has_parent();
                 let files_id = self.files.id;
                 let picker = self.dialogs.iter().find_map(|dialog| match dialog {
@@ -71,6 +80,9 @@ impl App {
                 if page == 1 {
                     listing.items.clear();
                     listing.checked.clear();
+                    if view == files_id && matches!(listing.query, View::Directory(_)) {
+                        listing.order = order;
+                    }
                     listing.stale = false;
                 }
                 let manual = listing.refresh.take().is_some();
@@ -90,6 +102,7 @@ impl App {
                 if page == 1 && picker.is_some() && !items.is_empty() {
                     listing.cursor.index = extra;
                 }
+                listing.restore_sorted_selection(&items, more);
                 listing.items.append(&mut items);
                 for (index, item) in listing.items.iter().enumerate() {
                     if listing.restoring.remove(&item.id) {
@@ -129,6 +142,7 @@ impl App {
             }
             Event::PrepareCancelled => self.cancelling = false,
             Event::PageError { view, message } => {
+                self.finish_sort(view, Some(&message));
                 if let Some(listing) = self.find_view(view)
                     && listing.pending.take().is_some()
                 {
@@ -200,6 +214,7 @@ impl App {
             return;
         }
         if first {
+            self.sorting = None;
             self.pending_tasks = None;
         } else if let Some(query) = &self.pending_tasks {
             if state.totals.page != query.page
@@ -334,7 +349,7 @@ impl App {
                 if was_ready {
                     self.dialogs.clear();
                     self.back.clear();
-                    self.files.checked.clear();
+                    self.files.clear_selection();
                     self.trash.checked.clear();
                     self.reset_submission();
                 }
@@ -349,6 +364,7 @@ impl App {
 
     pub(in crate::tui) fn disconnected(&mut self, message: &str) {
         self.connected = false;
+        self.sorting = None;
         self.pending_tasks = None;
         self.nav = false;
         self.tools = None;
@@ -434,10 +450,18 @@ impl App {
     }
 
     pub(super) fn browse(&mut self, view: u64, page: u32) {
+        let order = if view == self.files.id && matches!(self.files.query, View::Directory(_)) {
+            self.order
+        } else {
+            Default::default()
+        };
         if self.ready()
             && let Some(listing) = self.find_view(view)
             && listing.pending.is_none()
         {
+            if listing.page == 0 {
+                listing.order = order;
+            }
             listing.pending = Some(page);
             listing.error = None;
             let query = listing.query.clone();
@@ -447,6 +471,7 @@ impl App {
                 query,
                 page,
                 directory_id,
+                order,
             });
         }
     }
@@ -486,6 +511,9 @@ impl App {
     }
 
     pub(super) fn refresh_files(&mut self) {
+        if let Some((view, _)) = self.sorting {
+            self.finish_sort(view, Some("目录已刷新，请重试"));
+        }
         let id = self.next_id();
         self.files.restart(id, self.has_parent());
         self.browse(id, 1);

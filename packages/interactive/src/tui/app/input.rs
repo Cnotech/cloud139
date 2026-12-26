@@ -210,37 +210,37 @@ impl App {
                 }
             }
             Some(Dialog::Background(_)) => self.background_key(key),
-            Some(Dialog::Files(menu)) => {
-                let code = match code {
-                    KeyCode::Char('M') => KeyCode::Char('m'),
-                    other => other,
+            Some(dialog @ (Dialog::Files(_) | Dialog::Sort(_))) => {
+                let (selected, count, shortcut) = match dialog {
+                    Dialog::Files(menu) => {
+                        let code = if code == KeyCode::Char('M') {
+                            KeyCode::Char('m')
+                        } else {
+                            code
+                        };
+                        let shortcut = menu.actions.iter().position(|(_, _, key)| *key == code);
+                        (&mut menu.selected, menu.actions.len(), shortcut)
+                    }
+                    Dialog::Sort(menu) if self.sorting.is_none() => {
+                        (&mut menu.selected, super::SORTS.len(), None)
+                    }
+                    _ => return,
                 };
                 if let Some(delta) = movement(code) {
-                    menu.selected = menu
-                        .selected
-                        .saturating_add_signed(delta)
-                        .min(menu.actions.len() - 1);
+                    *selected = selected.saturating_add_signed(delta).min(count - 1);
                 } else if key.kind != KeyEventKind::Repeat {
                     match code {
-                        KeyCode::Tab | KeyCode::Right => {
-                            menu.selected = (menu.selected + 1) % (menu.actions.len() + 1)
-                        }
+                        KeyCode::Tab | KeyCode::Right => *selected = (*selected + 1) % (count + 1),
                         KeyCode::BackTab | KeyCode::Left => {
-                            menu.selected =
-                                menu.selected.checked_sub(1).unwrap_or(menu.actions.len())
+                            *selected = selected.checked_sub(1).unwrap_or(count)
                         }
+                        KeyCode::Enter if *selected == count => self.close_dialog(),
                         KeyCode::Enter => {
-                            let index = menu.selected;
-                            if index == menu.actions.len() {
-                                self.close_dialog()
-                            } else {
-                                self.activate(index);
-                            }
+                            let index = *selected;
+                            self.activate(index);
                         }
                         _ => {
-                            if let Some(index) =
-                                menu.actions.iter().position(|(_, _, key)| *key == code)
-                            {
+                            if let Some(index) = shortcut {
                                 self.activate(index);
                             }
                         }
@@ -542,6 +542,11 @@ impl App {
             return;
         }
         match hit {
+            Hit::Sort(order) => {
+                self.nav = false;
+                self.tools = None;
+                self.sort_files(order);
+            }
             Hit::Nav(page) => {
                 self.nav = self.wide;
                 self.set_page(page);

@@ -253,7 +253,7 @@ async fn cursor_retries_failed_page_and_replays_only_cached_response() -> Result
     let worker = tokio::spawn(browse::serve(
         1,
         View::Directory("/".into()),
-        None,
+        browse::Directory::default(),
         cloud(&mock)?,
         Guard::new(vec![])?,
         pages,

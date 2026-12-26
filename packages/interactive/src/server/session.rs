@@ -19,7 +19,7 @@ use tokio::{
 
 struct ActiveView {
     query: View,
-    directory_id: Option<String>,
+    directory: browse::Directory,
     pages: mpsc::Sender<u32>,
     handle: tokio::task::AbortHandle,
 }
@@ -419,7 +419,12 @@ fn dispatch(
             query,
             page,
             directory_id,
+            order,
         } => {
+            let directory = browse::Directory {
+                id: directory_id,
+                order,
+            };
             if !views.contains_key(&view) {
                 if views.len() >= 32
                     && let Some((_, old)) = views.pop_first()
@@ -430,7 +435,7 @@ fn dispatch(
                 let handle = tasks.spawn(browse::serve(
                     view,
                     query.clone(),
-                    directory_id.clone(),
+                    directory.clone(),
                     cloud,
                     backend.guard.clone(),
                     recv,
@@ -440,17 +445,14 @@ fn dispatch(
                     view,
                     ActiveView {
                         query: query.clone(),
-                        directory_id: directory_id.clone(),
+                        directory: directory.clone(),
                         pages: send,
                         handle,
                     },
                 );
             }
             let active = &views[&view];
-            if active.query != query
-                || active.directory_id != directory_id
-                || active.pages.is_closed()
-            {
+            if active.query != query || active.directory != directory || active.pages.is_closed() {
                 tx.try_send(Event::PageError {
                     view,
                     message: "目录视图已变化，请刷新".into(),

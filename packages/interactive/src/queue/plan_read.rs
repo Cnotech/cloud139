@@ -118,10 +118,16 @@ pub(super) async fn check_new_directory(
 ) -> Result<()> {
     let mut pages = None;
     let mut page = 1;
-    while let Some(result) =
-        cloud_read::read_page(drive, EntryRef::Id(parent_id), &mut pages, "mkdir", page)
-            .await
-            .map_err(path_error)?
+    while let Some(result) = cloud_read::read_page(
+        drive,
+        EntryRef::Id(parent_id),
+        &mut pages,
+        "mkdir",
+        page,
+        Default::default(),
+    )
+    .await
+    .map_err(path_error)?
     {
         ensure!(
             !result.items.iter().any(|item| item.name == name),

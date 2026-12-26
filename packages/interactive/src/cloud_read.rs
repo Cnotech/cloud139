@@ -1,6 +1,6 @@
 use cloud139::{
     ClientError, Entry, EntryRef, PersonalDrive,
-    list::{ListPages, ListResult},
+    list::{ListOrder, ListPages, ListPagesOptions, ListResult},
 };
 use std::time::Duration;
 
@@ -72,13 +72,21 @@ pub(super) async fn read_page<'a>(
     pages: &mut Option<ListPages<'a>>,
     view: impl std::fmt::Display,
     page: u32,
+    order: ListOrder,
 ) -> Result<Option<ListResult>, ClientError> {
     let mut retries = 0;
     loop {
         let result = async {
             let cursor = match pages {
                 Some(cursor) => cursor,
-                None => pages.insert(drive.list_pages(target).await?),
+                None => pages.insert(
+                    drive
+                        .list_pages_with_options(
+                            target,
+                            ListPagesOptions::default().with_order(order),
+                        )
+                        .await?,
+                ),
             };
             cursor.next_page().await
         }
