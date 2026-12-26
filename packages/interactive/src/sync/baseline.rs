@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use cloud139::PersonalDrive;
 use rusqlite::{Transaction, params};
 use std::path::Path;
@@ -44,16 +44,10 @@ pub(crate) async fn confirmation(
         }),
         false,
     )?;
-    let (digest, identity) = tokio::task::spawn_blocking(move || {
-        let identity = plan::local_version(&local.symlink_metadata()?)?;
-        let digest = plan::digest(&local)?;
-        ensure!(
-            identity == plan::local_version(&local.symlink_metadata()?)?,
-            "本地同步文件在校验期间变化"
-        );
-        Ok::<_, anyhow::Error>((digest, identity))
-    })
-    .await??;
+    // 推进基线前独立核实最终落盘内容，不能用预览缓存替代。
+    let version = cloud139::download::FileVersion::read(&local).await?;
+    let digest = hex::encode(version.sha256());
+    let identity = version.identity().as_str().to_owned();
     let remote = if upload {
         &step.target
     } else {

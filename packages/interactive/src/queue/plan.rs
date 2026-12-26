@@ -8,8 +8,8 @@ use std::{
 use super::Step;
 pub(crate) use super::plan_read::*;
 use crate::{
-    paths::Guard,
     protocol::{Decision, Draft, Item, Operation, PlanRow},
+    queue::Queue,
 };
 
 fn add(
@@ -71,19 +71,20 @@ pub(super) fn rename(source: &Item, name: &str) -> Result<Step> {
 }
 
 pub(crate) async fn build(
-    guard: &Guard,
+    queue: &Queue,
     drive: PersonalDrive<'_>,
     draft: &Draft,
 ) -> Result<Vec<(PlanRow, Step)>> {
-    build_filtered(guard, drive, draft, None).await
+    build_filtered(queue, drive, draft, None).await
 }
 
 pub(crate) async fn build_filtered(
-    guard: &Guard,
+    queue: &Queue,
     drive: PersonalDrive<'_>,
     draft: &Draft,
     scope: Option<&crate::sync::Scan<'_>>,
 ) -> Result<Vec<(PlanRow, Step)>> {
+    let guard = queue.guard();
     let mut rows = Vec::new();
     let mut seen = HashSet::new();
     match &draft.op {
@@ -192,13 +193,12 @@ pub(crate) async fn build_filtered(
                 let mut step = basic(draft.op.clone(), source, target.clone(), prerequisite);
                 step.destination_id = parent_id.clone();
                 if info.is_file() {
-                    step.hash = Some(
-                        tokio::task::spawn_blocking({
-                            let local = local.clone();
-                            move || digest(&local)
-                        })
-                        .await??,
+                    let version = queue.versions.read(&local).await?;
+                    ensure!(
+                        version.identity().as_str() == local_version(&info)?,
+                        "上传来源在扫描期间已变化"
                     );
+                    step.hash = Some(hex::encode(version.sha256()));
                 }
                 let existing = match (parent_id, scope) {
                     (None, _) => None,
@@ -331,10 +331,13 @@ pub(crate) async fn build_filtered(
                         )
                     }
                     Ok(metadata) if metadata.is_file() && !source.dir => {
-                        let existing = target.clone();
-                        step.existing_id = Some(local_version(&metadata)?);
-                        step.existing_hash =
-                            Some(tokio::task::spawn_blocking(move || digest(&existing)).await??);
+                        let version = queue.versions.read(&target).await?;
+                        ensure!(
+                            version.identity().as_str() == local_version(&metadata)?,
+                            "下载目标在扫描期间已变化"
+                        );
+                        step.existing_id = Some(version.identity().as_str().into());
+                        step.existing_hash = Some(hex::encode(version.sha256()));
                         (
                             Decision::Skip,
                             vec![
@@ -380,7 +383,7 @@ pub(crate) async fn build_filtered(
                 }
             }
         }
-        Operation::Sync(spec) => return Box::pin(crate::sync::prepare(guard, drive, spec)).await,
+        Operation::Sync(spec) => return Box::pin(crate::sync::prepare(queue, drive, spec)).await,
         Operation::Rename
         | Operation::Copy
         | Operation::Move

@@ -195,7 +195,7 @@ async fn published_download_requires_digest_and_no_staging_file_or_matching_dire
         Event::Intent(Effect::Publish {
             path: path.clone(),
             temporary: temporary.clone(),
-            sha256: plan::digest(&path)?,
+            sha256: hex::encode(cloud139::download::FileVersion::read(&path).await?.sha256()),
         }),
     )?;
     assert!(matches!(check().await?, Recovery::Unknown));

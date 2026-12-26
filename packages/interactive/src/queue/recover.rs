@@ -172,7 +172,10 @@ pub(super) async fn recover(
                     )
                 })
             } else {
-                !temporary.try_exists()? && path.is_file() && &plan::digest(&path)? == sha256
+                !temporary.try_exists()?
+                    && path.is_file()
+                    && &hex::encode(cloud139::download::FileVersion::read(&path).await?.sha256())
+                        == sha256
             };
             if confirmed {
                 return Ok(Recovery::Done(Some(step.target.clone())));

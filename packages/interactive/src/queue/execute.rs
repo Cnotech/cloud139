@@ -260,7 +260,9 @@ async fn execute(
                             "上传目标已存在"
                         );
                     }
-                    let options = UploadOptions::default().with_conflict(policy);
+                    let options = UploadOptions::default()
+                        .with_conflict(policy)
+                        .with_version_cache(queue.versions.clone());
                     Some(
                         drive
                             .upload_with_options(local, &step.target, options)

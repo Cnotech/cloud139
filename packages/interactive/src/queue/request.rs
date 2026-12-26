@@ -28,7 +28,7 @@ impl Queue {
         } else {
             None
         };
-        let rows = plan::build(&self.guard, cloud.personal(), &draft).await?;
+        let rows = plan::build(self, cloud.personal(), &draft).await?;
         self.retain_preview(account, session, rows, rule, None)
     }
 
@@ -69,7 +69,7 @@ impl Queue {
         let spec: RuleSpec = serde_json::from_str(&raw_spec)?;
         let drive = cloud.personal();
         crate::sync::check_roots(&self.guard, drive, &step).await?;
-        let rows = crate::sync::prepare(&self.guard, drive, &spec).await?;
+        let rows = crate::sync::prepare(self, drive, &spec).await?;
         let (mut row, mut refreshed) = rows
             .into_iter()
             .find(|(_, current)| current.relative == step.relative)

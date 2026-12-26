@@ -127,7 +127,7 @@ async fn sync_nested_directories_use_ids_and_require_complete_pages() -> Result<
         excludes: vec![],
     };
     for upload in [true, false] {
-        let rows = crate::sync::prepare(queue.guard(), cloud.personal(), &spec(upload)).await?;
+        let rows = crate::sync::prepare(&queue, cloud.personal(), &spec(upload)).await?;
         assert_eq!(rows.len(), 2);
         assert!(rows[1].1.verified);
     }
@@ -143,7 +143,7 @@ async fn sync_nested_directories_use_ids_and_require_complete_pages() -> Result<
     );
     for upload in [true, false] {
         assert!(
-            crate::sync::prepare(queue.guard(), cloud.personal(), &spec(upload))
+            crate::sync::prepare(&queue, cloud.personal(), &spec(upload))
                 .await
                 .is_err()
         );

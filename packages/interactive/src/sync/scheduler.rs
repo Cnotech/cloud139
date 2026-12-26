@@ -132,7 +132,7 @@ pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud13
         return Ok(());
     };
     let spec: RuleSpec = serde_json::from_str(&raw)?;
-    let scan = prepare(queue.guard(), client.personal(), &spec).await;
+    let scan = prepare(queue, client.personal(), &spec).await;
     if !queue.accepting(account) {
         return Ok(());
     }

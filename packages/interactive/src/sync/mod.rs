@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::{
     paths::Guard,
     protocol::{Decision, Draft, Item, Operation, PlanRow, RuleSpec},
-    queue::{Step, plan},
+    queue::{Queue, Step, plan},
     store::Store,
 };
 
@@ -195,23 +195,24 @@ pub(crate) struct Scan<'a> {
 }
 
 pub(crate) async fn prepare(
-    guard: &Guard,
+    queue: &Queue,
     drive: PersonalDrive<'_>,
     spec: &RuleSpec,
 ) -> Result<Vec<(PlanRow, Step)>> {
     trace_sync(
         SyncPhase::Scan,
         spec.upload,
-        prepare_plan(guard, drive, spec),
+        prepare_plan(queue, drive, spec),
     )
     .await
 }
 
 async fn prepare_plan(
-    guard: &Guard,
+    queue: &Queue,
     drive: PersonalDrive<'_>,
     spec: &RuleSpec,
 ) -> Result<Vec<(PlanRow, Step)>> {
+    let guard = queue.guard();
     let local = guard.check(Path::new(&spec.local), true)?;
     let local_id = local_identity(&local)?;
     let cloud = plan::metadata(drive, &spec.cloud)
@@ -306,7 +307,7 @@ async fn prepare_plan(
         )]
     } else {
         plan::build_filtered(
-            guard,
+            queue,
             drive,
             &Draft {
                 op: operation,

@@ -41,6 +41,7 @@ pub(crate) enum WriteReceipt {
 #[derive(Clone)]
 pub(crate) struct Queue {
     pub(crate) store: Store,
+    pub(crate) versions: cloud139::FileVersionCache,
     guard: Guard,
     runtime: Arc<Mutex<Runtime>>,
     stopping: Arc<AtomicBool>,
@@ -126,6 +127,7 @@ impl Queue {
         })?;
         Ok(Self {
             store,
+            versions: Default::default(),
             guard,
             runtime: Arc::new(Mutex::new(Runtime::default())),
             stopping: Arc::new(AtomicBool::new(false)),
