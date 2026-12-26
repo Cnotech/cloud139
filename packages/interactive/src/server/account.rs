@@ -97,7 +97,11 @@ pub(super) async fn monitor(path: PathBuf, queue: Queue, tx: watch::Sender<Ident
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        tick.tick().await;
+        // 唤醒后仍经过配置与账号校验。合并同一批完成事件，定时器负责兜底与到期重查。
+        tokio::select! {
+            _ = tick.tick() => {},
+            _ = queue.wake.notified() => tokio::time::sleep(Duration::from_millis(15)).await,
+        }
         let invalid = || {
             Identity::empty(Account::Invalid(format!(
                 "请修复服务主机配置 {} 后重试",

@@ -128,7 +128,10 @@ async fn copy_uses_unique_new_object_not_existing_namesake() -> Result<()> {
         )?;
         Ok(())
     })?;
-    let work = queue.store.read(|db| scheduler::works(db, "a"))?.remove(0);
+    let work = queue
+        .store
+        .read(|db| scheduler::works_for_test(db, "a"))?
+        .remove(0);
     assert!(
         location::copied(&queue, "a", cloud.personal(), &work)
             .await
@@ -162,7 +165,7 @@ fn running(queue: &Queue, step: Step) -> Result<Work> {
     queue.store.write(|tx| {
         let job = insert_job(tx, "a", None, &[step])?;
         tx.execute("UPDATE items SET state='running' WHERE job=?1", [&job])?;
-        Ok(scheduler::works(tx, "a")?
+        Ok(scheduler::works_for_test(tx, "a")?
             .into_iter()
             .find(|w| w.job == job)
             .unwrap())

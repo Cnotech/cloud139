@@ -307,11 +307,13 @@ fn pausing_a_batch_keeps_an_individually_retried_item_undispatchable() -> Result
     assert!(
         queue
             .store
-            .read(|conn| scheduler::works(conn, ACCOUNT))?
+            .read(|conn| scheduler::works_for_test(conn, ACCOUNT))?
             .is_empty()
     );
     control(&queue, "恢复批次", Scope::Job(job), Action::Resume)?;
-    let ready = queue.store.read(|conn| scheduler::works(conn, ACCOUNT))?;
+    let ready = queue
+        .store
+        .read(|conn| scheduler::works_for_test(conn, ACCOUNT))?;
     assert_eq!(ready.len(), 1);
     assert_eq!(ready[0].id, task);
     Ok(())
@@ -340,7 +342,10 @@ fn forgotten_work_requires_explicit_release_and_never_replays_children() -> Resu
     assert!(list.tasks[0].evidence.hidden);
     assert!(queue.page_for_test("其他账号", &hidden)?.tasks.is_empty());
     assert_eq!(
-        queue.store.read(|db| scheduler::works(db, ACCOUNT))?[0].state,
+        queue
+            .store
+            .read(|db| scheduler::works_for_test(db, ACCOUNT))?[0]
+            .state,
         "unknown"
     );
     queue.write(
@@ -357,7 +362,7 @@ fn forgotten_work_requires_explicit_release_and_never_replays_children() -> Resu
     assert!(
         queue
             .store
-            .read(|db| scheduler::works(db, ACCOUNT))?
+            .read(|db| scheduler::works_for_test(db, ACCOUNT))?
             .is_empty()
     );
     let phases = item_phases(&queue, &job)?;

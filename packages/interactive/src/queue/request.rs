@@ -320,6 +320,7 @@ impl Queue {
         if let Write::Commit { plan, .. } = write {
             runtime.plans.remove(&plan);
         }
+        self.wake.notify_one();
         Ok(result)
     }
 

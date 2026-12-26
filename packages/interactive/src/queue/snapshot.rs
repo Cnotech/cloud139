@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(queue.stamp()?, stamp);
         queue.store.write(|tx| {
             super::super::scheduler::sweep(tx, "a")?;
-            let work = super::super::scheduler::works(tx, "a")?;
+            let work = super::super::scheduler::works_for_test(tx, "a")?;
             assert_eq!(work.len(), 1);
             assert_eq!(work[0].id, first.tasks[0].id);
             Ok(())

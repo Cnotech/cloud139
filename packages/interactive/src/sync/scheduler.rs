@@ -136,6 +136,7 @@ pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud13
     if !queue.accepting(account) {
         return Ok(());
     }
+    let mut enqueued = false;
     queue.store.write(|tx| {
         let problem = match &scan {
             Err(_) if super::local_identity(std::path::Path::new(&spec.local)).is_err() => Some("扫描失败：本地根目录不可用，请检查挂载和权限"),
@@ -190,9 +191,14 @@ pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud13
             return Ok(());
         }
         let job = insert_job(tx, account, Some(&id), &steps)?;
+        enqueued = true;
         tx.execute("UPDATE rules SET active_job=?3 WHERE account=?1 AND id=?2", params![account,id,job])?;
         Ok(())
-    })
+    })?;
+    if enqueued {
+        queue.wake.notify_one();
+    }
+    Ok(())
 }
 
 // 周期扫描仅跳过已与基线、目标身份和两端摘要一致的文件，不用扫描结果推进基线。

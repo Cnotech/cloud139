@@ -44,6 +44,7 @@ pub(crate) struct Queue {
     guard: Guard,
     runtime: Arc<Mutex<Runtime>>,
     stopping: Arc<AtomicBool>,
+    pub(crate) wake: Arc<tokio::sync::Notify>,
 }
 #[derive(Default)]
 struct Runtime {
@@ -128,6 +129,7 @@ impl Queue {
             guard,
             runtime: Arc::new(Mutex::new(Runtime::default())),
             stopping: Arc::new(AtomicBool::new(false)),
+            wake: Default::default(),
         })
     }
 
