@@ -7,6 +7,7 @@
 ## 代码边界
 
 - 开发交互模式时遵循[交互模式的弹窗与提交规范](docs/interactive.md)，为每个弹窗按钮[绑定并展示快捷键](docs/interactive.md#弹窗按钮与快捷键)，按操作决定是否确认，保持异步等待期间的弹窗连续，核对取消、失败恢复和完成刷新。
+- 下载确认弹窗仅在有可切换处理方式的冲突时显示「Space 切换冲突处理」。无冲突时隐藏 Space 提示，包括「Space 跳过 / 恢复」。
 - 按[操作反馈位置](docs/interactive.md#操作反馈位置)展示一次回执。菜单操作成功且无需后续交互时，关闭菜单，在主界面左下角显示 Toast。失败需重试时保留菜单并在菜单内提示。详情弹窗内的辅助操作保留详情，反馈留在弹窗内。
 - `packages/cli`（`cloud139-cli`）负责参数、输出及退出码。每个子命令在 `commands/` 下保留独立适配器，别名复用同一适配器。`packages/interactive`（`cloud139-interactive`）负责终端客户端、后台服务、任务队列和单向同步调度。库 `packages/lib`（`cloud139`）负责认证、协议和文件操作，通过 `ConfigStore` 管理配置选择、原子保存和凭据续期写回。见[项目结构](docs/structure.md)。
 - 每个子命令适配器返回独立的结果结构体，在 `presentation/output/` 的同名模块中实现 `Present`。命令内部的多种结果状态可用私有枚举表示。所有结果和预览由 `commands/mod.rs` 统一调用 `result.present(console, transfers)` 输出，适配器不直接打印或调用展示函数。登录和删除确认等交互由 `presentation/prompt/` 处理，实时传输进度由 `presentation/progress/` 显示。
