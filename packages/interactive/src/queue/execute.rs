@@ -363,8 +363,8 @@ async fn execute(
             let entries = plan::trash_entries(drive, std::slice::from_ref(&step.source)).await?;
             ensure!(
                 entries
-                    .iter()
-                    .any(|current| current.id == step.source.id && current.dir == step.source.dir),
+                    .get(&step.source.id)
+                    .is_some_and(|current| current.dir == step.source.dir),
                 "回收站条目已变化"
             );
             drive
@@ -376,8 +376,8 @@ async fn execute(
             let entries = plan::trash_entries(drive, std::slice::from_ref(&step.source)).await?;
             ensure!(
                 entries
-                    .iter()
-                    .any(|current| current.id == step.source.id && current.dir == step.source.dir),
+                    .get(&step.source.id)
+                    .is_some_and(|current| current.dir == step.source.dir),
                 "回收站条目已变化"
             );
             drive

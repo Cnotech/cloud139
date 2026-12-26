@@ -248,10 +248,17 @@ pub(crate) async fn resolve(drive: PersonalDrive<'_>, source: &Item) -> Result<I
     Ok(item(source.path.clone(), &entry))
 }
 
-pub(crate) async fn trash_entries(drive: PersonalDrive<'_>, sources: &[Item]) -> Result<Vec<Item>> {
+pub(crate) async fn trash_entries(
+    drive: PersonalDrive<'_>,
+    sources: &[Item],
+) -> Result<HashMap<String, Item>> {
     use cloud139::trash::TrashListOptions;
     let wanted: HashSet<_> = sources.iter().map(|source| source.id.as_str()).collect();
-    let mut found = Vec::new();
+    ensure!(
+        !wanted.is_empty() && wanted.len() == sources.len() && !wanted.contains(""),
+        "回收站范围无效或重复"
+    );
+    let mut found = HashMap::with_capacity(wanted.len());
     let mut seen = HashSet::new();
     let mut options = TrashListOptions::default();
     loop {
@@ -261,19 +268,19 @@ pub(crate) async fn trash_entries(drive: PersonalDrive<'_>, sources: &[Item]) ->
             .map_err(|_| anyhow::anyhow!("无法完整扫描回收站"))?;
         for entry in page.items {
             if wanted.contains(entry.id.as_str()) {
-                ensure!(
-                    !found.iter().any(|item: &Item| item.id == entry.id),
-                    "回收站重复返回条目标识"
+                ensure!(!found.contains_key(&entry.id), "回收站重复返回条目标识");
+                found.insert(
+                    entry.id.clone(),
+                    Item {
+                        id: entry.id,
+                        name: entry.name,
+                        path: String::new(),
+                        dir: entry.kind == cloud139::EntryKind::Folder,
+                        size: entry.size,
+                        modified: entry.trashed_at.map(|time| time.timestamp()),
+                        remaining_days: entry.remaining_days,
+                    },
                 );
-                found.push(Item {
-                    id: entry.id,
-                    name: entry.name,
-                    path: String::new(),
-                    dir: entry.kind == cloud139::EntryKind::Folder,
-                    size: entry.size,
-                    modified: entry.trashed_at.map(|time| time.timestamp()),
-                    remaining_days: entry.remaining_days,
-                });
             }
         }
         let Some(cursor) = page.next_cursor else {

@@ -21,8 +21,8 @@ pub(super) async fn run_trash_group(queue: &Queue, account: &str, cloud: Cloud13
         entries.len() == sources.len()
             && sources.iter().all(|source| {
                 entries
-                    .iter()
-                    .any(|entry| entry.id == source.id && entry.dir == source.dir)
+                    .get(&source.id)
+                    .is_some_and(|entry| entry.dir == source.dir)
             })
     });
     if complete {

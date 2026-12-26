@@ -645,3 +645,25 @@ async fn upload_preview_shares_the_verified_destination_across_siblings() -> Res
     children.assert_calls(1);
     Ok(())
 }
+
+#[tokio::test]
+async fn trash_checks_late_duplicates_even_after_all_selected_ids_match() {
+    let server = MockServer::start();
+    let page = server.mock(|when, then| {
+        when.path("/recyclebin/list");
+        then.json_body(json!({"success":true,"data":{"items":[
+            {"fileId":"same","name":"x","type":"file"},
+            {"fileId":"same","name":"y","type":"file"}
+        ]}}));
+    });
+    let source = Item {
+        id: "same".into(),
+        ..Default::default()
+    };
+    let cloud = fake_cloud(&server);
+    let error = plan::trash_entries(cloud.personal(), &[source])
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("重复"));
+    page.assert_calls(1);
+}

@@ -401,7 +401,7 @@ pub(crate) async fn build_filtered(
                 name_ok(&draft.target)?;
                 ensure!(draft.sources.len() == 1, "改名只支持一个条目");
             }
-            let trash = if matches!(draft.op, Operation::Restore | Operation::Purge) {
+            let mut trash = if matches!(draft.op, Operation::Restore | Operation::Purge) {
                 Some(trash_entries(drive, &draft.sources).await?)
             } else {
                 None
@@ -418,12 +418,8 @@ pub(crate) async fn build_filtered(
                 Default::default()
             };
             for source in &draft.sources {
-                let source = if let Some(trash) = &trash {
-                    trash
-                        .iter()
-                        .find(|entry| entry.id == source.id)
-                        .cloned()
-                        .context("回收站条目已变化")?
+                let source = if let Some(trash) = &mut trash {
+                    trash.remove(&source.id).context("回收站条目已变化")?
                 } else {
                     let entry = resolved.remove(&source.path).context("云端源条目不存在")?;
                     item(source.path.clone(), &entry)
