@@ -192,15 +192,19 @@ fn summary_tracks_merged_parents_conflicts_and_edited_bytes() {
     });
     let text = cells(&render(&mut app, 100, 30));
     assert!(
-        text.contains("新增1·替换0·跳过0·冲突1·预计4B") && text.contains("可用99B"),
+        text.contains("下载1项·预计4B·冲突1")
+            && text.contains("可用99B")
+            && text.contains("Space切换冲突处理")
+            && text.contains("同名跳过"),
         "{text}"
     );
     key(&mut app, KeyCode::Down);
     key(&mut app, KeyCode::Char(' '));
-    assert!(cells(&render(&mut app, 100, 30)).contains("新增1·替换1·跳过0·冲突0·预计8B"));
+    let text = cells(&render(&mut app, 100, 30));
+    assert!(text.contains("下载2项·预计8B·替换1") && text.contains("y确认替换"));
     key(&mut app, KeyCode::Up);
     key(&mut app, KeyCode::Char(' '));
-    assert!(cells(&render(&mut app, 100, 30)).contains("新增0·替换0·跳过3·冲突0·预计0B"));
+    assert!(cells(&render(&mut app, 100, 30)).contains("下载0项·预计0B·跳过3"));
 }
 
 #[test]

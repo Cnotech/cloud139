@@ -3,7 +3,7 @@ use crate::{protocol::Operation, tui::app::Check};
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
-pub(super) fn bounds(check: &Check) -> (u16, u16, &'static str) {
+pub(super) fn bounds(check: &Check, row_gap: u16) -> (u16, u16, &'static str) {
     if check.conflict.is_some() {
         return (68, 22, "处理同步冲突");
     }
@@ -13,7 +13,11 @@ pub(super) fn bounds(check: &Check) -> (u16, u16, &'static str) {
         Operation::Copy => (74, 18, "复制到"),
         Operation::Move => (74, 18, "移动到"),
         Operation::Upload => (74, 18, "确认上传"),
-        Operation::Download => (74, 18, "下载"),
+        Operation::Download => (
+            74,
+            super::review::download_height(check.draft.sources.len(), row_gap),
+            "下载",
+        ),
         Operation::Remove | Operation::Purge | Operation::Restore => {
             super::review::trash_bounds(&check.draft)
         }
@@ -36,19 +40,38 @@ impl Screen<'_, '_> {
             let (from, to) = super::rule_paths(rule);
             self.tail_text(line(y + 2), &format!("来源  {from}"), FG);
             self.tail_text(line(y + 3), &format!("目标  {to}"), FG);
-        } else if draft.op == Operation::Upload && check.conflict.is_none() {
-            let base = super::review::upload_base(draft);
-            self.upload_heading(area, draft, base);
+        } else if matches!(draft.op, Operation::Upload | Operation::Download)
+            && check.conflict.is_none()
+        {
+            let base = self.transfer_heading(area, draft);
+            let download = draft.op == Operation::Download;
+            let scope = if download && draft.sources.iter().any(|item| item.dir) {
+                "，包含目录及子项"
+            } else {
+                ""
+            };
+            let summary_y = y + 2 + u16::from(download);
             self.text(
-                line(y + 2),
-                &format!("已选 {} 项", draft.sources.len()),
+                line(summary_y),
+                &format!("已选 {} 项{scope}", draft.sources.len()),
                 GRAY,
             );
-            self.divider(area, y + 3);
-            for (i, item) in draft.sources.iter().take(3).enumerate() {
+            self.divider(area, summary_y + 1);
+            let (inset, stride) = if download {
+                (2, 1 + self.row_gap)
+            } else {
+                (0, 2)
+            };
+            let capacity = (divider - 1 - (y + 5)).div_ceil(stride);
+            for (i, item) in draft.sources.iter().take(capacity.into()).enumerate() {
                 self.path(
-                    line(y + 5 + 2 * i as u16),
-                    super::review::upload_path(base, &item.path),
+                    Rect::new(
+                        area.x + inset,
+                        y + 5 + stride * i as u16,
+                        area.width - inset,
+                        1,
+                    ),
+                    super::review::transfer_path(base, &item.path),
                     FG,
                 );
             }

@@ -491,6 +491,119 @@ fn sync_preview_failure_and_cancel_return_to_the_rule_draft() {
 }
 
 #[test]
+fn download_review_groups_paths_and_cancel_discards_the_plan() {
+    let mut app = files(1);
+    let source = Item {
+        path: "/项目/报告.txt".into(),
+        name: "报告.txt".into(),
+        size: Some(4400),
+        ..item(0)
+    };
+    select_target(&mut app, 'd');
+    let Some(Dialog::Checking(check)) = app.dialogs.last_mut() else {
+        unreachable!()
+    };
+    check.draft.sources = vec![source.clone()];
+    check.draft.target = r"\\?\C:\资料".into();
+    let checking = cells(&render(&mut app, 80, 24));
+    let first = row(source, r"\\?\C:\资料\报告.txt".into());
+    let mut preview = plan(vec![first]);
+    preview.available = Some(1024);
+    app.receive(Event::Preview(preview));
+    let text = cells(&render(&mut app, 80, 24));
+    for label in ["来源/项目", r"下载到C:\资料"] {
+        let line = |s: &str| s.lines().position(|line| line.contains(label)).unwrap();
+        assert_eq!(line(&checking), line(&text));
+    }
+    assert_eq!(text.matches("报告.txt").count(), 1);
+    assert!(text.contains("›报告.txt新增") && text.contains("下载1项·预计4.3KB可用1KB"));
+    assert!(!text.contains("Space") && !text.contains("冲突0") && !text.contains(r"\\?\"));
+    click(&mut app, Hit::DialogButton(0));
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Discard(_)]
+    ));
+}
+
+#[test]
+fn download_rows_keep_distinct_paths_sizes_and_hit_areas_on_resize() {
+    let mut app = files(1);
+    select_target(&mut app, 'd');
+    let sources = [
+        "/甲/笔记.txt".to_owned(),
+        format!("/乙/{}数据.csv", "目录".repeat(30)),
+    ]
+    .map(|path| Item {
+        name: path.rsplit('/').next().unwrap().into(),
+        path,
+        size: Some(1024),
+        ..Item::default()
+    });
+    let Some(Dialog::Checking(check)) = app.dialogs.last_mut() else {
+        unreachable!()
+    };
+    check.draft.sources = sources.to_vec();
+    app.receive(Event::Preview(plan(
+        sources
+            .into_iter()
+            .map(|item| {
+                let target = format!("/目标/{}", item.name);
+                row(item, target)
+            })
+            .collect(),
+    )));
+    for (w, h, stride) in [(100, 30, 2), (80, 24, 1)] {
+        let text = cells(&render(&mut app, w, h));
+        assert!(text.contains("来源多个目录") && text.contains("/甲/笔记.txt1KB新增"));
+        assert!(text.contains("…") && text.contains("数据.csv1KB新增"));
+        let hit = |index| {
+            app.hits
+                .iter()
+                .find(|(_, hit)| *hit == Hit::PlanRow(index))
+                .unwrap()
+                .0
+        };
+        assert_eq!(hit(0).height, 1);
+        assert_eq!(hit(1).y - hit(0).y, stride);
+    }
+    click(&mut app, Hit::PlanRow(1));
+    assert!(matches!(app.dialogs.last(), Some(Dialog::Review {cursor, ..}) if cursor.index == 1));
+}
+
+#[test]
+fn download_hint_only_appears_for_actionable_conflicts_on_this_page() {
+    let mut app = files(1);
+    select_target(&mut app, 'd');
+    let mut locked = row(item(1), "/目标/目录".into());
+    locked.decision = Decision::Skip;
+    locked.choices = vec![Decision::Skip];
+    let mut conflict = row(item(2), "/目标/文件".into());
+    conflict.decision = Decision::Skip;
+    conflict.choices = vec![Decision::Skip, Decision::Overwrite];
+    let mut rows = vec![row(item(0), "/目标/文件".into()); PLAN_PAGE];
+    rows[0] = locked;
+    rows.push(conflict.clone());
+    let preview = plan(rows);
+    let first_page = preview.rows.clone();
+    app.receive(Event::Preview(preview));
+    assert!(!cells(&render(&mut app, 80, 24)).contains("Space"));
+    for (keycode, offset, page, hint) in [
+        (']', PLAN_PAGE, vec![conflict], true),
+        ('[', 0, first_page, false),
+    ] {
+        key(&mut app, Char(keycode));
+        app.receive(Event::PreviewPage {
+            plan: "plan".into(),
+            offset,
+            rows: page,
+        });
+        let text = cells(&render(&mut app, 80, 24));
+        assert_eq!(text.contains("Space切换冲突处理"), hint);
+        assert!(!text.contains("Space跳过"));
+    }
+}
+
+#[test]
 fn download_shortcut_only_confirms_a_ready_review_once() {
     use crossterm::event::KeyEventKind;
     let mut app = files(1);

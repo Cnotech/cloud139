@@ -3,7 +3,7 @@ use super::{FG, GRAY, Hit, STRONG, Screen, actions::Action, files::wrapped, revi
 use crate::protocol::Operation;
 use ratatui::layout::Rect;
 
-fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
+fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
     match dialog {
         Dialog::Login(login) => (
             62,
@@ -71,7 +71,7 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
             Field::Name(_) => (62, 14, "新建文件夹"),
             _ => (58, 11, title),
         },
-        Dialog::Checking(check) => super::check::bounds(check),
+        Dialog::Checking(check) => super::check::bounds(check, row_gap),
         Dialog::Picker(picker) if picker.chosen.is_some() => (74, 18, "已选来源"),
         Dialog::Picker(picker) => (74, if picker.is_source() { 26 } else { 24 }, picker.title),
         Dialog::Review {
@@ -79,7 +79,7 @@ fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
             plan,
             conflict_task,
             ..
-        } => review::bounds(draft, plan, conflict_task.is_some()),
+        } => review::bounds(draft, plan, conflict_task.is_some(), row_gap),
     }
 }
 
@@ -98,7 +98,7 @@ impl Screen<'_, '_> {
             self.scan_login(area, login);
             return;
         }
-        let (w, h, title) = bounds(dialog);
+        let (w, h, title) = bounds(dialog, self.row_gap);
         let width = w.min(area.width - 4);
         let margin = if matches!(dialog, Dialog::Login(_)) {
             0

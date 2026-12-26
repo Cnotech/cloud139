@@ -47,6 +47,16 @@ fn preview_summary(plan: &Plan, decisions: &[Decision], operation: &Operation) -
         }
     }
     let extra = if unknown { "+未知" } else { "" };
+    if matches!(operation, Operation::Download) {
+        let count = added + replaced;
+        let mut text = format!("下载 {count} 项 · 预计 {}{extra}", super::bytes(size));
+        for (label, n) in [("替换", replaced), ("跳过", ignored), ("冲突", conflicts)] {
+            if n > 0 {
+                text.push_str(&format!(" · {label} {n}"));
+            }
+        }
+        return (text, count);
+    }
     if matches!(operation, Operation::Upload) {
         let count = added + replaced;
         let mut text = format!("上传 {count} 项 · 预计 {}{extra}", super::bytes(size));
@@ -67,12 +77,45 @@ fn preview_summary(plan: &Plan, decisions: &[Decision], operation: &Operation) -
     )
 }
 
-pub(super) fn bounds(draft: &Draft, plan: &Plan, conflict: bool) -> (u16, u16, &'static str) {
+pub(super) fn download_height(count: usize, row_gap: u16) -> u16 {
+    // 一项时保留路径、统计和操作栏，更多条目按终端行距扩展。
+    let extra = count
+        .saturating_sub(1)
+        .saturating_mul(1 + usize::from(row_gap));
+    14 + extra.min(12) as u16
+}
+
+fn download_conflict(plan: &Plan, i: usize) -> bool {
+    plan.metrics
+        .get(plan.offset + i)
+        .map_or_else(|| plan.rows[i].decision == Decision::Skip, |m| m.conflict)
+}
+
+fn has_download_choices(plan: &Plan) -> bool {
+    plan.rows
+        .iter()
+        .enumerate()
+        .any(|(i, row)| row.choices.len() > 1 && download_conflict(plan, i))
+}
+
+pub(super) fn bounds(
+    draft: &Draft,
+    plan: &Plan,
+    conflict: bool,
+    row_gap: u16,
+) -> (u16, u16, &'static str) {
     if conflict {
         return (68, 22, "处理同步冲突");
     }
     let title = match draft.op {
-        Operation::Download => "确认下载",
+        Operation::Download => {
+            return (
+                74,
+                download_height(plan.metrics.len().max(plan.rows.len()), row_gap)
+                    + u16::from(has_download_choices(plan)),
+                "确认下载",
+            );
+        }
         Operation::Upload => return (74, 18, "确认上传"),
         Operation::Copy | Operation::Move | Operation::Rename => {
             let conflict = plan.metrics.iter().any(|m| m.conflict)
@@ -152,8 +195,8 @@ fn label(decision: &Decision) -> &'static str {
     }
 }
 
-// 同一目录的上传来源只在标题显示一次，跨目录选择仍保留各自的路径。
-pub(super) fn upload_base(draft: &Draft) -> Option<&str> {
+// 同一目录的传输来源只在标题显示一次，跨目录选择仍保留各自的路径。
+fn transfer_base(draft: &Draft) -> Option<&str> {
     let base = super::super::app::service_parent(&draft.sources.first()?.path)?;
     draft
         .sources
@@ -161,7 +204,7 @@ pub(super) fn upload_base(draft: &Draft) -> Option<&str> {
         .all(|item| super::super::app::service_parent(&item.path) == Some(base))
         .then_some(base)
 }
-pub(super) fn upload_path<'a>(base: Option<&str>, path: &'a str) -> &'a str {
+pub(super) fn transfer_path<'a>(base: Option<&str>, path: &'a str) -> &'a str {
     base.and_then(|base| path.strip_prefix(base))
         .map(|s| s.trim_start_matches(['/', '\\']))
         .filter(|s| !s.is_empty())
@@ -169,10 +212,16 @@ pub(super) fn upload_path<'a>(base: Option<&str>, path: &'a str) -> &'a str {
 }
 
 impl Screen<'_, '_> {
-    pub(super) fn upload_heading(&mut self, area: Rect, draft: &Draft, base: Option<&str>) {
+    pub(super) fn transfer_heading<'a>(&mut self, area: Rect, draft: &'a Draft) -> Option<&'a str> {
+        let base = transfer_base(draft);
+        let target = if draft.op == Operation::Download {
+            "下载到"
+        } else {
+            "上传到"
+        };
         for (offset, label, path) in [
             (0, "来源", base.unwrap_or("多个目录")),
-            (1, "上传到", draft.target.as_str()),
+            (1, target, draft.target.as_str()),
         ] {
             self.text(Rect::new(area.x, area.y + offset, 8, 1), label, GRAY);
             self.path(
@@ -181,6 +230,7 @@ impl Screen<'_, '_> {
                 STRONG,
             );
         }
+        base
     }
 
     pub(super) fn trash_heading(
@@ -237,6 +287,7 @@ impl Screen<'_, '_> {
             (text, danger, count)
         });
         let conflict = conflict_task.is_some();
+        let download = draft.op == Operation::Download && !conflict;
         let upload = draft.op == Operation::Upload && !conflict;
         let upload_label;
         let action = match draft.op {
@@ -285,6 +336,10 @@ impl Screen<'_, '_> {
                 ""
             } else if conflict {
                 "↑↓ 或数字键选择"
+            } else if download && has_download_choices(plan) {
+                "Space 切换冲突处理"
+            } else if download {
+                ""
             } else if plan.rows.iter().any(|row| row.choices.len() > 1) {
                 if plan.rows.iter().any(|row| {
                     row.choices
@@ -334,11 +389,39 @@ impl Screen<'_, '_> {
             );
             return;
         }
+        let mut info = if paging {
+            String::new()
+        } else {
+            page_info(plan)
+        };
+        if download {
+            let base = self.transfer_heading(area, draft);
+            let mut y = area.y + 3;
+            self.download_summary(
+                Rect::new(area.x, y, area.width, 1),
+                text,
+                plan.available,
+                *danger,
+            );
+            y += 1;
+            if !info.is_empty() {
+                self.text(Rect::new(area.x, y, area.width, 1), &info, GRAY);
+                y += 1;
+            }
+            self.divider(area, y);
+            let body = Rect {
+                y: y + 1,
+                height: hint_y.saturating_sub(y + 1),
+                ..area
+            };
+            self.transfer_rows(body, plan, cursor, decisions, base, true);
+            return;
+        }
         let ink = if *danger { RED } else { STRONG };
-        let base = if upload { upload_base(draft) } else { None };
         let mut area = area;
+        let mut base = None;
         if upload {
-            self.upload_heading(area, draft, base);
+            base = self.transfer_heading(area, draft);
             area.y += 1;
             area.height -= 1;
         } else if let Operation::Sync(rule) = &draft.op {
@@ -357,11 +440,6 @@ impl Screen<'_, '_> {
                 ink,
             );
         }
-        let mut info = if paging {
-            String::new()
-        } else {
-            page_info(plan)
-        };
         let mut summary = text.clone();
         if let Some(space) = plan.available {
             let value = format!("  可用 {}", super::bytes(space));
@@ -395,7 +473,7 @@ impl Screen<'_, '_> {
                 height: hint_y - y - 1,
                 ..area
             };
-            self.upload_rows(body, plan, cursor, decisions, base);
+            self.transfer_rows(body, plan, cursor, decisions, base, false);
             return;
         }
         self.plan_rows(
@@ -411,13 +489,43 @@ impl Screen<'_, '_> {
         );
     }
 
-    fn upload_rows(
+    fn download_summary(&mut self, line: Rect, text: &str, available: Option<u64>, danger: bool) {
+        let ink = if danger { RED } else { FG };
+        let space = available.map(|n| format!("可用 {}", super::bytes(n)));
+        let limit = line.width - space.as_ref().map_or(0, |s| super::width(s) + 2);
+        let mut first = line;
+        let mut summary = text;
+        // 大批量下载的统计过长时借用上方空行，按完整字段换行。
+        if super::width(text) > limit
+            && let Some((split, separator)) = text
+                .rmatch_indices(" · ")
+                .find(|(pos, _)| super::width(&text[..*pos]) <= limit)
+        {
+            first.y -= 1;
+            summary = &text[..split];
+            self.text(line, &text[split + separator.len()..], ink);
+        }
+        self.text(
+            Rect {
+                width: limit,
+                ..first
+            },
+            summary,
+            ink,
+        );
+        if let Some(space) = space {
+            self.right(line.right(), first.y, &space, GRAY);
+        }
+    }
+
+    fn transfer_rows(
         &mut self,
         area: Rect,
         plan: &Plan,
         cursor: &mut Cursor,
         decisions: &[Decision],
         base: Option<&str>,
+        download: bool,
     ) {
         let stride = 1 + self.row_gap;
         let capacity = area.height.div_ceil(stride) as usize;
@@ -432,10 +540,15 @@ impl Screen<'_, '_> {
             }
             let index = plan.offset + i;
             let (status, ink) = match &decisions[index] {
+                Decision::Skip if download && download_conflict(plan, i) => {
+                    ("同名跳过".into(), GOLD)
+                }
                 Decision::Skip if plan.metrics.get(index).is_some_and(|m| m.conflict) => {
                     ("同名 · 跳过".into(), GOLD)
                 }
                 Decision::Skip => ("跳过".into(), GOLD),
+                Decision::Apply if download && row.note.is_empty() => ("新增".into(), GRAY),
+                Decision::Apply if download => (row.note.clone(), GRAY),
                 Decision::Apply if row.note == "新增" || row.note.is_empty() => {
                     (format!("上传 · {}", super::size(&row.source)), GRAY)
                 }
@@ -445,11 +558,21 @@ impl Screen<'_, '_> {
                 Decision::KeepBoth => ("保留两份".into(), FG),
             };
             let status = super::clipped(&super::safe(&status), area.width as usize / 2);
-            self.path(
-                Rect::new(area.x + 2, y, area.width - 4 - super::width(&status), 1),
-                upload_path(base, &row.source.path),
-                FG,
-            );
+            let mut end = area.right() - super::width(&status);
+            if download && plan.metrics.len().max(plan.rows.len()) > 1 {
+                let size_end = end.min(area.right() - 8) - 2;
+                self.right(size_end, y, &super::size(&row.source), GRAY);
+                end = size_end - 10;
+            }
+            let path = transfer_path(base, &row.source.path);
+            let directory;
+            let path = if download && row.source.dir {
+                directory = format!("{path}/");
+                &directory
+            } else {
+                path
+            };
+            self.path(Rect::new(area.x + 2, y, end - area.x - 4, 1), path, FG);
             self.right(area.right(), y, &status, ink);
         }
     }

@@ -839,6 +839,11 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await see(term, '位置标记');
     await term.press('F9');
     await see(term, '确认下载');
+    await see(term, '下载 2 项 · 预计');
+    const preview = await frame(term, 'download-multiple');
+    assert.doesNotMatch(preview, /Space (跳过|切换冲突处理)/);
+    assert.match(preview, /报告-001\.txt.*新增/);
+    assert.match(preview, /报告-002\.txt.*新增/);
     await term.press('Right', 'Enter');
     await see(term, '已提交 2 个下载任务');
     await until(() => fx.mock.activeDownloads() === 2, '两条下载正文在途');
@@ -1006,6 +1011,12 @@ test('TUI-A07.transfer 显式连接仅退出客户端与直接中断都保留已
     await ui.term.press('F9');
     await see(ui.term, '确认下载');
     await see(ui.term, 'y 开始下载');
+    await see(ui.term, '下载 1 项 · 预计');
+    const preview = await frame(ui.term, 'download-single');
+    assert.match(preview, /来源\s+\/项目/);
+    assert.match(preview, /下载到.*后台下载/);
+    assert.match(preview, /报告-001\.txt\s+新增/);
+    assert.doesNotMatch(preview, /Space (跳过|切换冲突处理)/);
     await ui.term.press('F9');
     await see(ui.term, 'y 开始下载');
     await ui.term.press('y');
@@ -1373,6 +1384,8 @@ test('TUI-A02.refresh 模拟启动续期', async t => {
 test('TUI-A03.tab 下载目录的列表与底部操作可用键盘切换', async t => {
   await runCase(t, {}, async (fx, session) => {
     mkdirSync(join(fx.cwd, '子目录'));
+    const existing = join(fx.cwd, '子目录', '报告-001.txt');
+    writeFileSync(existing, '原文件');
     const ui = session('TUI-A03.tab');
     const { term } = ui;
     await ui.run(bin, ['interactive', '-c', fx.config]);
@@ -1392,6 +1405,13 @@ test('TUI-A03.tab 下载目录的列表与底部操作可用键盘切换', async
     await see(term, '没有子目录');
     await term.press('Tab', 'Right', 'Right', 'Enter');
     await see(term, '确认下载');
+    await see(term, '同名跳过');
+    await see(term, 'Space 切换冲突处理');
+    await frame(term, 'download-conflict');
+    await term.press('Space');
+    await see(term, '输入另存名称');
+    await term.press('Escape');
+    await see(term, 'Space 切换冲突处理');
     await term.press('Escape');
     await term.getByText('确认下载').wait({ state: 'hidden' });
     await see(term, '已选 1');
@@ -1400,6 +1420,7 @@ test('TUI-A03.tab 下载目录的列表与底部操作可用键盘切换', async
     await see(term, '子目录/');
     await term.press('Tab', 'Enter');
     await term.getByText('预览下载').wait({ state: 'hidden' });
+    assert.equal(readFileSync(existing, 'utf8'), '原文件');
     assert.ok(fx.mock.requests.every(row => !row.endpoint.startsWith('/file/getDownloadUrl')));
     await ui.quit();
   });
