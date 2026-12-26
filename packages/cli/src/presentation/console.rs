@@ -82,6 +82,27 @@ pub(super) fn try_stdout_text(
     writer.flush()
 }
 
+// 按完整前缀的显示宽度截断，避免把 Emoji 的变体选择符按单个字符计宽。
+pub(super) fn clipped(text: &str, columns: usize) -> String {
+    use console::measure_text_width as width;
+    if columns == 0 {
+        return String::new();
+    }
+    if width(text) <= columns {
+        return text.to_owned();
+    }
+    let mut result = String::new();
+    for ch in text.chars() {
+        result.push(ch);
+        if width(&result) >= columns {
+            result.pop();
+            break;
+        }
+    }
+    result.push('…');
+    result
+}
+
 pub(crate) fn visible(text: &str) -> std::borrow::Cow<'_, str> {
     if !text.chars().any(char::is_control) {
         return text.into();

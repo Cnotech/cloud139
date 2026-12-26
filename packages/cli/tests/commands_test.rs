@@ -61,6 +61,7 @@ fn quota_help_arguments_and_ndjson_failure() {
     let help = command(&profile, &["quota", "--help"]);
     assert_success(&help);
     assert!(String::from_utf8_lossy(&help.stdout).contains("云空间"));
+    assert!(String::from_utf8_lossy(&help.stdout).contains("用户名"));
     assert!(String::from_utf8_lossy(&help.stdout).contains("进度条"));
     assert_eq!(command(&profile, &["quota", "/"]).status.code(), Some(2));
     let output = command(&profile, &["quota", "--format", "ndjson"]);

@@ -1,6 +1,6 @@
 use crate::cli::OutputFormat;
 use crate::presentation::Present;
-use crate::presentation::console::{Console, compact_icon, icon, stdout_text};
+use crate::presentation::console::{Console, clipped, compact_icon, icon, stdout_text, visible};
 use crate::presentation::progress::transfer::Transfers;
 use cloud139::StorageQuota;
 use console::measure_text_width as width;
@@ -9,22 +9,23 @@ use serde::Serialize;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct QuotaOutput {
+    #[serde(skip)]
+    username: Option<String>,
     total_bytes: u64,
     used_bytes: u64,
     free_bytes: u64,
 }
 
-impl From<StorageQuota> for QuotaOutput {
-    fn from(quota: StorageQuota) -> Self {
+impl QuotaOutput {
+    pub(crate) fn new(quota: StorageQuota, username: Option<String>) -> Self {
         Self {
+            username,
             total_bytes: quota.total_bytes,
             used_bytes: quota.used_bytes,
             free_bytes: quota.free_bytes,
         }
     }
-}
 
-impl QuotaOutput {
     fn capacity(bytes: u64) -> String {
         let gb = bytes as f64 / (1_u64 << 30) as f64;
         if bytes > 0 && gb < 0.005 {
@@ -89,7 +90,11 @@ impl QuotaOutput {
             return format!("{mark}{used}\n{total}\n{}", self.meter(frame));
         }
         let heading = format!("{}云空间", icon("☁️ "));
-        let mut rows = vec![self.meter(inner)];
+        let mut rows = Vec::new();
+        if let Some(username) = &self.username {
+            rows.push(clipped(&format!("用户  {}", visible(username)), inner));
+        }
+        rows.push(self.meter(inner));
         if width(&used) + width(&total) + 2 <= inner {
             let gap = " ".repeat(inner - width(&used) - width(&total));
             rows.push(format!("{used}{gap}{total}"));
@@ -129,6 +134,7 @@ mod tests {
     #[test]
     fn quota_terminal_scales_the_used_bar_and_aligns_compact_labels() {
         let quota = QuotaOutput {
+            username: Some("mock-user".into()),
             total_bytes: 2 << 40,
             used_bytes: 768 << 30,
             free_bytes: 1280 << 30,
@@ -143,6 +149,13 @@ mod tests {
             let view = quota.terminal(columns);
             let plain = strip_ansi_codes(&view);
             assert!(!plain.contains("剩余"), "{plain}");
+            if columns >= 20 {
+                let mut rows = plain.lines().skip(1);
+                assert!(rows.next().unwrap().starts_with("│ 用户  mock-user "));
+                assert!(rows.next().unwrap().contains("37.50%"));
+            } else {
+                assert!(!plain.contains("mock-user"));
+            }
             for value in ["已使用768GB", "总量2048GB", "37.50%"] {
                 assert_eq!(plain.matches(value).count(), 1, "{plain}");
             }
@@ -174,6 +187,27 @@ mod tests {
     }
 
     #[test]
+    fn quota_username_stays_on_one_line_and_fits_the_frame() {
+        let mut quota = QuotaOutput {
+            username: Some("云\n端用户名字很长".into()),
+            total_bytes: 0,
+            used_bytes: 0,
+            free_bytes: 0,
+        };
+        let view = quota.terminal(20);
+        let plain = strip_ansi_codes(&view);
+        assert!(plain.lines().all(|line| width(line) == 20));
+        let mut rows = plain.lines().skip(1);
+        assert!(rows.next().unwrap().starts_with("│ 用户  云\\n端用…"));
+        assert!(rows.next().unwrap().contains("使用率  不可用"));
+
+        quota.username = None;
+        let view = quota.terminal(20);
+        let plain = strip_ansi_codes(&view);
+        assert!(plain.lines().nth(1).unwrap().contains("使用率  不可用"));
+    }
+
+    #[test]
     fn quota_distinguishes_empty_full_and_nearly_full() {
         for (used, rate) in [
             (0, "0.00%"),
@@ -182,6 +216,7 @@ mod tests {
             (u64::MAX, "100.00%"),
         ] {
             let quota = QuotaOutput {
+                username: None,
                 total_bytes: u64::MAX,
                 used_bytes: used,
                 free_bytes: u64::MAX - used,
@@ -207,6 +242,7 @@ mod tests {
         assert_eq!(QuotaOutput::capacity(1536 << 20), "1.5GB");
         assert_eq!(QuotaOutput::capacity(1600 << 20), "1.56GB");
         let quota = QuotaOutput {
+            username: Some("mock-user".into()),
             total_bytes: 2 << 40,
             used_bytes: 768 << 30,
             free_bytes: 1280 << 30,
@@ -223,6 +259,7 @@ mod tests {
     #[test]
     fn quota_with_zero_total_has_no_percentage() {
         let quota = QuotaOutput {
+            username: Some("mock-user".into()),
             total_bytes: 0,
             used_bytes: 0,
             free_bytes: 0,

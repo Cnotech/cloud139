@@ -1,6 +1,6 @@
 //! 终端只刷新一个传输框。并发任务共用统计，日志输出时暂停重绘。
 use crate::cli::OutputFormat;
-use crate::presentation::console::{compact_icon, format_size, icon, visible};
+use crate::presentation::console::{clipped, compact_icon, format_size, icon, visible};
 use console::{Term, measure_text_width as width};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use std::io::IsTerminal;
@@ -83,26 +83,6 @@ impl Drop for Display {
             bar.finish_and_clear();
         }
     }
-}
-
-// 按完整前缀的显示宽度截断，避免把 Emoji 的变体选择符按单个字符计宽。
-fn clipped(text: &str, columns: usize) -> String {
-    if columns == 0 {
-        return String::new();
-    }
-    if width(text) <= columns {
-        return text.to_owned();
-    }
-    let mut result = String::new();
-    for ch in text.chars() {
-        result.push(ch);
-        if width(&result) >= columns {
-            result.pop();
-            break;
-        }
-    }
-    result.push('…');
-    result
 }
 
 impl Frame<'_> {
