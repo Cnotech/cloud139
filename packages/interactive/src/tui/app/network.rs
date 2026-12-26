@@ -103,8 +103,11 @@ impl App {
                     listing.cursor.index = extra;
                 }
                 listing.restore_sorted_selection(&items, more);
-                listing.items.append(&mut items);
-                for (index, item) in listing.items.iter().enumerate() {
+                let start = listing.items.len();
+                for (index, item) in items.iter().enumerate() {
+                    if listing.restoring.is_empty() && listing.anchor.is_none() {
+                        break;
+                    }
                     if listing.restoring.remove(&item.id) {
                         listing.checked.insert(item.id.clone());
                     }
@@ -112,10 +115,11 @@ impl App {
                         anchor == &item.id
                             || anchor.strip_prefix("path:") == Some(item.path.as_str())
                     }) {
-                        listing.cursor.index = index + extra;
+                        listing.cursor.index = start + index + extra;
                         listing.anchor = None;
                     }
                 }
+                listing.items.append(&mut items);
                 if view == files_id
                     && listing
                         .anchor
