@@ -1055,6 +1055,35 @@ test('TUI-A07.shutdown 自动连接退出时等待在途下载收尾', async t =
   });
 });
 
+test('TUI-A11.ready 终端启动提示与可复制命令', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const token = '11111111-2222-4333-8444-555555555555';
+    for (const cols of [120, 80]) {
+      if (cols === 80) Object.assign(fx.env, { NO_EMOJI: '1', NO_COLOR: '1' });
+      const ui = session('TUI-A11.ready', 'server', 130, [cols, 24]);
+      await ui.run(bin, ['interactive', '--server', '-c', fx.config, '--token', token]);
+      await see(ui.term, '555555555555');
+      const { text } = await ui.term.state();
+      const address = text.match(/正在监听 (127\.0\.0\.1:\d+)/)?.[1];
+      assert.ok(address && !address.endsWith(':0'));
+      assert.ok(text.includes('复制下方命令，在另一个终端运行即可连接。'));
+      const command = 'cloud139 interactive --connect ' + address + ' --token ' + token;
+      assert.equal(text.replace(/\r?\n/g, '').split(command).length, 2);
+      if (cols === 120) {
+        assert.ok(text.includes('╭─ ✅ 交互服务已启动'));
+        assert.ok(text.includes('▎ ' + command));
+        assert.ok(text.includes('╰─'));
+      } else {
+        assert.ok(text.includes('交互服务已启动'));
+        assert.doesNotMatch(text, /╭|▎|✅|📋/);
+      }
+      await ui.term.press('Ctrl+C');
+      await ui.waitExit();
+      assert.ok(!readFileSync(ui.log, 'utf8').includes(token));
+    }
+  });
+});
+
 test('TUI-A11.server 默认无头监听与端口占用', async t => {
   await runCase(t, {}, async (fx) => {
     const first = await headless(bin, fx);
@@ -1068,6 +1097,8 @@ test('TUI-A11.server 默认无头监听与端口占用', async t => {
     const second = await headless(bin, fx, ['--port', port, '--token', 'requested-token']);
     assert.equal(second.address, first.address);
     assert.equal(second.token, 'requested-token');
+    assert.equal(second.process.stdout().trimEnd(), 'cloud139 interactive --connect '
+      + first.address + ' --token requested-token');
   });
 });
 

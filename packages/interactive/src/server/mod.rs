@@ -113,6 +113,11 @@ fn quote(token: &str) -> String {
 }
 
 impl Server {
+    /// 实际监听地址，保留通配地址和系统分配的端口。
+    pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        self.listener.local_addr()
+    }
+
     /// 生成可复制的连接命令，其中含有访问令牌，只允许在就绪时输出一次。
     pub fn command(&self) -> String {
         let sep = if self.record.token.starts_with('-') {

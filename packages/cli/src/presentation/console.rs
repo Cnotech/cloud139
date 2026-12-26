@@ -66,12 +66,20 @@ fn ignore_closed_pipe(result: io::Result<()>) -> io::Result<()> {
 pub(super) fn stdout_text(
     write: impl FnOnce(&mut dyn Write, Option<usize>) -> io::Result<()>,
 ) -> io::Result<()> {
+    ignore_closed_pipe(try_stdout_text(write))
+}
+
+/// 服务就绪信息必须成功送达，管道关闭时也要让调用方收到错误。
+pub(super) fn try_stdout_text(
+    write: impl FnOnce(&mut dyn Write, Option<usize>) -> io::Result<()>,
+) -> io::Result<()> {
     let stdout = io::stdout();
     let columns = stdout
         .is_terminal()
         .then(|| usize::from(console::Term::stdout().size().1));
     let mut writer = anstream::AutoStream::auto(stdout.lock());
-    ignore_closed_pipe(write(&mut writer, columns).and_then(|_| writer.flush()))
+    write(&mut writer, columns)?;
+    writer.flush()
 }
 
 pub(crate) fn visible(text: &str) -> std::borrow::Cow<'_, str> {

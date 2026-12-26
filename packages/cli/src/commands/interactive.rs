@@ -78,7 +78,7 @@ pub(super) async fn execute(
             log_path,
         })
         .await?;
-        return Ok(InteractiveOutput::Server { server, bind });
+        return Ok(InteractiveOutput::Server(server));
     }
     Ok(InteractiveOutput::Client(ClientOptions {
         config,
