@@ -314,7 +314,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, '· 1 项');
     await see(term, '10/100 MB');
     const screen = await frame(term, 'files');
-    checkRows(screen, '用户  mock-user', '10/100 MB', 1);
+    checkRows(screen, '👤 mock-user', '10/100 MB', 1);
     assert.doesNotMatch(screen, /已选 0|已加载 1 \/ 1|127\.0\.0\.1|上传 0|下载 0|同步 0/);
     assert.match(screen, /Enter 进入.*Space 勾选.*\/ 搜索.*u 上传.*d 下载.*F5 刷新.*F10 更多.*\? 帮助.*q 退出/);
     await see(term, 'F5 刷新');

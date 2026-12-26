@@ -92,7 +92,10 @@ impl QuotaOutput {
         let heading = format!("{}云空间", icon("☁️ "));
         let mut rows = Vec::new();
         if let Some(username) = &self.username {
-            rows.push(clipped(&format!("用户  {}", visible(username)), inner));
+            rows.push(clipped(
+                &format!("{}{}", icon("👤 "), visible(username)),
+                inner,
+            ));
         }
         rows.push(self.meter(inner));
         if width(&used) + width(&total) + 2 <= inner {
@@ -151,7 +154,11 @@ mod tests {
             assert!(!plain.contains("剩余"), "{plain}");
             if columns >= 20 {
                 let mut rows = plain.lines().skip(1);
-                assert!(rows.next().unwrap().starts_with("│ 用户  mock-user "));
+                assert!(
+                    rows.next()
+                        .unwrap()
+                        .starts_with(&format!("│ {}mock-user ", icon("👤 ")))
+                );
                 assert!(rows.next().unwrap().contains("37.50%"));
             } else {
                 assert!(!plain.contains("mock-user"));
@@ -198,7 +205,9 @@ mod tests {
         let plain = strip_ansi_codes(&view);
         assert!(plain.lines().all(|line| width(line) == 20));
         let mut rows = plain.lines().skip(1);
-        assert!(rows.next().unwrap().starts_with("│ 用户  云\\n端用…"));
+        let name = rows.next().unwrap();
+        assert!(name.starts_with(&format!("│ {}云\\n端用", icon("👤 "))));
+        assert!(name.contains('…'));
         assert!(rows.next().unwrap().contains("使用率  不可用"));
 
         quota.username = None;

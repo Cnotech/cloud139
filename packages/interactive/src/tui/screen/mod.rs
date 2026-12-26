@@ -241,7 +241,8 @@ impl Screen<'_, '_> {
                 y: capacity.y - 1,
                 ..capacity
             };
-            self.text(row, &format!("用户  {username}"), FG);
+            let icon = if self.emoji { "👤 " } else { "" };
+            self.text(row, &format!("{icon}{username}"), FG);
         }
         if let Some((used, total)) = app.quota.filter(|(_, total)| *total > 0) {
             let unit = unit_for(total);

@@ -15,7 +15,7 @@ node --test --test-concurrency=1 .agents/skills/cloud139-e2e-test/scripts/tui/of
 
 | 用例 | 步骤与外部核验 |
 | --- | --- |
-| A10、A02 用户名 | `TUI-A10.layout` 核对侧栏的「用户  mock-user」紧挨在容量「10/100 MB」上一行。`TUI-A02.relogin` 切换账号后放宽到 100×30，核对显示 `other-user`，旧用户名消失。 |
+| A10、A02 用户名 | `TUI-A10.layout` 核对侧栏的「👤 mock-user」紧挨在容量「10/100 MB」上一行。`TUI-A02.relogin` 切换账号后放宽到 100×30，核对显示 `other-user`，旧用户名消失。 |
 | A10 版本认证 | `TUI-A10.version` 在隔离终端设置虚构的 `GH_TOKEN` 和 `GITHUB_TOKEN`，核对离线构建向两个模拟端点均不发送认证头，客户端日志无令牌。运行 `cargo test --locked --offline -p cloud139-interactive tui::version::tests`，核对常规构建的变量优先级、空白值回退和匿名请求。用虚构令牌检查 API 的 Bearer 认证头，确认备用发布页不带认证头。 |
 | A10 双方版本 | 运行 `cargo test --locked -p cloud139-interactive --lib -- handshake_accepts authentication_excludes version_warning unknown_server_version`。令牌错误不返回协议号，协议不兼容拒绝连接并提示双方协议号。旧服务端缺少版本号仍可连接，仅在设置标记未知。分别模拟客户端、服务端较旧，首次进入主界面显示 5 秒黄色提醒，设置标记版本不一致，详情显示对应升级建议。重连后标记随版本刷新，提醒不重复。 |
 | A10 版本 | `TUI-A10.version` 在 80×24 下打开设置，按 End、↑、↑ 选中「当前版本」，确认没有版本请求。按 Enter 打开「版本更新」，核对客户端和服务端版本均与设置一致，无差异提示，显示「正在检查更新…」。暂缓响应，按 Esc 取消，点击「当前版本」重新检查。放行旧响应和新响应，只显示新结果，API 成功时不请求发布页。点击「Esc 关闭」后焦点回到原项。分别模拟两个来源均返回 HTTP 503 和共用 5 秒超时，弹窗保留双方版本，无错误提示。最后模拟 API 返回 403，发布页通过 302 指向当前版本的标签，核对显示「当前已是最新版本」。每次打开弹窗只查一次 API，失败时额外向发布页发送一次 HEAD 请求。 |
