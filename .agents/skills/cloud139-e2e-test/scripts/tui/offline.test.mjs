@@ -1067,22 +1067,23 @@ test('TUI-A11.ready 终端启动提示与可复制命令', async t => {
       await ui.run(bin, ['interactive', '--server', '-c', fx.config, '--token', token]);
       await see(ui.term, '555555555555');
       const { text } = await ui.term.state();
-      const address = text.match(/正在监听 (127\.0\.0\.1:\d+)/)?.[1];
+      const address = text.match(/已启动，正在监听 (127\.0\.0\.1:\d+)/)?.[1];
       assert.ok(address && !address.endsWith(':0'));
-      assert.ok(text.includes('复制下方命令，在另一个终端运行即可连接。'));
+      assert.ok(text.includes('执行以下命令连接：'));
       const command = 'cloud139 interactive --connect ' + address + ' --token ' + token;
       assert.equal(text.replace(/\r?\n/g, '').split(command).length, 2);
       if (cols === 120) {
-        assert.ok(text.includes('╭─ ✅ 交互服务已启动'));
+        assert.ok(text.includes('╭─ ✅ Cloud139 服务端已启动'));
+        assert.ok(text.includes('💻 执行以下命令连接：'));
         assert.ok(text.includes('▎ ' + command));
         assert.ok(text.includes('╰─'));
       } else {
-        assert.ok(text.includes('交互服务已启动'));
-        assert.doesNotMatch(text, /╭|▎|✅|📋/);
+        assert.ok(text.includes('Cloud139 服务端已启动'));
+        assert.doesNotMatch(text, /╭|▎|✅|💻/);
       }
       await ui.term.press('Ctrl+C');
       await ui.waitExit();
-      assert.ok(!(await ui.term.state()).text.includes('已按客户端请求停止交互服务'));
+      assert.ok(!(await ui.term.state()).text.includes('服务端已被客户端主动关闭'));
       assert.ok(!readFileSync(ui.log, 'utf8').includes(token));
     }
   });
@@ -1101,7 +1102,7 @@ test('TUI-A11.shutdown 服务端仅在客户端确认停服后提示一次', asy
     await first.run(bin, args);
     await see(first.term, '项目/');
     await first.quit();
-    const notice = '已按客户端请求停止交互服务';
+    const notice = '服务端已被客户端主动关闭';
     assert.ok(!(await server.term.state()).text.includes(notice));
     const second = session('TUI-A11.shutdown.second');
     await second.run(bin, args);
@@ -1114,7 +1115,7 @@ test('TUI-A11.shutdown 服务端仅在客户端确认停服后提示一次', asy
     await second.waitExit();
     await server.waitExit();
     const { text } = await server.term.state();
-    assert.ok(text.includes('✅ ' + notice));
+    assert.ok(text.includes('👋 ' + notice));
     assert.equal(text.split(notice).length, 2);
   });
 });

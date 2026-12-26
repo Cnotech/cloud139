@@ -53,8 +53,8 @@ async fn serve(server: Server) -> anyhow::Result<()> {
             if columns.is_some() {
                 writeln!(
                     out,
-                    "{}\x1b[1;32m已按客户端请求停止交互服务\x1b[0m",
-                    icon("✅ ")
+                    "{}\x1b[1;32m服务端已被客户端主动关闭\x1b[0m",
+                    icon("👋 ")
                 )?;
             }
             Ok(())
@@ -72,12 +72,9 @@ fn write_ready(
     let Some(columns) = columns else {
         return writeln!(out, "{command}");
     };
-    let title = format!("\x1b[1;32m{}交互服务已启动\x1b[0m", icon("✅ "));
-    let listen = format!("正在监听 \x1b[1;36m{address}\x1b[0m");
-    let hint = format!(
-        "\x1b[90m{}复制下方命令，在另一个终端运行即可连接。\x1b[0m",
-        icon("📋 ")
-    );
+    let title = format!("\x1b[1;32m{}Cloud139 服务端已启动\x1b[0m", icon("✅ "));
+    let listen = format!("已启动，正在监听 \x1b[1;36m{address}\x1b[0m");
+    let hint = format!("\x1b[90m{}执行以下命令连接：\x1b[0m", icon("💻 "));
     let block = format!("\x1b[96;48;2;34;45;60m▎ {} \x1b[0m", highlight(command));
     let needed = width(&block).max(width(&listen)).max(width(&hint)) + 4;
     let frame = Frame::start(out, &title, columns, needed, needed)?;
@@ -139,7 +136,9 @@ mod tests {
         assert!(text.contains("48;2;"));
         let plain = strip_ansi_codes(&text);
         assert!(plain.starts_with("╭─ "));
-        assert!(plain.contains("正在监听 [::]:12345"));
+        assert!(plain.contains("Cloud139 服务端已启动"));
+        assert!(plain.contains("已启动，正在监听 [::]:12345"));
+        assert!(plain.contains("执行以下命令连接："));
         assert!(plain.contains(&format!("▎ {command} ")));
         assert_eq!(plain.matches(command).count(), 1);
         let columns = width(plain.lines().next().unwrap());
