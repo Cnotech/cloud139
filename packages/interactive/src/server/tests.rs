@@ -38,6 +38,8 @@ async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> 
     let record = server.record.clone();
     assert!(server.command().contains(&record.address));
     assert!(bind(options(), paths(tmp.path())).await.is_err());
+    let mut count = server.subscribe_session_count();
+    assert_eq!(*count.borrow(), 0);
     let handle = tokio::spawn(server.run());
     for (version, token) in [
         (wire::VERSION, "wrong"),
@@ -68,6 +70,8 @@ async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> 
     )
     .await?;
     assert!(receive(&mut unauth).await.is_err());
+    assert!(!count.has_changed()?);
+    let mut clients = Vec::new();
     for _ in 0..2 {
         let mut stream = TcpStream::connect(&record.address).await?;
         wire::send(
@@ -97,6 +101,15 @@ async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> 
                 ..
             }
         ));
+        clients.push(stream);
+        assert_eq!(*count.borrow(), clients.len());
+    }
+    while clients.pop().is_some() {
+        timeout(
+            Duration::from_secs(3),
+            count.wait_for(|n| *n == clients.len()),
+        )
+        .await??;
     }
     assert!(!tmp.path().join("config.toml").exists());
     handle.abort();

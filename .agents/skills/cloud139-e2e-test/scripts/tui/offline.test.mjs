@@ -1084,26 +1084,95 @@ test('TUI-A11.ready 终端启动提示与可复制命令', async t => {
       assert.ok(address && !address.endsWith(':0'));
       const rows = text.split(/\r?\n/);
       const listen = rows.findIndex(row => row.includes('已启动，正在监听'));
-      assert.match(rows[listen + 1], /^[│ ]*$/);
-      assert.ok(rows[listen + 2].includes('执行以下命令连接：'));
-      assert.ok(rows[listen + 3].includes('cloud139 interactive --connect'));
+      assert.ok(rows[listen + 1].includes('当前客户端会话数：0'));
+      assert.match(rows[listen + 2], /^[│ ]*$/);
+      assert.ok(rows[listen + 3].includes('执行以下命令连接：'));
+      assert.ok(rows[listen + 4].includes('cloud139 interactive --connect'));
       const command = 'cloud139 interactive --connect ' + address + ' --token ' + token;
       assert.equal(text.replace(/\r?\n/g, '').split(command).length, 2);
       if (cols === 120) {
         assert.ok(text.includes('╭─ ✅ Cloud139 服务端已启动'));
         assert.ok(rows[listen].includes('📡 已启动，正在监听 ' + address));
+        assert.ok(rows[listen + 1].includes('👥 当前客户端会话数：0'));
         assert.ok(text.includes('💻 执行以下命令连接：'));
         assert.ok(text.includes('▎ ' + command));
         assert.ok(text.includes('╰─'));
       } else {
         assert.ok(text.includes('Cloud139 服务端已启动'));
-        assert.doesNotMatch(text, /╭|▎|✅|📡|💻/);
+        assert.doesNotMatch(text, /╭|▎|✅|📡|👥|💻/);
       }
       await ui.term.press('Ctrl+C');
       await ui.waitExit();
       assert.ok(!(await ui.term.state()).text.includes('服务端已被客户端主动关闭'));
       assert.ok(!readFileSync(ui.log, 'utf8').includes(token));
     }
+  });
+});
+
+test('TUI-A11.sessions 服务面板原位更新已认证会话数并适应宽度变化', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const server = session('TUI-A11.sessions.server', 'server', 130, [120, 24]);
+    const token = '11111111-2222-4333-8444-555555555555';
+    await server.run(bin, ['interactive', '--server', '-c', fx.config, '--token', token]);
+    const { term } = server;
+    await see(term, '当前客户端会话数：0');
+    const address = (await term.state()).text.match(/正在监听 (127\.0\.0\.1:\d+)/)?.[1];
+    assert.ok(address);
+    const args = ['interactive', '--connect', address, '--token', token];
+    const check = async (count, framed) => {
+      await see(term, '当前客户端会话数：' + count);
+      const text = (await term.state()).text;
+      assert.equal(text.split('当前客户端会话数').length, 2);
+      assert.equal(text.includes('╭─'), framed);
+      assert.equal(text.replace(/\r?\n/g, '').split('cloud139 ' + args.join(' ')).length, 2);
+    };
+    const first = session('TUI-A11.sessions.first');
+    const second = session('TUI-A11.sessions.second');
+    await first.run(bin, args);
+    await see(first.term, '项目/');
+    await check(1, true);
+    await second.run(bin, args);
+    await see(second.term, '项目/');
+    await check(2, true);
+    await term.resize(80, 24);
+    await term.getByText('▎').wait({ state: 'hidden' });
+    await check(2, false);
+    await first.quit();
+    await check(1, false);
+    await term.resize(120, 24);
+    await see(term, '▎');
+    await check(1, true);
+    await second.quit();
+    await check(0, true);
+    await term.press('Ctrl+C');
+    await server.waitExit();
+    assert.ok(!readFileSync(server.log, 'utf8').includes(token));
+  });
+});
+
+test('TUI-A11.short 低矮终端在连接命令下单独更新会话数', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const server = session('TUI-A11.short.server', 'server', 130, [80, 7]);
+    const token = 'offline-short';
+    await server.run(bin, ['interactive', '--server', '-c', fx.config, '--token', token]);
+    const { term } = server;
+    await see(term, '当前客户端会话数：0');
+    const address = (await term.state()).text.match(/--connect (127\.0\.0\.1:\d+)/)?.[1];
+    assert.ok(address);
+    const client = session('TUI-A11.short.client');
+    const args = ['interactive', '--connect', address, '--token', token];
+    await client.run(bin, args);
+    await see(client.term, '项目/');
+    await see(term, '当前客户端会话数：1');
+    const text = (await term.state()).text;
+    const command = 'cloud139 ' + args.join(' ');
+    assert.equal(text.split(command).length, 2);
+    assert.ok(text.indexOf(command) < text.indexOf('当前客户端会话数'));
+    await client.quit();
+    await see(term, '当前客户端会话数：0');
+    await term.press('Ctrl+C');
+    await server.waitExit();
+    assert.ok(!readFileSync(server.log, 'utf8').includes(token));
   });
 });
 
@@ -1120,6 +1189,7 @@ test('TUI-A11.shutdown 服务端仅在客户端确认停服后提示一次', asy
     await first.run(bin, args);
     await see(first.term, '项目/');
     await first.quit();
+    await see(server.term, '当前客户端会话数：0');
     const notice = '服务端已被客户端主动关闭';
     assert.ok(!(await server.term.state()).text.includes(notice));
     const second = session('TUI-A11.shutdown.second');

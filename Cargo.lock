@@ -408,6 +408,7 @@ dependencies = [
  "indicatif",
  "log",
  "qrcode",
+ "ratatui",
  "rustix",
  "serde",
  "serde_json",

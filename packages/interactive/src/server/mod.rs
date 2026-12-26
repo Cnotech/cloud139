@@ -35,7 +35,24 @@ pub struct Server {
     listener: TcpListener,
     record: Arc<Record>,
     backend: Backend,
+    sessions: watch::Sender<usize>,
     _owner: Owner,
+}
+
+// 只统计完成握手的会话。连接出错、任务取消或正常退出都会释放计数。
+struct ActiveSession(watch::Sender<usize>);
+
+impl ActiveSession {
+    fn new(count: watch::Sender<usize>) -> Self {
+        count.send_modify(|n| *n += 1);
+        Self(count)
+    }
+}
+
+impl Drop for ActiveSession {
+    fn drop(&mut self) {
+        self.0.send_modify(|n| *n -= 1);
+    }
 }
 
 /// 触发服务正常停机的来源。
@@ -93,6 +110,7 @@ async fn bind(options: ServerOptions, paths: Paths) -> Result<Server> {
     Ok(Server {
         listener,
         record: Arc::new(record),
+        sessions: watch::Sender::new(0),
         backend: Backend {
             config: paths.config,
             queue,
@@ -120,6 +138,11 @@ fn quote(token: &str) -> String {
 }
 
 impl Server {
+    /// 订阅本实例已通过认证的客户端会话数，初始值为零。
+    pub fn subscribe_session_count(&self) -> watch::Receiver<usize> {
+        self.sessions.subscribe()
+    }
+
     /// 实际监听地址，保留通配地址和系统分配的端口。
     pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
         self.listener.local_addr()
@@ -187,6 +210,7 @@ impl Server {
                     }
                     sessions.spawn(authenticate(
                         stream, self.record.clone(), self.backend.clone(), rx.clone(),
+                        self.sessions.clone(),
                     ));
                 }
             }
@@ -215,6 +239,7 @@ async fn authenticate(
     record: Arc<Record>,
     backend: Backend,
     identity: watch::Receiver<account::Identity>,
+    sessions: watch::Sender<usize>,
 ) -> Result<()> {
     stream.set_nodelay(true)?;
     let auth = timeout(Duration::from_secs(5), wire::auth(&mut stream)).await??;
@@ -241,6 +266,7 @@ async fn authenticate(
         ],
     };
     timeout(Duration::from_secs(5), wire::send(&mut stream, &welcome)).await??;
+    let _active = ActiveSession::new(sessions);
     session::serve(stream, backend, identity, session).await
 }
 
