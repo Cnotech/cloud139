@@ -1,6 +1,7 @@
 use super::client::{ListingRetry, PersonalClient};
 use crate::client::api::response::require_success;
 use crate::error::{ClientError, invalid};
+use crate::models::entry::ListOrder;
 use crate::models::list::{PersonalEntry, PersonalListData, PersonalListResp};
 use crate::protocol;
 use crate::utils::retry::RetryError;
@@ -13,6 +14,7 @@ use std::{
 #[derive(Clone, Copy)]
 pub(crate) struct ListPageOptions {
     pub size: i32,
+    pub order: ListOrder,
     pub thumbnails: Option<&'static [&'static str]>,
 }
 
@@ -20,6 +22,7 @@ impl Default for ListPageOptions {
     fn default() -> Self {
         Self {
             size: 100,
+            order: ListOrder::default(),
             thumbnails: None,
         }
     }
@@ -290,9 +293,15 @@ impl PersonalClient<'_> {
         cursor: &str,
         options: ListPageOptions,
     ) -> Result<PersonalListData, ClientError> {
+        let (field, direction) = match options.order {
+            ListOrder::NameAsc => ("name", "ASC"),
+            ListOrder::NameDesc => ("name", "DESC"),
+            ListOrder::ModifiedAsc => ("updated_at", "ASC"),
+            ListOrder::ModifiedDesc => ("updated_at", "DESC"),
+        };
         let mut body = serde_json::json!({
-            "orderBy": protocol::LIST_ORDER_FIELD,
-            "orderDirection": protocol::LIST_ORDER_DIRECTION,
+            "orderBy": field,
+            "orderDirection": direction,
             "pageInfo": { "pageCursor": cursor, "pageSize": options.size },
             "parentFileId": parent_id,
         });

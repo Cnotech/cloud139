@@ -6,7 +6,7 @@ use crate::client::api::personal::listing::{DirectoryCursor, ListPageOptions};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::entry::{Entry, Target, ThumbnailMode};
+use crate::models::entry::{Entry, ListOrder, Target, ThumbnailMode};
 use crate::{debug, protocol};
 
 const DEFAULT_PAGE_SIZE: i32 = 100;
@@ -91,6 +91,8 @@ impl Default for ListOptions {
 pub struct ListPagesOptions {
     /// 每页请求的条目数，必须大于零。实际条数由服务端决定。
     pub page_size: i32,
+    /// 各页使用的云端排序方式，默认按修改时间降序。
+    pub order: ListOrder,
     /// 各页使用的缩略图规格。
     pub thumbnails: ThumbnailMode,
 }
@@ -98,6 +100,7 @@ pub struct ListPagesOptions {
 impl Default for ListPagesOptions {
     fn default() -> Self {
         Self {
+            order: ListOrder::default(),
             page_size: DEFAULT_PAGE_SIZE,
             thumbnails: ThumbnailMode::default(),
         }
@@ -105,6 +108,13 @@ impl Default for ListPagesOptions {
 }
 
 impl ListPagesOptions {
+    /// 指定目录排序方式。更换排序时需从第一页重新读取。
+    #[must_use]
+    pub fn with_order(mut self, order: ListOrder) -> Self {
+        self.order = order;
+        self
+    }
+
     /// 指定每页请求的条目数。
     #[must_use]
     pub fn with_page_size(mut self, page_size: i32) -> Self {
@@ -135,9 +145,13 @@ impl<'a> ListPages<'a> {
         config: PersonalConfig<&'a Config>,
         client: &'a HttpClientWrapper,
         target: &Target,
-        size: i32,
-        mode: ThumbnailMode,
+        options: ListPagesOptions,
     ) -> Result<Self, ClientError> {
+        let ListPagesOptions {
+            page_size: size,
+            thumbnails: mode,
+            order,
+        } = options;
         if size < 1 {
             return Err(ClientError::InvalidPagination);
         }
@@ -160,7 +174,11 @@ impl<'a> ListPages<'a> {
                 Target::Id(_) => None,
             },
             cursor: DirectoryCursor::default(),
-            options: ListPageOptions { size, thumbnails },
+            options: ListPageOptions {
+                size,
+                thumbnails,
+                order,
+            },
             mode,
         })
     }
@@ -193,8 +211,15 @@ pub(crate) async fn list_personal(
 ) -> Result<ListResult, ClientError> {
     args.validate()?;
 
-    let mut pages =
-        ListPages::new(config, client, &target, args.page_size, args.thumbnails).await?;
+    let mut pages = ListPages::new(
+        config,
+        client,
+        &target,
+        ListPagesOptions::default()
+            .with_page_size(args.page_size)
+            .with_thumbnails(args.thumbnails),
+    )
+    .await?;
     let page_size = args.page_size as usize;
     let start = (args.page as usize - 1).saturating_mul(page_size);
     let mut total: usize = 0;

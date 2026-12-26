@@ -15,6 +15,42 @@ fn client(server: &MockServer) -> Cloud139 {
 }
 
 #[tokio::test]
+async fn directory_order_is_sent_on_every_cursor_page() {
+    use cloud139::list::ListOrder;
+    for (order, field, direction) in [
+        (ListOrder::NameAsc, "name", "ASC"),
+        (ListOrder::NameDesc, "name", "DESC"),
+        (ListOrder::ModifiedAsc, "updated_at", "ASC"),
+        (ListOrder::default(), "updated_at", "DESC"),
+    ] {
+        let server = MockServer::start();
+        let account = client(&server);
+        let options = ListPagesOptions::default()
+            .with_order(order)
+            .with_page_size(1);
+        let mut pages = account
+            .personal()
+            .list_pages_with_options("/", options)
+            .await
+            .unwrap();
+        for (cursor, next, id) in [("", "second", "a"), ("second", "", "b")] {
+            let request = server.mock(|when, then| {
+                when.method(POST).path("/file/list").json_body(json!({
+                    "parentFileId": "/", "orderBy": field, "orderDirection": direction,
+                    "pageInfo": {"pageCursor": cursor, "pageSize": 1}
+                }));
+                then.json_body(json!({"success":true,"data":{
+                    "items":[{"fileId":id,"name":id,"type":"file"}],"nextPageCursor":next
+                }}));
+            });
+            assert_eq!(pages.next_page().await.unwrap().unwrap().items[0].id, id);
+            request.assert_calls(1);
+        }
+        assert!(pages.next_page().await.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
 async fn modes_filter_signed_urls_and_preserve_metadata() {
     for mode in [
         ThumbnailMode::None,

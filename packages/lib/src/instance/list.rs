@@ -31,7 +31,7 @@ impl<'a> PersonalDrive<'a> {
     }
 
     /// 按需翻页，每页请求 100 条，不请求缩略图，也不扫描整个目录计算总数。
-    /// 需要调整每页条目数或缩略图规格时，使用 [`Self::list_pages_with_options`]。
+    /// 需要调整排序方式、每页条目数或缩略图规格时，使用 [`Self::list_pages_with_options`]。
     ///
     /// ```no_run
     /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
@@ -70,14 +70,7 @@ impl<'a> PersonalDrive<'a> {
         options: ListPagesOptions,
     ) -> Result<ListPages<'a>, ClientError> {
         let path = Target::new(path.into())?;
-        ListPages::new(
-            self.client.config(),
-            &self.client.http,
-            &path,
-            options.page_size,
-            options.thumbnails,
-        )
-        .await
+        ListPages::new(self.client.config(), &self.client.http, &path, options).await
     }
 
     /// 递归列出指定目录及各子目录的所有条目，按目录分组，包含空目录。

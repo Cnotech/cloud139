@@ -188,7 +188,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 | 用例 | 目标与断言 |
 | --- | --- |
-| 13.24 | `list_thumbnails_test` 核对缩略图规格及签名地址脱敏、惰性分页和结束条件、`metadata` 与结构化业务错误。用 `entry_ref_test` 核对文件和目录的 `Entry.id`、根目录标识 `/`、列表缺少有效 ID 或类型时报错，以及 `PersonalDrive::resolve_id` 复用已有 ID 时零请求。删除和取直链的 `EntryRef::validate_non_root` 预检应在本地拒绝根路径别名、根 ID 和无效 ID。 |
+| 13.24 | `list_thumbnails_test` 的 `directory_order_is_sent_on_every_cursor_page` 核对名称和修改时间的升降序在每个游标页保持一致，默认按修改时间降序。同一测试集还核对缩略图规格及签名地址脱敏、惰性分页和结束条件、`metadata` 与结构化业务错误。用 `entry_ref_test` 核对文件和目录的 `Entry.id`、根目录标识 `/`、列表缺少有效 ID 或类型时报错，以及 `PersonalDrive::resolve_id` 复用已有 ID 时零请求。删除和取直链的 `EntryRef::validate_non_root` 预检应在本地拒绝根路径别名、根 ID 和无效 ID。 |
 | 13.24a | `entry_ref_test` 用 `&Entry` 或 `EntryRef::Id` 调用 `list`、`open_file_with_options`、`download_url` 和单文件下载。跳过祖先查询，按非根 ID 普通列目录时 `path` 为 `None`。每次取直链只请求一次 `getDownloadUrl`，不打开签名地址。按 ID 下载拒绝不安全的文件名。 |
 | 13.24b | `entry_ref_test` 核对按 ID 反查目录跨页命中即停、递归列表和下载保留空目录、删除确认路径和递归保护、改名提交时返回 true、同名不变时返回 false、`cp` 混合路径与 ID 批量复制、`mv` 拒绝移动到自身子目录、`cp` 拒绝对扫描后被同名替换的条目提交操作。`search_test` 对路径和 ID 两种搜索范围都拒绝越界结果。 |
 | 13.25 | `open_file_test` 核对完整读取、字节区间、响应范围和长度、异常断流。 `upload_stream_test` 核对声明长度与 SHA-256、顺序分片、秒传不消费输入、错误请求不外发。`ConflictPolicy` 默认拒绝同名，`AllowFileConflict` 仅允许文件与文件同名，遇到同名目录时不提交创建请求。 |

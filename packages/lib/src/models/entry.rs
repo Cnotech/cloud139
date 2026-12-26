@@ -4,6 +4,20 @@ use super::list::PersonalThumbnail;
 use chrono::{DateTime, Utc};
 use std::fmt;
 
+/// 云端目录的排序方式，同一分页游标始终使用相同排序。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ListOrder {
+    /// 名称升序。
+    NameAsc,
+    /// 名称降序。
+    NameDesc,
+    /// 最早修改的条目在前。
+    ModifiedAsc,
+    /// 最近修改的条目在前。
+    #[default]
+    ModifiedDesc,
+}
+
 /// 仅对本次读取的直属条目请求指定规格。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]

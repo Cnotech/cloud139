@@ -1,10 +1,10 @@
 //! 验证登录 Token 并生成个人云配置。
 
-use super::list::ListPages;
+use super::list::{ListPages, ListPagesOptions};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::entry::{Target, ThumbnailMode};
+use crate::models::entry::Target;
 use crate::{info, protocol};
 
 /// 解析登录 Token，通过读取云端根目录验证凭据，再返回配置。
@@ -31,8 +31,7 @@ pub(crate) async fn login_with_route_url(
             config.as_ref(),
             &client,
             &Target::Path("/".into()),
-            10,
-            ThumbnailMode::None,
+            ListPagesOptions::default().with_page_size(10),
         )
         .await?;
         pages.next_page().await

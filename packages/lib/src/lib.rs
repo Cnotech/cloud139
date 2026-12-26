@@ -87,7 +87,7 @@ pub use utils::path::{display_native_path, display_path};
 
 /// 普通列表、游标翻页和缩略图请求。
 pub mod list {
-    pub use crate::models::entry::ThumbnailMode;
+    pub use crate::models::entry::{ListOrder, ThumbnailMode};
     pub use crate::services::list::{ListOptions, ListPages, ListPagesOptions, ListResult};
 }
 
