@@ -3,8 +3,8 @@ use cloud139::sync::{
     SyncRequest, SyncTarget,
 };
 use cloud139::{
-    ClientError, Cloud139, Config, ConflictPolicy, download::DownloadOptions,
-    remove::RemoveOptions, upload::UploadOptions,
+    ClientError, Cloud139, Config, download::DownloadOptions, remove::RemoveOptions,
+    upload::UploadOptions,
 };
 use httpmock::{Mock, prelude::*};
 use serde_json::{Value, json};
@@ -375,7 +375,7 @@ async fn local_preflight_and_empty_upload_finish_before_sending_requests() {
     ));
     assert!(!missing.exists());
     let mut options = UploadOptions::default();
-    assert_eq!(options.conflict, ConflictPolicy::Reject);
+    assert_eq!(options.conflict, cloud139::upload::UploadConflict::Reject);
     options.contents_only = true;
     let saved = cloud
         .upload_with_options(local.path(), "/", options)

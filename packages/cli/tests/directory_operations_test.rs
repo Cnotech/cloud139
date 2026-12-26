@@ -3715,7 +3715,7 @@ fn remove_options(recursive: bool) -> RemoveOptions {
 fn upload_options(force: bool, contents_only: bool) -> UploadOptions {
     let mut options = UploadOptions::default();
     if force {
-        options.conflict = ConflictPolicy::AllowFileConflict;
+        options.conflict = ConflictPolicy::AllowFileConflict.into();
     }
     options.contents_only = contents_only;
     options

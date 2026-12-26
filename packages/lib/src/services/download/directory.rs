@@ -13,6 +13,7 @@ pub(super) async fn download_directory(
     id: String,
     local: &Path,
     progress: Option<&ProgressFactory<'_>>,
+    conflict: super::DownloadConflict<'_>,
 ) -> Result<PathBuf, ClientError> {
     if tokio::fs::metadata(local)
         .await
@@ -49,6 +50,7 @@ pub(super) async fn download_directory(
                 &dest,
                 pb.clone(),
                 entry.size.and_then(|n| n.try_into().ok()),
+                conflict,
             )
             .await;
             complete_progress(pb.as_ref(), result.is_ok());

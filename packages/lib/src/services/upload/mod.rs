@@ -17,14 +17,74 @@ use crate::services::conflict::{ConflictPolicy, check_conflict};
 use crate::utils::{path::safe_local, remote_path};
 use std::path::Path;
 
+/// 预览确认的云端普通文件版本。
+#[derive(Clone, PartialEq, Eq)]
+pub struct RemoteFileVersion {
+    id: String,
+    sha256: String,
+}
+
+impl std::fmt::Debug for RemoteFileVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteFileVersion").finish_non_exhaustive()
+    }
+}
+
+impl RemoteFileVersion {
+    /// 校验非根标识和 64 位十六进制 SHA-256。
+    pub fn new(id: &str, sha256: &str) -> Result<Self, ClientError> {
+        if !crate::protocol::is_non_root_file_id(id)
+            || sha256.len() != 64
+            || !sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(invalid("云端文件标识或 SHA-256 无效"));
+        }
+        Ok(Self {
+            id: id.to_owned(),
+            sha256: sha256.to_ascii_lowercase(),
+        })
+    }
+}
+
+/// 上传普通文件或目录时的同名处理方式。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UploadConflict {
+    /// 拒绝同名。
+    #[default]
+    Reject,
+    /// 允许云端为同名普通文件分配新名称。
+    AllowFileConflict,
+    /// 仅在目标路径、标识及摘要仍匹配时，暂存上传并备份旧文件后替换。
+    ReplaceIfUnchanged(RemoteFileVersion),
+}
+
+impl From<ConflictPolicy> for UploadConflict {
+    fn from(policy: ConflictPolicy) -> Self {
+        match policy {
+            ConflictPolicy::Reject => Self::Reject,
+            ConflictPolicy::AllowFileConflict => Self::AllowFileConflict,
+        }
+    }
+}
+
 /// 上传目录的布局和同名文件处理方式。
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub struct UploadOptions {
     /// 同名文件处理策略，默认拒绝冲突。
-    pub conflict: ConflictPolicy,
+    pub conflict: UploadConflict,
     /// 上传目录时只包含目录下的条目。默认也包含源目录本身。
     pub contents_only: bool,
+}
+
+impl UploadOptions {
+    /// 指定同名文件处理方式。条件替换仅支持单个普通文件。
+    #[must_use]
+    pub fn with_conflict(mut self, conflict: impl Into<UploadConflict>) -> Self {
+        self.conflict = conflict.into();
+        self
+    }
 }
 
 pub(crate) async fn upload_path(
@@ -42,8 +102,39 @@ pub(crate) async fn upload_path(
         result => result.map_err(|err| ClientError::local_io("本地源路径", local, err))?,
     };
     crate::utils::path::check_local_path(local).await?;
+    let policy = match options.conflict {
+        UploadConflict::Reject => ConflictPolicy::Reject,
+        UploadConflict::AllowFileConflict => ConflictPolicy::AllowFileConflict,
+        UploadConflict::ReplaceIfUnchanged(version) => {
+            if options.contents_only || !metadata.is_file() || remote.ends_with('/') {
+                return Err(invalid("云端版本授权仅支持单文件替换"));
+            }
+            let pb = progress.and_then(|make| make(remote, metadata.len()));
+            let result = super::sync::publish::replace_confirmed_file(
+                config,
+                client,
+                local,
+                remote,
+                &version.id,
+                &version.sha256,
+                pb.clone(),
+            )
+            .await;
+            complete_progress(pb.as_ref(), result.is_ok());
+            return result;
+        }
+    };
     if metadata.is_dir() {
-        return upload_personal_tree(config, client, local, remote, options, progress).await;
+        return upload_personal_tree(
+            config,
+            client,
+            local,
+            remote,
+            options.contents_only,
+            policy,
+            progress,
+        )
+        .await;
     }
     if !metadata.is_file() {
         return Err(invalid("只支持普通文件或目录"));
@@ -57,16 +148,7 @@ pub(crate) async fn upload_path(
     crate::debug!("已读取本地文件大小 size_bytes={}", file_size);
 
     let pb = progress.and_then(|make| make(file_name, file_size as u64));
-    upload_personal_file(
-        config,
-        client,
-        local,
-        remote,
-        file_name,
-        options.conflict,
-        pb,
-    )
-    .await
+    upload_personal_file(config, client, local, remote, file_name, policy, pb).await
 }
 
 pub(crate) async fn upload_size(path: &Path) -> Result<i64, ClientError> {

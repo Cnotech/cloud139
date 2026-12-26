@@ -7,11 +7,11 @@ use crate::protocol::Operation;
 use anyhow::{Context, Result, bail, ensure};
 use cloud139::{
     ClientError, Cloud139, ConflictPolicy, EntryRef, PersonalDrive,
-    download::DownloadOptions,
+    download::{DownloadConflict, DownloadOptions, FileVersion},
     execution::{self, BatchItem, Event, Receipt, Step as Effect, SyncPhase},
     progress::TransferProgress,
     remove::RemoveOptions,
-    upload::UploadOptions,
+    upload::{RemoteFileVersion, UploadConflict, UploadOptions},
 };
 use rusqlite::{OptionalExtension, params};
 use std::{
@@ -230,16 +230,17 @@ async fn execute(
             } else {
                 ensure!(local.is_file(), "上传源文件已变化");
                 if step.decision == Decision::Overwrite {
+                    let version = RemoteFileVersion::new(
+                        step.existing_id.as_deref().context("缺少云端旧版本身份")?,
+                        step.existing_hash
+                            .as_deref()
+                            .context("缺少云端旧版本摘要")?,
+                    )?;
+                    let options = UploadOptions::default()
+                        .with_conflict(UploadConflict::ReplaceIfUnchanged(version));
                     Some(
                         drive
-                            .replace_uploaded_file(
-                                &local,
-                                &step.target,
-                                step.existing_id.as_deref().context("缺少云端旧版本身份")?,
-                                step.existing_hash
-                                    .as_deref()
-                                    .context("缺少云端旧版本摘要")?,
-                            )
+                            .upload_with_options(local, &step.target, options)
                             .await?,
                     )
                 } else {
@@ -249,8 +250,7 @@ async fn execute(
                             "上传目标已存在"
                         );
                     }
-                    let mut options = UploadOptions::default();
-                    options.conflict = policy;
+                    let options = UploadOptions::default().with_conflict(policy);
                     Some(
                         drive
                             .upload_with_options(local, &step.target, options)
@@ -284,26 +284,27 @@ async fn execute(
             } else {
                 let options = DownloadOptions::to_path(&local);
                 if step.decision == Decision::Overwrite {
-                    let version = cloud139::download::FileVersion {
-                        identity: step
-                            .existing_id
-                            .clone()
+                    let version = FileVersion::from_parts(
+                        step.existing_id
+                            .as_deref()
                             .context("缺少确认时的目标文件身份")?,
-                        sha256: step
-                            .existing_hash
-                            .clone()
+                        step.existing_hash
+                            .as_deref()
                             .context("缺少确认时的目标文件摘要")?,
-                    };
+                    )?;
                     drive
                         .download_with_options(
                             EntryRef::Path(&step.source.path),
-                            options.with_replacement(&version),
+                            options.with_conflict(DownloadConflict::ReplaceIfUnchanged(&version)),
                         )
                         .await?;
                 } else {
                     ensure!(!local.try_exists()?, "下载目标已存在");
                     drive
-                        .download_with_options(EntryRef::Path(&step.source.path), options)
+                        .download_with_options(
+                            EntryRef::Path(&step.source.path),
+                            options.with_conflict(DownloadConflict::Reject),
+                        )
                         .await?;
                 }
             }

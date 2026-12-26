@@ -55,8 +55,8 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 | `cloud139::error` | `ApiError`、`ConfigParseError` |
 | `cloud139::list` | `ListOptions`、`ListOrder`、`ListPage`、`ListResult`、`ListPages`、`ListPagesOptions`、`ThumbnailMode` |
 | `cloud139::search` | `SearchOptions`、`SearchEntry`、`SearchPage` |
-| `cloud139::upload` | `UploadOptions`、`UploadFailure`、`UploadIncomplete` |
-| `cloud139::download` | `DownloadOptions`、`OpenFileOptions`、`OpenedFile`、`ByteRange`、`ContentRange` |
+| `cloud139::upload` | `UploadOptions`、`UploadConflict`、`RemoteFileVersion`、`UploadFailure`、`UploadIncomplete` |
+| `cloud139::download` | `DownloadOptions`、`DownloadConflict`、`FileIdentity`、`FileVersion`、`OpenFileOptions`、`OpenedFile`、`ByteRange`、`ContentRange` |
 | `cloud139::remove` | `RemoveOptions`、`PendingRemoval` |
 | `cloud139::trash` | `TrashListOptions`、`TrashEntry`、`TrashPage` |
 
@@ -71,7 +71,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 | `mkdir_all_with_status` | `mkdir_all`，仅本次新建目标目录时返回 `true` |
 | `rename_if_changed` | `rename_with_options`，与 `rename` 一样返回是否提交了改名请求 |
 
-用 `ConflictPolicy::Reject` 替换默认的 `ConflictOptions`，用 `ConflictPolicy::AllowFileConflict` 允许同名普通文件提交。后者不保证覆盖，涉及目录的同名冲突仍会报错。`rename_with_options` 和 `upload_stream` 直接接收该枚举，路径上传将 `UploadOptions.force` 改为 `UploadOptions.conflict`。只关心成功与否的调用方可以用 `.await?;` 忽略返回值。
+用 `ConflictPolicy::Reject` 替换默认的 `ConflictOptions`，用 `ConflictPolicy::AllowFileConflict` 允许同名普通文件提交。后者不保证覆盖，涉及目录的同名冲突仍会报错。`rename_with_options` 和 `upload_stream` 直接接收该枚举，路径上传通过 `UploadOptions::with_conflict` 接收此枚举或 `UploadConflict`。单文件条件替换用上传或下载策略的 `ReplaceIfUnchanged`，分别核对云端版本和本地版本。只关心成功与否的调用方可以用 `.await?;` 忽略返回值。
 
 ### 内部实现
 

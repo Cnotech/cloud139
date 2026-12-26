@@ -101,13 +101,15 @@ pub mod search {
 /// 上传选项和目录上传的失败明细。
 pub mod upload {
     pub use crate::error::upload::{UploadFailure, UploadIncomplete};
-    pub use crate::services::upload::UploadOptions;
+    pub use crate::services::upload::{RemoteFileVersion, UploadConflict, UploadOptions};
 }
 
 /// 下载到本地、打开文件流和读取字节区间。
 pub mod download {
     pub use crate::models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
-    pub use crate::services::download::{DownloadOptions, FileVersion};
+    pub use crate::services::download::{
+        DownloadConflict, DownloadOptions, FileIdentity, FileVersion,
+    };
 }
 
 /// 移入回收站的选项和待确认的操作。

@@ -215,7 +215,9 @@ pub(crate) async fn list<'a>(
 }
 
 pub(crate) fn local_version(metadata: &std::fs::Metadata) -> Result<String> {
-    Ok(cloud139::download::FileVersion::from_metadata(metadata)?.identity)
+    Ok(cloud139::download::FileIdentity::from_metadata(metadata)?
+        .as_str()
+        .to_owned())
 }
 
 pub(crate) fn local_key(path: &str) -> String {

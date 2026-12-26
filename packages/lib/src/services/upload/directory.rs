@@ -1,4 +1,3 @@
-use super::UploadOptions;
 use super::{log_uploaded, upload_size, upload_to_parent};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
@@ -22,7 +21,8 @@ pub(super) async fn upload_personal_tree(
     client: &HttpClientWrapper,
     local: &Path,
     remote: &str,
-    options: UploadOptions,
+    contents_only: bool,
+    policy: ConflictPolicy,
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<String, ClientError> {
     let remote = remote_path::normalize(remote)?;
@@ -31,7 +31,7 @@ pub(super) async fn upload_personal_tree(
         .await
         .map_err(ClientError::background)?
         .map_err(ClientError::from_anyhow)?;
-    let root = if options.contents_only {
+    let root = if contents_only {
         remote
     } else {
         let name = local
@@ -41,16 +41,7 @@ pub(super) async fn upload_personal_tree(
         remote_path::validate_name(name)?;
         format!("{}/{}", remote.trim_end_matches('/'), name)
     };
-    upload_directory_entries(
-        config,
-        client,
-        local,
-        &root,
-        entries,
-        options.conflict,
-        progress,
-    )
-    .await?;
+    upload_directory_entries(config, client, local, &root, entries, policy, progress).await?;
     Ok(root)
 }
 

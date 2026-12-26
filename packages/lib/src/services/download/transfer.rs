@@ -1,4 +1,5 @@
 //! 将文件写入同目录临时文件，校验完整后再替换目标。
+use super::DownloadConflict;
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::api::personal::transfer::DownloadLink;
 use crate::client::http::HttpClientWrapper;
@@ -21,6 +22,7 @@ pub(super) async fn download_personal(
     local_path: &Path,
     pb: Option<Progress>,
     listed_size: Option<i64>,
+    conflict: DownloadConflict<'_>,
 ) -> Result<PathBuf, ClientError> {
     let mut link = personal.download_link(file_id).await?;
 
@@ -38,10 +40,10 @@ pub(super) async fn download_personal(
         });
         remote_path::validate_name(&file_name)?;
         let file_path = local_path.join(&file_name);
-        write_download(link, &file_path, pb, listed_size).await?;
+        write_download(link, &file_path, pb, listed_size, conflict).await?;
         return Ok(file_path);
     } else {
-        write_download(link, local_path, pb, listed_size).await?;
+        write_download(link, local_path, pb, listed_size, conflict).await?;
     }
 
     Ok(local_path.to_owned())
@@ -63,6 +65,7 @@ pub(in crate::services) async fn download_scanned_personal(
         local_path,
         pb,
         size.and_then(|size| i64::try_from(size).ok()),
+        DownloadConflict::default(),
     )
     .await
 }
@@ -73,9 +76,10 @@ pub(super) async fn download_to_path(
     destination: &Path,
     pb: Option<Progress>,
     size: Option<i64>,
+    conflict: DownloadConflict<'_>,
 ) -> Result<(), ClientError> {
     let link = personal.download_link(file_id).await?;
-    write_download(link, destination, pb, size).await
+    write_download(link, destination, pb, size, conflict).await
 }
 
 /// 下载文件到本地
@@ -84,6 +88,7 @@ pub(super) async fn write_download(
     local_path: &Path,
     pb: Option<Progress>,
     listed_size: Option<i64>,
+    conflict: DownloadConflict<'_>,
 ) -> Result<(), ClientError> {
     let local_error = |error| ClientError::local_io("本地目标文件", local_path, error);
     let destination = local_path.to_owned();
@@ -103,7 +108,11 @@ pub(super) async fn write_download(
 
     let parent = local_parent_directory(local_path);
     let managed = execution::managed();
-    let replacement = super::REPLACEMENT.try_with(Clone::clone).ok();
+    let reject = managed || matches!(conflict, DownloadConflict::Reject);
+    let replacement = match conflict {
+        DownloadConflict::ReplaceIfUnchanged(version) => Some(version.clone()),
+        _ => None,
+    };
     if managed {
         if !tokio::fs::symlink_metadata(parent).await?.is_dir() {
             return Err(invalid("下载目标的父目录已变化"));
@@ -180,7 +189,7 @@ pub(super) async fn write_download(
             file.persist(destination).map_err(|error| error.error)?;
             return Ok(());
         }
-        if managed {
+        if reject {
             file.persist_noclobber(destination)
                 .map_err(|error| error.error)?;
             return Ok(());
@@ -290,6 +299,7 @@ mod tests {
             path,
             pb,
             size,
+            DownloadConflict::default(),
         )
         .await
     }
