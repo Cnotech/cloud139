@@ -595,6 +595,99 @@ fn download_rows_keep_distinct_paths_sizes_and_hit_areas_on_resize() {
 }
 
 #[test]
+fn review_only_changes_actionable_conflicts() {
+    use crate::protocol::RuleSpec;
+    for op in [
+        Operation::Upload,
+        Operation::Download,
+        Operation::Remove,
+        Operation::Restore,
+        Operation::Purge,
+        Operation::Copy,
+        Operation::Move,
+        Operation::Mkdir,
+        Operation::Rename,
+        Operation::Sync(RuleSpec {
+            name: "同步".into(),
+            local: "/本地".into(),
+            cloud: "/云端".into(),
+            upload: true,
+            interval_minutes: 15,
+            excludes: vec![],
+        }),
+    ] {
+        let mut app = files(1);
+        let source = item(0);
+        app.dialogs.push(Dialog::Review {
+            draft: Draft {
+                op: op.clone(),
+                sources: vec![source.clone()],
+                target: "/目标".into(),
+            },
+            plan: plan(vec![row(source, "/目标/文件".into())]),
+            conflict_task: None,
+            decisions: vec![Decision::Apply],
+            summary: None,
+            loading: None,
+            cursor: Default::default(),
+            button: 1,
+        });
+        let before = cells(&render(&mut app, 80, 24));
+        assert!(!before.contains("Space"), "{op:?}");
+        key(&mut app, Char(' '));
+        assert_eq!(cells(&render(&mut app, 80, 24)), before, "{op:?}");
+        click(&mut app, Hit::PlanRow(0));
+        click(&mut app, Hit::PlanRow(0));
+        assert!(
+            matches!(app.dialogs.last(), Some(Dialog::Review { decisions, button: 1, .. })
+            if decisions == &[Decision::Apply]),
+            "{op:?}"
+        );
+        key(&mut app, Char('y'));
+        assert!(
+            matches!(app.take_requests().as_slice(),
+            [Request::Write { write: Write::Commit { decisions, .. }, .. }]
+            if decisions == &[Decision::Apply]),
+            "{op:?}"
+        );
+    }
+}
+
+#[test]
+fn sync_recheck_without_conflict_keeps_the_verified_action() {
+    for decision in [Decision::Apply, Decision::Skip] {
+        let mut app = files(1);
+        let mut preview = plan(vec![row(item(0), "/目标/文件".into())]);
+        // 服务复核后目标已消失或两端已一致，原任务有冲突不代表新计划仍有冲突。
+        preview.rows[0].decision = decision.clone();
+        preview.metrics[0].decision = decision.clone();
+        app.dialogs.push(Dialog::Review {
+            draft: Draft {
+                op: Operation::Upload,
+                sources: vec![],
+                target: "/目标".into(),
+            },
+            plan: preview,
+            conflict_task: Some("原任务".into()),
+            decisions: vec![decision.clone()],
+            summary: None,
+            loading: None,
+            cursor: Default::default(),
+            button: 0,
+        });
+        let text = cells(&render(&mut app, 100, 30));
+        assert!(!text.contains("Space") && !text.contains("数字键选择"));
+        for code in [Char(' '), KeyCode::Down, Char('1'), Char('2')] {
+            key(&mut app, code);
+            assert!(
+                matches!(app.dialogs.last(), Some(Dialog::Review { decisions, .. })
+                if decisions == std::slice::from_ref(&decision))
+            );
+        }
+    }
+}
+
+#[test]
 fn download_hint_only_appears_for_actionable_conflicts_on_this_page() {
     let mut app = files(1);
     select_target(&mut app, 'd');
@@ -624,7 +717,13 @@ fn download_hint_only_appears_for_actionable_conflicts_on_this_page() {
         let text = cells(&render(&mut app, 80, 24));
         assert_eq!(text.contains("Space切换冲突处理"), hint);
         assert!(!text.contains("Space跳过"));
+        key(&mut app, Char(' '));
     }
+    app.take_requests();
+    key(&mut app, Char('y'));
+    assert!(matches!(app.take_requests().as_slice(),
+        [Request::Write { write: Write::Commit { decisions, .. }, .. }]
+        if decisions[0] == Decision::Skip && decisions[PLAN_PAGE] == Decision::Overwrite));
 }
 
 #[test]

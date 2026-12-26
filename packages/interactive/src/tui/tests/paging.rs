@@ -2,7 +2,7 @@ use super::*;
 use crate::protocol::{Action, Filter, PLAN_PAGE, PlanMetric};
 
 #[test]
-fn preview_pages_keep_edits_and_submit_complete_decisions() {
+fn removal_pages_keep_the_selected_scope_and_submit_all_items() {
     let mut app = online(true);
     app.take_requests();
     app.receive(Event::Page {
@@ -42,6 +42,8 @@ fn preview_pages_keep_edits_and_submit_complete_decisions() {
         available: None,
         offset: 0,
     }));
+    let first = cells(&render(&mut app, 80, 24));
+    assert!(first.contains("确认全部页") && !first.contains("Space"));
     key(&mut app, KeyCode::Char(' '));
     key(&mut app, KeyCode::Char(']'));
     assert!(matches!(
@@ -77,7 +79,7 @@ fn preview_pages_keep_edits_and_submit_complete_decisions() {
     key(&mut app, KeyCode::Enter);
     assert!(
         matches!(app.take_requests().as_slice(),[Request::Write{write:Write::Commit{decisions,..},..}]
-        if decisions.len()==PLAN_PAGE+1 && decisions[0]==Decision::Skip && decisions[1]==Decision::Apply && decisions[PLAN_PAGE]==Decision::Skip)
+        if decisions.len() == PLAN_PAGE + 1 && decisions.iter().all(|d| *d == Decision::Apply))
     );
 }
 
@@ -204,7 +206,13 @@ fn summary_tracks_merged_parents_conflicts_and_edited_bytes() {
     assert!(text.contains("下载2项·预计8B·替换1") && text.contains("y确认替换"));
     key(&mut app, KeyCode::Up);
     key(&mut app, KeyCode::Char(' '));
-    assert!(cells(&render(&mut app, 100, 30)).contains("下载0项·预计0B·跳过3"));
+    assert!(cells(&render(&mut app, 100, 30)).contains("下载2项·预计8B·替换1"));
+    click(&mut app, Hit::PlanRow(2));
+    click(&mut app, Hit::PlanRow(2));
+    assert!(cells(&render(&mut app, 100, 30)).contains("下载2项·预计8B·替换1"));
+    click(&mut app, Hit::PlanRow(1));
+    click(&mut app, Hit::PlanRow(1));
+    assert!(cells(&render(&mut app, 100, 30)).contains("下载1项·预计4B·冲突1"));
 }
 
 #[test]

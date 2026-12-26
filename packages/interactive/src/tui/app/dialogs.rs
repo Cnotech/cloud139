@@ -3,8 +3,26 @@ use super::{
     ReviewAction, Status, View,
     paths::{cloud_parent, cloud_resolve},
 };
-use crate::protocol::{Action, Decision, Operation, Scope, Write};
+use crate::protocol::{Action, Decision, Operation, Plan, Scope, Write};
 use crossterm::event::KeyCode;
+
+impl Plan {
+    // 页内下标对应全量统计中的偏移位置。冲突取决于原始预览，不随用户的选择改变。
+    pub(in crate::tui) fn is_conflict(&self, index: usize) -> bool {
+        self.metrics.get(self.offset + index).map_or_else(
+            || self.rows[index].decision == Decision::Skip,
+            |metric| metric.conflict,
+        )
+    }
+
+    pub(in crate::tui) fn can_change_conflict(&self, index: usize) -> bool {
+        self.rows[index].choices.len() > 1 && self.is_conflict(index)
+    }
+
+    pub(in crate::tui) fn has_conflict_choices(&self) -> bool {
+        (0..self.rows.len()).any(|index| self.can_change_conflict(index))
+    }
+}
 
 impl ReviewAction {
     // 显示顺序、键盘焦点和鼠标命中共用同一份操作列表。
@@ -478,14 +496,18 @@ impl App {
         else {
             return;
         };
-        // 永久删除只能在回收站列表中调整范围，空格和双击都不能修改确认清单。
-        if draft.op == Operation::Purge {
-            return;
-        }
         let index = cursor.index;
         let Some(row) = plan.rows.get(index) else {
             return;
         };
+        // 空格和双击共用此入口。回收站操作的范围只能在原列表调整。
+        if matches!(
+            draft.op,
+            Operation::Remove | Operation::Restore | Operation::Purge
+        ) || !plan.can_change_conflict(index)
+        {
+            return;
+        }
         let index = index + plan.offset;
         let current = &decisions[index];
         let position = row

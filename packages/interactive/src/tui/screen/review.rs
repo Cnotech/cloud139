@@ -85,19 +85,6 @@ pub(super) fn download_height(count: usize, row_gap: u16) -> u16 {
     14 + extra.min(12) as u16
 }
 
-fn download_conflict(plan: &Plan, i: usize) -> bool {
-    plan.metrics
-        .get(plan.offset + i)
-        .map_or_else(|| plan.rows[i].decision == Decision::Skip, |m| m.conflict)
-}
-
-fn has_download_choices(plan: &Plan) -> bool {
-    plan.rows
-        .iter()
-        .enumerate()
-        .any(|(i, row)| row.choices.len() > 1 && download_conflict(plan, i))
-}
-
 pub(super) fn bounds(
     draft: &Draft,
     plan: &Plan,
@@ -112,7 +99,7 @@ pub(super) fn bounds(
             return (
                 74,
                 download_height(plan.metrics.len().max(plan.rows.len()), row_gap)
-                    + u16::from(has_download_choices(plan)),
+                    + u16::from(plan.has_conflict_choices()),
                 "确认下载",
             );
         }
@@ -326,32 +313,20 @@ impl Screen<'_, '_> {
             .collect();
         let divider = self.actions(area, &actions, Some(*button));
         let hint_y = divider - 1;
+        let trash = matches!(
+            draft.op,
+            Operation::Purge | Operation::Restore | Operation::Remove
+        );
+        let can_change = !trash && plan.has_conflict_choices();
         if !self.submitting && !failed {
             let hint = if paging {
                 "正在翻页…"
-            } else if matches!(
-                draft.op,
-                Operation::Purge | Operation::Restore | Operation::Remove
-            ) {
+            } else if !can_change {
                 ""
             } else if conflict {
                 "↑↓ 或数字键选择"
-            } else if download && has_download_choices(plan) {
-                "Space 切换冲突处理"
-            } else if download {
-                ""
-            } else if plan.rows.iter().any(|row| row.choices.len() > 1) {
-                if plan.rows.iter().any(|row| {
-                    row.choices
-                        .iter()
-                        .any(|d| !matches!(d, Decision::Apply | Decision::Skip))
-                }) {
-                    "Space 切换冲突处理"
-                } else {
-                    "Space 跳过 / 恢复"
-                }
             } else {
-                ""
+                "Space 切换冲突处理"
             };
             self.text(Rect::new(area.x, hint_y, area.width, 1), hint, GRAY);
         }
@@ -361,20 +336,18 @@ impl Screen<'_, '_> {
                 row,
                 &decisions[plan.offset],
                 draft.op == Operation::Upload,
+                can_change,
             );
             return;
         }
-        if matches!(
-            draft.op,
-            Operation::Remove | Operation::Restore | Operation::Purge
-        ) {
+        if trash {
             self.trash_heading(area, draft, Some((text, *count)));
             if !failed && !self.submitting && !paging {
-                let mut hint = page_info(plan);
-                if draft.op != Operation::Purge {
-                    hint.insert_str(0, "Space 跳过 / 恢复    ");
-                }
-                self.text(Rect::new(area.x, hint_y, area.width, 1), &hint, GRAY);
+                self.text(
+                    Rect::new(area.x, hint_y, area.width, 1),
+                    &page_info(plan),
+                    GRAY,
+                );
             }
             self.plan_rows(
                 Rect {
@@ -540,9 +513,7 @@ impl Screen<'_, '_> {
             }
             let index = plan.offset + i;
             let (status, ink) = match &decisions[index] {
-                Decision::Skip if download && download_conflict(plan, i) => {
-                    ("同名跳过".into(), GOLD)
-                }
+                Decision::Skip if download && plan.is_conflict(i) => ("同名跳过".into(), GOLD),
                 Decision::Skip if plan.metrics.get(index).is_some_and(|m| m.conflict) => {
                     ("同名 · 跳过".into(), GOLD)
                 }

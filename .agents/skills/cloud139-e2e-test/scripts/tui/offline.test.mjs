@@ -622,8 +622,12 @@ test('TUI-A09.layout 回收站详情和删除风险位于清单前，取消不�
     await term.getByText('y 确认删除').wait({ state: 'hidden' });
     await term.press('r');
     await see(term, 'y 确认还原');
-    await see(term, 'Space 跳过 / 恢复');
-    await frame(term, 'restore');
+    const restore = await frame(term, 'restore');
+    assert.match(restore, /将还原 1 个目录和 1 个文件/);
+    assert.doesNotMatch(restore, /Space|跳过/);
+    await term.press('Space', 'Down');
+    await see(term, '将还原 1 个目录和 1 个文件');
+    assert.doesNotMatch((await term.state()).text, /跳过/);
     await term.press('Escape');
     await term.getByText('y 确认还原').wait({ state: 'hidden' });
     await ui.quit();
@@ -654,7 +658,9 @@ test('TUI-A05.dialogs 目录重名可修改，单次创建，回收核实期间�
     await see(term, '正在核实云端条目');
     await term.press('Enter', 'Delete', 'y');
     await see(term, 'y 确认移入');
-    await frame(term, 'remove');
+    assert.doesNotMatch(await frame(term, 'remove'), /Space|跳过/);
+    await term.press('Space');
+    await see(term, '将移入 1 个目录');
     await term.press('Enter');
     await term.getByText('移入回收站').wait({ state: 'hidden' });
     await ui.quit();
@@ -849,7 +855,7 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     assert.doesNotMatch(preview, /Space (跳过|切换冲突处理)/);
     assert.match(preview, /报告-001\.txt.*新增/);
     assert.match(preview, /报告-002\.txt.*新增/);
-    await term.press('Right', 'Enter');
+    await term.press('Right', 'Space', 'Enter');
     await see(term, '已提交 2 个下载任务');
     await until(() => fx.mock.activeDownloads() === 2, '两条下载正文在途');
     await term.press('2');
@@ -1022,7 +1028,7 @@ test('TUI-A07.transfer 显式连接仅退出客户端与直接中断都保留已
     assert.match(preview, /下载到.*后台下载/);
     assert.match(preview, /报告-001\.txt\s+新增/);
     assert.doesNotMatch(preview, /Space (跳过|切换冲突处理)/);
-    await ui.term.press('F9');
+    await ui.term.press('F9', 'Space');
     await see(ui.term, 'y 开始下载');
     await ui.term.press('y');
     await until(() => fx.mock.activeDownloads() === 1, '下载正文在途');
@@ -1643,7 +1649,8 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
     await see(ui.term, '退格 上一步');
     const review = await frame(ui.term, 'upload');
     assert.match(review, /来源.*cwd[\s\S]*上传到[\s\S]*上传 中文 2.txt/);
-    await ui.term.press('t');
+    assert.doesNotMatch(review, /Space (跳过|切换冲突处理)/);
+    await ui.term.press('Space', 't');
     await see(ui.term, '更改上传位置');
     await see(ui.term, 'F9 选用此目录');
     await frame(ui.term, 'target');

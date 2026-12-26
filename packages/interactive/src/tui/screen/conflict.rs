@@ -15,6 +15,7 @@ impl Screen<'_, '_> {
         row: &PlanRow,
         decision: &Decision,
         upload: bool,
+        can_change: bool,
     ) {
         self.subject(area, &row.source, &row.note);
         if row.choices.contains(&Decision::Overwrite) {
@@ -57,6 +58,15 @@ impl Screen<'_, '_> {
             }
         }
         self.divider(area, area.y + 7);
+        if !can_change {
+            let action = if *decision == Decision::Skip {
+                "跳过本次"
+            } else {
+                "执行同步"
+            };
+            self.text(Rect::new(area.x, area.y + 9, area.width, 1), action, STRONG);
+            return;
+        }
         let stride = 1 + self.row_gap;
         for (i, choice) in row.choices.iter().enumerate() {
             let y = area.y + 9 + i as u16 * stride;
