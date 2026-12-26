@@ -1,0 +1,349 @@
+use super::*;
+use crate::protocol::{
+    Decision, Draft, Filter, Item, LoginToken, Operation, ReloginStatus, TaskQuery,
+};
+
+struct Session {
+    stream: TcpStream,
+    backend: Backend,
+    identity: watch::Sender<account::Identity>,
+    _workers: JoinSet<Result<()>>,
+    _dir: tempfile::TempDir,
+}
+
+impl Session {
+    async fn open(mock: &MockServer) -> Result<Self> {
+        let dir = tempfile::tempdir()?;
+        let guard = Guard::new(vec![dir.path().join("config")])?;
+        let backend = Backend {
+            queue: Queue::open(&dir.path().join("db"), guard.clone())?,
+            guard,
+            config: dir.path().join("config"),
+            shutdown: watch::Sender::new(false),
+            login: Arc::new(Semaphore::new(1)),
+        };
+        let (identity, rx) = watch::channel(account::Identity {
+            epoch: 1,
+            status: Account::Ready,
+            cloud: Some(cloud(mock)?),
+            key: "alice".into(),
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let mut stream = TcpStream::connect(listener.local_addr()?).await?;
+        let mut workers = JoinSet::new();
+        workers.spawn(session::serve(
+            listener.accept().await?.0,
+            backend.clone(),
+            rx,
+            "test".into(),
+        ));
+        assert!(matches!(
+            receive(&mut stream).await?.event,
+            Event::Snapshot {
+                account: Account::Ready,
+                ..
+            }
+        ));
+        Ok(Self {
+            stream,
+            backend,
+            identity,
+            _workers: workers,
+            _dir: dir,
+        })
+    }
+
+    async fn send(&mut self, request: Request) -> Result<()> {
+        let epoch = self.identity.borrow().epoch;
+        wire::send(&mut self.stream, &Command { epoch, request }).await
+    }
+
+    async fn request(&mut self, request: Request) -> Result<Event> {
+        self.send(request).await?;
+        timeout(Duration::from_secs(6), async {
+            loop {
+                match receive(&mut self.stream).await?.event {
+                    Event::Snapshot { .. } | Event::Heartbeat => continue,
+                    event => return Ok(event),
+                }
+            }
+        })
+        .await?
+    }
+
+    async fn browse(&mut self, view: u64, query: View, page: u32) -> Result<Event> {
+        self.request(Request::Browse {
+            view,
+            query,
+            page,
+            directory_id: None,
+            order: Default::default(),
+        })
+        .await
+    }
+}
+
+#[tokio::test]
+async fn local_pages_are_sorted_filtered_and_bound_to_the_original_view() -> Result<()> {
+    let server = MockServer::start();
+    let mut s = Session::open(&server).await?;
+    let root = s.backend.config.parent().unwrap().canonicalize()?;
+    let dir = root.join("files");
+    std::fs::create_dir(&dir)?;
+    std::fs::create_dir(dir.join("子目录"))?;
+    for i in 0..100 {
+        std::fs::write(dir.join(format!("{i:02}")), b"file")?;
+    }
+    let query = View::Local(dir.to_string_lossy().into_owned());
+    let Event::Page {
+        items, total, more, ..
+    } = s.browse(1, query.clone(), 1).await?
+    else {
+        panic!("缺少本地页")
+    };
+    assert_eq!(total, Some(101));
+    assert!(more && items.len() == 100 && items[0].dir);
+    assert_eq!(items[1].name, "00");
+    assert_eq!(items[1].size, Some(4));
+    std::fs::write(dir.join("100"), b"later")?;
+    assert!(matches!(
+        s.browse(1, View::Trash, 2).await?,
+        Event::PageError { view: 1, .. }
+    ));
+    assert!(
+        matches!(s.browse(1,query.clone(),2).await?,Event::Page{items,more:false,..} if items.len()==1 && items[0].name=="99")
+    );
+    assert!(matches!(
+        s.browse(1, query, 3).await?,
+        Event::PageError { .. }
+    ));
+    std::fs::write(&s.backend.config, b"protected")?;
+    assert!(
+        matches!(s.browse(2,View::Local(root.to_string_lossy().into_owned()),1).await?,Event::Page{items,..} if !items.iter().any(|i|i.name=="config") && items.iter().any(|i|i.name=="files"))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn trash_pages_reject_repeated_cursors_without_losing_cached_page() -> Result<()> {
+    let server = MockServer::start();
+    for (cursor, next) in [(None, "a"), (Some("a"), "b"), (Some("b"), "a")] {
+        server.mock(|when, then| {
+            when.path("/recyclebin/list")
+                .json_body_includes(json!({"pageInfo":{"pageCursor":cursor}}).to_string());
+            let entry = json!({"fileId":next,"type":"file","name":"gone","remainingTime":1});
+            then.json_body(json!({"success":true,"data":{"items":[entry],"nextPageCursor":next}}));
+        });
+    }
+    let mut s = Session::open(&server).await?;
+    for page in [1, 2, 3, 2] {
+        let event = s.browse(3, View::Trash, page).await?;
+        if page != 3 {
+            assert!(
+                matches!(event,Event::Page{items,more:true,..} if items[0].id==if page==1 {"a"} else {"b"} && items[0].remaining_days.is_some())
+            );
+        } else {
+            assert!(matches!(event,Event::PageError{message,..} if message.contains("游标重复")));
+        }
+    }
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn selected_search_result_must_still_be_unique_and_unchanged() -> Result<()> {
+    let server = MockServer::start();
+    let mut s = Session::open(&server).await?;
+    let file = |id: &str, size: u64| json!({"name":"x","fileId":id,"type":"file","size":size});
+    for rows in [
+        json!([]),
+        json!([file("a", 3)]),
+        json!([file("a", 2), file("b", 2)]),
+        json!([file("a", 2)]),
+    ] {
+        let mut listing = server.mock(|when, then| {
+            when.path("/file/list");
+            then.json_body(json!({"success":true,"data":{"items":rows}}));
+        });
+        let draft = Draft {
+            op: Operation::Remove,
+            target: String::new(),
+            sources: vec![Item {
+                id: "search:1:1:0".into(),
+                name: "x".into(),
+                path: "/x".into(),
+                size: Some(2),
+                ..Default::default()
+            }],
+        };
+        let event = s.request(Request::Prepare(draft)).await?;
+        if rows == json!([file("a", 2)]) {
+            assert!(matches!(event,Event::Preview(plan) if plan.rows[0].source.id=="a"));
+        } else {
+            assert!(matches!(event,Event::Error(message) if message.contains("搜索结果")));
+        }
+        listing.delete();
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancelled_previews_cannot_commit_and_receipt_lookup_preserves_job() -> Result<()> {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[]}}));
+    });
+    let mut s = Session::open(&server).await?;
+    let prepare = |target: &str| {
+        Request::Prepare(Draft {
+            op: Operation::Mkdir,
+            target: target.into(),
+            sources: vec![],
+        })
+    };
+    assert!(
+        matches!(s.request(prepare("/")).await?,Event::Error(m) if m.contains("创建前检查失败"))
+    );
+    assert!(
+        matches!(s.request(Request::PrepareConflict{task:"missing".into()}).await?,Event::Error(m) if m.contains("预览失败"))
+    );
+    for cancel in [true, false] {
+        let Event::Preview(plan) = s.request(prepare("/new")).await? else {
+            panic!("应收到预览")
+        };
+        let page = Request::PreviewPage {
+            plan: plan.id.clone(),
+            offset: 0,
+        };
+        assert!(
+            matches!(s.request(page.clone()).await?,Event::PreviewPage{rows,..} if rows[0].target=="/new")
+        );
+        if cancel {
+            assert!(matches!(
+                s.request(Request::CancelPrepare).await?,
+                Event::PrepareCancelled
+            ));
+        } else {
+            s.send(Request::Discard(plan.id)).await?;
+        }
+        assert!(matches!(s.request(page).await?,Event::Error(m) if m.contains("失效")));
+    }
+    assert!(
+        s.backend
+            .queue
+            .state_for_test("alice")?
+            .totals
+            .background
+            .is_empty()
+    );
+    let Event::Preview(plan) = s.request(prepare("/new")).await? else {
+        panic!("应收到预览")
+    };
+    let commit = Request::Write {
+        id: "create".into(),
+        write: Write::Commit {
+            plan: plan.id,
+            decisions: vec![Decision::Apply],
+        },
+    };
+    let mut jobs = Vec::new();
+    for req in [commit.clone(), commit, Request::Lookup("create".into())] {
+        let Event::Receipt {
+            accepted: Some(true),
+            background: Some(record),
+            ..
+        } = s.request(req).await?
+        else {
+            panic!("应返回后台操作回执")
+        };
+        jobs.push(record.job);
+    }
+    assert!(jobs.iter().all(|j| j == &jobs[0]));
+    assert!(matches!(
+        s.request(Request::Lookup("other".into())).await?,
+        Event::Receipt {
+            accepted: Some(false),
+            background: None,
+            ..
+        }
+    ));
+    s.send(Request::BackgroundPage(Some((jobs[0].clone(), 0))))
+        .await?;
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if let Event::Snapshot { state, .. } = receive(&mut s.stream).await?.event {
+                assert_eq!(state.totals.background.len(), 1);
+                if state.totals.background[0].offset == Some(0) {
+                    return Ok::<_, anyhow::Error>(());
+                }
+            }
+        }
+    })
+    .await??;
+    let query = TaskQuery {
+        filter: Filter::Upload,
+        ..Default::default()
+    };
+    s.send(Request::Tasks(query.clone())).await?;
+    assert!(
+        matches!(receive(&mut s.stream).await?.event,Event::Snapshot{state,..} if state.totals.query==Some(query) && state.tasks.is_empty())
+    );
+    assert!(matches!(
+        s.request(Request::Shutdown).await?,
+        Event::ServerStopping
+    ));
+    assert!(*s.backend.shutdown.borrow());
+    Ok(())
+}
+
+#[tokio::test]
+async fn login_contention_cancellation_and_invalid_tokens_never_replace_config() -> Result<()> {
+    let server = MockServer::start();
+    let mut s = Session::open(&server).await?;
+    let permit = s.backend.login.clone().acquire_owned().await?;
+    let token = || Some(LoginToken("invalid!".into()));
+    assert!(
+        matches!(s.request(Request::Relogin{id:1,token:token()}).await?,Event::Relogin{id:1,status:ReloginStatus::Failed(m)} if m.contains("另一终端"))
+    );
+    s.send(Request::Relogin {
+        id: 2,
+        token: token(),
+    })
+    .await?;
+    s.send(Request::LoginCancel).await?;
+    s.send(Request::SaveLogin(2)).await?;
+    assert!(
+        matches!(s.request(Request::LoginCancel).await?,Event::Login{url:None,message} if message.contains("取消"))
+    );
+    drop(permit);
+    s.identity.send_modify(|user| {
+        user.epoch += 1;
+        user.status = Account::Missing;
+        user.cloud = None;
+        user.key.clear();
+    });
+    assert!(matches!(
+        receive(&mut s.stream).await?.event,
+        Event::Snapshot {
+            account: Account::Missing,
+            ..
+        }
+    ));
+    assert!(matches!(
+        s.request(Request::Relogin {
+            id: 3,
+            token: token()
+        })
+        .await?,
+        Event::Relogin {
+            id: 3,
+            status: ReloginStatus::Failed(_)
+        }
+    ));
+    assert!(
+        matches!(s.request(Request::Login{id:4,token:token()}).await?,Event::Relogin{id:4,status:ReloginStatus::Failed(m)} if m.contains("Token"))
+    );
+    assert!(!s.backend.config.exists());
+    Ok(())
+}

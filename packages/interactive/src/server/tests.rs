@@ -422,3 +422,5 @@ async fn quit_only_closes_one_session_and_shutdown_releases_instance() -> Result
     assert_ne!(restarted.record.instance, record.instance);
     Ok(())
 }
+
+mod sessions;
