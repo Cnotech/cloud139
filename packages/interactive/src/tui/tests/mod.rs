@@ -3,6 +3,7 @@ mod concurrency;
 mod dialogs;
 mod download;
 mod feedback;
+mod interaction;
 mod layout;
 mod paging;
 mod recovery;
