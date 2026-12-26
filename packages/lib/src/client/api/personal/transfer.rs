@@ -65,6 +65,10 @@ pub(crate) struct DownloadLink<'a> {
 }
 
 impl DownloadLink<'_> {
+    pub(crate) fn execution(&self) -> &crate::execution::Execution {
+        &self.client.execution
+    }
+
     pub(crate) fn into_url(self) -> String {
         self.url
     }

@@ -105,7 +105,8 @@ pub(crate) fn status(color: &str, level: &str, message: std::fmt::Arguments<'_>)
             "hint" => "操作提示，详情见终端".to_owned(),
             _ => message.to_string().replace(['\r', '\n', '\x1b'], " "),
         };
-        writeln!(file, "ts_ms={timestamp} {level} {message}")
+        let suffix = cloud139_interactive::request_log_suffix(&message);
+        writeln!(file, "ts_ms={timestamp} {level} {message}{suffix}")
     });
     if !QUIET_STATUS.get().copied().unwrap_or(false) || level == "error" {
         write_status(color, level, message);

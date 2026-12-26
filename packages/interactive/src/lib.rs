@@ -12,6 +12,7 @@ mod tui;
 pub mod ui;
 
 pub use server::{Server, ServerExit, start_server};
+pub use sync::trace::request_log_suffix;
 
 /// 离线终端测试专用，命令与服务使用相同的回环地址校验。
 #[cfg(feature = "offline-tui")]

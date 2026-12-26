@@ -12,6 +12,7 @@ use crate::{
     },
     config::{Config, personal::PersonalConfig},
     error::{ClientError, invalid},
+    execution::{Event, Receipt, Step},
     models::upload::UploadLayout,
     progress::{ProgressFactory, complete_progress},
     services::conflict::ConflictPolicy,
@@ -68,6 +69,12 @@ pub(crate) async fn upload_stream(
     )?;
     let pb = progress.and_then(|make| make(name, request.size));
     let result = async {
+        client.execution.emit(Event::Intent(Step::Upload {
+            parent: parent.clone(),
+            name: name.to_owned(),
+            size: request.size,
+            sha256: hash.clone(),
+        }))?;
         let created = personal
             .create_upload(UploadFile {
                 local_path: Path::new(name),
@@ -77,6 +84,10 @@ pub(crate) async fn upload_stream(
                 content_hash: &hash,
             })
             .await?;
+        client.execution.emit(Event::Receipt(Receipt::Upload {
+            id: created.file_id.clone(),
+            completed: created.pending.is_none(),
+        }))?;
         if let Some(pending) = created.pending {
             if let Some(pb) = &pb {
                 pb.start();

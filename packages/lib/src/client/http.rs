@@ -13,6 +13,7 @@ type SignedHeaderBuilder = fn(&str, &str, &str, &str) -> Result<HeaderMap, Clien
 
 #[derive(Clone)]
 pub(crate) struct HttpClientWrapper {
+    pub(crate) execution: crate::execution::Execution,
     pub(crate) client: Client,
     pub(crate) upload_parts: Client,
 }
@@ -25,6 +26,7 @@ impl HttpClientWrapper {
     pub(crate) fn with_timeouts(connect: Duration, read: Duration) -> Result<Self, ClientError> {
         let builder = || Client::builder().connect_timeout(connect);
         Ok(Self {
+            execution: Default::default(),
             client: builder()
                 .read_timeout(read)
                 .build()
@@ -78,24 +80,8 @@ impl RequestTrace {
         static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
         let started = if log::log_enabled!(target: "cloud139::debug", log::Level::Debug) {
             let id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
-            let scope = if endpoint == protocol::LIST_FILES {
-                use crate::execution::{SYNC_PHASE, SyncPhase};
-                SYNC_PHASE
-                    .try_with(|(phase, upload)| {
-                        let phase = match phase {
-                            SyncPhase::Scan => "scan",
-                            SyncPhase::Execute => "execute",
-                            SyncPhase::Confirm => "confirm",
-                        };
-                        let direction = if *upload { "upload" } else { "download" };
-                        format!(" operation=sync phase={phase} direction={direction}")
-                    })
-                    .unwrap_or_default()
-            } else {
-                String::new()
-            };
             debug!(
-                "开始 API 请求 event=http_request_start request_id={id} method={method} endpoint={endpoint}{scope}"
+                "开始 API 请求 event=http_request_start request_id={id} method={method} endpoint={endpoint}"
             );
             Some((id, Instant::now()))
         } else {
@@ -217,6 +203,7 @@ pub(super) fn insert_static_headers(
 impl HttpClientWrapper {
     pub(crate) fn with_client_for_test(client: Client) -> Self {
         Self {
+            execution: Default::default(),
             upload_parts: client.clone(),
             client,
         }

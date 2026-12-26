@@ -4,7 +4,7 @@ use crate::client::api::response::{
     format_api_error, is_mutation_successful, is_response_successful, json_api_error,
 };
 use crate::error::{ApiError, ClientError};
-use crate::execution::{self, BatchItem, Event, Receipt, Step};
+use crate::execution::{BatchItem, Event, Receipt, Step};
 use crate::protocol;
 use crate::utils::retry::with_client_retries;
 use serde_json::{Value, json};
@@ -26,7 +26,7 @@ impl PersonalClient<'_> {
         if let Some(target) = target {
             body["toParentFileId"] = json!(target);
         }
-        execution::emit(Event::Intent(Step::Batch {
+        self.http_client.execution.emit(Event::Intent(Step::Batch {
             operation: operation.into(),
             sources: ids.to_vec(),
             target: target.map(str::to_owned),
@@ -53,10 +53,17 @@ impl PersonalClient<'_> {
                 ))
             })?;
 
-        execution::emit(Event::Receipt(Receipt::Batch(task_id.into())))?;
-        self.poll_batch(task_id, ids, operation, execution::managed())
-            .await
-            .map(drop)
+        self.http_client
+            .execution
+            .emit(Event::Receipt(Receipt::Batch(task_id.into())))?;
+        self.poll_batch(
+            task_id,
+            ids,
+            operation,
+            self.http_client.execution.managed(),
+        )
+        .await
+        .map(drop)
     }
 
     pub(crate) async fn poll_batch(
@@ -109,8 +116,10 @@ impl PersonalClient<'_> {
             let data = &response["data"];
             if managed {
                 if let Some(results) = batch_items(data, task_id, ids) {
-                    execution::emit(Event::Receipt(Receipt::BatchResults(results.clone())))?;
-                    if execution::managed()
+                    self.http_client
+                        .execution
+                        .emit(Event::Receipt(Receipt::BatchResults(results.clone())))?;
+                    if self.http_client.execution.managed()
                         && results.iter().any(|result| *result != BatchItem::Done)
                     {
                         return Err(ClientError::api("批量操作未全部确认成功".into()));

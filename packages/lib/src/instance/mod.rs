@@ -90,7 +90,7 @@ impl Cloud139Builder {
 #[derive(Clone)]
 pub struct Cloud139 {
     config: Arc<PersonalConfig<Config>>,
-    http: HttpClientWrapper,
+    pub(crate) http: HttpClientWrapper,
     #[cfg(feature = "test-support")]
     endpoint: Option<Arc<TestEndpoint>>,
     user_domain_id: Arc<OnceCell<String>>,

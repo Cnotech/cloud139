@@ -5,7 +5,7 @@ use crate::client::api::personal::transfer::DownloadLink;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
-use crate::execution::{self, Event, Receipt, Step};
+use crate::execution::{Event, Receipt, Step};
 use crate::progress::Progress;
 use crate::utils::path::{local_parent_directory, safe_local};
 use crate::utils::remote_path;
@@ -107,7 +107,7 @@ pub(super) async fn write_download(
     let mut response = link.open(None, None).await?;
 
     let parent = local_parent_directory(local_path);
-    let managed = execution::managed();
+    let managed = link.execution().managed();
     let reject = managed || matches!(conflict, DownloadConflict::Reject);
     let replacement = match conflict {
         DownloadConflict::ReplaceIfUnchanged(version) => Some(version.clone()),
@@ -151,7 +151,7 @@ pub(super) async fn write_download(
     let mut digest = managed.then(Sha256::new);
     while let Some(chunk) = response.try_next().await? {
         let chunk = chunk.as_ref();
-        execution::emit(Event::Check)?;
+        link.execution().emit(Event::Check)?;
         if let Some(digest) = &mut digest {
             digest.update(chunk);
         }
@@ -171,7 +171,7 @@ pub(super) async fn write_download(
     }
     if let Some(digest) = digest {
         file.sync_all().await.map_err(local_error)?;
-        execution::emit(Event::Intent(Step::Publish {
+        link.execution().emit(Event::Intent(Step::Publish {
             path: local_path.to_owned(),
             temporary: temp_path.to_path_buf(),
             sha256: hex::encode(digest.finalize()),
@@ -206,7 +206,7 @@ pub(super) async fn write_download(
         ClientError::Io(inner) => local_error(inner),
         _ => err,
     })?;
-    execution::emit(Event::Receipt(Receipt::Done))
+    link.execution().emit(Event::Receipt(Receipt::Done))
 }
 
 pub(super) async fn create_local_directory(path: &Path) -> Result<(), ClientError> {
@@ -239,17 +239,30 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let target = directory.path().join("target");
         std::fs::write(&target, b"original").unwrap();
-        let untouched =
-            execution::scope(|_| Ok(()), test_download_file(&url, &target, None, None)).await;
+        let client = crate::Cloud139::new(Config::default()).unwrap();
+        let managed = client.clone().with_managed_execution(|_| Ok(()));
+        assert!(!client.http.execution.managed());
+        let untouched = write_download(
+            DownloadLink::from_url_for_test(&managed.http, &url),
+            &target,
+            None,
+            None,
+            DownloadConflict::default(),
+        )
+        .await;
         assert!(untouched.is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"original");
         let fresh = directory.path().join("fresh");
-        let denied = execution::scope(
-            |event| match event {
-                Event::Intent(_) => Err(invalid("拒绝写入")),
-                _ => Ok(()),
-            },
-            test_download_file(&url, &fresh, None, None),
+        let managed = client.with_managed_execution(|event| match event {
+            Event::Intent(_) => Err(invalid("拒绝写入")),
+            _ => Ok(()),
+        });
+        let denied = write_download(
+            DownloadLink::from_url_for_test(&managed.http, &url),
+            &fresh,
+            None,
+            None,
+            DownloadConflict::default(),
         )
         .await;
         assert!(denied.is_err());

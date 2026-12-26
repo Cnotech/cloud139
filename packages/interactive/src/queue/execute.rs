@@ -3,12 +3,15 @@ use super::{
     record::{control, evidence, record, writable},
     recover::{Recovery, recover},
 };
-use crate::protocol::Operation;
+use crate::{
+    protocol::Operation,
+    sync::trace::{SyncPhase, trace_sync},
+};
 use anyhow::{Context, Result, bail, ensure};
 use cloud139::{
     ClientError, Cloud139, ConflictPolicy, EntryRef, PersonalDrive,
     download::{DownloadConflict, DownloadOptions, FileVersion},
-    execution::{self, BatchItem, Event, Receipt, Step as Effect, SyncPhase},
+    execution::{BatchItem, Event, Receipt, Step as Effect},
     progress::TransferProgress,
     remove::RemoveOptions,
     upload::{RemoteFileVersion, UploadConflict, UploadOptions},
@@ -61,15 +64,13 @@ pub(super) async fn run(
         let callback_queue = queue.clone();
         let callback_account = account.to_owned();
         let callback_work = work.clone();
-        let operation = execution::scope(
-            move |event| {
-                record(&callback_queue, &callback_account, &callback_work, event)
-                    .map_err(|_| ClientError::Other("写入未获许可或结果持久化失败".into()))
-            },
-            execute(queue, account, managed.personal(), work),
-        );
+        let managed = managed.with_managed_execution(move |event| {
+            record(&callback_queue, &callback_account, &callback_work, event)
+                .map_err(|_| ClientError::Other("写入未获许可或结果持久化失败".into()))
+        });
+        let operation = execute(queue, account, managed.personal(), work);
         let result = if work.rule.is_some() {
-            execution::trace_sync(SyncPhase::Execute, upload, operation).await
+            trace_sync(SyncPhase::Execute, upload, operation).await
         } else {
             operation.await
         };
@@ -96,7 +97,7 @@ pub(super) async fn run(
         detail
     };
     let baseline = if state == "done" && work.rule.is_some() {
-        execution::trace_sync(
+        trace_sync(
             SyncPhase::Confirm,
             upload,
             crate::sync::confirmation(&queue.guard, cloud.personal(), &work.step, &actual),

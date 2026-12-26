@@ -1,6 +1,6 @@
 use crate::ClientError;
 use serde::{Deserialize, Serialize};
-use std::{future::Future, sync::Arc};
+use std::sync::Arc;
 
 /// 不包含凭据或签名地址的逐步执行记录。
 #[allow(missing_docs)]
@@ -77,42 +77,37 @@ pub enum Event {
 }
 
 type Callback = dyn Fn(Event) -> Result<(), ClientError> + Send + Sync;
-tokio::task_local! { static CALLBACK: Arc<Callback>; }
 
-/// 在此 Future 内为库写入和安全停点绑定回调。普通调用不需要此回调。
-pub async fn scope<F: Future>(
-    callback: impl Fn(Event) -> Result<(), ClientError> + Send + Sync + 'static,
-    operation: F,
-) -> F::Output {
-    CALLBACK.scope(Arc::new(callback), operation).await
+/// 每个客户端独立保存执行策略，克隆和子任务沿用绑定，无需任务局部变量。
+#[derive(Default, Clone)]
+pub(crate) struct Execution(Option<Arc<Callback>>);
+
+impl Execution {
+    pub(crate) fn managed(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(crate) fn emit(&self, event: Event) -> Result<(), ClientError> {
+        match &self.0 {
+            Some(callback) => callback(event),
+            None => Ok(()),
+        }
+    }
 }
 
-pub(crate) fn managed() -> bool {
-    CALLBACK.try_with(|_| ()).is_ok()
-}
-
-pub(crate) fn emit(event: Event) -> Result<(), ClientError> {
-    CALLBACK
-        .try_with(|callback| callback(event))
-        .unwrap_or(Ok(()))
-}
-
-/// 交互同步中发起目录请求的阶段，仅用于诊断。
-#[derive(Clone, Copy)]
-pub enum SyncPhase {
-    /// 生成计划。
-    Scan,
-    /// 执行及前置复核。
-    Execute,
-    /// 确认同步基线。
-    Confirm,
-}
-
-tokio::task_local! {
-    pub(crate) static SYNC_PHASE: (SyncPhase, bool);
-}
-
-/// 为当前任务内的列表请求标记同步阶段和方向，不混入并发的其他会话。
-pub async fn trace_sync<F: Future>(phase: SyncPhase, upload: bool, operation: F) -> F::Output {
-    SYNC_PHASE.scope((phase, upload), operation).await
+impl crate::Cloud139 {
+    /// 为返回的客户端及其后续克隆启用受管执行。原有其他客户端不受影响。
+    ///
+    /// 写入前必须通过同步回调，分片之间检查控制信号，完成后立即交付回执。
+    /// 下载要求父目录已存在且默认禁止覆盖，条件替换仍须校验版本。
+    /// 完成上传的提交不自动重试，批量操作逐项核查。即使回调始终返回成功，
+    /// 这些限制也会生效。回执保存失败时写入可能已经完成，请先核查再重试。
+    #[must_use]
+    pub fn with_managed_execution(
+        mut self,
+        callback: impl Fn(Event) -> Result<(), ClientError> + Send + Sync + 'static,
+    ) -> Self {
+        self.http.execution = Execution(Some(Arc::new(callback)));
+        self
+    }
 }

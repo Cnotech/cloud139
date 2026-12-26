@@ -1,7 +1,7 @@
 use anyhow::{Result, bail, ensure};
 use cloud139::{
     ClientError, Cloud139,
-    execution::{self, BatchItem, Event, Receipt, Step as Effect},
+    execution::{BatchItem, Event, Receipt, Step as Effect},
 };
 use rusqlite::params;
 
@@ -28,20 +28,16 @@ pub(super) async fn run_trash_group(queue: &Queue, account: &str, cloud: Cloud13
             })
     });
     if complete {
-        let _ = execution::scope(
-            move |event| {
-                record_trash_group(&callback_queue, &callback_account, &callback_group, event)
-                    .map_err(|_| ClientError::Other("批量请求未获许可或回执持久化失败".into()))
-            },
-            async {
-                if purge {
-                    drive.purge_from_trash(&ids).await
-                } else {
-                    drive.restore_from_trash(&ids).await
-                }
-            },
-        )
-        .await;
+        let managed = cloud.clone().with_managed_execution(move |event| {
+            record_trash_group(&callback_queue, &callback_account, &callback_group, event)
+                .map_err(|_| ClientError::Other("批量请求未获许可或回执持久化失败".into()))
+        });
+        let drive = managed.personal();
+        let _ = if purge {
+            drive.purge_from_trash(&ids).await
+        } else {
+            drive.restore_from_trash(&ids).await
+        };
     }
     let mut finalized = Vec::new();
     for (index, work) in group.iter().enumerate() {

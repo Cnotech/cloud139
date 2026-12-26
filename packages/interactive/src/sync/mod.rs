@@ -1,8 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use cloud139::{
-    Entry, EntryRef, PersonalDrive,
-    execution::{SyncPhase, trace_sync},
-};
+use cloud139::{Entry, EntryRef, PersonalDrive};
 use rusqlite::Connection;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -14,6 +11,8 @@ use crate::{
     store::Store,
 };
 
+pub(crate) mod trace;
+use trace::{SyncPhase, trace_sync};
 mod baseline;
 mod scheduler;
 

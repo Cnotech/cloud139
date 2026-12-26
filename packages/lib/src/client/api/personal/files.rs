@@ -1,7 +1,7 @@
 use super::client::PersonalClient;
 use crate::client::api::response::require_success;
 use crate::error::ClientError;
-use crate::execution::{self, Event, Receipt, Step};
+use crate::execution::{Event, Receipt, Step};
 use crate::protocol;
 
 impl PersonalClient<'_> {
@@ -10,7 +10,7 @@ impl PersonalClient<'_> {
         parent_id: &str,
         name: &str,
     ) -> Result<(), ClientError> {
-        execution::emit(Event::Intent(Step::Mkdir {
+        self.http_client.execution.emit(Event::Intent(Step::Mkdir {
             parent: parent_id.into(),
             name: name.into(),
         }))?;
@@ -28,14 +28,16 @@ impl PersonalClient<'_> {
             .and_then(|data| data.file_id)
             .filter(|id| protocol::is_non_root_file_id(id))
             .map_or(Receipt::Done, Receipt::Object);
-        execution::emit(Event::Receipt(receipt))
+        self.http_client.execution.emit(Event::Receipt(receipt))
     }
 
     pub(crate) async fn rename(&self, file_id: &str, name: &str) -> Result<(), ClientError> {
-        execution::emit(Event::Intent(Step::Rename {
-            id: file_id.into(),
-            name: name.into(),
-        }))?;
+        self.http_client
+            .execution
+            .emit(Event::Intent(Step::Rename {
+                id: file_id.into(),
+                name: name.into(),
+            }))?;
         let response: crate::models::upload::PersonalUploadResp = self
             .request(
                 protocol::UPDATE_FILE,
@@ -43,7 +45,9 @@ impl PersonalClient<'_> {
             )
             .await?;
         require_success(response.base, "重命名失败")?;
-        execution::emit(Event::Receipt(Receipt::Done))
+        self.http_client
+            .execution
+            .emit(Event::Receipt(Receipt::Done))
     }
 
     pub(crate) async fn trash(&self, file_id: &str) -> Result<(), ClientError> {
