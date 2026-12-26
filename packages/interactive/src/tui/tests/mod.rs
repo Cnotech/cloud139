@@ -5,6 +5,7 @@ mod feedback;
 mod layout;
 mod paging;
 mod recovery;
+mod relogin;
 mod rename;
 mod search;
 mod submission;

@@ -14,7 +14,9 @@ impl App {
             Event::Key(key) => self.key(key),
             Event::Mouse(mouse) => self.mouse(mouse),
             Event::Paste(value) => {
-                if let Some(Dialog::Input {
+                if let Some(Dialog::Relogin(login)) = self.dialogs.last_mut() {
+                    login.paste(&value);
+                } else if let Some(Dialog::Input {
                     value: field,
                     at,
                     field: kind,
@@ -136,6 +138,7 @@ impl App {
             return;
         }
         match self.dialogs.last_mut() {
+            Some(Dialog::Relogin(_)) => self.relogin_key(key),
             Some(Dialog::Input {
                 value,
                 at,
@@ -451,6 +454,11 @@ impl App {
         if !self.dialogs.is_empty() {
             match hit {
                 Hit::Input | Hit::Key(_) => {
+                    if let Some(Dialog::Relogin(login)) = self.dialogs.last_mut()
+                        && matches!(hit, Hit::Input)
+                    {
+                        login.button = None;
+                    }
                     if let Some(Dialog::Background(view)) = self.dialogs.last_mut() {
                         view.button = None;
                     }
@@ -587,7 +595,7 @@ pub(super) fn move_focus(button: &mut Option<usize>, count: usize, key: KeyEvent
     true
 }
 
-fn edit_text(value: &mut String, at: &mut usize, key: KeyEvent) {
+pub(super) fn edit_text(value: &mut String, at: &mut usize, key: KeyEvent) {
     let previous = value[..*at]
         .char_indices()
         .next_back()

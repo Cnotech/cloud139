@@ -767,6 +767,7 @@ fn settings_version_opens_a_read_only_dialog_and_preserves_focus() {
         key(&mut app, Char('5'));
         key(&mut app, End);
         key(&mut app, Up);
+        key(&mut app, Up);
         let text = cells(&render(&mut app, w, h));
         let row = hit(&app, Hit::Row(4));
         assert!(text.lines().nth(row.y.into()).unwrap().contains(&current));
@@ -808,6 +809,7 @@ fn version_dialog_confirms_only_a_matching_release() {
         let mut app = online(true);
         key(&mut app, KeyCode::Char('5'));
         key(&mut app, KeyCode::End);
+        key(&mut app, KeyCode::Up);
         key(&mut app, KeyCode::Up);
         key(&mut app, KeyCode::Enter);
         let Some(Dialog::Text {
@@ -875,7 +877,9 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
             .unwrap() as u16;
         assert!(text.contains("账号.toml") && !text.contains("离开界面"));
         let version = hit(&app, Hit::Row(4));
-        let exit = hit(&app, Hit::Row(5));
+        let relogin = hit(&app, Hit::Row(5));
+        let exit = hit(&app, Hit::Row(6));
+        assert!(version.y < relogin.y && relogin.y < exit.y);
         assert!(row > hit(&app, Hit::Row(3)).y && version.y > row && exit.y > version.y);
         assert!(exit.y < h - 4);
         assert!(text.lines().nth(exit.y as usize).unwrap().contains("退出"));
@@ -887,9 +891,9 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
         );
         key(&mut app, End);
         key(&mut app, Up);
-        assert_eq!(app.settings.index, 4);
-        key(&mut app, Down);
         assert_eq!(app.settings.index, 5);
+        key(&mut app, Down);
+        assert_eq!(app.settings.index, 6);
         assert!(app.take_requests().is_empty());
         key(&mut app, Enter);
         assert_eq!(app.quit, Some(Quit::Server));
@@ -899,7 +903,7 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
     key(&mut remote, Char('5'));
     let screen = render(&mut remote, 80, 24);
     assert!(cells(&screen).contains("/服务主机/账号.toml"));
-    click(&mut remote, Hit::Row(5));
+    click(&mut remote, Hit::Row(6));
     assert!(cells(&render(&mut remote, 80, 24)).contains("仅退出客户端"));
     key(&mut remote, Enter);
     assert_eq!(remote.quit, Some(Quit::Client));

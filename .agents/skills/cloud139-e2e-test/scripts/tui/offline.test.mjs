@@ -247,7 +247,7 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     await see(term, '当前版本');
     const current = (await term.state()).text.match(/当前版本 +(v\S+)/)[1];
     redirects.push(current);
-    await term.press('End', 'Up');
+    await term.press('End', 'Up', 'Up');
     await see(term, 'Enter 检查更新');
     assert.equal(checks(), 0);
     await term.press('Enter');
@@ -1152,6 +1152,64 @@ test('TUI-A02.login 模拟扫码与配置写回', async t => {
     assert.ok(existsSync(fx.config));
     assert.match(readFileSync(fx.config, 'utf8'), /account = "mock-user"/);
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/user/route/qryRoutePolicy').length, 1);
+    await ui.quit();
+  });
+});
+
+test('TUI-A02.relogin 重新登录支持刷新、取消、回退和掩码 Token 重试', async t => {
+  await runCase(t, { qr: 'wait' }, async (fx, session) => {
+    const ui = session('TUI-A02.relogin', 'client', 0, [80, 24]);
+    const { term } = ui;
+    const original = readFileSync(fx.config, 'utf8');
+    const starts = () => fx.mock.requests.filter(row => row.endpoint.endsWith('/getRsaPublicKey')).length;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目');
+    await term.press('5', 'End', 'Up', 'Enter');
+    await see(term, '等待扫码');
+    await see(term, '刷新二维码');
+    assert.ok((await term.state()).text.includes('█'));
+    await term.press('r');
+    await until(() => starts() === 2, '刷新二维码');
+    await term.press('Escape');
+    await see(term, 'Enter 重新登录');
+    assert.equal(readFileSync(fx.config, 'utf8'), original);
+    await term.press('Enter', 'F8');
+    await see(term, 'F9 登录');
+    await term.getByText('扫码登录').click();
+    await see(term, '等待扫码');
+    await term.getByText('Token 登录').click();
+    await see(term, 'F9 登录');
+    await term.type('invalid');
+    await term.press('Enter');
+    await see(term, 'Token 验证失败');
+    assert.equal(readFileSync(fx.config, 'utf8'), original);
+    await term.press(...Array(7).fill('Backspace'));
+    const credential = Buffer.from('pc:other-user:x|y|z|4102444800000').toString('base64');
+    await term.type(credential);
+    await see(term, '••••');
+    assert.ok(!(await term.state()).text.includes(credential));
+    await term.press('F9');
+    await see(term, '已重新登录');
+    assert.ok(readFileSync(fx.config, 'utf8').includes('account = "other-user"'));
+    await term.press('1');
+    await see(term, '项目');
+    await ui.quit();
+    assert.ok(!readFileSync(ui.log, 'utf8').includes(credential));
+  });
+});
+
+test('TUI-A02.rescan 重新扫码确认后自动关闭并恢复焦点', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const ui = session('TUI-A02.rescan');
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(ui.term, '项目');
+    await ui.term.press('5');
+    await see(ui.term, '重新登录');
+    await ui.term.getByText('重新登录').click();
+    await see(ui.term, '等待扫码');
+    await see(ui.term, '已扫码，请在手机上确认');
+    await see(ui.term, '已重新登录');
+    await see(ui.term, 'Enter 重新登录');
     await ui.quit();
   });
 });

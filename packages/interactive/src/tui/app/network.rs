@@ -39,9 +39,10 @@ impl App {
                 state,
             } => self.snapshot(epoch, account, state),
             Event::Quota { used, total } => self.quota = Some((used, total)),
+            Event::Relogin { id, status } => self.relogin_update(id, status),
             Event::Login { url, message } => {
                 self.login_running = url.is_some();
-                self.qr = url.and_then(|value| match qr_lines(&value) {
+                self.qr = url.and_then(|value| match qr_lines(&value, qrcode::EcLevel::M) {
                     Ok(lines) => Some(lines),
                     Err(error) => {
                         self.message = format!("无法显示二维码：{error}");
@@ -220,10 +221,15 @@ impl App {
             self.tasks.clear();
             self.transfer = Default::default();
         }
+        let saved = matches!(self.dialogs.last(), Some(Dialog::Relogin(login)) if login.committing && login.pending.is_none());
         if epoch_changed || !was_connected {
             self.filter = super::Filter::All;
             self.transfer = Default::default();
-            self.dialogs.clear();
+            if !saved
+                || !matches!(&account, Account::Invalid(reason) if reason == crate::protocol::VERIFYING_ACCOUNT)
+            {
+                self.dialogs.clear();
+            }
             self.reset_submission();
             self.back.clear();
             self.quota = None;
@@ -296,7 +302,9 @@ impl App {
                 self.login_running = false;
                 self.qr = None;
                 self.message.clear();
-                if restored {
+                if saved {
+                    self.notify(super::NoticeKind::Success, "已重新登录");
+                } else if restored {
                     self.notify(super::NoticeKind::Success, "已重新连接");
                 }
                 self.back.clear();
@@ -389,6 +397,17 @@ impl App {
                 return;
             }
             Request::LoginStart => self.login_running = false,
+            Request::Relogin { id, .. } | Request::SaveLogin(id) => {
+                self.outgoing.push(Request::LoginCancel);
+                return self.relogin_update(
+                    id,
+                    crate::protocol::ReloginStatus::Failed("请求暂未发送，请重试".into()),
+                );
+            }
+            Request::LoginCancel => {
+                self.outgoing.push(Request::LoginCancel);
+                return;
+            }
             _ => {}
         }
         if self.ready() && self.dialogs.is_empty() {
@@ -501,8 +520,11 @@ impl App {
     }
 }
 
-fn qr_lines(value: &str) -> Result<Vec<String>, qrcode::types::QrError> {
-    let code = QrCode::new(value.as_bytes())?;
+pub(super) fn qr_lines(
+    value: &str,
+    level: qrcode::EcLevel,
+) -> Result<Vec<String>, qrcode::types::QrError> {
+    let code = QrCode::with_error_correction_level(value.as_bytes(), level)?;
     let width = code.width();
     let pixels = code.to_colors();
     let extent = width + 8;

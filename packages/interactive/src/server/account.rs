@@ -1,5 +1,5 @@
 use crate::{
-    protocol::{Account, Event},
+    protocol::{Account, Event, LoginToken, ReloginStatus},
     queue::Queue,
 };
 #[cfg(feature = "offline-tui")]
@@ -188,45 +188,95 @@ pub(super) async fn monitor(path: PathBuf, queue: Queue, tx: watch::Sender<Ident
     }
 }
 
-pub(super) async fn login(path: &Path, events: mpsc::Sender<Event>) -> Result<ConfigStoreLogin> {
+pub(super) async fn login(
+    path: &Path,
+    events: mpsc::Sender<Event>,
+    id: Option<u64>,
+    token: Option<LoginToken>,
+) -> Result<ConfigStoreLogin> {
     let store = ConfigStore::new(path);
-    match store.load() {
-        Ok(config) => config.require_personal()?,
-        Err(ConfigError::NotFound) => {}
+    let previous = match store.load() {
+        Ok(config) => {
+            config.require_personal()?;
+            Some(config)
+        }
+        Err(ConfigError::NotFound) if id.is_none() => None,
         Err(e) => return Err(e.into()),
+    };
+    let mut config = if let Some(token) = token {
+        #[cfg(not(feature = "offline-tui"))]
+        let config = cloud139::auth::login(&token.0).await?;
+        #[cfg(feature = "offline-tui")]
+        let config = {
+            let mut config = cloud139::auth::parse_login_token(&token.0)?;
+            config.personal_cloud_host = Some(mock()?);
+            Cloud139::new(config.clone())?
+                .personal()
+                .list_pages("/")
+                .await?
+                .next_page()
+                .await?;
+            config
+        };
+        config
+    } else {
+        scan(events, id).await?
+    };
+    config.require_personal()?;
+    if let Some(old) = &previous {
+        config.custom_upload_part_size = old.custom_upload_part_size;
     }
+    verify(config.clone()).await?;
+    let changed = match previous {
+        Some(old) => serde_json::to_vec(&old)? != serde_json::to_vec(&config)?,
+        None => true,
+    };
+    Ok(ConfigStoreLogin(store, config, changed))
+}
+
+async fn scan(events: mpsc::Sender<Event>, id: Option<u64>) -> Result<Config> {
     #[cfg(feature = "offline-tui")]
     let qr = QrLogin::start_at(&mock()?).await?;
     #[cfg(not(feature = "offline-tui"))]
     let qr = QrLogin::start().await?;
     let url = qr.url();
     events
-        .send(Event::Login {
-            url: Some(url.clone()),
-            message: "请用中国移动云盘扫码登录".into(),
+        .send(match id {
+            Some(id) => Event::Relogin {
+                id,
+                status: ReloginStatus::Qr(url.clone()),
+            },
+            None => Event::Login {
+                url: Some(url.clone()),
+                message: "请用中国移动云盘扫码登录".into(),
+            },
         })
         .await?;
     let config = qr
         .wait(|| {
-            let _ = events.try_send(Event::Login {
-                url: Some(url),
-                message: "已扫码，请在手机上确认".into(),
+            let _ = events.try_send(match id {
+                Some(id) => Event::Relogin {
+                    id,
+                    status: ReloginStatus::Scanned,
+                },
+                None => Event::Login {
+                    url: Some(url),
+                    message: "已扫码，请在手机上确认".into(),
+                },
             });
         })
         .await?;
-    config.require_personal()?;
-    verify(config.clone()).await?;
-    Ok(ConfigStoreLogin(store, config))
+    Ok(config)
 }
 
-pub(super) struct ConfigStoreLogin(ConfigStore, Config);
+pub(super) struct ConfigStoreLogin(ConfigStore, Config, bool);
 impl ConfigStoreLogin {
-    pub fn save(self) -> Result<()> {
+    pub fn save(self) -> Result<bool> {
         self.0.save(&self.1)?;
-        Ok(())
+        Ok(self.2)
     }
 }
 
 pub(super) fn initial() -> Identity {
-    Identity::empty(Account::Invalid("正在核验账号…".into()))
+    Identity::empty(Account::Invalid(crate::protocol::VERIFYING_ACCOUNT.into()))
 }

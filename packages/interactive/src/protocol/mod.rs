@@ -282,11 +282,34 @@ pub enum View {
     Trash,
     Local(String),
 }
+#[derive(Clone, Serialize, Deserialize)]
+pub struct LoginToken(pub String);
+
+impl std::fmt::Debug for LoginToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LoginToken(***)")
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum ReloginStatus {
+    Qr(String),
+    Scanned,
+    Verified,
+    Failed(String),
+    Saved { changed: bool },
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
     Shutdown,
     LoginStart,
     LoginCancel,
+    Relogin {
+        id: u64,
+        token: Option<LoginToken>,
+    },
+    SaveLogin(u64),
     Quota,
     Browse {
         view: u64,
@@ -313,6 +336,8 @@ pub enum Request {
     },
     Lookup(String),
 }
+pub const VERIFYING_ACCOUNT: &str = "正在核验账号…";
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Account {
     Missing,
@@ -341,6 +366,10 @@ pub enum Event {
     Login {
         url: Option<String>,
         message: String,
+    },
+    Relogin {
+        id: u64,
+        status: ReloginStatus,
     },
     Quota {
         used: u64,

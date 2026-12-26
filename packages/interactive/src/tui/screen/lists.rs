@@ -178,13 +178,14 @@ impl Screen<'_, '_> {
             ("界面颜色", toggle(app.color)),
             ("文件和导航图标", toggle(app.emoji)),
             ("当前版本", format!("{}  ›", crate::tui::version::CURRENT)),
+            ("重新登录", "›".into()),
             ("退出", "›".into()),
         ];
-        let stride = if area.height >= 26 { 2 } else { 1 };
+        let stride = if area.height >= 28 { 2 } else { 1 };
         let x = area.x + 3;
         let mut y = area.y + 2;
         for (index, (name, value)) in settings.into_iter().enumerate() {
-            if index % 2 == 0 {
+            if matches!(index, 0 | 2 | 4) {
                 self.group(area, y, ["传输", "界面", "会话"][index / 2], "");
                 y += 2;
             }
@@ -226,7 +227,7 @@ impl Screen<'_, '_> {
                 let ink = if value.starts_with("[ ]") { GRAY } else { FG };
                 self.right(right, y, &value, ink);
             }
-            y += stride + (index % 2) as u16;
+            y += stride + u16::from(matches!(index, 1 | 3));
         }
     }
 
@@ -241,9 +242,9 @@ impl Screen<'_, '_> {
             self.right(right, y, &path, GRAY);
             return 1;
         }
-        // 为当前版本、退出和下边框留出空间。超长路径在最后一行保留文件名。
+        // 为当前版本、重新登录、退出和下边框留出空间。
         let lines = super::files::wrapped(&path, right - start);
-        let rows = lines.len().min((area.bottom() - 2 - stride - y).into());
+        let rows = lines.len().min((area.bottom() - 2 - 2 * stride - y).into());
         let mut remaining = path.as_str();
         for (i, line) in lines.iter().take(rows).enumerate() {
             let rect = Rect::new(start, y + i as u16, right - start, 1);

@@ -9,6 +9,7 @@ mod lists;
 mod modal;
 mod picker;
 mod popup;
+mod relogin;
 mod review;
 mod status_bar;
 mod transfers;
@@ -321,22 +322,31 @@ impl Screen<'_, '_> {
             }
         }
         let Some(lines) = &app.qr else { return };
+        self.qr_code(
+            Rect::new(
+                area.x + 2,
+                row.y + 1,
+                area.width - 4,
+                controls.y - row.y - 1,
+            ),
+            lines,
+        );
+    }
+
+    fn qr_code(&mut self, area: Rect, lines: &[String]) {
         let qr_height = lines.len() as u16;
         let qr_width = lines.first().map_or(0, |line| width(line));
         // 最外侧静区仅在屏幕高度不足时由白色画布补齐。
-        let room = controls.y.saturating_sub(row.y + 1);
-        let vertical_pad = usize::from(qr_height > room) * 2;
-        if qr_height.saturating_sub((vertical_pad * 2) as u16) > room || qr_width + 4 > area.width {
-            self.center(
-                Rect::new(area.x, row.y + 1, area.width, room),
-                "请放大窗口以显示二维码",
-                GOLD,
-            );
+        let room = area.height;
+        let trim = qr_height.saturating_sub(room);
+        if trim > 4 || qr_width > area.width {
+            self.center(area, "请放大窗口以显示二维码", GOLD);
             return;
         }
         let x = area.x + (area.width - qr_width) / 2;
-        let visible = lines.len() - vertical_pad * 2;
-        let y = row.y + 1 + (room - visible as u16) / 2;
+        let vertical_pad = usize::from(trim / 2);
+        let visible = lines.len() - usize::from(trim);
+        let y = area.y + (room - visible as u16) / 2;
         let white = if self.color {
             Style::default().fg(Color::Black).bg(Color::White)
         } else {

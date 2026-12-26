@@ -78,6 +78,9 @@ impl App {
     }
 
     pub(super) fn close_dialog(&mut self) {
+        if matches!(self.dialogs.last(), Some(Dialog::Relogin(login)) if login.committing) {
+            return;
+        }
         if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut()
             && picker.chosen.take().is_some()
         {
@@ -89,6 +92,9 @@ impl App {
             self.message.clear();
         }
         match self.dialogs.pop() {
+            Some(Dialog::Relogin(login)) if login.pending.is_some() => {
+                self.outgoing.push(Request::LoginCancel);
+            }
             Some(Dialog::Background(view)) if view.detail.is_some() => {
                 self.outgoing.push(Request::BackgroundPage(None))
             }

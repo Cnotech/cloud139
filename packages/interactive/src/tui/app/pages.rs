@@ -123,7 +123,8 @@ impl App {
                     match self.settings.index {
                         2 | 3 => "Enter 切换",
                         4 => "Enter 检查更新",
-                        5 => "Enter 退出",
+                        5 => "Enter 重新登录",
+                        6 => "Enter 退出",
                         _ => "Enter 修改",
                     },
                 ));
@@ -160,7 +161,7 @@ impl App {
             Page::Transfers => self.filtered_tasks().count(),
             Page::Sync => self.rules.len(),
             Page::Trash => self.trash.count(false),
-            Page::Settings => 6,
+            Page::Settings => 7,
         };
         if let Some(delta) = movement(key) {
             self.page_cursor().shift(delta, count);
@@ -410,7 +411,8 @@ impl App {
                 vec![("关闭", Choice::Close)],
                 false,
             ),
-            (5, KeyCode::Enter) => self.request_exit(),
+            (5, KeyCode::Enter) => self.open_relogin(),
+            (6, KeyCode::Enter) => self.request_exit(),
             _ => {}
         }
     }

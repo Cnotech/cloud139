@@ -164,6 +164,7 @@ async fn session(
     let capabilities = &welcome.capabilities;
     let direct_rename = capabilities.iter().any(|c| c == wire::DIRECT_RENAME);
     let supports_shutdown = capabilities.iter().any(|c| c == wire::SHUTDOWN);
+    let supports_relogin = capabilities.iter().any(|c| c == wire::RELOGIN);
     let mut deferred = None;
     let peer = stream.peer_addr()?.to_string();
     let (mut reader, mut writer) = stream.into_split();
@@ -185,6 +186,14 @@ async fn session(
                     }
                 }, if epoch.is_some() => {
                     let Some(request) = request else {break 'connected};
+                    if let Request::Relogin {id, ..} = &request
+                        && !supports_relogin {
+                        tx.send(Event::Relogin {
+                            id: *id,
+                            status: crate::protocol::ReloginStatus::Failed("请升级并重启服务端后重试".into()),
+                        }).await?;
+                        continue;
+                    }
                     if matches!(request, Request::Shutdown) && !supports_shutdown {
                         tx.send(Event::Fatal("当前服务版本不支持退出服务端，请升级并重启服务".into())).await?;
                         return Ok(());

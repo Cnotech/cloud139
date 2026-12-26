@@ -8,6 +8,7 @@ mod network;
 mod pages;
 mod paths;
 mod rates;
+mod relogin;
 mod service_path;
 mod submission;
 
@@ -19,6 +20,7 @@ use ratatui::layout::Rect;
 pub(super) use background::Activity;
 pub(super) use details::Content;
 pub(super) use menu::FileMenu;
+pub(super) use relogin::Relogin;
 pub(super) use service_path::service_parent;
 
 use crate::protocol::{
@@ -340,6 +342,7 @@ pub(super) enum ReviewAction {
 }
 
 pub(super) enum Dialog {
+    Relogin(Relogin),
     Background(Activity),
     Files(FileMenu),
     Text {
