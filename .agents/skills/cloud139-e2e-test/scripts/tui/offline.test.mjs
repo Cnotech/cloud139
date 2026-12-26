@@ -1078,12 +1078,13 @@ test('TUI-A11.ready 终端启动提示与可复制命令', async t => {
       assert.equal(text.replace(/\r?\n/g, '').split(command).length, 2);
       if (cols === 120) {
         assert.ok(text.includes('╭─ ✅ Cloud139 服务端已启动'));
+        assert.ok(rows[listen].includes('📡 已启动，正在监听 ' + address));
         assert.ok(text.includes('💻 执行以下命令连接：'));
         assert.ok(text.includes('▎ ' + command));
         assert.ok(text.includes('╰─'));
       } else {
         assert.ok(text.includes('Cloud139 服务端已启动'));
-        assert.doesNotMatch(text, /╭|▎|✅|💻/);
+        assert.doesNotMatch(text, /╭|▎|✅|📡|💻/);
       }
       await ui.term.press('Ctrl+C');
       await ui.waitExit();

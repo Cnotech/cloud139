@@ -73,7 +73,7 @@ fn write_ready(
         return writeln!(out, "{command}");
     };
     let title = format!("\x1b[1;32m{}Cloud139 服务端已启动\x1b[0m", icon("✅ "));
-    let listen = format!("已启动，正在监听 \x1b[1;36m{address}\x1b[0m");
+    let listen = format!("{}已启动，正在监听 \x1b[1;36m{address}\x1b[0m", icon("📡 "));
     let hint = format!("\x1b[90m{}执行以下命令连接：\x1b[0m", icon("💻 "));
     let block = format!("\x1b[96;48;2;34;45;60m▎ {} \x1b[0m", highlight(command));
     let needed = width(&block).max(width(&listen)).max(width(&hint)) + 4;
