@@ -799,6 +799,7 @@ fn completion_bursts_refresh_once_more_after_the_pending_page() {
     assert!(matches!(app.take_requests().as_slice(), [Request::Quota]));
     send(&mut app, 2, "/a");
     send(&mut app, 3, "/b");
+    assert!(app.files.stale);
     assert!(app.take_requests().is_empty());
     let now = std::time::Instant::now() + std::time::Duration::from_secs(2);
     app.expire_notice(now);
@@ -811,6 +812,7 @@ fn completion_bursts_refresh_once_more_after_the_pending_page() {
     app.expire_notice(now + std::time::Duration::from_secs(2));
     assert!(matches!(app.take_requests().as_slice(), [Request::Quota]));
     page(&mut app, view, 1, vec![], false);
+    assert!(app.files.stale);
     app.expire_notice(now + std::time::Duration::from_secs(4));
     assert!(matches!(
         app.take_requests().as_slice(),

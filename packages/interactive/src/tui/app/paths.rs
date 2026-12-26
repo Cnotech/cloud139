@@ -44,6 +44,8 @@ impl App {
 
     pub(super) fn open_listing(&mut self, listing: Listing) {
         self.sorting = None;
+        // 延迟刷新仅属于原视图，返回时由其过期标记触发。
+        self.files_due = false;
         self.back.push(std::mem::replace(&mut self.files, listing));
         self.browse(self.files.id, 1);
     }
@@ -51,6 +53,7 @@ impl App {
     pub(super) fn up_files(&mut self) {
         self.sorting = None;
         if let Some(old) = self.back.pop() {
+            self.files_due = false;
             self.files = old;
             let reordered =
                 matches!(self.files.query, View::Directory(_)) && self.files.order != self.order;
@@ -71,6 +74,7 @@ impl App {
         {
             let query = View::Directory(cloud_parent(path));
             let id = self.next_id();
+            self.files_due = false;
             self.files = Listing::new(id, query);
             self.browse(id, 1);
         }

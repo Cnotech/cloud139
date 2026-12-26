@@ -102,6 +102,8 @@ impl App {
                 let order = self.order;
                 let files_parent = self.has_parent();
                 let files_id = self.files.id;
+                let invalidated = (view == files_id && self.files_due)
+                    || (view == self.trash.id && self.trash_due);
                 let picker = self.dialogs.iter().find_map(|dialog| match dialog {
                     Dialog::Picker(picker) if picker.listing.id == view => Some(picker.is_source()),
                     _ => None,
@@ -125,7 +127,7 @@ impl App {
                     if view == files_id && matches!(listing.query, View::Directory(_)) {
                         listing.order = order;
                     }
-                    listing.stale = false;
+                    listing.stale = invalidated;
                 }
                 let manual = listing.refresh.take().is_some();
                 listing.path = path;
@@ -391,11 +393,13 @@ impl App {
                     }
                     if affected(&self.files.query, paths) {
                         self.files_due = true;
+                        self.files.stale = true;
                     }
                 }
                 self.quota_due |= files_changed || trash_changed;
                 self.trash_due |=
                     trash_changed && (self.trash.page > 0 || self.trash.pending.is_some());
+                self.trash.stale |= self.trash_due;
                 self.flush_refresh(std::time::Instant::now());
             }
             Account::Missing if first => self.open_login(),
