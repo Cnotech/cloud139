@@ -17,7 +17,7 @@ pub(super) fn control(
     if let Scope::Task(id) = scope {
         let current: u64 = tx
             .query_row(
-                "SELECT revision FROM items WHERE account=?1 AND id=?2",
+                "SELECT revision FROM items WHERE account=?1 AND id=?2 AND job IN (SELECT id FROM jobs WHERE account=?1 AND background=0)",
                 params![account, id],
                 |row| row.get(0),
             )
@@ -62,13 +62,13 @@ pub(super) fn control(
         let job = job.context("请先选择任务")?;
         let query = if action == Action::Up {
             "
-            SELECT id,priority FROM jobs WHERE account=?1 AND priority<?3 AND EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id AND i.state='waiting') ORDER BY priority DESC LIMIT 1"
+            SELECT id,priority FROM jobs WHERE account=?1 AND background=0 AND priority<?3 AND EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id AND i.state='waiting') ORDER BY priority DESC LIMIT 1"
         } else {
             "
-            SELECT id,priority FROM jobs WHERE account=?1 AND priority>?3 AND EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id AND i.state='waiting') ORDER BY priority LIMIT 1"
+            SELECT id,priority FROM jobs WHERE account=?1 AND background=0 AND priority>?3 AND EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id AND i.state='waiting') ORDER BY priority LIMIT 1"
         };
         let priority: i64 = tx.query_row(
-            "SELECT priority FROM jobs WHERE account=?1 AND id=?2
+            "SELECT priority FROM jobs WHERE account=?1 AND background=0 AND id=?2
                 AND EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id AND i.state='waiting')",
             params![account, job],
             |row| row.get(0),
@@ -92,15 +92,14 @@ pub(super) fn control(
         if let Some((next, current)) = job_update {
             tx.execute(
                 "UPDATE jobs SET control=?3,revision=revision+1
-                WHERE account=?1 AND (?2 IS NULL OR id=?2) AND control=?4
+                WHERE account=?1 AND (?2 IS NULL OR id=?2) AND control=?4 AND background=0
                     AND EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id
-                        AND json_extract(i.step,'$.op')!='Purge'
                         AND i.state IN ('waiting','running','blocked','paused','failed'))",
                 params![account, job, next, current],
             )?;
         }
     }
-    let filter = " WHERE account=?1 AND (?2 IS NULL OR job=?2) AND (?3 IS NULL OR id=?3) AND json_extract(step,'$.op')!='Purge'";
+    let filter = " WHERE account=?1 AND (?2 IS NULL OR job=?2) AND (?3 IS NULL OR id=?3) AND job IN (SELECT id FROM jobs WHERE account=?1 AND background=0)";
     let update = match action {
         Action::Pause => (
             "UPDATE items SET control='pause',state=CASE WHEN state='waiting' THEN 'paused' ELSE state END,revision=revision+1",
@@ -147,7 +146,7 @@ pub(super) fn control(
         params![account, job, item],
     )?;
     if action == Action::Retry {
-        tx.execute("UPDATE jobs SET finished=NULL WHERE account=?1 AND EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id AND i.state='waiting')", [account])?;
+        tx.execute("UPDATE jobs SET finished=NULL WHERE account=?1 AND background=0 AND EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id AND i.state='waiting')", [account])?;
     }
     Ok(())
 }

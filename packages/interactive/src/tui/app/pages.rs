@@ -421,9 +421,13 @@ impl App {
         } else {
             "快捷键".into()
         };
+        let mut rows = self.help_rows();
+        if self.ready() {
+            rows.push(("F8", "查看后台操作"));
+        }
         self.dialog(
             title,
-            super::Content::Help(self.help_rows()),
+            super::Content::Help(rows),
             vec![("关闭", Choice::Close)],
             false,
         );

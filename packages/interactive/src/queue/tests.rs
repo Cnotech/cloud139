@@ -126,11 +126,12 @@ async fn direct_rename_rechecks_the_source_and_rejects_late_conflicts() -> Resul
         };
         let receipt = queue.write("a", "s", "request", write.clone())?;
         assert_eq!(queue.write("a", "s", "request", write)?, receipt);
-        assert_eq!(queue.state_for_test("a")?.totals.waiting, 1);
+        assert_eq!(queue.state_for_test("a")?.totals.background[0].pending, 1);
         queue.tick("a", fake_cloud(&server)).await?;
         queue.drain().await?;
         let state = queue.state_for_test("a")?;
-        assert_eq!(state.tasks[0].status, Status::Failed);
+        assert!(state.tasks.is_empty());
+        assert_eq!(state.totals.background[0].failed(), 1);
         assert_eq!(state.totals.files_changed, 0);
     }
     list.assert_calls(3);
@@ -195,7 +196,10 @@ async fn commit_is_idempotent_and_account_scoped_across_restart() {
             )
             .is_err()
     );
-    assert_eq!(queue.state_for_test("甲").unwrap().tasks.len(), 1);
+    assert_eq!(
+        queue.state_for_test("甲").unwrap().totals.background.len(),
+        1
+    );
     assert!(queue.state_for_test("乙").unwrap().tasks.is_empty());
     let limit = queue.state_for_test("甲").unwrap();
     assert_eq!(limit.limit, 5);
@@ -303,15 +307,15 @@ async fn trash_dispatches_one_hundred_and_one_with_partial_result_evidence() {
         )
         .unwrap();
     assert_eq!(queue.lookup("甲", "删除").unwrap(), receipt);
-    let WriteReceipt::Purge(job) = receipt else {
+    let WriteReceipt::Background(job) = receipt else {
         panic!("应返回永久删除批次")
     };
     let state = queue.state_for_test("甲").unwrap();
     assert!(state.tasks.is_empty());
-    assert_eq!(state.totals.purging, 101);
+    assert_eq!(state.totals.background[0].pending, 101);
     assert_eq!(state.totals.waiting, 0);
-    assert_eq!(queue.purge_progress("甲", &job).unwrap().pending, 101);
-    assert!(queue.purge_progress("乙", &job).is_err());
+    assert_eq!(queue.background("甲", &job).unwrap().pending, 101);
+    assert!(queue.background("乙", &job).is_err());
     // 传输名额全部占用，暂停全部传输也不能阻塞弹窗内的永久删除。
     queue
         .write(
@@ -334,19 +338,25 @@ async fn trash_dispatches_one_hundred_and_one_with_partial_result_evidence() {
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
             queue.tick("甲", cloud.clone()).await.unwrap();
-            let progress = queue.purge_progress("甲", &job).unwrap();
+            let progress = queue.background("甲", &job).unwrap();
             if progress.pending == 0 {
                 assert_eq!(progress.total, 101);
                 assert_eq!(progress.done, 100);
+                let progress = queue
+                    .page("甲", &Default::default(), Some(&(job.clone(), 0)))
+                    .unwrap()
+                    .totals
+                    .background
+                    .remove(0);
                 assert_eq!(progress.issues.len(), 1);
                 assert!(
-                    progress.issues[0].contains("100. 同名 · 删除失败"),
+                    progress.issues[0].contains("100. 同名 · 失败"),
                     "{progress:?}"
                 );
                 let state = queue.state_for_test("甲").unwrap();
                 assert!(state.tasks.is_empty());
                 assert!(!state.totals.has_done);
-                assert_eq!(state.totals.purging, 0);
+                assert_eq!(state.totals.background[0].pending, 0);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -411,7 +421,7 @@ async fn recovery_never_reissues_interrupted_write() {
     read.assert_calls(0);
     queue.tick("旧", fake_cloud(&server)).await.unwrap();
     tokio::time::timeout(Duration::from_secs(4), async {
-        while queue.purge_progress("旧", &job).unwrap().done != 1 {
+        while queue.background("旧", &job).unwrap().done != 1 {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })

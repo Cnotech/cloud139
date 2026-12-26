@@ -1,0 +1,112 @@
+use super::{FG, GOLD, GRAY, GREEN, Hit, RED, STRONG, Screen, actions::Action, width};
+use crate::{protocol::Background, tui::app::Activity};
+use ratatui::layout::Rect;
+
+impl Screen<'_, '_> {
+    pub(super) fn activity(&mut self, area: Rect, view: &mut Activity, records: &[Background]) {
+        let buttons = view.actions(records);
+        let actions: Vec<_> = buttons
+            .iter()
+            .map(|&(key, shortcut, label)| Action::new(shortcut, label, Hit::Key(key)))
+            .collect();
+        let divider = self.actions(area, &actions, view.button);
+        let body = Rect {
+            height: divider.saturating_sub(area.y + 1),
+            ..area
+        };
+        if let Some(id) = &view.detail {
+            let Some(record) = records.iter().find(|r| r.job == *id) else {
+                self.center(body, "记录已移除", GRAY);
+                return;
+            };
+            if record.offset != Some(view.offset) {
+                self.center(body, "正在读取详情…", GRAY);
+                return;
+            }
+            let mut lines = vec![
+                format!(
+                    "{}  ·  {}  ·  共 {} 项",
+                    record.name(),
+                    record.status(),
+                    record.total
+                ),
+                record.summary(),
+                String::new(),
+            ];
+            if record.total > crate::protocol::TASK_PAGE {
+                lines.push(format!(
+                    "第 {} / {} 页",
+                    view.offset / crate::protocol::TASK_PAGE + 1,
+                    record.total.div_ceil(crate::protocol::TASK_PAGE)
+                ));
+            }
+            if !record.issues.is_empty() {
+                lines.extend(record.issues.iter().cloned());
+                if record.failed() > 0 {
+                    lines.push("请返回原列表，重新核对失败条目后再操作。".into());
+                }
+                lines.push(String::new());
+            }
+            lines.extend(record.objects.iter().cloned());
+            self.message(body, &lines, &mut view.scroll, true, false);
+            return;
+        }
+        if records.is_empty() {
+            self.center(body, "暂无后台操作", GRAY);
+            return;
+        }
+        let height = body.height as usize;
+        view.cursor.fit(records.len(), height);
+        for (offset, record) in records
+            .iter()
+            .skip(view.cursor.top)
+            .take(height)
+            .enumerate()
+        {
+            let index = view.cursor.top + offset;
+            let y = body.y + offset as u16;
+            let row = Rect::new(body.x, y, body.width, 1);
+            let selected = index == view.cursor.index && view.button.is_none();
+            if selected {
+                self.highlight(row);
+            }
+            let color = if record.unknown > 0 {
+                GOLD
+            } else if record.failed() > 0 {
+                RED
+            } else if record.pending == 0 {
+                GREEN
+            } else {
+                FG
+            };
+            let status = format!(
+                "{}   {} / {} 项",
+                record.status(),
+                record.total - record.pending,
+                record.total
+            );
+            let name = format!("{} {}", if selected { "›" } else { " " }, record.name());
+            self.text(Rect::new(row.x, y, 15, 1), &name, STRONG);
+            self.text(
+                Rect::new(
+                    row.x + 16,
+                    y,
+                    row.width.saturating_sub(18 + width(&status)),
+                    1,
+                ),
+                &record.label,
+                GRAY,
+            );
+            self.right(row.right(), y, &status, color);
+            self.hit(row, Hit::BackgroundRow(index));
+        }
+        if records.len() > height {
+            self.right(
+                body.right(),
+                divider - 1,
+                &format!("↑↓ 滚动  {} / {}", view.cursor.index + 1, records.len()),
+                GRAY,
+            );
+        }
+    }
+}

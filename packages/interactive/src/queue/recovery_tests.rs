@@ -33,14 +33,7 @@ async fn ambiguous_receipt_rechecks_with_backoff_without_repeating_write() -> Re
         String::new(),
         None,
     );
-    let job = queue.store.write(|tx| {
-        let job = insert_job(tx, "a", None, &[step])?;
-        tx.execute(
-            "INSERT INTO requests(account,id,fingerprint,job) VALUES ('a','original','test',?1)",
-            [&job],
-        )?;
-        Ok(job)
-    })?;
+    let job = queue.store.write(|tx| insert_job(tx, "a", None, &[step]))?;
     for i in 0..=3 {
         queue.tick("a", cloud.clone()).await?;
         queue.drain().await?;
@@ -57,7 +50,7 @@ async fn ambiguous_receipt_rechecks_with_backoff_without_repeating_write() -> Re
         })?;
         assert_eq!(checks, i);
         assert_eq!(phase, if i == 3 { "unknown" } else { "recheck" });
-        let progress = queue.purge_progress("a", &job)?;
+        let progress = queue.background("a", &job)?;
         assert_eq!(progress.checking, usize::from(i < 3));
         assert_eq!(progress.pending, usize::from(i < 3));
         if i == 1 || i == 2 {
@@ -76,21 +69,23 @@ async fn ambiguous_receipt_rechecks_with_backoff_without_repeating_write() -> Re
         then.json_body(json!({"success":true,"data":{"taskInfo":{"taskId":"one","status":"Succeed"},"batchFileResults":[{"fileId":"a","errCode":"0000"}]}}));
     });
     assert!(queue.state_for_test("a")?.tasks.is_empty());
-    let result = queue.purge_progress("a", &job)?;
+    let result = queue
+        .page("a", &Default::default(), Some(&(job.clone(), 0)))?
+        .totals
+        .background
+        .remove(0);
     assert_eq!(result.unknown, 1);
     assert!(result.issues[0].contains("结果未确认"));
     let receipt = queue.write(
         "a",
         "s",
         "query",
-        Write::RecheckPurge {
-            request: "original".into(),
-        },
+        Write::RecheckBackground { job: job.clone() },
     )?;
-    assert_eq!(receipt, WriteReceipt::Purge(job.clone()));
+    assert_eq!(receipt, WriteReceipt::Background(job.clone()));
     queue.tick("a", cloud).await?;
     queue.drain().await?;
-    assert_eq!(queue.purge_progress("a", &job)?.done, 1);
+    assert_eq!(queue.background("a", &job)?.done, 1);
     assert!(queue.state_for_test("a")?.tasks.is_empty());
     confirmed.assert_calls(1);
     write.assert_calls(1);

@@ -185,15 +185,15 @@ impl App {
             Event::Receipt {
                 id,
                 accepted,
-                purge,
+                background,
                 message,
             } => {
-                if let Some(progress) = purge {
-                    return self.purge_progress(&id, progress, message);
-                }
                 // 早期协议 v2 的拒绝回执只有固定前缀。
                 let accepted = accepted.unwrap_or_else(|| !message.starts_with("没有提交，"));
                 self.receipt(&id, accepted, message);
+                if accepted && let Some(record) = background {
+                    self.accept_background(record);
+                }
             }
             Event::Error(message) => self.check_failed(message),
         }
@@ -223,10 +223,8 @@ impl App {
         if epoch_changed || !was_connected {
             self.filter = super::Filter::All;
             self.transfer = Default::default();
-            if epoch_changed || account != Account::Ready || !self.purging() {
-                self.dialogs.clear();
-                self.reset_submission();
-            }
+            self.dialogs.clear();
+            self.reset_submission();
             self.back.clear();
             self.quota = None;
             self.transfer_scope = None;
@@ -240,6 +238,7 @@ impl App {
             self.trash = Listing::new(trash_id, View::Trash);
         }
         if first {
+            self.background_notice = None;
             self.notice = None;
         }
         self.connected = true;
@@ -253,6 +252,9 @@ impl App {
         // 完成通知独立于当前筛选和页码。翻历史页不会触发云端刷新。
         let files_changed = state.totals.files_changed != self.totals.files_changed;
         let trash_changed = state.totals.trash_changed != self.totals.trash_changed;
+        if self.account == Account::Ready && !epoch_changed && was_ready {
+            self.update_background(&state.totals.background);
+        }
         self.totals = state.totals;
         self.revision = state.revision;
         self.limit = state.limit;
@@ -294,7 +296,7 @@ impl App {
                 self.login_running = false;
                 self.qr = None;
                 self.message.clear();
-                if restored && !self.purging() {
+                if restored {
                     self.notify(super::NoticeKind::Success, "已重新连接");
                 }
                 self.back.clear();
@@ -313,7 +315,10 @@ impl App {
                     self.refresh_files();
                     self.outgoing.push(Request::Quota);
                 }
-                if trash_changed && self.trash.page > 0 && !self.purging() {
+                if trash_changed && !files_changed {
+                    self.outgoing.push(Request::Quota);
+                }
+                if trash_changed && self.trash.page > 0 {
                     self.refresh_trash();
                 }
             }
@@ -342,16 +347,8 @@ impl App {
         self.notice = None;
         self.rates = Default::default();
         self.login_running = false;
-        if let Some(status) = self
-            .submitting
-            .as_mut()
-            .and_then(|s| s.purge_status.as_mut())
-        {
-            *status = "正在重连，等待核实删除结果…".into();
-        } else {
-            self.dialogs.clear();
-            self.reset_submission();
-        }
+        self.dialogs.clear();
+        self.reset_submission();
         self.qr = None;
         self.files.pending = None;
         self.trash.pending = None;
@@ -386,6 +383,10 @@ impl App {
             }
             Request::Write { id, .. } => {
                 return self.receipt(&id, false, "请求暂未发送，请重试".into());
+            }
+            Request::BackgroundPage(Some(_)) => {
+                self.dialog_error = Some("详情请求未发送，请返回后重新打开".into());
+                return;
             }
             Request::LoginStart => self.login_running = false,
             _ => {}

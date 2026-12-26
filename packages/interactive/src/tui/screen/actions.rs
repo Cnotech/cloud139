@@ -51,13 +51,7 @@ impl Screen<'_, '_> {
         if self.submitting {
             let divider = area.bottom() - 3;
             self.divider(area, divider);
-            let status = self.purge_status.take();
-            self.right(
-                area.right(),
-                area.bottom() - 1,
-                status.as_deref().unwrap_or("正在提交…"),
-                STRONG,
-            );
+            self.right(area.right(), area.bottom() - 1, "正在提交…", STRONG);
             return divider;
         }
         let needed = actions.iter().map(|a| a.columns() + 5).sum::<u16>();

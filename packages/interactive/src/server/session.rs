@@ -7,7 +7,7 @@ use crate::protocol::{
     Account, Action, Event, Operation, Request, Scope, View, Write,
     wire::{self, Command, Update},
 };
-use crate::queue::{Queue, WriteReceipt};
+use crate::queue::WriteReceipt;
 use anyhow::{Result, ensure};
 use std::{collections::BTreeMap, time::Duration};
 use tokio::{
@@ -71,6 +71,7 @@ pub(super) async fn serve(
     let mut last = None;
     let mut cached: Option<crate::protocol::State> = None;
     let mut query = crate::protocol::TaskQuery::default();
+    let mut detail = None;
     let mut last_sent = tokio::time::Instant::now();
     let mut views = Views::new();
     let mut tasks = JoinSet::new();
@@ -83,6 +84,7 @@ pub(super) async fn serve(
         let reset = epoch != Some(user.epoch);
         if reset {
             query = Default::default();
+            detail = None;
             tasks.abort_all();
             login = JoinSet::new();
             qr = None;
@@ -113,6 +115,11 @@ pub(super) async fn serve(
                         Some(Event::Error("账号已变化，请刷新后重试".into()))
                     } else {
                         match cmd.request {
+                            Request::BackgroundPage(next) if user.cloud.is_some() => {
+                                detail = next;
+                                last = None;
+                                None
+                            }
                             Request::Tasks(next) if user.cloud.is_some() => {
                                 query = next;
                                 last = None;
@@ -212,7 +219,7 @@ pub(super) async fn serve(
                     }
                 } else {
                     cached = Some(crate::store::blocking(|| {
-                        backend.queue.page(&user.key, &query)
+                        backend.queue.page(&user.key, &query, detail.as_ref())
                     })?);
                 }
                 let state = cached.as_ref().unwrap().clone();
@@ -387,6 +394,7 @@ fn dispatch(
             });
         }
         Request::Shutdown
+        | Request::BackgroundPage(_)
         | Request::Tasks(_)
         | Request::PreviewPage { .. }
         | Request::Prepare(_)
@@ -413,17 +421,16 @@ fn dispatch(
                 _ => unreachable!(),
             };
             let accepted = Some(result.is_ok());
-            let message = match result {
-                Ok(WriteReceipt::Purge(job)) => {
-                    tasks.spawn(watch_purge(queue, key, id, job, tx));
-                    return Ok(());
+            let (message, background) = match result {
+                Ok(WriteReceipt::Background(job)) => {
+                    (String::new(), Some(queue.background(&key, &job)?))
                 }
-                Ok(WriteReceipt::Message(message)) | Err(message) => message,
+                Ok(WriteReceipt::Message(message)) | Err(message) => (message, None),
             };
             tx.try_send(Event::Receipt {
                 id,
                 accepted,
-                purge: None,
+                background,
                 message,
             })?;
         }
@@ -434,56 +441,10 @@ fn dispatch(
     Ok(())
 }
 
-// 只观察已持久化的批次。断线终止观察，重连查询原请求时从当前进度继续。
-async fn watch_purge(queue: Queue, key: String, id: String, job: String, tx: mpsc::Sender<Event>) {
-    let mut pulse = interval(Duration::from_millis(200));
-    let mut last = None;
-    loop {
-        pulse.tick().await;
-        let generation = queue.store.generation();
-        if last == Some(generation) {
-            continue;
-        }
-        last = Some(generation);
-        let progress =
-            queue
-                .purge_progress(&key, &job)
-                .unwrap_or_else(|_| crate::protocol::PurgeProgress {
-                    issues: vec!["永久删除结果未确认，请刷新回收站核对。".into()],
-                    ..Default::default()
-                });
-        let finished = progress.pending == 0;
-        let message = if progress.checking > 0 {
-            format!(
-                "正在核查删除结果…  已删除 {} / {} 项",
-                progress.done, progress.total
-            )
-        } else if !finished {
-            format!(
-                "正在永久删除…  已删除 {} / {} 项",
-                progress.done, progress.total
-            )
-        } else if progress.issues.is_empty() {
-            format!("已永久删除 {} 项", progress.done)
-        } else {
-            "请核对永久删除结果".into()
-        };
-        let event = Event::Receipt {
-            id: id.clone(),
-            accepted: Some(true),
-            purge: Some(progress),
-            message,
-        };
-        if tx.send(event).await.is_err() || finished {
-            break;
-        }
-    }
-}
-
 fn write_feedback(write: &Write) -> Option<String> {
     match write {
-        Write::Rename { .. } => Some("已提交重命名任务，按 2 查看进度".into()),
-        Write::Commit { .. } | Write::RecheckPurge { .. } => None,
+        Write::Rename { .. } | Write::Commit { .. } | Write::RecheckBackground { .. } => None,
+        Write::ClearBackground { .. } => Some("已移除后台操作记录".into()),
         Write::SetLimit { limit, .. } => Some(format!("并行任务数已调整为 {limit}")),
         Write::Control { scope, action, .. } => Some(
             match action {

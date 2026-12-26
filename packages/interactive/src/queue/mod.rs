@@ -18,6 +18,7 @@ use crate::{
     store::{Store, now},
 };
 
+mod background;
 mod batch;
 mod control;
 mod execute;
@@ -33,7 +34,7 @@ mod snapshot;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum WriteReceipt {
     Message(String),
-    Purge(String),
+    Background(String),
 }
 
 #[derive(Clone)]
@@ -49,7 +50,7 @@ struct Runtime {
     active_account: Option<String>,
     active: HashMap<String, Arc<Progress>>,
     jobs: tokio::task::JoinSet<()>,
-    purges: tokio::task::JoinSet<()>,
+    background: tokio::task::JoinSet<()>,
     last_sync: bool,
     scan: Option<tokio::task::JoinHandle<()>>,
 }
@@ -96,6 +97,7 @@ pub(crate) struct Step {
 
 #[derive(Clone)]
 struct Work {
+    background: bool,
     job: String,
     id: String,
     rule: Option<String>,
@@ -135,7 +137,7 @@ impl Queue {
 
     // 调度者退出后不再派发新任务。扫描可取消，已经派发的写入先等待回执。
     pub(crate) async fn drain(&self) -> Result<()> {
-        let (scan, mut jobs, mut purges) = {
+        let (scan, mut jobs, mut background) = {
             let mut runtime = self
                 .runtime
                 .lock()
@@ -143,7 +145,7 @@ impl Queue {
             (
                 runtime.scan.take(),
                 std::mem::take(&mut runtime.jobs),
-                std::mem::take(&mut runtime.purges),
+                std::mem::take(&mut runtime.background),
             )
         };
         if let Some(scan) = scan {
@@ -151,7 +153,7 @@ impl Queue {
             let _ = scan.await;
         }
         let finished = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            for group in [&mut jobs, &mut purges] {
+            for group in [&mut jobs, &mut background] {
                 while let Some(result) = group.join_next().await {
                     result?;
                 }
@@ -165,7 +167,7 @@ impl Queue {
         // 保留未完成项及写入意图，重启时先查证，不能把超时视为写入失败。
         self.stop();
         jobs.shutdown().await;
-        purges.shutdown().await;
+        background.shutdown().await;
         anyhow::bail!("等待后台任务结束超时，重启后将核查中断任务")
     }
 
@@ -202,7 +204,8 @@ pub(crate) fn insert_job(
     steps: &[Step],
 ) -> Result<String> {
     let job = Uuid::new_v4().to_string();
-    tx.execute("INSERT INTO jobs(account,id,rule,priority,created) VALUES (?1,?2,?3,(SELECT COALESCE(MAX(priority),0)+1 FROM jobs WHERE account=?1),?4)", params![account, job, rule, now()])?;
+    let background = rule.is_none() && steps.first().is_some_and(|step| step.op.background());
+    tx.execute("INSERT INTO jobs(account,id,rule,priority,created,background) VALUES (?1,?2,?3,(SELECT COALESCE(MAX(priority),0)+1 FROM jobs WHERE account=?1),?4,?5)", params![account, job, rule, now(),background])?;
     let ids: Vec<_> = steps.iter().map(|_| Uuid::new_v4().to_string()).collect();
     for (index, step) in steps.iter().enumerate() {
         let initial = if rule.is_some() && step.relative.as_deref() == Some("") {

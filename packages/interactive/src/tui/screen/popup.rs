@@ -5,6 +5,15 @@ use ratatui::layout::Rect;
 
 fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
     match dialog {
+        Dialog::Background(view) => (
+            74,
+            21,
+            if view.detail.is_some() {
+                "后台操作详情"
+            } else {
+                "后台操作"
+            },
+        ),
         Dialog::Files(menu) => {
             let groups = menu.directory_start > 0 && menu.directory_start < menu.actions.len();
             (
@@ -92,6 +101,7 @@ impl Screen<'_, '_> {
         self.hit(interior, Hit::Body);
         let mut error_y = interior.bottom() - 2;
         match dialog {
+            Dialog::Background(view) => self.activity(interior, view, &app.totals.background),
             Dialog::Files(menu) => self.file_menu(rect, menu),
             Dialog::Checking(check) => self.checking(interior, check),
             Dialog::Text {
@@ -174,7 +184,7 @@ impl Screen<'_, '_> {
         }
     }
 
-    fn message(
+    pub(super) fn message(
         &mut self,
         body: Rect,
         lines: &[String],

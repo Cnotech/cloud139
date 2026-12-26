@@ -461,7 +461,7 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
 
 for (const partial of [false, true]) {
   const name = partial ? 'TUI-A09.partial' : 'TUI-A09.purge';
-  test(name + ' 永久删除在原弹窗等待实际结果，传输页无记录', async t => {
+  test(name + ' 永久删除受理后关闭弹窗，后台查看结果，传输页无记录', async t => {
     const trashEntries = [
       { fileId: 'old', name: '归档.txt', type: 'file', size: 8 },
       { fileId: 'draft', name: '草稿.txt', type: 'file', size: 9 },
@@ -478,17 +478,31 @@ for (const partial of [false, true]) {
       await term.press('y');
       await until(() => fx.mock.requests.some(row => row.endpoint === '/task/get'), '核实永久删除结果');
       await see(term, '正在永久删除');
-      await term.press('Escape', 'Enter', 'y', '2');
       const pending = await frame(term, 'purging');
-      assert.match(pending, /已删除 0 \/ 2 项/);
-      assert.doesNotMatch(pending, /已提交永久删除|确认删除|暂无传输任务/);
+      assert.match(pending, /正在永久删除…\s+0 \/ 2 项/);
+      assert.doesNotMatch(pending, /已提交永久删除|确认删除|删除后无法恢复/);
+      await term.press('2');
+      await see(term, '暂无传输任务');
+      await term.getByText('正在永久删除').click();
+      await see(term, 'Enter 详情');
+      assert.doesNotMatch((await term.state()).text, /移除记录|清除已结束/);
+      await term.press('Escape');
+      await term.getByText('Enter 详情').wait({ state: 'hidden' });
+      await term.press('4');
+      await see(term, '回收站 · 2 项');
       fx.mock.releasePurge(partial ? 'draft' : undefined);
       if (partial) {
-        await see(term, '永久删除结果');
-        await see(term, '已永久删除 1 项，共 2 项');
-        await see(term, '草稿.txt · 删除失败');
-        await term.press('Escape');
+        await see(term, '成功 1 项，失败 1 项');
         await see(term, '回收站 · 1 项');
+        await term.press('F8', 'Enter');
+        await see(term, '后台操作详情');
+        await see(term, '草稿.txt · 失败');
+        assert.doesNotMatch((await term.state()).text, /重新查询|重试/);
+        await term.press('Escape');
+        await see(term, 'Del 移除记录');
+        await term.press('Delete');
+        await see(term, '暂无后台操作');
+        await term.press('Escape');
       } else {
         await see(term, '已永久删除 2 项');
         await see(term, '回收站为空');
@@ -500,6 +514,45 @@ for (const partial of [false, true]) {
     });
   });
 }
+
+test('TUI-A09.mixed 暂缓删除时提交新建目录，两条独立进度和合并通知', async t => {
+  const trashEntries = [{ fileId: 'old', name: '归档.txt', type: 'file', size: 8 }];
+  await runCase(t, { trashEntries, holdPurge: true, allowMkdir: true }, async (fx, session) => {
+    const ui = session('TUI-A09.mixed');
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目');
+    await term.press('4');
+    await see(term, '归档.txt');
+    await term.press('Delete');
+    await see(term, 'y 确认删除');
+    await term.press('y');
+    await until(() => fx.mock.requests.some(row => row.endpoint === '/task/get'), '等待结果查询');
+    await see(term, '正在永久删除');
+    await term.press('1', 'n');
+    await see(term, '目录名称');
+    await term.type('文稿');
+    await term.press('Enter');
+    await see(term, '另有 1 个后台操作');
+    await term.press('F8');
+    await see(term, '等待中');
+    await see(term, '新建文件夹');
+    await see(term, '永久删除');
+    await term.press('Escape');
+    fx.mock.releasePurge();
+    await see(term, '已完成 2 个后台操作');
+    await see(term, '文稿');
+    await term.press('F8', 'c');
+    await see(term, '暂无后台操作');
+    await term.press('Escape');
+    await term.getByText('暂无后台操作').wait({ state: 'hidden' });
+    await term.press('2');
+    await see(term, '暂无传输任务');
+    assert.equal(fx.mock.requests.filter(row => row.endpoint === '/file/create').length, 1);
+    assert.equal(fx.mock.requests.filter(row => row.endpoint === '/file/batchDelete').length, 1);
+    await ui.quit();
+  });
+});
 
 test('TUI-A09.layout 回收站详情和删除风险位于清单前，取消不写入', async t => {
   const trashEntries = [
@@ -566,8 +619,8 @@ test('TUI-A05.dialogs 目录重名可修改，单次创建，回收核实期间�
     await term.type('资料');
     await term.press('Enter');
     await see(term, '正在核实目标名称');
-    await term.getByText('新建文件夹').wait({ state: 'hidden' });
-    await see(term, '项目资料');
+    await term.getByText('目录名称').wait({ state: 'hidden' });
+    await see(term, '项目资料/');
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/file/create').length, 1);
     await term.press('Home', 'Delete');
     await see(term, '正在核实云端条目');
@@ -639,7 +692,7 @@ test('TUI-A05.rename 保存一次即提交，云端完成后自动刷新', async
     await until(() => writes().length, '重命名请求');
     // 首次浏览和源身份复核各读一页，随后扫描三页排查同名。
     assert.deepEqual(fx.mock.cursors(), ['', '', '', 'page-2', 'page-3']);
-    await see(term, '已提交重命名任务');
+    await see(term, '正在重命名');
     await term.getByText('新名称').wait({ state: 'hidden' });
     await see(term, '报告-001.txt');
     await term.getByText('季报.txt').wait({ state: 'hidden' });

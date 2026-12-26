@@ -247,9 +247,7 @@ async fn session(
             }
         }
         if Some(update.epoch) == epoch {
-            if let Event::Receipt { id, purge, .. } = &update.event
-                && purge.as_ref().is_none_or(|progress| progress.pending == 0)
-            {
+            if let Event::Receipt { id, .. } = &update.event {
                 pending.remove(id);
             }
             tx.send(update.event).await?;

@@ -1,63 +1,17 @@
 use super::{Queue, Step, request::revision_of};
 use crate::protocol::{
-    Evidence, Filter, Operation, PurgeProgress, State, Status, TASK_PAGE, Task, TaskQuery, Totals,
+    Background, Evidence, Filter, Operation, State, Status, TASK_PAGE, Task, TaskQuery, Totals,
 };
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use std::sync::atomic::Ordering;
 
 impl Queue {
-    pub(crate) fn purge_progress(&self, account: &str, job: &str) -> Result<PurgeProgress> {
+    pub(crate) fn background(&self, account: &str, job: &str) -> Result<Background> {
         self.store.read(|conn| {
-            let mut progress = conn.query_row(
-                "SELECT count(*), count(*) FILTER (WHERE state='done'),
-                        count(*) FILTER (WHERE state IN ('waiting','running','checking','recheck')),
-                        count(*) FILTER (WHERE state IN ('checking','recheck')),
-                        coalesce((SELECT trash FROM changes WHERE account=?1),0),
-                        count(*) FILTER (WHERE state='unknown')
-                 FROM items WHERE account=?1 AND job=?2",
-                params![account, job],
-                |row| {
-                    Ok(PurgeProgress {
-                        total: row.get(0)?,
-                        done: row.get(1)?,
-                        pending: row.get(2)?,
-                        checking: row.get(3)?,
-                        trash_changed: row.get(4)?,
-                        unknown: row.get(5)?,
-                        remaining_purges: 0,
-                        issues: Vec::new(),
-                    })
-                },
-            )?;
-            anyhow::ensure!(progress.total > 0, "未找到永久删除批次");
-            if progress.pending == 0 {
-                // 完成回执可能先于下一帧快照到达。立即退出时只提示其他仍在进行的删除。
-                progress.remaining_purges = conn.query_row(
-                    "SELECT count(*) FROM items WHERE account=?1 AND tracking=1
-                     AND state IN ('waiting','running','checking','recheck') AND json_extract(step,'$.op')='Purge'",
-                    [account], |row| row.get(0))?;
-            }
-            if progress.pending == 0 && progress.done < progress.total {
-                let mut query = conn.prepare(
-                    "SELECT ordinal, json_extract(step,'$.source.name'), state, detail
-                     FROM items WHERE account=?1 AND job=?2 AND state!='done' ORDER BY ordinal",
-                )?;
-                progress.issues = query
-                    .query_map(params![account, job], |row| {
-                        let index = row.get::<_, usize>(0)? + 1;
-                        let name: String = row.get(1)?;
-                        let status = match row.get::<_, String>(2)?.as_str() {
-                            "failed" => "删除失败",
-                            "cancelled" | "skipped" | "paused" => "未删除",
-                            _ => "结果未确认",
-                        };
-                        let detail = row.get::<_, Option<String>>(3)?.unwrap_or_default();
-                        Ok(format!("{index}. {name} · {status}  {detail}"))
-                    })?
-                    .collect::<rusqlite::Result<_>>()?;
-            }
-            Ok(progress)
+            super::background::records(conn, account, Some(job), None)?
+                .pop()
+                .ok_or_else(|| anyhow::anyhow!("后台操作记录已移除"))
         })
     }
 
@@ -79,10 +33,20 @@ impl Queue {
 
     #[cfg(test)]
     pub(crate) fn state_for_test(&self, account: &str) -> Result<State> {
-        self.page(account, &TaskQuery::default())
+        self.page_for_test(account, &TaskQuery::default())
     }
 
-    pub(crate) fn page(&self, account: &str, view: &TaskQuery) -> Result<State> {
+    #[cfg(test)]
+    pub(crate) fn page_for_test(&self, account: &str, view: &TaskQuery) -> Result<State> {
+        self.page(account, view, None)
+    }
+
+    pub(crate) fn page(
+        &self,
+        account: &str,
+        view: &TaskQuery,
+        detail: Option<&(String, usize)>,
+    ) -> Result<State> {
         let active = self
             .runtime
             .lock()
@@ -90,7 +54,7 @@ impl Queue {
             .active
             .clone();
         self.store
-            .read(|conn| snapshot(conn, account, view, &active))
+            .read(|conn| snapshot(conn, account, view, &active, detail))
     }
 }
 
@@ -99,26 +63,31 @@ fn snapshot(
     account: &str,
     view: &TaskQuery,
     active: &std::collections::HashMap<String, std::sync::Arc<super::Progress>>,
+    detail: Option<&(String, usize)>,
 ) -> Result<State> {
     let mut totals = Totals {
         query: Some(view.clone()),
         page: view.page,
         ..Default::default()
     };
-    let mut counts = conn.prepare("SELECT CASE WHEN json_extract(step,'$.op')='Purge' THEN 'purging' ELSE state END,count(*) FROM items WHERE account=?1 AND tracking=1 AND state IN ('waiting','running','paused','checking','recheck') GROUP BY 1")?;
+    totals.background = super::background::records(conn, account, None, detail)?;
+    let mut counts = conn.prepare(
+        "SELECT state,count(*) FROM items WHERE account=?1 AND tracking=1
+        AND state IN ('waiting','running','paused','checking','recheck')
+        AND job IN (SELECT id FROM jobs WHERE account=?1 AND background=0) GROUP BY state",
+    )?;
     for row in counts.query_map([account], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, usize>(1)?))
     })? {
         let (state, n) = row?;
         match state.as_str() {
-            "purging" => totals.purging = n,
             "waiting" => totals.waiting = n,
             "paused" => totals.paused = n,
             _ => totals.running += n,
         }
     }
     totals.has_done = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM items WHERE account=?1 AND tracking=1 AND state='done' AND json_extract(step,'$.op')!='Purge')",
+        "SELECT EXISTS(SELECT 1 FROM items WHERE account=?1 AND tracking=1 AND state='done' AND job IN (SELECT id FROM jobs WHERE account=?1 AND background=0))",
         [account],
         |r| r.get(0),
     )?;
@@ -143,7 +112,7 @@ fn snapshot(
     };
     // 活动项保留优先级，历史从新到旧走部分索引。先限定行号，再读取步骤和回执。
     let scope = format!(
-        "WHERE i.account=?1 AND i.tracking=?2 AND (?3 IS NULL OR j.id=?3) AND (?4 IS NULL OR j.rule=?4) AND json_extract(i.step,'$.op')!='Purge' AND {filter}"
+        "WHERE i.account=?1 AND i.tracking=?2 AND (?3 IS NULL OR j.id=?3) AND (?4 IS NULL OR j.rule=?4) AND j.background=0 AND {filter}"
     );
     let sql = format!("WITH page AS MATERIALIZED (
         SELECT * FROM (SELECT i.rowid AS n FROM items i INDEXED BY items_active
@@ -272,7 +241,7 @@ mod tests {
             tx.execute("UPDATE items SET state='done' WHERE ordinal=0", [])?;
             Ok(())
         })?;
-        let done = queue.page(
+        let done = queue.page_for_test(
             "a",
             &TaskQuery {
                 filter: Filter::Done,
@@ -331,7 +300,7 @@ mod tests {
         assert!(!first.tasks[0].has_job_peers);
         assert!(first.tasks[1].has_job_peers);
         assert!(first.totals.more);
-        let next = queue.page(
+        let next = queue.page_for_test(
             "a",
             &TaskQuery {
                 filter: Filter::Done,

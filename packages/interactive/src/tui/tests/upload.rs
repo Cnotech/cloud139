@@ -126,7 +126,7 @@ async fn remote_upload_cancellation_and_confirmation_use_service_file() -> anyho
                 accepted
             );
             app.receive(Event::Receipt {
-                purge: None,
+                background: None,
                 id: id.clone(),
                 accepted: Some(true),
                 message: "已接收批次 test-id".into(),

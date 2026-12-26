@@ -143,6 +143,43 @@ fn failed_migration_preserves_version_and_readable_backup() {
 }
 
 #[test]
+fn upgrades_v2_without_resuming_paused_writes() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("tasks.sqlite3");
+    let old = Connection::open(&path)?;
+    old.execute_batch(include_str!("schema.sql"))?;
+    old.execute_batch(include_str!("v2.sql"))?;
+    for (id, op, state) in [
+        ("1", "Rename", "waiting"),
+        ("2", "Copy", "paused"),
+        ("3", "Download", "waiting"),
+        ("4", "Purge", "unknown"),
+    ] {
+        old.execute(
+            "INSERT INTO jobs(account,id,priority,created) VALUES('a',?1,1,1)",
+            [id],
+        )?;
+        old.execute(
+            "INSERT INTO items(account,job,id,ordinal,priority,step,state)
+            VALUES('a',?1,?1,0,1,json_object('op',?2),?3)",
+            [id, op, state],
+        )?;
+    }
+    drop(old);
+    let store = Store::open(&path)?;
+    store.read(|db| {
+        let mut query = db.prepare("SELECT background FROM jobs ORDER BY id")?;
+        let flags = query
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        assert_eq!(flags, [1, 0, 0, 1]);
+        Ok(())
+    })?;
+    assert!(path.with_extension("sqlite3.v2.backup").exists());
+    Ok(())
+}
+
+#[test]
 fn upgrades_v1_once_preserving_settings_and_backup() -> Result<()> {
     let root = tempfile::tempdir()?;
     let path = root.path().join("tasks.sqlite3");
@@ -156,7 +193,7 @@ fn upgrades_v1_once_preserving_settings_and_backup() -> Result<()> {
         store.read(|db| {
             assert_eq!(
                 db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
-                2
+                VERSION
             );
             assert!(
                 db.prepare("SELECT retry_at,checks,copy_before FROM items")

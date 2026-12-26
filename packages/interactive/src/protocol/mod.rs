@@ -115,7 +115,7 @@ pub struct Totals {
     pub waiting: usize,
     pub paused: usize,
     #[serde(default)]
-    pub purging: usize,
+    pub background: Vec<Background>,
     pub has_done: bool,
     pub more: bool,
     pub page: u32,
@@ -123,18 +123,50 @@ pub struct Totals {
     pub trash_changed: u64,
 }
 
-// 永久删除进度只回传给提交或查询原请求的会话，与传输页筛选、翻页无关。
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PurgeProgress {
+// 后台操作按批次独立汇报，不受传输页筛选和翻页影响。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Background {
+    pub job: String,
+    pub op: Operation,
     pub total: usize,
     pub done: usize,
     pub pending: usize,
+    pub running: usize,
     pub checking: usize,
     pub unknown: usize,
-    pub remaining_purges: usize,
-    pub trash_changed: u64,
+    pub skipped: usize,
+    pub label: String,
+    pub offset: Option<usize>,
+    pub objects: Vec<String>,
     pub issues: Vec<String>,
 }
+
+impl Background {
+    pub fn removable(&self) -> bool {
+        self.pending == 0 && self.unknown == 0
+    }
+
+    pub fn failed(&self) -> usize {
+        self.total
+            .saturating_sub(self.pending + self.done + self.unknown + self.skipped)
+    }
+}
+
+impl Operation {
+    pub fn background(&self) -> bool {
+        matches!(
+            self,
+            Self::Mkdir
+                | Self::Rename
+                | Self::Copy
+                | Self::Move
+                | Self::Remove
+                | Self::Restore
+                | Self::Purge
+        )
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Evidence {
     pub created: i64,
@@ -211,8 +243,11 @@ pub enum Scope {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Write {
-    RecheckPurge {
-        request: String,
+    ClearBackground {
+        jobs: Vec<String>,
+    },
+    RecheckBackground {
+        job: String,
     },
     Rename {
         source: Item,
@@ -266,6 +301,7 @@ pub enum Request {
     },
     CancelPrepare,
     Tasks(TaskQuery),
+    BackgroundPage(Option<(String, usize)>),
     PreviewPage {
         plan: String,
         offset: usize,
@@ -334,7 +370,7 @@ pub enum Event {
         #[serde(default)]
         accepted: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        purge: Option<PurgeProgress>,
+        background: Option<Background>,
         message: String,
     },
     Error(String),

@@ -226,13 +226,13 @@ impl Queue {
                 return receipt(tx, account, &job);
             }
             let (plan, result) = match &write {
-                Write::RecheckPurge { request } => {
-                    let job = request_job(tx, account, request)?;
-                    ensure!(matches!(receipt(tx, account, &job)?, WriteReceipt::Purge(_)), "未找到永久删除记录");
-                    tx.execute("UPDATE items SET state='recheck',checks=0,retry_at=0,
-                        detail='正在只读核查',revision=revision+1
-                        WHERE account=?1 AND job=?2 AND state='unknown'", params![account, job])?;
-                    (None, job)
+                Write::RecheckBackground { job } => {
+                    super::background::recheck(tx,account,job)?;
+                    (None,job.clone())
+                }
+                Write::ClearBackground { jobs } => {
+                    super::background::clear(tx,account,jobs)?;
+                    (None,String::new())
                 }
                 Write::Rename { source, name } => {
                     let step = plan::rename(source, name)?;
@@ -429,16 +429,12 @@ fn receipt(conn: &rusqlite::Connection, account: &str, job: &str) -> Result<Writ
     if job.is_empty() {
         return Ok(WriteReceipt::Message("操作已接收".into()));
     }
-    let purge: Option<bool> = conn
-        .query_row(
-            "SELECT json_extract(step,'$.op')='Purge' FROM items WHERE account=?1 AND job=?2
-         AND (tracking=1 OR state IN ('unknown','released')) LIMIT 1",
-            params![account, job],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(match purge {
-        Some(true) => WriteReceipt::Purge(job.to_owned()),
+    let background: Option<bool> = conn.query_row(
+        "SELECT background=1 FROM jobs WHERE account=?1 AND id=?2 AND background!=2
+         AND EXISTS (SELECT 1 FROM items WHERE account=?1 AND job=?2 AND (tracking=1 OR state IN ('unknown','released')))",
+        params![account,job], |row| row.get(0)).optional()?;
+    Ok(match background {
+        Some(true) => WriteReceipt::Background(job.to_owned()),
         Some(false) => WriteReceipt::Message(format!("已接收批次 {job}")),
         None => WriteReceipt::Message(format!("批次 {job} 的历史已清除")),
     })

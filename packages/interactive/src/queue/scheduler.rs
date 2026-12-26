@@ -40,19 +40,19 @@ impl Queue {
         while let Some(result) = runtime.jobs.try_join_next() {
             result?;
         }
-        while let Some(result) = runtime.purges.try_join_next() {
+        while let Some(result) = runtime.background.try_join_next() {
             result?;
         }
         runtime.active_account = Some(account.into());
         let limit = usize::from(self.store.parallelism()?);
         let work = self.store.write(|tx| {
             sweep(tx, account)?;
-            // 确认弹窗会一直等待结果。单独派发一组永久删除，避免被长时间传输占满名额。
+            // 独立派发一组文件管理操作，传输名额占满时也能执行。
             let mut slots = limit.saturating_sub(runtime.jobs.len());
-            let mut can_purge = runtime.purges.is_empty();
-            if slots == 0 && (!can_purge || !tx.query_row(
+            let mut can_run_background = runtime.background.is_empty();
+            if slots == 0 && (!can_run_background || !tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM items WHERE account=?1 AND state IN ('waiting','recheck')
-                 AND json_extract(step,'$.op')='Purge')", [account], |row| row.get::<_, bool>(0))?) {
+                 AND job IN (SELECT id FROM jobs WHERE account=?1 AND background=1))", [account], |row| row.get::<_, bool>(0))?) {
                 return Ok(Vec::new());
             }
             let mut entries = works(tx, account)?;
@@ -61,11 +61,11 @@ impl Queue {
             let mut running_sync = held.iter().any(|work| work.state == "running" && work.rule.is_some());
             entries.retain(|work| matches!(work.state.as_str(), "waiting" | "recheck"));
             let mut chosen = Vec::new();
-            while slots > 0 || can_purge {
+            while slots > 0 || can_run_background {
                 let prefer_sync = if limit == 1 { !runtime.last_sync } else { !running_sync };
                 let eligible = |work: &Work| {
-                    if work.step.op == Operation::Purge {
-                        if !can_purge { return false; }
+                    if work.background {
+                        if !can_run_background { return false; }
                     } else if slots == 0 { return false; }
                     if work.state == "recheck" { return true; }
                     let local_conflict = matches!(work.step.op, Operation::Download)
@@ -86,8 +86,8 @@ impl Queue {
                         } else { index += 1; }
                     }
                 }
-                if leader.step.op == Operation::Purge {
-                    can_purge = false;
+                if leader.background {
+                    can_run_background = false;
                 } else {
                     slots -= 1;
                     if leader.state == "waiting" {
@@ -115,8 +115,8 @@ impl Queue {
             let queue = self.clone();
             let account = account.to_owned();
             let cloud = cloud.clone();
-            let jobs = if group[0].step.op == Operation::Purge {
-                &mut runtime.purges
+            let jobs = if group[0].background {
+                &mut runtime.background
             } else {
                 &mut runtime.jobs
             };
@@ -139,7 +139,7 @@ impl Queue {
 
 pub(super) fn works(conn: &rusqlite::Connection, account: &str) -> Result<Vec<Work>> {
     let mut query = conn.prepare("
-        SELECT i.job,i.id,j.rule,i.step,CASE WHEN i.state='recheck' AND i.retry_at>?2 THEN 'checking' ELSE i.state END,i.attempt
+        SELECT i.job,i.id,j.rule,i.step,CASE WHEN i.state='recheck' AND i.retry_at>?2 THEN 'checking' ELSE i.state END,i.attempt,j.background
         FROM items i JOIN jobs j ON j.account=i.account AND j.id=i.job
         WHERE i.account=?1 AND i.state IN ('running','unknown','checking','recheck','waiting') AND (
             i.state IN ('running','unknown','checking','recheck')
@@ -151,6 +151,7 @@ pub(super) fn works(conn: &rusqlite::Connection, account: &str) -> Result<Vec<Wo
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
         result.push(Work {
+            background: row.get(6)?,
             job: row.get(0)?,
             id: row.get(1)?,
             rule: row.get(2)?,
@@ -245,8 +246,15 @@ pub(super) fn sweep(tx: &Transaction<'_>, account: &str) -> Result<()> {
                 AND p.id=items.parent AND p.state IN ('skipped','cancelled'))
         )", [account])? != 0 {}
     tx.execute("UPDATE jobs SET finished=?2 WHERE account=?1 AND finished IS NULL AND NOT EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id AND i.state IN ('waiting','running','checking','unknown','recheck','paused'))", params![account, now()])?;
+    // 只自动收起成功记录，失败和未确认记录保留到用户处理。
     tx.execute(
-        "DELETE FROM jobs WHERE account=?1 AND finished < ?2
+        "UPDATE jobs SET background=2 WHERE account=?1 AND background=1 AND finished<=?2
+        AND NOT EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id
+        AND i.state NOT IN ('done','skipped'))",
+        params![account, now() - 30],
+    )?;
+    tx.execute(
+        "DELETE FROM jobs WHERE account=?1 AND background!=1 AND finished < ?2
         AND NOT EXISTS(SELECT 1 FROM rules r WHERE r.account=jobs.account AND r.active_job=jobs.id)
         AND NOT EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id
             AND i.state IN ('waiting','running','checking','unknown','recheck','paused'))",

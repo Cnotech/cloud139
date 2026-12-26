@@ -244,7 +244,7 @@ fn mkdir_keeps_input_until_accepted_and_rechecks_after_rejection() {
         };
         assert_eq!(decisions, &[Decision::Apply]);
         app.receive(Event::Receipt {
-            purge: None,
+            background: None,
             id: "其他".into(),
             accepted: Some(true),
             message: "已接收".into(),
@@ -255,7 +255,7 @@ fn mkdir_keeps_input_until_accepted_and_rechecks_after_rejection() {
         assert!(cells(&render(&mut app, 80, 24)).contains("正在提交"));
         assert!(app.hits.is_empty() && app.quit.is_none() && app.take_requests().is_empty());
         app.receive(Event::Receipt {
-            purge: None,
+            background: None,
             id: id.clone(),
             accepted: Some(accepted),
             message: if accepted {
@@ -308,7 +308,7 @@ fn copy_and_move_only_commit_matching_uncontested_plans() {
             panic!("未提交冲突决策")
         };
         app.receive(Event::Receipt {
-            purge: None,
+            background: None,
             id: id.clone(),
             accepted: Some(false),
             message: "提交失败".into(),

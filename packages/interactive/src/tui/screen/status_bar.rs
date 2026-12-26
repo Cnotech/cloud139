@@ -121,9 +121,31 @@ impl Screen<'_, '_> {
                 }
             }
         }
-        let line = Rect::new(2, bottom, area.width - 4, 1);
+        let mut line = Rect::new(2, bottom, area.width - 4, 1);
+        if app.ready() && !app.small && !app.totals.background.is_empty() {
+            let label = format!("F8 后台操作 {}", app.totals.background.len());
+            let w = width(&label);
+            self.button(
+                Rect::new(line.right() - w, bottom, w, 1),
+                &label,
+                Hit::Key(KeyCode::F(8)),
+                false,
+            );
+            line.width = line.width.saturating_sub(w + 2);
+        }
+        let feedback = app.background_notice.as_ref().map(|f| &f.notice);
+        let urgent = feedback.filter(|n| n.kind != NoticeKind::Success);
         if !app.ready() && !app.message.is_empty() {
             self.text(line, &format!("⚠ {}", app.message), GOLD);
+        } else if let Some(notice) = app
+            .notice
+            .as_ref()
+            .filter(|n| n.kind != NoticeKind::Success)
+        {
+            self.notice(line, notice);
+        } else if let Some(notice) = urgent {
+            self.notice(line, notice);
+            self.hit(line, Hit::Key(KeyCode::F(8)));
         } else if app.ready()
             && match app.page {
                 Page::Files => app.files.refreshing(),
@@ -134,6 +156,12 @@ impl Screen<'_, '_> {
             self.text(line, "正在刷新…", GRAY);
         } else if let Some(notice) = &app.notice {
             self.notice(line, notice);
+        } else if let Some(notice) = feedback {
+            self.notice(line, notice);
+            self.hit(line, Hit::Key(KeyCode::F(8)));
+        } else if let Some(progress) = app.background_progress() {
+            self.text(line, &progress, STRONG);
+            self.hit(line, Hit::Key(KeyCode::F(8)));
         }
     }
     pub(super) fn notice(&mut self, line: Rect, notice: &super::super::app::Notice) {

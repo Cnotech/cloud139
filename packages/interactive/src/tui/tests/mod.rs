@@ -34,7 +34,7 @@ fn acknowledge(app: &mut App, requests: &[Request]) {
         panic!("应只有一个写请求")
     };
     app.receive(Event::Receipt {
-        purge: None,
+        background: None,
         id: id.clone(),
         accepted: Some(true),
         message: "已接收".into(),
@@ -337,75 +337,139 @@ fn destructive_review_defaults_to_cancel_and_only_commits_once() {
     };
     assert_eq!(plan, "purge-1");
     assert_eq!(decisions, &[Decision::Apply]);
-    let update = |pending, message: &str| Event::Receipt {
-        id: id.clone(),
-        accepted: Some(true),
-        message: message.into(),
-        purge: Some(crate::protocol::PurgeProgress {
-            total: 1,
-            done: 1 - pending,
-            pending,
-            ..Default::default()
-        }),
+    let record = crate::protocol::Background {
+        job: "原批次".into(),
+        op: Operation::Purge,
+        total: 1,
+        done: 0,
+        pending: 1,
+        running: 1,
+        checking: 0,
+        unknown: 0,
+        skipped: 0,
+        label: "我的文件1.txt".into(),
+        offset: Some(0),
+        objects: vec!["1. 我的文件1.txt · 进行中".into()],
+        issues: vec![],
     };
-    app.receive(update(1, "正在永久删除…"));
-    assert!(cells(&render(&mut app, 80, 24)).contains("正在永久删除"));
-    assert!(app.notice.is_none());
-    key(&mut app, KeyCode::Esc);
-    key(&mut app, KeyCode::Enter);
-    assert!(app.take_requests().is_empty());
-    app.receive(Event::Disconnected("断线".into()));
-    assert!(cells(&render(&mut app, 80, 24)).contains("等待核实删除结果"));
-    snapshot(&mut app, 1, Account::Ready, vec![]);
-    app.take_requests();
     app.receive(Event::Receipt {
         id: id.clone(),
         accepted: Some(true),
-        message: "请核对永久删除结果".into(),
-        purge: Some(crate::protocol::PurgeProgress {
-            total: 1,
-            unknown: 1,
-            issues: vec!["1. 我的文件1.txt · 结果未确认".into()],
-            ..Default::default()
-        }),
-    });
-    let text = cells(&render(&mut app, 80, 24));
-    assert!(text.contains("结果未确认") && text.contains("r重新查询") && text.contains("Esc关闭"));
-    assert!(app.notice.is_none());
-    app.take_requests();
-    key(&mut app, KeyCode::Char('r'));
-    let requests = app.take_requests();
-    let [
-        Request::Write {
-            id: query_id,
-            write: Write::RecheckPurge { request },
-        },
-    ] = &requests[..]
-    else {
-        panic!("只能重新查询")
-    };
-    assert_eq!(request, id);
-    app.receive(update(0, "已永久删除 1 项"));
-    assert!(app.submitting.is_some());
-    app.receive(Event::Receipt {
-        id: query_id.clone(),
-        accepted: Some(true),
-        message: "已永久删除 1 项".into(),
-        purge: Some(crate::protocol::PurgeProgress {
-            total: 1,
-            done: 1,
-            ..Default::default()
-        }),
+        background: Some(record.clone()),
+        message: String::new(),
     });
     assert!(app.dialogs.is_empty());
-    assert!(cells(&render(&mut app, 80, 24)).contains("已永久删除1项"));
-    assert!(app.take_requests().iter().any(|request| matches!(
-        request,
-        Request::Browse {
-            query: View::Trash,
-            ..
-        }
-    )));
+    assert!(cells(&render(&mut app, 80, 24)).contains("正在永久删除"));
+    assert!(app.notice.is_none());
+    key(&mut app, KeyCode::Char('2'));
+    assert_eq!(app.page, Page::Transfers);
+    assert!(app.tasks.is_empty());
+    click(&mut app, Hit::Key(KeyCode::F(8)));
+    key(&mut app, KeyCode::Enter);
+    assert!(cells(&render(&mut app, 80, 24)).contains("后台操作详情"));
+    app.receive(Event::Receipt {
+        id: id.clone(),
+        accepted: Some(true),
+        background: Some(crate::protocol::Background {
+            pending: 0,
+            running: 0,
+            unknown: 1,
+            objects: vec![],
+            issues: vec!["1. 我的文件1.txt · 结果未确认".into()],
+            ..record
+        }),
+        message: String::new(),
+    });
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("结果未确认") && text.contains("r重新查询"));
+    app.take_requests();
+    key(&mut app, KeyCode::Char('r'));
+    assert!(
+        matches!(&app.take_requests()[..],[Request::Write { write:Write::RecheckBackground {job}, ..}] if job=="原批次")
+    );
+}
+
+#[test]
+fn background_progress_yields_to_feedback_and_never_merges_records() {
+    use crate::protocol::{Background, Totals};
+    let mut app = online(true);
+    app.take_requests();
+    let first = Background {
+        job: "first".into(),
+        op: Operation::Copy,
+        label: "资料".into(),
+        total: 129,
+        done: 3,
+        pending: 126,
+        running: 1,
+        checking: 0,
+        unknown: 0,
+        skipped: 0,
+        offset: None,
+        objects: vec![],
+        issues: vec![],
+    };
+    let second = Background {
+        job: "second".into(),
+        running: 0,
+        done: 0,
+        pending: 129,
+        ..first.clone()
+    };
+    let update = |background| Event::Snapshot {
+        epoch: 1,
+        account: Account::Ready,
+        state: State {
+            totals: Totals {
+                background,
+                ..Default::default()
+            },
+            limit: 5,
+            revision: 1,
+            tasks: vec![],
+            rules: vec![],
+        },
+    };
+    app.receive(update(vec![first.clone(), second.clone()]));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("正在复制…3/129项") && text.contains("另有1个后台操作"));
+    app.notify(super::app::NoticeKind::Success, "已刷新");
+    assert!(cells(&render(&mut app, 80, 24)).contains("已刷新"));
+    app.expire_notice(std::time::Instant::now() + std::time::Duration::from_secs(4));
+    assert!(cells(&render(&mut app, 80, 24)).contains("正在复制"));
+    key(&mut app, KeyCode::F(8));
+    key(&mut app, KeyCode::Char('c'));
+    key(&mut app, KeyCode::Delete);
+    assert!(app.take_requests().is_empty());
+    key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::Char(']'));
+    assert!(matches!(app.take_requests().as_slice(),[
+        Request::BackgroundPage(Some((id,0))),Request::BackgroundPage(Some((next,128)))
+    ] if id=="first" && id==next));
+    key(&mut app, KeyCode::Esc);
+    key(&mut app, KeyCode::Esc);
+    app.receive(Event::Disconnected("断线".into()));
+    assert!(!cells(&render(&mut app, 80, 24)).contains("正在复制"));
+    let finished = vec![
+        Background {
+            pending: 0,
+            done: 129,
+            running: 0,
+            ..first
+        },
+        Background {
+            pending: 0,
+            done: 128,
+            ..second
+        },
+    ];
+    app.receive(update(finished.clone()));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("2个后台操作已结束，1个需核对"));
+    app.receive(update(finished));
+    assert!(cells(&render(&mut app, 80, 24)).contains("2个后台操作已结束"));
+    snapshot(&mut app, 2, Account::Ready, vec![]);
+    assert!(app.totals.background.is_empty() && app.background_notice.is_none());
 }
 
 #[test]

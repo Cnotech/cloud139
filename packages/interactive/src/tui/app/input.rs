@@ -67,6 +67,10 @@ impl App {
             self.request_exit();
             return;
         }
+        if code == KeyCode::F(8) && self.ready() {
+            self.dialogs.push(Dialog::Background(Default::default()));
+            return;
+        }
         if code == KeyCode::Char('?') {
             self.help();
             return;
@@ -186,6 +190,7 @@ impl App {
                     _ => {}
                 }
             }
+            Some(Dialog::Background(_)) => self.background_key(key),
             Some(Dialog::Files(menu)) => {
                 let code = match code {
                     KeyCode::Char('M') => KeyCode::Char('m'),
@@ -414,7 +419,11 @@ impl App {
                     }
                 } else if matches!(
                     target,
-                    Hit::PickerRow(_) | Hit::PickerCheck(_) | Hit::PlanRow(_) | Hit::Body
+                    Hit::PickerRow(_)
+                        | Hit::PickerCheck(_)
+                        | Hit::PlanRow(_)
+                        | Hit::BackgroundRow(_)
+                        | Hit::Body
                 ) {
                     self.dialog_key(KeyEvent::new(
                         if amount == 1 {
@@ -442,6 +451,9 @@ impl App {
         if !self.dialogs.is_empty() {
             match hit {
                 Hit::Input | Hit::Key(_) => {
+                    if let Some(Dialog::Background(view)) = self.dialogs.last_mut() {
+                        view.button = None;
+                    }
                     // 点击表单快捷键时按输入区的绑定执行。
                     if let Some(Dialog::Input { button, .. }) = self.dialogs.last_mut() {
                         *button = None;
@@ -474,6 +486,15 @@ impl App {
                         }
                     }
                 }
+                Hit::BackgroundRow(index) => {
+                    if let Some(Dialog::Background(view)) = self.dialogs.last_mut() {
+                        view.button = None;
+                        view.cursor.index = index;
+                        if double {
+                            self.background_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                        }
+                    }
+                }
                 Hit::PlanRow(index) => {
                     if let Some(Dialog::Review {
                         cursor,
@@ -502,7 +523,11 @@ impl App {
             }
             Hit::Key(KeyCode::Esc) if self.nav && !self.wide => self.nav = false,
             Hit::Key(key) => {
-                if !matches!(key, KeyCode::Char('m' | 'q' | '?' | '1'..='5')) && self.ready() {
+                if !matches!(
+                    key,
+                    KeyCode::F(8) | KeyCode::Char('m' | 'q' | '?' | '1'..='5')
+                ) && self.ready()
+                {
                     self.nav = false;
                     self.tools = None;
                     self.page_key(key);
@@ -542,7 +567,7 @@ impl App {
 }
 
 // None 表示正文（输入框或目录列表）。Tab 遍历正文与按钮，左右键只在按钮之间循环。
-fn move_focus(button: &mut Option<usize>, count: usize, key: KeyEvent) -> bool {
+pub(super) fn move_focus(button: &mut Option<usize>, count: usize, key: KeyEvent) -> bool {
     let next = match (*button, key.code) {
         (current, KeyCode::Tab | KeyCode::BackTab) => {
             if key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT) {

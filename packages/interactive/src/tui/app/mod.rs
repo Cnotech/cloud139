@@ -1,3 +1,4 @@
+mod background;
 mod details;
 mod dialogs;
 mod download;
@@ -15,6 +16,7 @@ use std::{collections::HashSet, time::Instant};
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
+pub(super) use background::Activity;
 pub(super) use details::Content;
 pub(super) use menu::FileMenu;
 pub(super) use service_path::service_parent;
@@ -254,6 +256,7 @@ pub(super) enum Hit {
     PickerCheck(usize),
     DialogButton(usize),
     PlanRow(usize),
+    BackgroundRow(usize),
 }
 
 pub(super) struct Picker {
@@ -337,6 +340,7 @@ pub(super) enum ReviewAction {
 }
 
 pub(super) enum Dialog {
+    Background(Activity),
     Files(FileMenu),
     Text {
         title: String,
@@ -430,7 +434,6 @@ pub(super) struct Check {
 
 pub(super) struct Submission {
     id: String,
-    pub(super) purge_status: Option<String>,
     close: usize,
     discard_on_failure: Option<String>,
 }
@@ -476,6 +479,7 @@ pub(super) struct App {
     pub account: Account,
     pub message: String,
     pub notice: Option<Notice>,
+    pub background_notice: Option<background::Feedback>,
     pub login_message: String,
     pub qr: Option<Vec<String>>,
     pub quota: Option<(u64, u64)>,
@@ -530,6 +534,7 @@ impl App {
             account: Account::Missing,
             message: String::new(),
             notice: None,
+            background_notice: None,
             login_message: String::new(),
             qr: None,
             quota: None,
@@ -603,6 +608,10 @@ impl App {
     pub(super) fn expire_notice(&mut self, now: Instant) -> bool {
         let mut changed = self.files.tick_refresh(now) | self.trash.tick_refresh(now);
         changed |= Notice::expire(&mut self.notice, now);
+        changed |= self
+            .background_notice
+            .take_if(|feedback| feedback.notice.expires <= now)
+            .is_some();
         for notice in self.dialogs.iter_mut().filter_map(Dialog::notice_mut) {
             changed |= Notice::expire(notice, now);
         }

@@ -336,9 +336,9 @@ fn forgotten_work_requires_explicit_release_and_never_replays_children() -> Resu
         filter: Filter::Hidden,
         ..Default::default()
     };
-    let list = queue.page(ACCOUNT, &hidden)?;
+    let list = queue.page_for_test(ACCOUNT, &hidden)?;
     assert!(list.tasks[0].evidence.hidden);
-    assert!(queue.page("其他账号", &hidden)?.tasks.is_empty());
+    assert!(queue.page_for_test("其他账号", &hidden)?.tasks.is_empty());
     assert_eq!(
         queue.store.read(|db| scheduler::works(db, ACCOUNT))?[0].state,
         "unknown"
@@ -353,7 +353,7 @@ fn forgotten_work_requires_explicit_release_and_never_replays_children() -> Resu
             revision: list.tasks[0].revision,
         },
     )?;
-    assert!(queue.page(ACCOUNT, &hidden)?.tasks.is_empty());
+    assert!(queue.page_for_test(ACCOUNT, &hidden)?.tasks.is_empty());
     assert!(
         queue
             .store
