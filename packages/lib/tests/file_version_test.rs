@@ -66,3 +66,31 @@ async fn conditional_replacement_requires_a_complete_current_version() {
     assert!(drive.download_with_options(id, conditional).await.is_err());
     assert_eq!(std::fs::read(&path).unwrap(), b"edited");
 }
+
+#[tokio::test]
+async fn cached_version_detects_same_size_edits_and_replacements_with_restored_mtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("input");
+    std::fs::write(&path, b"abc").unwrap();
+    let old_time = path.metadata().unwrap().modified().unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1050)).await;
+    let cache = cloud139::FileVersionCache::default();
+    let first = cache.read(&path).await.unwrap();
+    assert_eq!(first, cache.clone().read(&path).await.unwrap());
+    for (replace, body) in [(false, b"xyz"), (true, b"123")] {
+        if replace {
+            std::fs::rename(&path, dir.path().join("before")).unwrap();
+        }
+        std::fs::write(&path, body).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old_time)
+            .unwrap();
+        let current = cache.read(&path).await.unwrap();
+        assert_ne!(current.sha256(), first.sha256());
+        assert_eq!(current, FileVersion::read(&path).await.unwrap());
+    }
+    let _ = UploadOptions::default().with_version_cache(cache);
+}

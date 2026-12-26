@@ -76,9 +76,18 @@ pub struct UploadOptions {
     pub conflict: UploadConflict,
     /// 上传目录时只包含目录下的条目。默认也包含源目录本身。
     pub contents_only: bool,
+    versions: Option<crate::FileVersionCache>,
 }
 
 impl UploadOptions {
+    /// 允许上传前复用同一可信本地文件版本的摘要。默认重新计算。
+    /// 分片传输仍校验实际字节。条件替换仍独立核对远端旧版本。
+    #[must_use]
+    pub fn with_version_cache(mut self, cache: crate::FileVersionCache) -> Self {
+        self.versions = Some(cache);
+        self
+    }
+
     /// 指定同名文件处理方式。条件替换仅支持单个普通文件。
     #[must_use]
     pub fn with_conflict(mut self, conflict: impl Into<UploadConflict>) -> Self {
@@ -95,6 +104,15 @@ pub(crate) async fn upload_path(
     options: UploadOptions,
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<String, ClientError> {
+    // 只作用于本次调用，连接池和受管执行回调仍由原客户端共享。
+    let mut scoped;
+    let client = if let Some(cache) = options.versions {
+        scoped = client.clone();
+        scoped.upload_versions = Some(cache);
+        &scoped
+    } else {
+        client
+    };
     let metadata = match tokio::fs::metadata(local).await {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(ClientError::FileNotFound);

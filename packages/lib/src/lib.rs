@@ -83,6 +83,7 @@ pub use instance::TestEndpoint;
 pub use instance::{Cloud139, Cloud139Builder, PersonalDrive, StorageQuota};
 pub use models::entry::{Entry, EntryKind, EntryRef, Thumbnails};
 pub use services::conflict::ConflictPolicy;
+pub use services::download::FileVersionCache;
 pub use services::sync;
 pub use utils::path::{display_native_path, display_path};
 

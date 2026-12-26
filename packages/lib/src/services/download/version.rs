@@ -85,12 +85,39 @@ impl FileVersion {
     }
 
     fn capture(path: &Path) -> Result<Self, ClientError> {
+        Self::capture_cached(path, None)
+    }
+
+    pub(super) fn capture_cached(
+        path: &Path,
+        cache: Option<&super::FileVersionCache>,
+    ) -> Result<Self, ClientError> {
         use std::io::Read;
         crate::utils::path::safe_local(path)?;
         let before = FileIdentity::from_metadata(&path.symlink_metadata()?)?;
-        let mut file = std::fs::File::open(path)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        if cache.is_some() {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ);
+        }
+        let mut file = match options.open(path) {
+            Ok(file) => file,
+            Err(_) if cache.is_some() => return Self::capture(path),
+            Err(error) => return Err(error.into()),
+        };
         if FileIdentity::from_metadata(&file.metadata()?)? != before {
             return Err(invalid("下载目标身份已变化"));
+        }
+        let stamp = cache.and_then(|_| super::cache::stamp(&file));
+        if let (Some(cache), Some(stamp)) = (cache, &stamp)
+            && let Some(version) = cache.get(stamp)
+            && version.identity == before
+            && super::cache::stamp(&file).as_ref() == Some(stamp)
+            && FileIdentity::from_metadata(&path.symlink_metadata()?)? == before
+        {
+            return Ok(version);
         }
         let mut hash = Sha256::new();
         let mut buffer = vec![0; 65536];
@@ -101,10 +128,17 @@ impl FileVersion {
             }
             hash.update(&buffer[..count]);
         }
-        if FileIdentity::from_metadata(&path.symlink_metadata()?)? != before {
-            return Err(invalid("下载目标身份已变化"));
+        if FileIdentity::from_metadata(&path.symlink_metadata()?)? != before
+            || FileIdentity::from_metadata(&file.metadata()?)? != before
+            || stamp.is_some() && stamp != super::cache::stamp(&file)
+        {
+            return Err(invalid("本地文件在校验期间已变化"));
         }
-        Ok(Self::new(before, hash.finalize().into()))
+        let version = Self::new(before, hash.finalize().into());
+        if let (Some(cache), Some(stamp)) = (cache, stamp) {
+            cache.insert(stamp, version.clone());
+        }
+        Ok(version)
     }
 
     pub(super) fn verify(&self, path: &Path) -> Result<(), ClientError> {

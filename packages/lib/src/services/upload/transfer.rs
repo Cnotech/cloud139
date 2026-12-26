@@ -49,12 +49,19 @@ pub(in crate::services) async fn transfer_to_parent(
         pb.set_length(file_size as u64);
     }
     let layout = UploadLayout::new(file_size, personal.upload_part_size(file_size))?;
-    crate::debug!("开始计算文件 SHA-256");
-    let path = local_path.to_owned();
-    let content_hash =
+    let content_hash = if let Some(cache) = &personal.http_client.upload_versions {
+        let version = cache.read(local_path).await?;
+        if upload_size(local_path).await? != file_size {
+            return Err(crate::error::invalid("上传来源大小已变化"));
+        }
+        hex::encode(version.sha256())
+    } else {
+        crate::debug!("开始计算文件 SHA-256");
+        let path = local_path.to_owned();
         tokio::task::spawn_blocking(move || crate::utils::crypto::calc_file_sha256(path))
             .await
-            .map_err(|error| ClientError::background(error).context("计算文件哈希失败"))??;
+            .map_err(|error| ClientError::background(error).context("计算文件哈希失败"))??
+    };
     personal
         .http_client
         .execution

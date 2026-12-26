@@ -15,6 +15,8 @@ use crate::progress::{ProgressFactory, complete_progress};
 use crate::utils::path::safe_local;
 use crate::utils::remote_path;
 use std::path::{Path, PathBuf};
+mod cache;
+pub use cache::FileVersionCache;
 mod version;
 pub use version::{FileIdentity, FileVersion};
 
