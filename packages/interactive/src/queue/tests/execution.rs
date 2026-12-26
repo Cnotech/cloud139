@@ -89,14 +89,24 @@ async fn copy_and_move_confirm_the_actual_target_after_a_name_collision() -> Res
         let file = |id: &str, name: &str| json!({"fileId":id,"type":"file","name":name,"size":4,"contentHash":"ab".repeat(32),"contentHashAlgorithm":"SHA256"});
         let folder = json!({"fileId":"dest","name":"dir","type":"folder"});
         let source = file("src", "x");
-        let root = json!([source, folder]);
+        let unrelated = json!({"fileId":"other","name":"other","type":"folder"});
+        let unnecessary = server.mock(|when, then| {
+            when.path("/file/list")
+                .json_body_includes(json!({"parentFileId":"other"}).to_string());
+            then.status(500);
+        });
+        let root = json!([unrelated, source, folder]);
         let copy = op == Operation::Copy;
         listing(
             &server,
             "/",
             &written,
             root.clone(),
-            if copy { root } else { json!([folder]) },
+            if copy {
+                root
+            } else {
+                json!([unrelated, folder])
+            },
         );
         let old = file("existing", "x");
         let new = file(if copy { "copy" } else { "src" }, "x (1)");
@@ -124,6 +134,7 @@ async fn copy_and_move_confirm_the_actual_target_after_a_name_collision() -> Res
         assert_eq!(actual.as_deref(), Some("/dir/x (1)"));
         write.assert_calls(1);
         task.assert_calls(1);
+        unnecessary.assert_calls(0);
     }
     Ok(())
 }
@@ -143,12 +154,7 @@ async fn folder_operations_record_the_confirmed_cloud_path_or_removal() -> Resul
         (Operation::Mkdir, "/file/create", "/new", Some("/new")),
         (Operation::Rename, "/file/update", "new", Some("/new")),
         (Operation::Remove, "/recyclebin/batchTrash", "", None),
-        (
-            Operation::Restore,
-            "/recyclebin/batchRestore",
-            "",
-            Some("/new"),
-        ),
+        (Operation::Restore, "/recyclebin/batchRestore", "", None),
     ] {
         let (_dir, queue) = fixture();
         let server = MockServer::start();
@@ -265,6 +271,61 @@ async fn empty_directory_transfers_record_created_object_and_never_replace_a_fil
             serde_json::from_str::<Value>(&evidence)?,
             json!({"version":1,"data":[{"Object":id}]})
         );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn restore_only_checks_a_saved_path_for_the_same_account() -> Result<()> {
+    let (_dir, queue) = fixture();
+    let server = MockServer::start();
+    let cloud = fake_cloud(&server);
+    let drive = cloud.personal();
+    let original = Item {
+        id: "old".into(),
+        path: "/note".into(),
+        name: "note".into(),
+        ..Default::default()
+    };
+    let step = plan::basic(
+        Operation::Restore,
+        Item {
+            id: "old".into(),
+            ..Default::default()
+        },
+        String::new(),
+        None,
+    );
+    queue.store.write(|tx| {
+        let job = insert_job(
+            tx,
+            "a",
+            None,
+            &[plan::basic(
+                Operation::Remove,
+                original,
+                "/note".into(),
+                None,
+            )],
+        )?;
+        tx.execute("UPDATE items SET state='done' WHERE job=?1", [job])?;
+        Ok(())
+    })?;
+    for id in ["other", "old"] {
+        let mut listing=server.mock(|when,then|{
+            when.path("/file/list");
+            then.json_body(json!({"success":true,"data":{"items":[{"fileId":id,"name":"note","type":"file"}]}}));
+        });
+        assert!(
+            location::restored(&queue, "b", drive, &step)
+                .await
+                .is_none()
+        );
+        listing.assert_calls(0);
+        let actual = location::restored(&queue, "a", drive, &step).await;
+        assert_eq!(actual.as_deref(), (id == "old").then_some("/note"));
+        listing.assert_calls(1);
+        listing.delete();
     }
     Ok(())
 }

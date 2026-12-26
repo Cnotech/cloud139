@@ -208,6 +208,10 @@ async fn execute(
     } else {
         ConflictPolicy::Reject
     };
+    let source_ref = EntryRef::Located {
+        path: &step.source.path,
+        id: &step.source.id,
+    };
     let actual = match step.op {
         Operation::Upload => {
             let local = queue
@@ -300,7 +304,7 @@ async fn execute(
                     )?;
                     drive
                         .download_with_options(
-                            EntryRef::Path(&step.source.path),
+                            source_ref,
                             options.with_conflict(DownloadConflict::ReplaceIfUnchanged(&version)),
                         )
                         .await?;
@@ -308,7 +312,7 @@ async fn execute(
                     ensure!(!local.try_exists()?, "下载目标已存在");
                     drive
                         .download_with_options(
-                            EntryRef::Path(&step.source.path),
+                            source_ref,
                             options.with_conflict(DownloadConflict::Reject),
                         )
                         .await?;
@@ -323,51 +327,27 @@ async fn execute(
         Operation::Rename => {
             // 按已核实的路径查找同级冲突，写入意图仍须匹配所选 ID，避免从根目录反查。
             drive
-                .rename_with_options(
-                    EntryRef::Located {
-                        path: &step.source.path,
-                        id: &step.source.id,
-                    },
-                    plan::leaf(&step.target),
-                    policy,
-                )
+                .rename_with_options(source_ref, plan::leaf(&step.target), policy)
                 .await?;
             Some(super::location::relocated(drive, step).await?)
         }
         Operation::Copy => {
             super::location::before_copy(queue, account, drive, work).await?;
             drive
-                .cp_with_options(
-                    &[EntryRef::Located {
-                        path: &step.source.path,
-                        id: &step.source.id,
-                    }],
-                    plan::parent(&step.target),
-                    policy,
-                )
+                .cp_with_options(&[source_ref], plan::parent(&step.target), policy)
                 .await?;
             Some(super::location::copied(queue, account, drive, work).await?)
         }
         Operation::Move => {
             drive
-                .mv_with_options(
-                    &[EntryRef::Located {
-                        path: &step.source.path,
-                        id: &step.source.id,
-                    }],
-                    plan::parent(&step.target),
-                    policy,
-                )
+                .mv_with_options(&[source_ref], plan::parent(&step.target), policy)
                 .await?;
             Some(super::location::relocated(drive, step).await?)
         }
         Operation::Remove => {
             drive
                 .prepare_remove(
-                    EntryRef::Located {
-                        path: &step.source.path,
-                        id: &step.source.id,
-                    },
+                    source_ref,
                     if step.source.dir {
                         RemoveOptions::recursive()
                     } else {
