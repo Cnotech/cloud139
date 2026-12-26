@@ -404,7 +404,11 @@ pub(crate) async fn build_filtered(
                 };
                 let mut step = basic(draft.op.clone(), source, path, None);
                 let mut choice = Decision::Apply;
-                let mut choices = vec![Decision::Apply, Decision::Skip];
+                let mut choices = if draft.op == Operation::Purge {
+                    vec![Decision::Apply]
+                } else {
+                    vec![Decision::Apply, Decision::Skip]
+                };
                 if matches!(
                     draft.op,
                     Operation::Rename | Operation::Copy | Operation::Move

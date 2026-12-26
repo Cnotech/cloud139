@@ -291,7 +291,8 @@ fn destructive_review_defaults_to_cancel_and_only_commits_once() {
             target: "/".into(),
             note: String::new(),
             decision: Decision::Apply,
-            choices: vec![Decision::Apply],
+            // 即使连接的服务仍提供跳过选项，也不能在确认页改动范围。
+            choices: vec![Decision::Apply, Decision::Skip],
         }],
     };
     app.receive(Event::Preview(plan.clone()));
@@ -301,7 +302,13 @@ fn destructive_review_defaults_to_cancel_and_only_commits_once() {
         text.contains("将永久删除1个文件")
             && text.contains("删除后无法恢复")
             && !text.contains("全部子项")
+            && !text.contains("跳过")
     );
+    key(&mut app, KeyCode::Char(' '));
+    assert!(cells(&render(&mut app, 80, 24)).contains("将永久删除1个文件"));
+    click(&mut app, Hit::PlanRow(0));
+    click(&mut app, Hit::PlanRow(0));
+    assert!(cells(&render(&mut app, 80, 24)).contains("将永久删除1个文件"));
     key(&mut app, KeyCode::Enter);
     assert!(matches!(&app.take_requests()[..], [Request::Discard(id)] if id == "purge-1"));
     key(&mut app, KeyCode::Delete);

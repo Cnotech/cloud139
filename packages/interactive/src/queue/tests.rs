@@ -289,6 +289,8 @@ async fn trash_dispatches_one_hundred_and_one_with_partial_result_evidence() {
         .unwrap();
     first.assert_calls(0);
     last.assert_calls(0);
+    assert_eq!(plan.rows.len(), 101);
+    assert!(plan.rows.iter().all(|row| row.choices == [Decision::Apply]));
     queue
         .write(
             "甲",

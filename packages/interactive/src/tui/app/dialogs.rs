@@ -448,6 +448,7 @@ impl App {
 
     pub(super) fn review_decision(&mut self, code: KeyCode) {
         let Some(Dialog::Review {
+            draft,
             plan,
             decisions,
             summary,
@@ -458,6 +459,10 @@ impl App {
         else {
             return;
         };
+        // 永久删除只能在回收站列表中调整范围，空格和双击都不能修改确认清单。
+        if draft.op == Operation::Purge {
+            return;
+        }
         let index = cursor.index;
         let Some(row) = plan.rows.get(index) else {
             return;

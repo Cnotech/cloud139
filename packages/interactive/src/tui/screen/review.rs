@@ -315,11 +315,11 @@ impl Screen<'_, '_> {
         ) {
             self.trash_heading(area, draft, Some((text, *count)));
             if !failed && !self.submitting && !paging {
-                self.text(
-                    Rect::new(area.x, hint_y, area.width, 1),
-                    &format!("Space 跳过 / 恢复    {}", page_info(plan)),
-                    GRAY,
-                );
+                let mut hint = page_info(plan);
+                if draft.op != Operation::Purge {
+                    hint.insert_str(0, "Space 跳过 / 恢复    ");
+                }
+                self.text(Rect::new(area.x, hint_y, area.width, 1), &hint, GRAY);
             }
             self.plan_rows(
                 Rect {
