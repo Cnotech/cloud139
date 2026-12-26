@@ -81,7 +81,7 @@ impl<'a> PersonalDrive<'a> {
         list::list_recursive(
             self.client.config(),
             &self.client.http,
-            Target::new(root.into())?,
+            Target::new(root.into())?.require_path()?,
         )
         .await
     }

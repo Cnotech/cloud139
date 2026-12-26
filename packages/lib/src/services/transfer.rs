@@ -27,14 +27,6 @@ fn check_destination(source: &str, target: &str) -> Result<(), ClientError> {
     Ok(())
 }
 
-// 反查后按路径复核，避免同名替换将操作重定向到另一个条目。
-fn check_id(expected: Option<&str>, actual: &str) -> Result<(), ClientError> {
-    if expected.is_some_and(|id| id != actual) {
-        return Err(crate::error::invalid("云端条目标识已变更"));
-    }
-    Ok(())
-}
-
 /// 向云端提交批量复制或移动任务。
 ///
 /// `ConflictPolicy::AllowFileConflict` 允许在源和目标的同名条目都是文件时提交任务，涉及目录的同名冲突会报错。
@@ -50,47 +42,16 @@ pub(crate) async fn transfer(
     if sources.is_empty() {
         return Err(ClientError::NoSourceFiles);
     }
-    let target = Target::new(target)?;
+    let (target, expected_target) = Target::new(target)?.into_path()?;
     let sources = sources
         .iter()
         .copied()
-        .map(Target::non_root)
-        .collect::<Result<Vec<_>, _>>()?;
-    if let Target::Path(dest) = &target {
-        for source in &sources {
-            if let Target::Path(path) = source {
-                check_destination(path, dest)?;
-            }
-        }
+        .map(|source| Target::non_root(source)?.into_path())
+        .collect::<Result<Vec<_>, ClientError>>()?;
+    for (source, _) in &sources {
+        check_destination(source, &target)?;
     }
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
-    let wanted = sources
-        .iter()
-        .chain([&target])
-        .filter_map(|t| match t {
-            Target::Id(id) => Some(id.as_str()),
-            _ => None,
-        })
-        .collect();
-    let located = listing.locate_ids(wanted).await?;
-    let path_for = |t: Target| -> Result<(String, Option<String>), ClientError> {
-        match t {
-            Target::Path(path) => Ok((path, None)),
-            Target::Id(id) => Ok((
-                located
-                    .get(&id)
-                    .ok_or(ClientError::FileNotFound)?
-                    .path
-                    .clone(),
-                Some(id),
-            )),
-        }
-    };
-    let (target, expected_target) = path_for(target)?;
-    let sources = sources
-        .into_iter()
-        .map(path_for)
-        .collect::<Result<Vec<_>, _>>()?;
     let mut cache = PathLookupCache::default();
     let mut paths = cache.lookup(&listing);
     let target_entry = paths
@@ -98,17 +59,16 @@ pub(crate) async fn transfer(
         .await
         .map_err(|err| err.with_remote_path("远程目标目录", &target))?;
     let target_id = require_directory(entry::resolved(target_entry)?, &target)?;
-    check_id(expected_target.as_deref(), &target_id)?;
+    entry::check_id(expected_target.as_deref(), &target_id)?;
     let mut names = HashMap::new();
     let mut ids = Vec::new();
     for (source, expected) in &sources {
-        check_destination(source, &target)?;
         let item = paths
             .resolve_path(source)
             .await
             .map_err(|err| err.with_remote_path("远程源路径", source))?;
         let entry = entry::resolved(item)?;
-        check_id(expected.as_deref(), &entry.id)?;
+        entry::check_id(expected.as_deref(), &entry.id)?;
         let (parent, name) = source
             .rsplit_once('/')
             .ok_or(ClientError::InvalidSourcePath)?;

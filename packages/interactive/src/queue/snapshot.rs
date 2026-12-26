@@ -156,13 +156,14 @@ fn snapshot(
             },
             |progress| progress.0.load(Ordering::Relaxed),
         );
-        let path = if matches!(status, Status::Unknown | Status::Running)
-            && (matches!(step.op, Operation::Restore)
-                || (step.decision == crate::protocol::Decision::KeepBoth
-                    && matches!(
-                        step.op,
-                        Operation::Copy | Operation::Move | Operation::Rename | Operation::Upload
-                    )))
+        let path = if step.op == Operation::Restore {
+            row.get::<_, Option<String>>(6)?.unwrap_or_default()
+        } else if matches!(status, Status::Unknown | Status::Running)
+            && (step.decision == crate::protocol::Decision::KeepBoth
+                && matches!(
+                    step.op,
+                    Operation::Copy | Operation::Move | Operation::Rename | Operation::Upload
+                ))
         {
             String::new()
         } else if step.source.dir && matches!(step.op, Operation::Upload) {

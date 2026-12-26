@@ -137,7 +137,7 @@ pub(super) async fn tree_with_listing(
             return Err(crate::error::invalid("目录循环或层级过深"));
         }
         let mut names = HashSet::new();
-        for entry in children_by_id(listing, &id).await? {
+        for mut entry in children_by_id(listing, &id).await? {
             let name = &entry.name;
             remote_path::validate_name(name)?;
             if !names.insert(name.clone()) {
@@ -147,6 +147,7 @@ pub(super) async fn tree_with_listing(
             if entry.is_folder() {
                 pending.push((child.clone(), entry.id.clone(), depth + 1));
             }
+            entry.path = Some(child.clone());
             entries.push(ResolvedEntry { path: child, entry });
             if entries.len() > 100_000 {
                 return Err(crate::error::invalid("目录条目超过安全上限 100000"));

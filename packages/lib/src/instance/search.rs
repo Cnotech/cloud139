@@ -16,7 +16,7 @@ impl PersonalDrive<'_> {
     }
 
     /// 在指定目录及其子目录中按名称搜索，仅请求指定页。
-    /// 指定目录 ID 时，先查找对应路径以校验搜索结果的范围。
+    /// 非根目录需提供路径以校验搜索结果范围，可同时指定预期 ID。
     pub async fn search_with_options<'r>(
         self,
         keyword: &str,

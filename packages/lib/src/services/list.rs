@@ -159,6 +159,11 @@ impl<'a> ListPages<'a> {
         let parent = match target {
             Target::Path(path) => super::directory::directory_with_listing(&listing, path).await?,
             Target::Id(id) => id.clone(),
+            Target::Located { path, id } => {
+                let parent = super::directory::directory_with_listing(&listing, path).await?;
+                entry::check_id(Some(id), &parent)?;
+                parent
+            }
         };
         let thumbnails = match mode {
             ThumbnailMode::None => None,
@@ -169,7 +174,7 @@ impl<'a> ListPages<'a> {
             listing,
             parent,
             path: match target {
-                Target::Path(path) => Some(path.clone()),
+                Target::Path(path) | Target::Located { path, .. } => Some(path.clone()),
                 Target::Id(id) if id == protocol::ROOT_FILE_ID => Some("/".into()),
                 Target::Id(_) => None,
             },
@@ -190,7 +195,17 @@ impl<'a> ListPages<'a> {
             .next_mapped(&self.listing, &self.parent, self.options, |items| {
                 items
                     .into_iter()
-                    .map(|item| entry::map_entry(item, self.mode))
+                    .map(|item| {
+                        let mut entry = entry::map_entry(item, self.mode)?;
+                        if let Some(parent) = &self.path {
+                            crate::utils::remote_path::validate_name(&entry.name)?;
+                            entry.path = Some(crate::utils::remote_path::cloud_child_path(
+                                parent,
+                                &entry.name,
+                            ));
+                        }
+                        Ok(entry)
+                    })
                     .collect()
             })
             .await?;
@@ -237,7 +252,7 @@ pub(crate) async fn list_personal(
     debug!("云端目录列表读取完成 count={} total={}", items.len(), total);
     Ok(ListResult {
         path: match target {
-            Target::Path(path) => Some(path),
+            Target::Path(path) | Target::Located { path, .. } => Some(path),
             Target::Id(_) => None,
         },
         has_more: start.saturating_add(items.len()) < total,

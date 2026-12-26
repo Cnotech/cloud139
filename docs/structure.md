@@ -77,8 +77,8 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 
 - 调用方用 crate 根的 `Cloud139` 管理账号配置、HTTP 连接池和进度工厂，通过 `client.personal()` 取得借用客户端的 `PersonalDrive` 访问个人云文件和同步操作，通过 `auth` 和 `sync` 使用认证和同步类型。传输进度类型位于 `progress`。协议、请求模型和路径工具的实现位于内部模块。
 - `Cloud139::quota` 通过 `client::api::quota` 查询账号统一云空间。客户端及其克隆共享按需获取的用户域标识，每次调用重新读取容量。上传和同步不会自动查询容量。
-- [`Entry`、`EntryKind` 和 `EntryRef`](../packages/lib/src/models/entry.rs) 描述个人云条目、类型和定位方式。路径字符串默认按路径处理，原始 ID 显式包为 `EntryRef::Id`，传入 `&Entry` 时使用其 ID。[`resolve_id`](../packages/lib/src/instance/entry.rs) 只对非根路径发起查询。普通列表按非根目录 ID 查询时 `ListResult.path` 为 `None`。搜索和回收站分别返回 `SearchEntry`、`TrashEntry`。
-- [条目解析](../packages/lib/src/services/entry.rs) 复用路径查找。打开文件、获取直链、非递归文件下载和普通列表使用 ID 时跳过路径查找。元数据、递归列表和下载、搜索、删除、重命名、复制和移动需要路径或类型时，[按 ID 逐页反查](../packages/lib/src/client/api/personal/lookup.rs)，从根目录广度优先遍历，最多 256 层、100000 个条目。批量复制和移动共用一次反查并在提交前核对路径与 ID。已知路径时优先使用路径以减少请求。
+- [`Entry`、`EntryKind` 和 `EntryRef`](../packages/lib/src/models/entry.rs) 描述个人云条目、类型和定位方式。路径字符串默认按路径处理，原始 ID 显式包为 `EntryRef::Id`，传入 `&Entry` 时保留已知路径与 ID。[`resolve_id`](../packages/lib/src/instance/entry.rs) 只对非根路径发起查询。普通列表按非根目录 ID 查询时 `ListResult.path` 为 `None`。搜索和回收站分别返回 `SearchEntry`、`TrashEntry`。
+- [条目解析](../packages/lib/src/services/entry.rs) 复用路径查找。打开文件、获取直链、非递归文件下载和普通列表使用 ID 时跳过路径查找。元数据、递归操作、搜索范围及文件变更使用路径，`EntryRef::Located` 同时校验预期 ID。仅在路径丢失且调用方显式调用 `locate_entry` 时才[从根目录逐页反查](../packages/lib/src/client/api/personal/lookup.rs)，最多 256 层、100000 个条目。
 - 文件查找、列表和下载链接位于 `client::api::personal`，上传请求位于 `client::api::upload`。`client::api::search` 通过独立的搜索路由查询名称，指定目录时复用个人云路径解析。客户端及其同步计划共享普通请求和上传分片的两个连接池，分片使用独立的传输活动超时。
 - [目录操作](../packages/lib/src/services/directory.rs) 负责解析、创建、复核和遍历云端目录。云端复制与移动共用 [transfer](../packages/lib/src/services/transfer.rs)，与重命名、上传共用[同名冲突规则](../packages/lib/src/services/conflict.rs)。
 - [上传](../packages/lib/src/services/upload/)和[下载](../packages/lib/src/services/download/)分别由各自的 `mod.rs` 分发。`directory.rs` 处理目录，`stream.rs` 处理流式接口，`transfer.rs` 处理上传分片或下载落盘。同步复用这些传输实现。

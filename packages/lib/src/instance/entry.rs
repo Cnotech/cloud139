@@ -11,7 +11,7 @@ impl EntryRef<'_> {
 }
 
 impl PersonalDrive<'_> {
-    /// 查询文件或目录元数据。根目录 ID 为 `/`。按非根 ID 查询时从根目录分页查找。
+    /// 查询文件或目录元数据。根目录 ID 为 `/`。非根条目必须提供路径。
     pub async fn metadata<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,
@@ -19,7 +19,7 @@ impl PersonalDrive<'_> {
         entry::metadata(
             self.client.config(),
             &self.client.http,
-            Target::new(remote.into())?,
+            Target::new(remote.into())?.require_path()?,
         )
         .await
     }
@@ -48,15 +48,21 @@ impl PersonalDrive<'_> {
 
 impl PersonalDrive<'_> {
     /// 按原条目标识查找当前绝对路径，只读操作。
+    ///
+    /// # 请求成本
+    ///
+    /// 成本很高。此操作从根目录广度优先逐页遍历，最坏可能扫描整个云盘，
+    /// 超过 256 层或 100000 个条目会失败。优先在获取 ID 时同时保存路径，
+    /// 通过 [EntryRef::Located] 复核身份。仅在确实丢失路径时显式调用，
+    /// 避免在批量任务中逐项调用。
     pub async fn locate_entry(self, id: &str) -> Result<String, ClientError> {
         use crate::client::api::personal::client::{ListingRetry, PersonalClient};
+        let Target::Id(id) = Target::new(EntryRef::Id(id))? else {
+            return Ok("/".into());
+        };
         let listing =
             PersonalClient::connect(self.client.config(), &self.client.http, ListingRetry::None)
                 .await?;
-        Ok(
-            entry::resolve_entry(&listing, Target::new(EntryRef::Id(id))?)
-                .await?
-                .path,
-        )
+        listing.locate(&id).await
     }
 }

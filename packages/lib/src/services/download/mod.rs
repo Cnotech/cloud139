@@ -218,6 +218,11 @@ pub(crate) async fn download(
     if options.recursive && options.replacement.is_some() {
         return Err(invalid("文件版本授权仅支持单文件下载"));
     }
+    let remote = if options.recursive {
+        remote.require_path()?
+    } else {
+        remote
+    };
     let local = match &remote {
         Target::Path(path) => {
             if path == "/" && !options.recursive {
@@ -225,7 +230,7 @@ pub(crate) async fn download(
             }
             Some(options.checked_destination(path).await?)
         }
-        Target::Id(_) => {
+        Target::Id(_) | Target::Located { .. } => {
             if let Some(path) = options.local_path {
                 crate::utils::path::check_local_path(path).await?;
             }
@@ -234,7 +239,7 @@ pub(crate) async fn download(
     };
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
     if !options.recursive
-        && let Target::Id(id) = &remote
+        && let Target::Id(id) | Target::Located { id, .. } = &remote
     {
         return download_by_id(&personal, id, options, progress).await;
     }

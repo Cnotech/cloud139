@@ -29,7 +29,7 @@ impl<'a> PersonalDrive<'a> {
         delete::prepare(
             self.client.config(),
             &self.client.http,
-            Target::non_root(path.into())?,
+            Target::non_root(path.into())?.require_path()?,
             options.recursive,
         )
         .await

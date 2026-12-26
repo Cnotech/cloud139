@@ -1,35 +1,13 @@
-//! 仅在按 ID 操作需要完整路径或条目类型时反查目录。批量操作共用一次遍历。
+//! 仅由显式的高成本路径查找接口调用。
 use super::client::PersonalClient;
 use super::listing::{DirectoryCursor, ListPageOptions};
 use crate::error::{ClientError, invalid};
-use crate::models::list::PersonalEntry;
 use crate::protocol;
 use crate::utils::remote_path;
-use std::collections::{HashMap, HashSet, VecDeque};
-
-pub(crate) struct LocatedEntry {
-    pub path: String,
-    pub parent_id: String,
-    pub item: PersonalEntry,
-}
+use std::collections::{HashSet, VecDeque};
 
 impl PersonalClient<'_> {
-    pub(crate) async fn locate(&self, id: &str) -> Result<LocatedEntry, ClientError> {
-        self.locate_ids(HashSet::from([id]))
-            .await?
-            .remove(id)
-            .ok_or(ClientError::FileNotFound)
-    }
-
-    /// 协议只提供按父目录分页的查询。逐页查找，全部命中后立即停止，避免重复扫描。
-    pub(crate) async fn locate_ids(
-        &self,
-        mut wanted: HashSet<&str>,
-    ) -> Result<HashMap<String, LocatedEntry>, ClientError> {
-        let mut found = HashMap::new();
-        if wanted.is_empty() {
-            return Ok(found);
-        }
+    pub(crate) async fn locate(&self, wanted: &str) -> Result<String, ClientError> {
         let mut queue = VecDeque::from([(String::from("/"), String::from("/"), 0usize)]);
         let mut seen = HashSet::from([String::from("/")]);
         let mut count = 0;
@@ -52,7 +30,7 @@ impl PersonalClient<'_> {
                         .as_deref()
                         .filter(|id| protocol::is_non_root_file_id(id))
                         .ok_or(ClientError::InvalidFilePath)?;
-                    let hit = wanted.remove(id);
+                    let hit = wanted == id;
                     if !hit && !item.is_folder() {
                         continue;
                     }
@@ -69,17 +47,7 @@ impl PersonalClient<'_> {
                         if item.file_type.is_none() {
                             return Err(ClientError::api("云端条目缺少类型".into()));
                         }
-                        found.insert(
-                            id.to_owned(),
-                            LocatedEntry {
-                                path: child,
-                                parent_id: parent_id.clone(),
-                                item,
-                            },
-                        );
-                        if wanted.is_empty() {
-                            return Ok(found);
-                        }
+                        return Ok(child);
                     }
                 }
             }

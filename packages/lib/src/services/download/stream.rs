@@ -13,7 +13,7 @@ async fn resolve_file_link<'a>(
     target: Target,
 ) -> Result<(DownloadLink<'a>, Option<u64>), ClientError> {
     let (id, size) = match target {
-        Target::Id(id) => (id, None),
+        Target::Id(id) | Target::Located { id, .. } => (id, None),
         Target::Path(path) => {
             let entry = entry::resolve_path(personal, &path).await?;
             if entry.is_folder() {

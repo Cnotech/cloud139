@@ -42,21 +42,28 @@ pub enum EntryKind {
 }
 
 /// 云端条目引用。普通字符串始终表示路径，原始 ID 需显式使用 [`Self::Id`]。
-/// ID 只在同一账号下复用。由条目转换时仅借用其 ID，不信任本地的名称或类型。
-/// 需要路径或类型时会从根目录分页查找，最多遍历 256 层目录、100000 个条目。
-/// 已知路径时可直接传路径来避免反查。
+/// ID 只在同一账号下复用。需要完整路径的操作请传路径或 [Self::Located]。
+/// 单文件读取和普通分页可直接按 ID 访问。路径参与写入时会核对标识。
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EntryRef<'a> {
     /// 云端路径，根目录为 `/`。
     Path(&'a str),
     /// 云端条目标识，根目录为 `/`。
     Id(&'a str),
+    /// 同时保存云端路径和预期标识。
+    Located {
+        /// 云端路径。
+        path: &'a str,
+        /// 同一账号下的预期标识。
+        id: &'a str,
+    },
 }
 
 impl fmt::Debug for EntryRef<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Path(path) => f.debug_tuple("Path").field(path).finish(),
+            Self::Located { path, .. } => f.debug_tuple("Located").field(path).finish(),
             Self::Id(_) => f.write_str("Id(..)"),
         }
     }
@@ -76,7 +83,13 @@ impl<'a> From<&'a String> for EntryRef<'a> {
 
 impl<'a> From<&'a Entry> for EntryRef<'a> {
     fn from(entry: &'a Entry) -> Self {
-        Self::Id(&entry.id)
+        match &entry.path {
+            Some(path) => Self::Located {
+                path,
+                id: &entry.id,
+            },
+            None => Self::Id(&entry.id),
+        }
     }
 }
 
@@ -84,6 +97,8 @@ impl<'a> From<&'a Entry> for EntryRef<'a> {
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct Entry {
+    /// 已知的云端绝对路径。仅按父目录 ID 列表或离线构造时可能缺失。
+    pub path: Option<String>,
     /// 同一账号下可以复用的文件或目录标识。根目录为 `/`。
     pub id: String,
     /// 条目名称，不含父路径。
@@ -108,6 +123,7 @@ impl Entry {
     /// 此方法不校验 ID 或访问云端。将条目传给云端操作时，请使用同一账号下的真实 ID。
     pub fn new(id: impl Into<String>, name: impl Into<String>, kind: EntryKind) -> Self {
         Self {
+            path: None,
             id: id.into(),
             name: name.into(),
             kind,
@@ -211,15 +227,46 @@ impl fmt::Debug for Thumbnails {
 pub(crate) enum Target {
     Path(String),
     Id(String),
+    Located { path: String, id: String },
 }
 
 impl Target {
     pub(crate) fn new(entry: EntryRef<'_>) -> Result<Self, crate::ClientError> {
         match entry {
+            EntryRef::Located { path, id } => {
+                let path = crate::utils::remote_path::normalize(path)?;
+                if path == "/" && id == "/" {
+                    return Ok(Self::Path(path));
+                }
+                if path == "/" || !crate::protocol::is_non_root_file_id(id) {
+                    return Err(crate::error::invalid("云端路径与条目标识不匹配"));
+                }
+                Ok(Self::Located {
+                    path,
+                    id: id.to_owned(),
+                })
+            }
             EntryRef::Path(path) => crate::utils::remote_path::normalize(path).map(Self::Path),
             EntryRef::Id(crate::protocol::ROOT_FILE_ID) => Ok(Self::Path("/".into())),
             EntryRef::Id(id) if crate::protocol::is_non_root_file_id(id) => Ok(Self::Id(id.into())),
             EntryRef::Id(_) => Err(crate::error::invalid("云端条目标识无效")),
+        }
+    }
+
+    pub(crate) fn require_path(self) -> Result<Self, crate::ClientError> {
+        if matches!(self, Self::Id(_)) {
+            return Err(crate::error::invalid(
+                "此操作需要云端路径，请传入路径或同时提供路径和标识",
+            ));
+        }
+        Ok(self)
+    }
+
+    pub(crate) fn into_path(self) -> Result<(String, Option<String>), crate::ClientError> {
+        match self.require_path()? {
+            Self::Path(path) => Ok((path, None)),
+            Self::Located { path, id } => Ok((path, Some(id))),
+            Self::Id(_) => unreachable!(),
         }
     }
 

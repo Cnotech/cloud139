@@ -127,7 +127,10 @@ async fn scoped_search_resolves_only_the_requested_folder_and_checks_boundaries(
         });
         for reference in [
             crate::EntryRef::Path("项目//甲/"),
-            crate::EntryRef::Id("target"),
+            crate::EntryRef::Located {
+                path: "/项目/甲",
+                id: "target",
+            },
         ] {
             let result = query(
                 &server,

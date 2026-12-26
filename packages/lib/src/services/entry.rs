@@ -25,7 +25,7 @@ pub(crate) async fn resolve_id(
     target: Target,
 ) -> Result<String, ClientError> {
     match target {
-        Target::Id(id) => Ok(id),
+        Target::Id(id) | Target::Located { id, .. } => Ok(id),
         Target::Path(path) if path == "/" => Ok(path),
         Target::Path(path) => {
             let listing = PersonalClient::connect(config, http, ListingRetry::None).await?;
@@ -35,7 +35,9 @@ pub(crate) async fn resolve_id(
 }
 
 pub(super) fn root() -> Entry {
-    Entry::new(protocol::ROOT_FILE_ID, "/", EntryKind::Folder)
+    let mut entry = Entry::new(protocol::ROOT_FILE_ID, "/", EntryKind::Folder);
+    entry.path = Some("/".into());
+    entry
 }
 
 pub(super) fn map_entry(item: PersonalEntry, mode: ThumbnailMode) -> Result<Entry, ClientError> {
@@ -56,6 +58,7 @@ pub(super) fn map_entry(item: PersonalEntry, mode: ThumbnailMode) -> Result<Entr
         Thumbnails::default()
     };
     Ok(Entry {
+        path: None,
         id,
         kind,
         thumbnails,
@@ -78,7 +81,9 @@ pub(super) async fn resolve_path(
     listing: &PersonalClient<'_>,
     path: &str,
 ) -> Result<Entry, ClientError> {
-    resolved(listing.resolve_path(path).await?)
+    let mut entry = resolved(listing.resolve_path(path).await?)?;
+    entry.path = Some(path.to_owned());
+    Ok(entry)
 }
 
 /// 带有完整路径的云端条目。
@@ -92,17 +97,15 @@ pub(crate) async fn resolve_entry(
     listing: &PersonalClient<'_>,
     target: Target,
 ) -> Result<ResolvedEntry, ClientError> {
-    match target {
-        Target::Path(path) => Ok(ResolvedEntry {
-            entry: resolve_path(listing, &path).await?,
-            path,
-        }),
-        Target::Id(id) => {
-            let found = listing.locate(&id).await?;
-            Ok(ResolvedEntry {
-                path: found.path,
-                entry: map_entry(found.item, ThumbnailMode::None)?,
-            })
-        }
+    let (path, expected) = target.into_path()?;
+    let entry = resolve_path(listing, &path).await?;
+    check_id(expected.as_deref(), &entry.id)?;
+    Ok(ResolvedEntry { path, entry })
+}
+
+pub(crate) fn check_id(expected: Option<&str>, actual: &str) -> Result<(), ClientError> {
+    if expected.is_some_and(|id| id != actual) {
+        return Err(crate::error::invalid("云端条目标识已变更"));
     }
+    Ok(())
 }

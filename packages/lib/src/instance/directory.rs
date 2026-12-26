@@ -34,7 +34,7 @@ impl PersonalDrive<'_> {
     }
 
     /// 批量复制并等待全部条目完成。遇到同名条目时返回错误。
-    /// 源切片可以混合路径和 ID。按 ID 复制或移动时，先反查路径，再核对路径仍指向原条目。
+    /// 源和目标均需提供路径，可通过 [EntryRef::Located] 核对标识。
     pub async fn cp<'r>(
         self,
         sources: &[EntryRef<'_>],
@@ -68,7 +68,7 @@ impl PersonalDrive<'_> {
     /// ```no_run
     /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
     /// use cloud139::{ConflictPolicy, EntryRef};
-    /// cloud.mv(&["/a.txt".into(), EntryRef::Id("file-id")], "/archive").await?;
+    /// cloud.mv(&["/a.txt".into(), EntryRef::Located {path:"/b.txt",id:"file-id"}], "/archive").await?;
     /// cloud.cp_with_options(&["/b.txt".into()], "/backup", ConflictPolicy::AllowFileConflict).await?;
     /// # Ok(()) }
     /// ```

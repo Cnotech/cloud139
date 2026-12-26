@@ -19,31 +19,22 @@ pub(crate) async fn rename(
     policy: ConflictPolicy,
 ) -> Result<bool, ClientError> {
     remote_path::validate_name(target).map_err(|error| error.context("远程新名称无效"))?;
+    let (source, expected) = source.into_path()?;
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
-    let (source, entry, siblings) = match source {
-        Target::Id(id) => {
-            let found = personal.locate(&id).await?;
-            if found.item.name.as_deref() == Some(target) {
-                return Ok(false);
-            }
-            let siblings = personal.list_files(&found.parent_id).await?;
-            if !siblings
-                .iter()
-                .any(|item| item.file_id.as_deref() == Some(&id) && item.name == found.item.name)
-            {
-                return Err(crate::error::invalid("云端条目已变更"));
-            }
-            (found.path, found.item, siblings)
-        }
-        Target::Path(source) => {
-            if source.rsplit('/').next() == Some(target) {
-                super::entry::resolve_path(&personal, &source).await?;
-                return Ok(false);
-            }
-            let (entry, siblings) = personal.resolve_path_with_siblings(&source).await?;
-            (source, entry.ok_or(ClientError::FileNotFound)?, siblings)
-        }
-    };
+    if source.rsplit('/').next() == Some(target) {
+        let entry = super::entry::resolve_path(&personal, &source).await?;
+        super::entry::check_id(expected.as_deref(), &entry.id)?;
+        return Ok(false);
+    }
+    let (entry, siblings) = personal.resolve_path_with_siblings(&source).await?;
+    let entry = entry.ok_or(ClientError::FileNotFound)?;
+    super::entry::check_id(
+        expected.as_deref(),
+        entry
+            .file_id
+            .as_deref()
+            .ok_or(ClientError::InvalidFilePath)?,
+    )?;
     if let Some(conflict) = siblings
         .iter()
         .find(|item| item.name.as_deref() == Some(target))

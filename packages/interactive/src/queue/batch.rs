@@ -56,10 +56,10 @@ pub(super) async fn run_trash_group(queue: &Queue, account: &str, cloud: Cloud13
         let (state, detail) = match (result, records.is_empty()) {
             (Some(BatchItem::Done), _) => {
                 if !purge {
-                    actual = drive.locate_entry(&work.step.source.id).await.ok();
+                    actual = super::location::restored(queue, account, drive, &work.step).await;
                 }
                 if !purge && actual.is_none() {
-                    ("recheck", "云端已确认还原，正在核查实际位置")
+                    ("done", "已还原，实际位置未知")
                 } else {
                     ("done", "已确认批量操作结果")
                 }

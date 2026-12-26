@@ -456,6 +456,10 @@ async fn rename_mkdir_and_batch_recovery_require_matching_evidence() -> Result<(
                 receipt(Receipt::BatchResults(vec![BatchItem::Done]))?;
             }
         }
+        if op == Operation::Restore {
+            assert!(matches!(check().await?, Recovery::Done(None)));
+            continue;
+        }
         let expected = if op == Operation::Upload { "a" } else { "/new" };
         assert!(
             matches!(check().await?,Recovery::Done(Some(p)) if p==expected),

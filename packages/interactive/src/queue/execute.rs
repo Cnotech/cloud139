@@ -90,6 +90,11 @@ pub(super) async fn run(
             },
         }
     };
+    let detail = if state == "done" && work.step.op == Operation::Restore && actual.is_none() {
+        "已还原，实际位置未知"
+    } else {
+        detail
+    };
     let baseline = if state == "done" && work.rule.is_some() {
         execution::trace_sync(
             SyncPhase::Confirm,
@@ -312,7 +317,10 @@ async fn execute(
             // 按已核实的路径查找同级冲突，写入意图仍须匹配所选 ID，避免从根目录反查。
             drive
                 .rename_with_options(
-                    EntryRef::Path(&step.source.path),
+                    EntryRef::Located {
+                        path: &step.source.path,
+                        id: &step.source.id,
+                    },
                     plan::leaf(&step.target),
                     policy,
                 )
@@ -323,7 +331,10 @@ async fn execute(
             super::location::before_copy(queue, account, drive, work).await?;
             drive
                 .cp_with_options(
-                    &[EntryRef::Id(&step.source.id)],
+                    &[EntryRef::Located {
+                        path: &step.source.path,
+                        id: &step.source.id,
+                    }],
                     plan::parent(&step.target),
                     policy,
                 )
@@ -333,7 +344,10 @@ async fn execute(
         Operation::Move => {
             drive
                 .mv_with_options(
-                    &[EntryRef::Id(&step.source.id)],
+                    &[EntryRef::Located {
+                        path: &step.source.path,
+                        id: &step.source.id,
+                    }],
                     plan::parent(&step.target),
                     policy,
                 )
@@ -343,7 +357,10 @@ async fn execute(
         Operation::Remove => {
             drive
                 .prepare_remove(
-                    EntryRef::Id(&step.source.id),
+                    EntryRef::Located {
+                        path: &step.source.path,
+                        id: &step.source.id,
+                    },
                     if step.source.dir {
                         RemoveOptions::recursive()
                     } else {
@@ -366,7 +383,7 @@ async fn execute(
             drive
                 .restore_from_trash(std::slice::from_ref(&step.source.id))
                 .await?;
-            Some(drive.locate_entry(&step.source.id).await?)
+            super::location::restored(queue, account, drive, step).await
         }
         Operation::Purge => {
             let entries = plan::trash_entries(drive, std::slice::from_ref(&step.source)).await?;

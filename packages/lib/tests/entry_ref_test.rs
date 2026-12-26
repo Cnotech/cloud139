@@ -123,7 +123,8 @@ async fn entries_and_ids_skip_ancestors_and_urls_do_not_open_the_blob() {
     assert!(dir.is_folder());
     assert_eq!(dir.id, "dir-id");
     let result = cloud.list(&dir).await.unwrap();
-    assert!(result.path.is_none());
+    assert_eq!(result.path.as_deref(), Some("/dir"));
+    assert_eq!(result.items[0].path.as_deref(), Some("/dir/a"));
     let entry = &result.items[0];
     assert!(entry.is_file());
     assert!(!format!("{entry:?}").contains("file-id"));
@@ -145,14 +146,14 @@ async fn entries_and_ids_skip_ancestors_and_urls_do_not_open_the_blob() {
         temp.path().join("a")
     );
     assert_eq!(std::fs::read(temp.path().join("a")).unwrap(), b"abcd");
-    root.assert_calls(1);
+    root.assert_calls(2);
     children.assert_calls(1);
     link.assert_calls(4);
     blob.assert_calls(1);
     range.assert_calls(1);
     let path = String::from("/dir/./a");
     assert_eq!(cloud.resolve_id(&path).await.unwrap(), id);
-    root.assert_calls(2);
+    root.assert_calls(3);
     children.assert_calls(2);
 }
 
@@ -204,7 +205,9 @@ async fn lookup_stops_on_the_matching_page_and_preserves_removal_guards() {
     });
     let account = client(&server);
     let cloud = account.personal();
-    let file = cloud.metadata(EntryRef::Id("f")).await.unwrap();
+    assert_eq!(cloud.locate_entry("f").await.unwrap(), "/docs/note");
+    let file = cloud.metadata("/docs/note").await.unwrap();
+    assert_eq!(file.path.as_deref(), Some("/docs/note"));
     assert_eq!(file.name, "note");
     assert_eq!(file.size, Some(12));
     let pending = cloud
@@ -214,16 +217,27 @@ async fn lookup_stops_on_the_matching_page_and_preserves_removal_guards() {
     assert_eq!(pending.path(), "/docs/note");
     assert!(!pending.is_directory());
     assert!(matches!(
-        cloud.remove(EntryRef::Id("dir")).await,
+        cloud
+            .remove(EntryRef::Located {
+                path: "/docs",
+                id: "dir"
+            })
+            .await,
         Err(ClientError::RecursiveRemoveRequired)
     ));
     let dir = cloud
-        .prepare_remove(EntryRef::Id("dir"), RemoveOptions::recursive())
+        .prepare_remove(
+            EntryRef::Located {
+                path: "/docs",
+                id: "dir",
+            },
+            RemoveOptions::recursive(),
+        )
         .await
         .unwrap();
     assert_eq!(dir.path(), "/docs");
     assert!(dir.is_directory());
-    root.assert_calls(4);
+    root.assert_calls(5);
     extra.assert_calls(0);
 }
 
@@ -269,8 +283,14 @@ async fn id_rename_and_mixed_batch_respect_conflicts_and_subtrees() {
     });
     let account = client(&server);
     let cloud = account.personal();
-    let a = EntryRef::Id("a");
-    let dir = EntryRef::Id("d");
+    let a = EntryRef::Located {
+        path: "/a.txt",
+        id: "a",
+    };
+    let dir = EntryRef::Located {
+        path: "/docs",
+        id: "d",
+    };
     assert!(cloud.rename(a, "b.txt").await.is_err());
     assert!(
         !cloud
@@ -279,7 +299,18 @@ async fn id_rename_and_mixed_batch_respect_conflicts_and_subtrees() {
             .unwrap()
     );
     assert!(cloud.rename(a, "new").await.unwrap());
-    assert!(cloud.mv(&[dir], EntryRef::Id("child")).await.is_err());
+    assert!(
+        cloud
+            .mv(
+                &[dir],
+                EntryRef::Located {
+                    path: "/docs/sub",
+                    id: "child"
+                }
+            )
+            .await
+            .is_err()
+    );
     assert!(cloud.mv(&[a], EntryRef::Id("/")).await.is_err());
     cloud.cp(&[a, "/b.txt".into()], dir).await.unwrap();
     rename.assert_calls(1);
@@ -303,7 +334,10 @@ async fn recursive_id_operations_keep_paths_and_empty_folders() {
     list(&server, "empty", json!([]));
     let account = client(&server);
     let cloud = account.personal();
-    let id = EntryRef::Id("d");
+    let id = EntryRef::Located {
+        path: "/docs",
+        id: "d",
+    };
     let tree = cloud.list_recursive(id).await.unwrap();
     assert_eq!(tree[0].path.as_deref(), Some("/docs"));
     assert_eq!(tree[0].items[0].id, "empty");
@@ -369,12 +403,38 @@ async fn id_copy_rejects_a_replacement_at_the_same_path() {
         then.status(500);
     });
     let account = client(&server);
+    let _ = account.personal().metadata("/a").await.unwrap();
     let error = account
         .personal()
-        .cp(&[EntryRef::Id("old")], "/docs")
+        .cp(
+            &[EntryRef::Located {
+                path: "/a",
+                id: "old",
+            }],
+            "/docs",
+        )
         .await
         .unwrap_err();
     assert!(error.to_string().contains("标识已变更"));
     listing.assert_calls(2);
     extra.assert_calls(0);
+}
+
+#[tokio::test]
+async fn missing_paths_never_trigger_an_implicit_lookup() {
+    let server = MockServer::start();
+    let requests = server.mock(|when, then| {
+        when.any_request();
+        then.status(500);
+    });
+    let account = client(&server);
+    let drive = account.personal();
+    let id = EntryRef::Id("unknown");
+    assert!(drive.metadata(id).await.is_err());
+    assert!(drive.list_recursive(id).await.is_err());
+    assert!(drive.rename(id, "other").await.is_err());
+    assert!(drive.mv(&[id], "/").await.is_err());
+    assert!(drive.remove(id).await.is_err());
+    assert!(drive.search("name", id).await.is_err());
+    requests.assert_calls(0);
 }

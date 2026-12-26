@@ -48,19 +48,18 @@ pub(crate) async fn search_page(
             .or_else(|| host(protocol::PERSONAL_MODULE))
             .ok_or_else(|| ClientError::api("未找到个人云地址".into()))?;
         let client = PersonalClient::with_host(config, personal, http, ListingRetry::None);
-        let (path, folder) = match target {
-            Target::Path(path) => {
-                let folder = client
-                    .resolve_path(&path)
-                    .await?
-                    .ok_or(ClientError::FileNotFound)?;
-                (path, folder)
-            }
-            Target::Id(id) => {
-                let found = client.locate(&id).await?;
-                (found.path, found.item)
-            }
-        };
+        let (path, expected) = target.into_path()?;
+        let folder = client
+            .resolve_path(&path)
+            .await?
+            .ok_or(ClientError::FileNotFound)?;
+        crate::services::entry::check_id(
+            expected.as_deref(),
+            folder
+                .file_id
+                .as_deref()
+                .ok_or(ClientError::InvalidFilePath)?,
+        )?;
         if !folder.is_folder() {
             return Err(ClientError::RemoteNotDirectory {
                 path: path.to_owned(),

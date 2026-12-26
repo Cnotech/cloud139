@@ -110,7 +110,7 @@ pub(super) async fn recover(
                         Some(super::location::relocated(drive, step).await?)
                     }
                     crate::protocol::Operation::Restore => {
-                        Some(drive.locate_entry(&step.source.id).await?)
+                        super::location::restored(queue, account, drive, step).await
                     }
                     crate::protocol::Operation::Remove | crate::protocol::Operation::Purge => None,
                     _ => Some(step.target.clone()),
