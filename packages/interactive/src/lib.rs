@@ -10,7 +10,7 @@ mod store;
 mod sync;
 mod tui;
 
-pub use server::{Server, start_server};
+pub use server::{Server, ServerExit, start_server};
 
 /// 显式连接使用对端的配置和本地磁盘，自动连接使用当前用户的实例记录。
 pub struct ClientOptions {

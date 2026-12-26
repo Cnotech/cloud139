@@ -338,7 +338,7 @@ async fn quit_only_closes_one_session_and_shutdown_releases_instance() -> Result
     let server = bind(options(), layout).await?;
     let record = server.record.clone();
     let (stop, stopped) = tokio::sync::oneshot::channel();
-    let handle = tokio::spawn(server.run_until(async {
+    let handle = tokio::spawn(server.run_until_with_reason(async {
         let _ = stopped.await;
     }));
     let connect = || {
@@ -370,7 +370,10 @@ async fn quit_only_closes_one_session_and_shutdown_releases_instance() -> Result
         assert!(!handle.is_finished());
     }
     stop.send(()).unwrap();
-    timeout(Duration::from_secs(3), handle).await???;
+    assert_eq!(
+        timeout(Duration::from_secs(3), handle).await???,
+        ServerExit::HostSignal
+    );
     assert!(!paths(temp.path()).instance.join("discovery.json").exists());
     let restarted = bind(options(), paths(temp.path())).await?;
     assert_ne!(restarted.record.instance, record.instance);

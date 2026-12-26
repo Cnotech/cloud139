@@ -792,7 +792,10 @@ test('TUI-A01.shutdown 显式连接默认只退出客户端，二次确认后结
     await second.waitExit();
     await local.waitExit();
     await until(() => service.process.child.exitCode !== null, '服务退出');
-    assert.equal((await service.process.completed).code, 0);
+    const result = await service.process.completed;
+    assert.equal(result.code, 0);
+    assert.ok(result.stdout.trimEnd() === 'cloud139 interactive --connect ' + service.address
+      + ' --token ' + service.token, '重定向的标准输出只保留连接命令');
   });
 });
 
@@ -1079,8 +1082,40 @@ test('TUI-A11.ready 终端启动提示与可复制命令', async t => {
       }
       await ui.term.press('Ctrl+C');
       await ui.waitExit();
+      assert.ok(!(await ui.term.state()).text.includes('已按客户端请求停止交互服务'));
       assert.ok(!readFileSync(ui.log, 'utf8').includes(token));
     }
+  });
+});
+
+test('TUI-A11.shutdown 服务端仅在客户端确认停服后提示一次', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const server = session('TUI-A11.shutdown.server', 'server');
+    const token = 'shutdown-fixture';
+    await server.run(bin, ['interactive', '--server', '-c', fx.config, '--token', token]);
+    await see(server.term, token);
+    const address = (await server.term.state()).text.match(/正在监听 (127\.0\.0\.1:\d+)/)?.[1];
+    assert.ok(address);
+    const args = ['interactive', '--connect', address, '--token', token];
+    const first = session('TUI-A11.shutdown.first');
+    await first.run(bin, args);
+    await see(first.term, '项目/');
+    await first.quit();
+    const notice = '已按客户端请求停止交互服务';
+    assert.ok(!(await server.term.state()).text.includes(notice));
+    const second = session('TUI-A11.shutdown.second');
+    await second.run(bin, args);
+    await see(second.term, '项目/');
+    await second.term.press('q');
+    await see(second.term, 's 同时退出服务端');
+    await second.term.press('s');
+    await see(second.term, '当前服务端的所有会话都会断开');
+    await second.term.press('y');
+    await second.waitExit();
+    await server.waitExit();
+    const { text } = await server.term.state();
+    assert.ok(text.includes('✅ ' + notice));
+    assert.equal(text.split(notice).length, 2);
   });
 });
 

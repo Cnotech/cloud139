@@ -1,11 +1,11 @@
 use crate::error::CommandExit;
 use crate::presentation::{
     Present,
-    console::{Console, icon, try_stdout_text},
+    console::{Console, icon, stdout_text, try_stdout_text},
     format::frame::Frame,
     progress::transfer::Transfers,
 };
-use cloud139_interactive::{ClientOptions, Exit, Server, run_client};
+use cloud139_interactive::{ClientOptions, Exit, Server, ServerExit, run_client};
 use console::measure_text_width as width;
 use std::io::{self, Write};
 use std::net::SocketAddr;
@@ -41,13 +41,26 @@ async fn serve(server: Server) -> anyhow::Result<()> {
         );
     }
     try_stdout_text(|out, columns| write_ready(out, columns, address, &server.command()))?;
-    tokio::select! {
-        result = server.run_until(shutdown) => result,
+    let reason = tokio::select! {
+        result = server.run_until_with_reason(shutdown) => result?,
         signal = tokio::signal::ctrl_c() => {
             signal?;
-            Err(CommandExit::new(130, "服务已中断").into())
+            return Err(CommandExit::new(130, "服务已中断").into());
         }
+    };
+    if reason == ServerExit::ClientRequest {
+        stdout_text(|out, columns| {
+            if columns.is_some() {
+                writeln!(
+                    out,
+                    "{}\x1b[1;32m已按客户端请求停止交互服务\x1b[0m",
+                    icon("✅ ")
+                )?;
+            }
+            Ok(())
+        })?;
     }
+    Ok(())
 }
 
 fn write_ready(
@@ -89,7 +102,7 @@ fn highlight(command: &str) -> String {
     )
 }
 
-// 正常停机仅由服务所在主机触发。Ctrl+C 仍可随时中断等待。
+// 主机侧的正常停机信号。Ctrl+C 仍可随时中断等待。
 #[cfg(unix)]
 fn stop_signal() -> io::Result<impl Future<Output = ()>> {
     let mut signal = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;

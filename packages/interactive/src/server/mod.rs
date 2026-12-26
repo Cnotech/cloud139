@@ -38,6 +38,13 @@ pub struct Server {
     _owner: Owner,
 }
 
+/// 触发服务正常停机的来源。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerExit {
+    HostSignal,
+    ClientRequest,
+}
+
 #[derive(Clone)]
 struct Backend {
     config: PathBuf,
@@ -138,6 +145,14 @@ impl Server {
 
     /// 收到主机信号或已认证会话的停止请求后结束会话，限时等待已派发任务收尾。
     pub async fn run_until(self, shutdown: impl Future<Output = ()>) -> Result<()> {
+        self.run_until_with_reason(shutdown).await.map(|_| ())
+    }
+
+    /// 在会话和任务收尾成功后返回停机来源。
+    pub async fn run_until_with_reason(
+        self,
+        shutdown: impl Future<Output = ()>,
+    ) -> Result<ServerExit> {
         tokio::pin!(shutdown);
         // 重启后即使登录顺序相同，也不能沿用上一实例的视图与选择。
         let mut initial = account::initial();
@@ -154,10 +169,10 @@ impl Server {
         let mut sessions = JoinSet::new();
         let mut window = Instant::now();
         let mut attempts = 0;
-        loop {
+        let reason = loop {
             tokio::select! {
-                _ = &mut shutdown => break,
-                _ = stopping.changed() => break,
+                _ = &mut shutdown => break ServerExit::HostSignal,
+                _ = stopping.changed() => break ServerExit::ClientRequest,
                 _ = worker.join_next() => anyhow::bail!("账号管理任务已意外结束"),
                 _ = sessions.join_next(), if !sessions.is_empty() => {}
                 accepted = self.listener.accept() => {
@@ -175,7 +190,7 @@ impl Server {
                     ));
                 }
             }
-        }
+        };
         // 关闭身份广播使各会话进入清理流程，实例锁一直持有到任务收尾。
         self.backend.shutdown.send_replace(true);
         worker.shutdown().await;
@@ -190,7 +205,8 @@ impl Server {
             }
         };
         let (_, result) = tokio::join!(close_sessions, self.backend.queue.drain());
-        result
+        result?;
+        Ok(reason)
     }
 }
 
