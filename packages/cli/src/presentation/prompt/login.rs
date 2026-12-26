@@ -209,7 +209,8 @@ mod tests {
                 assert!(lines.len() <= usize::from(size.0));
                 assert!(lines.iter().all(|line| width(line) <= usize::from(size.1)));
                 assert!(!plain.contains("sID="));
-                assert!(plain.contains("微信") && plain.contains("5 分钟"));
+                assert!(plain.contains("微信"));
+                assert!(!plain.contains("5 分钟") && !plain.contains("请勿分享二维码"));
                 let framed = plain.starts_with('╭');
                 assert_eq!(framed, size.0 >= 29);
                 assert_eq!(plain.contains("扫描左侧二维码"), !framed && size.1 == 80);

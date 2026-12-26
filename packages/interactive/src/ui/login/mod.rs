@@ -15,6 +15,8 @@ use ratatui::{
 pub use state::ScanState;
 use unicode_width::UnicodeWidthStr;
 
+const SCAN_INSTRUCTION: &str = "使用中国移动云盘 App 或微信扫码";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Interactive,
@@ -60,7 +62,7 @@ impl<'a> LoginPanel<'a> {
         let mut controls = None;
         let width = match layout {
             Layout::Minimal(code) => {
-                lines.push(Line::raw("移动云盘 App 或微信扫码 · 5 分钟内确认"));
+                lines.push(Line::raw(SCAN_INSTRUCTION));
                 lines.extend(code.rows.iter().map(|s| Line::from(qr_row(s))));
                 return Some(Self { lines, controls });
             }
@@ -82,26 +84,15 @@ impl<'a> LoginPanel<'a> {
             Span::styled(format!(" {}╮", "─".repeat(rule)), Color::DarkGray),
         ]));
         let row = |span| centered(width, span);
-        let note = |value| row(Span::styled(value, Color::DarkGray));
         match layout {
             Layout::Stacked(code) => {
-                let extra = rows > code.rows.len() + if interactive { 6 } else { 4 };
-                lines.push(row(Span::raw(if extra {
-                    "使用中国移动云盘 App 或微信扫码"
-                } else {
-                    "移动云盘 App 或微信扫码 · 5 分钟内确认"
-                })));
+                lines.push(row(Span::raw(SCAN_INSTRUCTION)));
                 lines.extend(code.rows.iter().map(|s| row(qr_row(s))));
-                if extra {
-                    lines.push(note("5 分钟内在手机上确认 · 请勿分享二维码"));
-                }
             }
             Layout::Beside(_) => {
                 lines.extend([
                     row(Span::raw("中国移动云盘 App 或微信")),
                     row(Span::raw("扫描左侧二维码")),
-                    note("5 分钟内在手机上确认"),
-                    note("请勿分享二维码"),
                     row(Span::raw("")),
                 ]);
             }
