@@ -1,3 +1,4 @@
+mod activity;
 mod concurrency;
 mod dialogs;
 mod download;
