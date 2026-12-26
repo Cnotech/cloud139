@@ -76,6 +76,21 @@ fn cells(terminal: &Terminal<TestBackend>) -> String {
     text.replace(' ', "")
 }
 
+fn assert_row_spacing(app: &mut App, labels: &[&str]) {
+    for (height, stride) in [(29, 1), (30, 2), (24, 1)] {
+        let text = cells(&render(app, 100, height));
+        let mut rows = text.lines().enumerate();
+        let mut previous = None;
+        for label in labels {
+            let (y, _) = rows.find(|(_, line)| line.contains(label)).expect(label);
+            if let Some(last) = previous {
+                assert_eq!(y - last, stride, "{label}，终端高度 {height}");
+            }
+            previous = Some(y);
+        }
+    }
+}
+
 fn snapshot(app: &mut App, epoch: u64, account: Account, tasks: Vec<Task>) {
     app.receive(Event::Snapshot {
         epoch,
@@ -451,6 +466,17 @@ fn background_progress_yields_to_feedback_and_never_merges_records() {
     key(&mut app, KeyCode::Delete);
     assert!(app.take_requests().is_empty());
     key(&mut app, KeyCode::Enter);
+    app.receive(update(vec![
+        Background {
+            offset: Some(0),
+            objects: vec!["1. 甲".into(), "2. 乙".into()],
+            issues: vec!["3. 丙".into(), "4. 丁".into()],
+            ..first.clone()
+        },
+        second.clone(),
+    ]));
+    assert_row_spacing(&mut app, &["3.丙", "4.丁"]);
+    assert_row_spacing(&mut app, &["1.甲", "2.乙"]);
     key(&mut app, KeyCode::Char(']'));
     assert!(matches!(app.take_requests().as_slice(),[
         Request::BackgroundPage(Some((id,0))),Request::BackgroundPage(Some((next,128)))
@@ -700,6 +726,7 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
             && preview.contains("目标有独立改动")
             && preview.contains("(●)1跳过本次")
     );
+    assert_row_spacing(&mut app, &["1跳过本次", "2使用个人云版本"]);
     key(&mut app, KeyCode::Char(' '));
     let overwrite = cells(&render(&mut app, 80, 24));
     assert!(overwrite.contains("(●)2使用个人云版本覆盖本地文件") && overwrite.contains("确认覆盖"));
@@ -712,6 +739,17 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
     assert!(cells(&render(&mut app, 80, 24)).contains("确认覆盖"));
     key(&mut app, KeyCode::Down);
     assert!(cells(&render(&mut app, 80, 24)).contains("(●)1跳过本次"));
+    if let Some(Dialog::Review { plan, .. }) = app.dialogs.last_mut() {
+        plan.rows[0]
+            .choices
+            .extend([Decision::KeepBoth, Decision::Rename(String::new())]);
+    }
+    assert_row_spacing(
+        &mut app,
+        &["1跳过本次", "2使用个人云版本", "3保留两份", "4另存为"],
+    );
+    let full = cells(&render(&mut app, 80, 30));
+    assert!(full.contains("4另存为") && full.contains("↑↓或数字键选择"));
     key(&mut app, KeyCode::Char('2'));
     key(&mut app, KeyCode::Char('9'));
     key(&mut app, KeyCode::F(9));

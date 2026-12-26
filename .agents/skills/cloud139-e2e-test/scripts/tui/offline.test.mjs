@@ -322,6 +322,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, '快捷键 · 我的文件');
     await see(term, 'Esc 关闭');
     const help = await frame(term, 'file-shortcuts');
+    checkRows(help, '进入操作栏', '勾选多项', 2);
     assert.match(help, /Tab +进入操作栏.*Enter 执行/);
     assert.match(help, /Space +勾选多项后按 F10 批量操作/);
     assert.match(help, /e +输入路径跳转到云端目录/);
@@ -332,7 +333,9 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, '选中目录');
     await see(term, '当前目录');
     const menu = await frame(term, 'menu');
-    assert.match(menu, /选中目录[\s\S]*查看详情[^\n]* i\s*[│][^\n]*\n[^\n]*下载[^\n]* d\s*[│][\s\S]*当前目录[\s\S]*新建文件夹[\s\S]*上传/);
+    assert.match(menu, /选中目录[\s\S]*查看详情 +i +│[\s\S]*下载 +d +│[\s\S]*当前目录[\s\S]*新建文件夹[\s\S]*上传/);
+    checkRows(menu, '查看详情', '下载', 2);
+    checkRows(menu, '新建文件夹', '上传', 2);
     assert.doesNotMatch(menu, /手动输入路径|下载到本地|新建目录/);
     assert.match(menu, /复制路径 +p +│/);
     const checkCopyToast = async name => {
@@ -372,6 +375,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.press('Home', 'Down', 'Enter');
     await see(term, '文件操作');
     await see(term, '移入回收站');
+    checkRows((await term.state()).text, '查看详情', '下载', 2);
     await term.press('i');
     await see(term, '文件详情');
     await see(term, 'Esc 关闭');
@@ -382,6 +386,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     checkRows((await term.state()).text, '报告-001.txt', '报告-002.txt', 1);
     await term.press('F10');
     await see(term, '选中文件');
+    checkRows((await term.state()).text, '查看详情', '下载', 1);
     await term.getByText('复制路径').click();
     await checkCopyToast('file-copy-toast-80');
     await term.press('m');

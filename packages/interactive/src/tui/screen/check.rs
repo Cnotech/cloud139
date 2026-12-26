@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 
 pub(super) fn bounds(check: &Check, row_gap: u16) -> (u16, u16, &'static str) {
     if check.conflict.is_some() {
-        return (68, 22, "处理同步冲突");
+        return super::conflict::bounds(row_gap);
     }
     match check.draft.op {
         Operation::Mkdir => (62, 14, "新建文件夹"),
@@ -33,6 +33,7 @@ impl Screen<'_, '_> {
             actions.push(Action::new("F9", "重试", Hit::Key(KeyCode::F(9))));
         }
         let divider = self.actions(area, &actions, None);
+        let stride = 1 + self.row_gap;
         let line = |y| Rect::new(area.x, y, area.width, 1);
         let mut y = area.y;
         if let Operation::Sync(rule) = &draft.op {
@@ -57,11 +58,7 @@ impl Screen<'_, '_> {
                 GRAY,
             );
             self.divider(area, summary_y + 1);
-            let (inset, stride) = if download {
-                (2, 1 + self.row_gap)
-            } else {
-                (0, 2)
-            };
+            let inset = if download { 2 } else { 0 };
             let capacity = (divider - 1 - (y + 5)).div_ceil(stride);
             for (i, item) in draft.sources.iter().take(capacity.into()).enumerate() {
                 self.path(
@@ -82,7 +79,7 @@ impl Screen<'_, '_> {
             self.trash_heading(area, draft, None);
             for (i, item) in draft.sources.iter().take(3).enumerate() {
                 self.path(
-                    line(y + 3 + i as u16),
+                    line(y + 3 + i as u16 * stride),
                     &super::files::label(item, false),
                     FG,
                 );
@@ -96,11 +93,11 @@ impl Screen<'_, '_> {
                     ""
                 };
                 self.text(line(y), &format!("已选 {count} 项{scope}"), STRONG);
-                y += 1;
-                for item in draft.sources.iter().take(3) {
+                for (i, item) in draft.sources.iter().take(3).enumerate() {
+                    y += if i == 0 { 1 } else { stride };
                     self.path(line(y), &item.path, FG);
-                    y += 1;
                 }
+                y += 1;
             }
             self.tail_text(
                 line(y + 1),

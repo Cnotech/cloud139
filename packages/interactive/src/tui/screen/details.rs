@@ -92,8 +92,10 @@ impl Screen<'_, '_> {
                 }
             }
             Content::Help(rows) => {
-                for (i, &(key, description)) in rows.iter().take(area.height.into()).enumerate() {
-                    let y = area.y + i as u16;
+                let stride = 1 + self.row_gap;
+                let capacity = area.height.div_ceil(stride) as usize;
+                for (i, &(key, description)) in rows.iter().take(capacity).enumerate() {
+                    let y = area.y + i as u16 * stride;
                     self.text(Rect::new(area.x, y, 18, 1), key, STRONG);
                     self.text(
                         Rect::new(area.x + 19, y, area.width - 19, 1),

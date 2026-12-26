@@ -4,6 +4,10 @@ use crate::protocol::Operation;
 use ratatui::layout::Rect;
 
 fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
+    let list_height = |count: usize| {
+        let count = count as u16;
+        count + count.saturating_sub(1) * row_gap
+    };
     match dialog {
         Dialog::Login(login) => (
             62,
@@ -24,12 +28,11 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
             },
         ),
         Dialog::Files(menu) => {
-            let groups = menu.directory_start > 0 && menu.directory_start < menu.actions.len();
-            (
-                54,
-                10 + u16::from(groups) * 3 + menu.actions.len() as u16,
-                menu.title,
-            )
+            let items = list_height(menu.directory_start);
+            let directory = list_height(menu.actions.len() - menu.directory_start);
+            // 两组之间单独留出分隔线、目录标题和空行。
+            let separator = if items > 0 && directory > 0 { 3 } else { 0 };
+            (54, 10 + items + separator + directory, menu.title)
         }
         Dialog::Text {
             title,
@@ -39,7 +42,7 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
             ..
         } => match content {
             Content::Version(_) => (50, 13, title),
-            Content::Help(rows) => (60, 7 + rows.len() as u16, title),
+            Content::Help(rows) => (60, 7 + list_height(rows.len()), title),
             Content::File { .. } => (62, 15, title),
             // 多个批次和规则操作可能使按钮换行，保留最后一行说明或传输速度。
             Content::Task(_) if buttons.len() >= 5 => (74, 20, title),

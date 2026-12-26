@@ -382,6 +382,30 @@ fn batch_move_checks_later_pages_before_writing() {
 }
 
 #[test]
+fn checking_source_lists_follow_terminal_spacing() {
+    let mut app = files(3);
+    app.files.checked = app.files.items.iter().map(|i| i.id.clone()).collect();
+    key(&mut app, Delete);
+    // 避免匹配到弹窗上方主列表中的同名条目。
+    app.files.items.clear();
+    for op in [
+        Operation::Remove,
+        Operation::Copy,
+        Operation::Upload,
+        Operation::Download,
+    ] {
+        let Some(Dialog::Checking(check)) = app.dialogs.last_mut() else {
+            panic!("未进入检查弹窗");
+        };
+        check.draft.op = op;
+        assert_row_spacing(
+            &mut app,
+            &["我的文件0.txt", "我的文件1.txt", "我的文件2.txt"],
+        );
+    }
+}
+
+#[test]
 fn removal_checks_are_modal_and_retryable_without_reselecting() {
     let mut app = files(1);
     key(&mut app, Delete);

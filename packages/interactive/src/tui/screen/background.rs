@@ -40,14 +40,17 @@ impl Screen<'_, '_> {
                     record.total.div_ceil(crate::protocol::TASK_PAGE)
                 ));
             }
+            let separator = if self.row_gap == 0 { "\n" } else { "\n\n" };
             if !record.issues.is_empty() {
-                lines.extend(record.issues.iter().cloned());
+                lines.push(record.issues.join(separator));
                 if record.failed() > 0 {
                     lines.push("请返回原列表，重新核对失败条目后再操作。".into());
                 }
-                lines.push(String::new());
+                if !record.objects.is_empty() {
+                    lines.push("\n".into());
+                }
             }
-            lines.extend(record.objects.iter().cloned());
+            lines.push(record.objects.join(separator));
             self.message(body, &lines, &mut view.scroll, true, false);
             return;
         }

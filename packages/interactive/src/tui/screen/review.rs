@@ -105,7 +105,7 @@ pub(super) fn bounds(
     row_gap: u16,
 ) -> (u16, u16, &'static str) {
     if conflict {
-        return (68, 22, "处理同步冲突");
+        return super::conflict::bounds(row_gap);
     }
     let title = match draft.op {
         Operation::Download => {

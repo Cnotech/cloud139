@@ -153,9 +153,9 @@ fn file_menu_has_exclusive_hits_and_keeps_batch_separate_from_current_item() {
     key(&mut app, KeyCode::Enter);
     let screen = render(&mut app, 100, 30);
     let b = screen.backend().buffer();
-    assert_eq!(b[(23, 7)].symbol(), "╭");
-    assert_eq!(b[(25, 11)].bg, Color::Rgb(59, 59, 59));
-    assert_eq!(b[(26, 8)].bg, Color::Rgb(32, 32, 32));
+    assert_eq!(b[(23, 4)].symbol(), "╭");
+    assert_eq!(b[(25, 8)].bg, Color::Rgb(59, 59, 59));
+    assert_eq!(b[(26, 5)].bg, Color::Rgb(32, 32, 32));
     assert_eq!(b[(3, 1)].fg, Color::Rgb(104, 104, 104));
     assert!(
         !app.hits
@@ -175,6 +175,37 @@ fn file_menu_has_exclusive_hits_and_keeps_batch_separate_from_current_item() {
     assert!(app.dialogs.is_empty());
     assert_eq!(app.files.checked.len(), 2);
     assert!(app.take_requests().is_empty());
+}
+
+#[test]
+fn file_menu_spacing_tracks_resize_within_each_group() {
+    let mut app = online(true);
+    let view = app.files.id;
+    page(&mut app, view, 1, vec![item(1)], false);
+    for (code, count) in [(KeyCode::Enter, 6), (KeyCode::F(10), 9)] {
+        key(&mut app, code);
+        for (height, stride) in [(29, 1), (30, 2), (36, 2), (24, 1)] {
+            let text = cells(&render(&mut app, 80, height));
+            let row = |i| hit(&app, Hit::DialogButton(i));
+            for i in 1..count {
+                let distance = if i == 7 { 4 } else { stride };
+                assert_eq!(row(i).y - row(i - 1).y, distance);
+            }
+            let last = if count == 9 {
+                "上传u"
+            } else {
+                "移入回收站Del"
+            };
+            assert!(
+                text.lines()
+                    .nth(row(count - 1).y.into())
+                    .unwrap()
+                    .contains(last)
+            );
+            assert_eq!(hit(&app, Hit::Key(KeyCode::Esc)).y, row(count - 1).y + 4);
+        }
+        click(&mut app, Hit::Key(KeyCode::Esc));
+    }
 }
 
 #[test]
@@ -400,6 +431,7 @@ fn shortcut_help_keeps_navigation_and_only_current_page_hints() {
     page(&mut app, view, 1, vec![item(1)], false);
     app.take_requests();
     key(&mut app, KeyCode::Char('?'));
+    assert_row_spacing(&mut app, &["Tab进入操作栏", "Space勾选"]);
     for (w, h) in [(80, 24), (100, 30), (120, 36)] {
         let screen = render(&mut app, w, h);
         let help = cells(&screen);

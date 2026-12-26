@@ -3,6 +3,11 @@ use crate::protocol::{Decision, PlanRow};
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
+pub(super) fn bounds(row_gap: u16) -> (u16, u16, &'static str) {
+    // 检查和确认共用高度，最多四个选项，末项下方保留快捷键提示。
+    (68, 22 + 2 * row_gap, "处理同步冲突")
+}
+
 impl Screen<'_, '_> {
     pub(super) fn conflict(
         &mut self,
@@ -52,7 +57,7 @@ impl Screen<'_, '_> {
             }
         }
         self.divider(area, area.y + 7);
-        let stride = if row.choices.len() > 3 { 1 } else { 2 };
+        let stride = 1 + self.row_gap;
         for (i, choice) in row.choices.iter().enumerate() {
             let y = area.y + 9 + i as u16 * stride;
             let line = Rect::new(area.x, y, area.width, 1);

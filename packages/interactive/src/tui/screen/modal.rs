@@ -121,6 +121,8 @@ impl Screen<'_, '_> {
                 self.text(Rect::new(x, y, 10, 1), "当前目录", GRAY);
                 self.tail_text(Rect::new(x + 10, y, w - 10, 1), &menu.directory, STRONG);
                 y += 2;
+            } else if index > 0 {
+                y += self.row_gap;
             }
             let row = Rect::new(x - 1, y, w + 2, 1);
             let selected = menu.selected == index;

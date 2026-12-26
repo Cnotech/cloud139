@@ -92,9 +92,11 @@ fn more_menu_keeps_copy_failure_for_retry_then_closes_with_a_footer_notice() {
         assert_eq!(app.clipboard.take().as_ref(), Some(&target.path));
         app.copy_notice(NoticeKind::Error, "复制失败");
         assert!(app.notice.is_none());
-        let text = cells(&render(&mut app, 80, 24));
-        assert!(text.contains("›复制路径p") && text.contains("复制失败"));
-        assert!(text.contains("上传u") && text.contains("Esc关闭"));
+        for height in [24, 30] {
+            let text = cells(&render(&mut app, 80, height));
+            assert!(text.contains("›复制路径p") && text.contains("复制失败"));
+            assert!(text.contains("上传u") && text.contains("Esc关闭"));
+        }
         key(&mut app, KeyCode::Enter);
         assert_eq!(app.clipboard.take().as_ref(), Some(&target.path));
         app.copy_notice(NoticeKind::Success, "已向终端请求复制路径");
