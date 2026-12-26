@@ -1,3 +1,5 @@
+mod failures;
+
 use super::*;
 use crate::protocol::{PLAN_PAGE, PlanKind, PlanMetric};
 use crossterm::event::KeyCode::{Char, Delete, Enter, Esc, F, Right};
