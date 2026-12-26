@@ -47,11 +47,11 @@ fn atomic_save_without_overwrite_keeps_existing_config() {
     };
     let waiting = ConfigStore::new(&path);
     assert!(matches!(waiting.load(), Err(ConfigError::NotFound)));
-    ConfigStore::new(&path).save(&original).unwrap();
+    ConfigStore::new(&path).overwrite(&original).unwrap();
 
     let replacement = Config::default();
     assert!(matches!(
-        waiting.save(&replacement),
+        waiting.create(&replacement),
         Err(ConfigError::Changed)
     ));
     assert_eq!(Config::load_from_path(&path).unwrap().account, "original");
@@ -102,4 +102,27 @@ fn parse_errors_omit_credentials_from_every_cause() {
             cause = error.source();
         }
     }
+}
+
+#[test]
+fn snapshots_reject_stale_and_cross_path_writes() {
+    use cloud139::ConfigStore;
+    let dir = tempfile::tempdir().unwrap();
+    let store = ConfigStore::new(dir.path().join("account.toml"));
+    store.create(&Config::default()).unwrap();
+    let old = store.load_snapshot().unwrap();
+    let mut new = store.load_snapshot().unwrap();
+    new.config.account = "new".into();
+    store.save_if_unchanged(&new).unwrap();
+    assert!(matches!(
+        store.save_if_unchanged(&old),
+        Err(ConfigError::Changed)
+    ));
+    assert_eq!(store.load().unwrap().account, "new");
+    let other = ConfigStore::new(dir.path().join("other.toml"));
+    assert!(matches!(
+        other.save_if_unchanged(&store.load_snapshot().unwrap()),
+        Err(ConfigError::Changed)
+    ));
+    assert!(!other.path().unwrap().exists());
 }

@@ -3,7 +3,7 @@ use std::fs;
 use std::sync::{Arc, Barrier};
 
 fn save_config(config: &Config, path: &std::path::Path) -> Result<std::path::PathBuf, ConfigError> {
-    ConfigStore::new(path).save(config)
+    ConfigStore::new(path).overwrite(config)
 }
 
 fn config(account: &str) -> Config {

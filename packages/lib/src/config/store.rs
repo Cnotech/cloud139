@@ -7,13 +7,21 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// 配置及其读取版本。修改副本后通过同一路径的配置存储进行条件写回。
+pub struct ConfigSnapshot {
+    /// 本次读取的配置，可在写回前修改。
+    pub config: Config,
+    path: PathBuf,
+    version: ConfigVersion,
+}
+
 /// 选择并管理一份账号配置文件。
 pub struct ConfigStore {
     candidates: Vec<PathBuf>,
     startup_error: Option<Arc<io::Error>>,
     use_defaults: bool,
     path: OnceLock<PathBuf>,
-    version: Mutex<Option<ConfigVersion>>,
+    selection: Mutex<()>,
 }
 
 impl Default for ConfigStore {
@@ -39,7 +47,7 @@ impl ConfigStore {
             startup_error,
             use_defaults,
             path: OnceLock::new(),
-            version: Mutex::new(None),
+            selection: Mutex::new(()),
         }
     }
 
@@ -53,7 +61,7 @@ impl ConfigStore {
         if let Some(path) = self.path.get() {
             return Ok(path);
         }
-        let _version = self.version.lock().unwrap();
+        let _selection = self.selection.lock().unwrap();
         self.bind()
     }
 
@@ -90,22 +98,49 @@ impl ConfigStore {
         }
     }
 
-    /// 读取已选配置，并记录读取时的版本供随后保存时复核。
+    /// 只读配置。需要修改后写回时请使用 [Self::load_snapshot]。
     pub fn load(&self) -> Result<Config, ConfigError> {
-        let mut version = self.version.lock().unwrap();
-        let path = self.bind()?;
-        let current = read_version(path)?;
-        let config = match &current {
-            ConfigVersion::Existing { content, .. } => parse_config(content),
-            ConfigVersion::Missing => Err(ConfigError::NotFound),
-        };
-        *version = Some(current);
-        config
+        Ok(self.load_snapshot()?.config)
     }
 
-    /// 在锁内复核读取版本并原子保存，返回实际配置路径。
-    pub fn save(&self, config: &Config) -> Result<PathBuf, ConfigError> {
-        let mut version = self.version.lock().unwrap();
+    /// 读取配置并将版本绑定到本次读取的副本。
+    pub fn load_snapshot(&self) -> Result<ConfigSnapshot, ConfigError> {
+        let path = self.path()?.to_owned();
+        let version = read_version(&path)?;
+        let ConfigVersion::Existing { content, .. } = &version else {
+            return Err(ConfigError::NotFound);
+        };
+        Ok(ConfigSnapshot {
+            config: parse_config(content)?,
+            path,
+            version,
+        })
+    }
+
+    /// 仅当路径和版本均未变化时原子写回。再次编辑前请重新读取快照。
+    pub fn save_if_unchanged(&self, snapshot: &ConfigSnapshot) -> Result<PathBuf, ConfigError> {
+        if self.path()? != snapshot.path {
+            return Err(ConfigError::Changed);
+        }
+        self.write(&snapshot.config, Some(&snapshot.version))
+    }
+
+    /// 仅创建新配置，已存在时返回 [ConfigError::Changed]。
+    pub fn create(&self, config: &Config) -> Result<PathBuf, ConfigError> {
+        self.write(config, Some(&ConfigVersion::Missing))
+    }
+
+    /// 原子创建或替换配置，不检查既有版本。用于明确授权覆盖的场景。
+    pub fn overwrite(&self, config: &Config) -> Result<PathBuf, ConfigError> {
+        self.write(config, None)
+    }
+
+    fn write(
+        &self,
+        config: &Config,
+        expected: Option<&ConfigVersion>,
+    ) -> Result<PathBuf, ConfigError> {
+        let _selection = self.selection.lock().unwrap();
         let (path, exists, use_user_directory) = match self.path.get() {
             Some(path) => (path.clone(), true, false),
             None => self.select()?,
@@ -116,9 +151,9 @@ impl ConfigStore {
                 crate::display_native_path(&path)
             );
         }
-        let result = save_config(config, &path, version.as_ref());
-        let (path, saved) = match result {
-            Ok(saved) => (path, saved),
+        let result = save_config(config, &path, expected);
+        let path = match result {
+            Ok(_) => path,
             Err(ConfigError::Io(error))
                 if self.path.get().is_none()
                     && !exists
@@ -133,8 +168,8 @@ impl ConfigStore {
                 );
                 self.path.get_or_init(|| local.clone());
                 // 首次保存回退期间不能覆盖由其他进程刚创建的本地配置。
-                let saved = save_config(config, &local, Some(&ConfigVersion::Missing))?;
-                (local, saved)
+                save_config(config, &local, Some(&ConfigVersion::Missing))?;
+                local
             }
             Err(error) => {
                 self.path.get_or_init(|| path);
@@ -142,7 +177,6 @@ impl ConfigStore {
             }
         };
         self.path.get_or_init(|| path.clone());
-        *version = Some(saved);
         Ok(path)
     }
 

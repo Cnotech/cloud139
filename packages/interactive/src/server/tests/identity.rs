@@ -37,7 +37,7 @@ async fn verified_relogin_only_saves_the_current_attempt_and_preserves_options()
     let store = ConfigStore::new(&session.backend.config);
     let mut previous = config(&server)?;
     previous.account = "previous".into();
-    store.save(&previous)?;
+    store.overwrite(&previous)?;
     let original = std::fs::read(&session.backend.config)?;
     for id in 1..=4 {
         let login = Request::Relogin {
@@ -92,7 +92,7 @@ async fn account_monitor_suspends_previous_identity_and_rejects_mismatched_crede
     let queue = Queue::open(&dir.path().join("db"), Guard::new(vec![])?)?;
     let store = ConfigStore::new(&path);
     let mut user = config(&server)?;
-    store.save(&user)?;
+    store.overwrite(&user)?;
     let (tx, mut rx) = watch::channel(account::initial());
     let mut workers = JoinSet::new();
     workers.spawn(account::monitor(path, queue.clone(), tx));
@@ -104,7 +104,7 @@ async fn account_monitor_suspends_previous_identity_and_rejects_mismatched_crede
     .clone();
     assert!(ready.cloud.is_some() && !ready.key.is_empty());
     user.account = "other".into();
-    store.save(&user)?;
+    store.overwrite(&user)?;
     let expired = timeout(
         Duration::from_secs(5),
         rx.wait_for(|u| u.status == Account::Expired),
@@ -114,7 +114,7 @@ async fn account_monitor_suspends_previous_identity_and_rejects_mismatched_crede
     assert!(expired.epoch > ready.epoch && expired.cloud.is_none() && expired.key.is_empty());
     assert!(!queue.accepting(&ready.key));
     user.storage_type = "unsupported".into();
-    store.save(&user)?;
+    store.overwrite(&user)?;
     timeout(
         Duration::from_secs(5),
         rx.wait_for(|u| matches!(&u.status,Account::Invalid(m) if m.contains("修复"))),

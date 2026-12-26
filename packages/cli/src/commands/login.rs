@@ -64,7 +64,7 @@ async fn save_after_verification(
 ) -> anyhow::Result<PathBuf> {
     let store = crate::config::store_for_path(override_path);
     let config = verification.await?;
-    Ok(store.save(&config)?)
+    Ok(store.overwrite(&config)?)
 }
 
 #[cfg(test)]

@@ -90,7 +90,7 @@ async fn assert_timeout_keeps_config_and_continues(response: String, release: bo
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     ConfigStore::new(&path)
-        .save(&expiring_config("account-a"))
+        .overwrite(&expiring_config("account-a"))
         .unwrap();
     let original = fs::read(&path).unwrap();
     let (url, accepted, release_tx, task) = server(response).await;
@@ -117,7 +117,7 @@ async fn assert_timeout_keeps_config_and_continues(response: String, release: bo
     assert_eq!(fs::read(&path).unwrap(), original);
     // 失败/超时后锁已释放，后续命令或登录可以保存配置。
     ConfigStore::new(&path)
-        .save(&expiring_config("account-b"))
+        .overwrite(&expiring_config("account-b"))
         .unwrap();
     task.abort();
 }
@@ -142,7 +142,7 @@ async fn refresh_writes_original_source_when_local_config_appears() {
     let local = dir.path().join("local.toml");
     let global = dir.path().join("global.toml");
     ConfigStore::new(&global)
-        .save(&expiring_config("account-a"))
+        .overwrite(&expiring_config("account-a"))
         .unwrap();
     let (url, accepted, release, task) = server(success_response()).await;
     let paths = vec![local.clone(), global.clone()];
@@ -155,7 +155,7 @@ async fn refresh_writes_original_source_when_local_config_appears() {
         .unwrap()
         .unwrap();
     ConfigStore::new(&local)
-        .save(&expiring_config("account-b"))
+        .overwrite(&expiring_config("account-b"))
         .unwrap();
     let local_content = fs::read(&local).unwrap();
     release.send(()).unwrap();
@@ -172,7 +172,7 @@ async fn refresh_does_not_overwrite_external_replacement() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     ConfigStore::new(&path)
-        .save(&expiring_config("account-a"))
+        .overwrite(&expiring_config("account-a"))
         .unwrap();
     let (url, accepted, release, task) = server(success_response()).await;
     let paths = vec![path.clone()];
@@ -199,7 +199,7 @@ async fn concurrent_startup_skips_busy_refresh_without_waiting() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     ConfigStore::new(&path)
-        .save(&expiring_config("account-a"))
+        .overwrite(&expiring_config("account-a"))
         .unwrap();
     let (url, accepted, release, task) = server(success_response()).await;
     let paths = vec![path.clone()];
@@ -223,7 +223,7 @@ async fn concurrent_startup_skips_busy_refresh_without_waiting() {
     ));
     // 其他正常写入路径也遵守同一把锁。
     assert!(matches!(
-        ConfigStore::new(&path).save(&expiring_config("account-b")),
+        ConfigStore::new(&path).overwrite(&expiring_config("account-b")),
         Err(ConfigError::Busy)
     ));
     release.send(()).unwrap();
@@ -270,7 +270,7 @@ async fn startup_skips_fresh_config_without_rewriting_or_request() {
     let path = dir.path().join("config.toml");
     let mut config = expiring_config("account-a");
     config.token_expire_time = Some(chrono::Utc::now().timestamp_millis() + 30 * 86_400_000);
-    ConfigStore::new(&path).save(&config).unwrap();
+    ConfigStore::new(&path).overwrite(&config).unwrap();
     let original = fs::read(&path).unwrap();
     let server = MockServer::start();
     let mock = server.mock(|when, then| {
@@ -296,7 +296,7 @@ async fn startup_persists_refreshed_credentials_and_skips_next_refresh() {
         let mut config = expiring_config("account-a");
         config.token_expire_time = expiry;
         config.storage_type = "personal_new".into();
-        ConfigStore::new(&path).save(&config).unwrap();
+        ConfigStore::new(&path).overwrite(&config).unwrap();
         let server = MockServer::start();
         let mock = server.mock(|when, then| {
             when.method(POST).path("/refresh").body(
@@ -363,7 +363,7 @@ async fn startup_refresh_failures_keep_config_and_release_lock() {
         if missing_refresh_token {
             config.refresh_token = None;
         }
-        ConfigStore::new(&path).save(&config).unwrap();
+        ConfigStore::new(&path).overwrite(&config).unwrap();
         let original = fs::read(&path).unwrap();
         let server = MockServer::start();
         let mock = server.mock(|when, then| {
@@ -379,7 +379,7 @@ async fn startup_refresh_failures_keep_config_and_release_lock() {
         .unwrap_err();
         mock.assert_calls(if missing_refresh_token { 0 } else { 1 });
         assert_eq!(fs::read(&path).unwrap(), original);
-        ConfigStore::new(&path).save(&config).unwrap();
+        ConfigStore::new(&path).overwrite(&config).unwrap();
     }
 }
 
@@ -388,7 +388,7 @@ async fn startup_connection_failure_keeps_config_and_continues() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     let config = expiring_config("account-a");
-    ConfigStore::new(&path).save(&config).unwrap();
+    ConfigStore::new(&path).overwrite(&config).unwrap();
     let original = fs::read(&path).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/refresh", listener.local_addr().unwrap());
@@ -405,7 +405,7 @@ async fn startup_connection_failure_keeps_config_and_continues() {
     .unwrap()
     .unwrap_err();
     assert_eq!(fs::read(&path).unwrap(), original);
-    ConfigStore::new(&path).save(&config).unwrap();
+    ConfigStore::new(&path).overwrite(&config).unwrap();
 }
 
 #[tokio::test]
@@ -413,7 +413,7 @@ async fn startup_reports_save_error_if_config_is_removed_during_refresh() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     ConfigStore::new(&path)
-        .save(&expiring_config("account-a"))
+        .overwrite(&expiring_config("account-a"))
         .unwrap();
     let (url, accepted, release, task) = server(success_response()).await;
     let paths = vec![path.clone()];
@@ -431,7 +431,7 @@ async fn startup_reports_save_error_if_config_is_removed_during_refresh() {
     assert!(matches!(error, ClientError::Config(ConfigError::Changed)));
     assert!(!path.exists());
     ConfigStore::new(&path)
-        .save(&expiring_config("account-b"))
+        .overwrite(&expiring_config("account-b"))
         .unwrap();
     task.abort();
 }

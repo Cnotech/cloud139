@@ -199,9 +199,9 @@ pub(super) async fn login(
     missing: bool,
 ) -> Result<ConfigStoreLogin> {
     let store = ConfigStore::new(path);
-    let previous = match store.load() {
+    let previous = match store.load_snapshot() {
         Ok(config) if !missing => {
-            config.require_personal()?;
+            config.config.require_personal()?;
             Some(config)
         }
         Ok(_) => anyhow::bail!("配置已变化，请重试"),
@@ -229,14 +229,14 @@ pub(super) async fn login(
     };
     config.require_personal()?;
     if let Some(old) = &previous {
-        config.custom_upload_part_size = old.custom_upload_part_size;
+        config.custom_upload_part_size = old.config.custom_upload_part_size;
     }
     verify(config.clone()).await?;
-    let changed = match previous {
-        Some(old) => serde_json::to_vec(&old)? != serde_json::to_vec(&config)?,
+    let changed = match &previous {
+        Some(old) => serde_json::to_vec(&old.config)? != serde_json::to_vec(&config)?,
         None => true,
     };
-    Ok(ConfigStoreLogin(store, config, changed))
+    Ok(ConfigStoreLogin(store, config, changed, previous))
 }
 
 async fn scan(
@@ -288,10 +288,15 @@ async fn scan(
     Ok(config)
 }
 
-pub(super) struct ConfigStoreLogin(ConfigStore, Config, bool);
+pub(super) struct ConfigStoreLogin(ConfigStore, Config, bool, Option<cloud139::ConfigSnapshot>);
 impl ConfigStoreLogin {
     pub fn save(self) -> Result<bool> {
-        self.0.save(&self.1)?;
+        if let Some(mut previous) = self.3 {
+            previous.config = self.1;
+            self.0.save_if_unchanged(&previous)?;
+        } else {
+            self.0.create(&self.1)?;
+        }
         Ok(self.2)
     }
 }

@@ -9,9 +9,9 @@ async fn command_dispatch_uses_its_own_config_path() {
     let second = dir.path().join("b.toml");
     let mut config = expiring_config("account-a");
     config.storage_type = "group".into();
-    ConfigStore::new(&first).save(&config).unwrap();
+    ConfigStore::new(&first).overwrite(&config).unwrap();
     ConfigStore::new(&second)
-        .save(&expiring_config("account-b"))
+        .overwrite(&expiring_config("account-b"))
         .unwrap();
 
     let command = || {

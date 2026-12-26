@@ -77,7 +77,7 @@ mod utils;
 
 pub use client::auth;
 pub use config::account::Config;
-pub use config::store::ConfigStore;
+pub use config::store::{ConfigSnapshot, ConfigStore};
 pub use error::{client::ClientError, config::ConfigError};
 pub use instance::{Cloud139, Cloud139Builder, PersonalDrive, StorageQuota};
 pub use models::entry::{Entry, EntryKind, EntryRef, Thumbnails};
