@@ -5,12 +5,51 @@ use tokio::net::TcpListener;
 fn welcome() -> Welcome {
     Welcome {
         version: wire::VERSION,
+        server_version: Some(env!("CARGO_PKG_VERSION").into()),
         instance: "test".into(),
         session: "session".into(),
         capabilities: vec![wire::DIRECT_RENAME.into()],
         config_path: Some("/服务主机/账号.toml".into()),
         home_dir: Some("/home/user".into()),
     }
+}
+
+#[tokio::test]
+async fn handshake_accepts_legacy_servers_and_blocks_incompatible_protocols() -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let options = ClientOptions {
+        connect: Some(listener.local_addr()?.to_string()),
+        token: Some("test".into()),
+        config: None,
+        log_path: None,
+    };
+    let mut legacy = serde_json::to_value(welcome())?;
+    legacy.as_object_mut().unwrap().remove("server_version");
+    let other = wire::VERSION + 1;
+    let mut incompatible = legacy.clone();
+    incompatible["version"] = other.into();
+    for (reply, accepted) in [
+        (legacy, true),
+        (incompatible, false),
+        (serde_json::json!({"supported_version": other}), false),
+    ] {
+        let serve = async {
+            let (mut peer, _) = listener.accept().await?;
+            let auth = wire::auth(&mut peer).await?;
+            assert_eq!(auth.version, wire::VERSION);
+            wire::send(&mut peer, &reply).await
+        };
+        let (connected, sent) = tokio::join!(open(&options, None), serve);
+        sent?;
+        if accepted {
+            assert!(connected?.1.server_version.is_none());
+        } else {
+            let error = connected.err().expect("应拒绝不兼容的协议");
+            assert!(error.is::<ProtocolMismatch>());
+            assert!(error.to_string().contains(&format!("服务端 {other}")));
+        }
+    }
+    Ok(())
 }
 
 fn snapshot(revision: u64, epoch: u64, account: Account) -> Update {

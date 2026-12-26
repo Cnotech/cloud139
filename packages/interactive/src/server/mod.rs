@@ -243,15 +243,20 @@ async fn authenticate(
 ) -> Result<()> {
     stream.set_nodelay(true)?;
     let auth = timeout(Duration::from_secs(5), wire::auth(&mut stream)).await??;
-    ensure!(
-        auth.version == wire::VERSION && auth.token == record.token,
-        "认证失败"
-    );
+    ensure!(auth.token == record.token, "认证失败");
+    if auth.version != wire::VERSION {
+        let reply = wire::Handshake::Incompatible {
+            supported_version: wire::VERSION,
+        };
+        timeout(Duration::from_secs(5), wire::send(&mut stream, &reply)).await??;
+        anyhow::bail!("协议版本不兼容");
+    }
     let session = Uuid::new_v4().to_string();
     let welcome = wire::Welcome {
         instance: record.instance.clone(),
         session: session.clone(),
         version: wire::VERSION,
+        server_version: Some(env!("CARGO_PKG_VERSION").into()),
         config_path: Some(backend.config.display().to_string()),
         home_dir: backend
             .guard

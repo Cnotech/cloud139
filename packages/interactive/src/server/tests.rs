@@ -43,6 +43,7 @@ async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> 
     let handle = tokio::spawn(server.run());
     for (version, token) in [
         (wire::VERSION, "wrong"),
+        (wire::VERSION + 1, "wrong"),
         (wire::VERSION + 1, &*record.token),
     ] {
         let mut stream = TcpStream::connect(&record.address).await?;
@@ -54,11 +55,21 @@ async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> 
             },
         )
         .await?;
-        assert!(
-            timeout(Duration::from_secs(2), wire::read::<Welcome>(&mut stream))
-                .await?
-                .is_err()
-        );
+        let reply = timeout(
+            Duration::from_secs(2),
+            wire::read::<wire::Handshake>(&mut stream),
+        )
+        .await?;
+        if token == record.token {
+            assert!(matches!(
+                reply?,
+                wire::Handshake::Incompatible {
+                    supported_version: wire::VERSION
+                }
+            ));
+        } else {
+            assert!(reply.is_err());
+        }
     }
     let mut unauth = TcpStream::connect(&record.address).await?;
     wire::send(
@@ -83,6 +94,10 @@ async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> 
         )
         .await?;
         let welcome: Welcome = wire::read(&mut stream).await?;
+        assert_eq!(
+            welcome.server_version.as_deref(),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
         assert_eq!(welcome.instance, record.instance);
         let mut snapshot = receive(&mut stream).await?;
         if matches!(

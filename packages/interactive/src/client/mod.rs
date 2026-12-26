@@ -24,6 +24,20 @@ pub(crate) struct Link {
     pub events: mpsc::Receiver<Event>,
 }
 
+#[derive(Debug)]
+struct ProtocolMismatch(u16);
+
+impl std::fmt::Display for ProtocolMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "协议版本不兼容（客户端 {}，服务端 {}），请升级较旧的一端并重启",
+            wire::VERSION,
+            self.0
+        )
+    }
+}
+
 impl Link {
     /// 只在当前连接发送一次停止请求。失联后不能把它重放到新实例。
     pub async fn shutdown(mut self) -> Result<()> {
@@ -102,7 +116,7 @@ async fn run(
                 tx.send(Event::Disconnected("连接已断开，正在重新连接…".into()))
                     .await?;
             }
-            Ok(Err(e)) if first => return Err(e),
+            Ok(Err(e)) if first || e.is::<ProtocolMismatch>() => return Err(e),
             Err(_) if first => bail!("连接超时，请检查服务地址与端口"),
             _ => {
                 tx.send(Event::Disconnected(
@@ -139,12 +153,21 @@ async fn open(options: &ClientOptions, paths: Option<&Paths>) -> Result<(TcpStre
     )
     .await
     .context("发送认证请求失败")?;
-    let mut welcome: Welcome = wire::read(&mut stream)
+    let reply = wire::read::<wire::Handshake>(&mut stream)
         .await
-        .map_err(|_| anyhow::anyhow!("认证失败，请核对最新连接命令"))?;
+        .map_err(|_| anyhow::anyhow!("认证失败，请核对最新连接命令及双方协议版本"))?;
+    let mut welcome = match reply {
+        wire::Handshake::Incompatible { supported_version } => {
+            bail!(ProtocolMismatch(supported_version))
+        }
+        wire::Handshake::Welcome(welcome) => welcome,
+    };
+    if welcome.version != wire::VERSION {
+        bail!(ProtocolMismatch(welcome.version));
+    }
     ensure!(
-        welcome.version == wire::VERSION && instance.is_none_or(|id| id == welcome.instance),
-        "服务实例或协议版本已变化，请重试"
+        instance.is_none_or(|id| id == welcome.instance),
+        "服务实例已变化，请重试"
     );
     // 旧服务未返回路径时，仅自动连接能从已核对实例的本机配置确定路径。
     if welcome.config_path.is_none() {

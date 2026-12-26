@@ -17,11 +17,21 @@ pub struct Authenticate {
     pub token: String,
 }
 
+// 成功时沿用原有的 Welcome 帧，协议不兼容时只返回支持的协议号。
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Handshake {
+    Incompatible { supported_version: u16 },
+    Welcome(Welcome),
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Welcome {
     pub instance: String,
     pub session: String,
     pub version: u16,
+    #[serde(default)]
+    pub server_version: Option<String>,
     pub capabilities: Vec<String>,
     #[serde(default)]
     pub config_path: Option<String>,
