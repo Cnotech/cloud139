@@ -1,4 +1,4 @@
-//! 路径和条目标识的解析。只有需要名称、类型或完整路径的操作才反查 ID。
+//! 按已知路径解析条目并复核预期标识。需要路径时由调用方提供。
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};

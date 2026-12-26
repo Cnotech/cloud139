@@ -2,17 +2,16 @@
 //!
 //! ## 快速开始
 //!
-//! 使用 [`Config::load_from_path`] 读取已有的 TOML 配置，
+//! 使用 [`ConfigStore::load`] 读取已有的 TOML 配置，
 //! 或用 [`auth::login`] 验证 Token 并取得配置。异步接口在 Tokio 运行时中调用。
 //! 此示例使用 Tokio 的 `macros` 和 `rt` 特性。
 //!
 //! ```no_run
-//! use cloud139::{Cloud139, Config};
-//! use std::path::Path;
+//! use cloud139::{Cloud139, ConfigStore};
 //!
 //! #[tokio::main(flavor = "current_thread")]
 //! async fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     let config = Config::load_from_path(Path::new("cloud139.toml"))?;
+//!     let config = ConfigStore::new("cloud139.toml").load()?;
 //!     let client = Cloud139::new(config)?;
 //!     let cloud = client.personal();
 //!     let result = cloud.list("/").await?;
@@ -46,7 +45,7 @@
 //!
 //! - [`Cloud139::personal`] 返回 [`PersonalDrive`]，个人云操作复用账号的 HTTP 连接和传输进度工厂。云端路径以 `/` 分隔，根目录为 `/`。
 //! - [`Cloud139::quota`] 查询账号统一云空间的总容量、已用容量和剩余容量。
-//! - [`PersonalDrive::list_pages`] 按需翻页。用 [`PersonalDrive::list_pages_with_options`] 自定义每页条目数和缩略图规格。
+//! - [`PersonalDrive::list_pages`] 按需翻页。[`list::ListPages::next_page_with_info`] 同时返回可选目录路径和后续页标记，不额外统计总数。用 [`PersonalDrive::list_pages_with_options`] 自定义每页条目数和缩略图规格。
 //! - 用 [`PersonalDrive::metadata`] 或列表获取 [`Entry`] 后，可直接传给 [`PersonalDrive::open_file`]。
 //! - [`PersonalDrive::search`] 按名称搜索指定目录及子目录中的文件和目录。
 //! - [`PersonalDrive::cp`] 和 [`PersonalDrive::mv`] 批量复制或移动条目，默认拒绝同名冲突。需要允许文件同名时，使用 [`PersonalDrive::cp_with_options`] 或 [`PersonalDrive::mv_with_options`] 并传入 [`ConflictPolicy::AllowFileConflict`]。
@@ -58,7 +57,7 @@
 //! - [`PersonalDrive::open_file`] 和 [`PersonalDrive::open_file_with_options`] 无需落盘即可读取文件或字节区间。
 //! - [`PersonalDrive::sync`] 一站式完成单向同步，[`PersonalDrive::plan_sync`] 支持先预览再执行。两种调用示例见 [`sync`]。
 //! - [`auth::QrLogin`] 支持扫码登录，返回校验后的配置，由调用方保存。
-//! - [`auth::refresh_token_if_due`] 在接近过期时取得新配置，由调用方通过 [`Config::save_to`] 写回。
+//! - [`auth::refresh_token_if_due`] 在接近过期时取得新配置，由调用方负责保存。使用配置文件时优先调用 [`ConfigStore::refresh_if_due`] 持锁续期并写回。
 //! - [`progress`] 定义调用方可实现的传输进度接口。
 
 #![warn(unreachable_pub, missing_docs, rustdoc::broken_intra_doc_links)]

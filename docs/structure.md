@@ -78,7 +78,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 
 - 配置只读时用 `ConfigStore::load`。编辑已有配置时用 `load_snapshot` 读取，修改 `snapshot.config` 后调用 `save_if_unchanged(&snapshot)`。遇到 `ConfigError::Changed` 时重新读取并核对修改。首次创建用 `create`，明确允许覆盖时用 `overwrite`，续期写回用 `refresh_if_due`。
 - 同一账号下同时保存路径和 ID。可传入带路径的 `&Entry`，也可构造 `EntryRef::Located { path, id }`。穷举匹配 `EntryRef` 的调用方需处理新分支。需要路径的操作若只收到非根 ID，会在发起请求前报错。
-- `ListResult.total` 仍为 `i32`。同一游标上，`next_page()` 读取下一页条目，`next_page_with_info()` 读取带可选总数和 `has_more` 的下一页。两者都会推进游标，每页选用一种。
+- `ListResult.total` 仍为 `i32`。同一游标上，`next_page()` 读取下一页条目，`next_page_with_info()` 读取带可选路径和 `has_more` 的下一页，不额外统计总数。两者都会推进游标，每页选用一种。
 - `UploadOptions.conflict` 使用 `UploadConflict`，原来直接赋值的调用方可改用 `with_conflict`。选项持有替换所需的版本，复用时显式克隆。
 - 需要在写入前持久化意图时用 `client.clone().with_managed_execution(callback)`。返回的客户端及其后续克隆使用受管执行规则。恢复已提交的批量任务时，使用原任务 ID、来源 ID 列表和操作类型构造 `BatchTask::new`，调用 `PersonalDrive::wait_batch` 只读查询，按来源 ID 核对逐项结果。交互队列独立维护持久化格式。
 - 离线测试在开发依赖中启用 `test-support`，用 `TestEndpoint::loopback` 绑定本机回环服务。生产构建无需开启此特性。
