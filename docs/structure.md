@@ -51,7 +51,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 
 | 导入路径 | 类型 |
 | --- | --- |
-| `cloud139` | `Cloud139`、`Cloud139Builder`、`PersonalDrive`、`Config`、`ConfigStore`、`ConfigSnapshot`、`ClientError`、`ConfigError`、`StorageQuota`、`Entry`、`EntryRef`、`EntryKind`、`Thumbnails`、`ConflictPolicy` |
+| `cloud139` | `Cloud139`、`Cloud139Builder`、`PersonalDrive`、`Config`、`ConfigStore`、`ConfigSnapshot`、`FileVersionCache`、`ClientError`、`ConfigError`、`StorageQuota`、`Entry`、`EntryRef`、`EntryKind`、`Thumbnails`、`ConflictPolicy` |
 | `cloud139::execution` | `Event`、`Step`、`Receipt`、`BatchOperation`、`BatchTask`、`BatchItem`、`BatchItemResult` |
 | `cloud139::error` | `ApiError`、`ConfigParseError` |
 | `cloud139::list` | `ListOptions`、`ListOrder`、`ListPage`、`ListResult`、`ListPages`、`ListPagesOptions`、`ThumbnailMode` |
@@ -82,6 +82,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 - `UploadOptions.conflict` 使用 `UploadConflict`，原来直接赋值的调用方可改用 `with_conflict`。选项持有替换所需的版本，复用时显式克隆。
 - 需要在写入前持久化意图时用 `client.clone().with_managed_execution(callback)`。返回的客户端及其后续克隆使用受管执行规则。恢复已提交的批量任务时，使用原任务 ID、来源 ID 列表和操作类型构造 `BatchTask::new`，调用 `PersonalDrive::wait_batch` 只读查询，按来源 ID 核对逐项结果。交互队列独立维护持久化格式。
 - 离线测试在开发依赖中启用 `test-support`，用 `TestEndpoint::loopback` 绑定本机回环服务。生产构建无需开启此特性。
+- 对可信本地文件系统，可用 `FileVersionCache::default()` 创建有界内存缓存，用 `cache.read(&path).await?` 取得文件版本。向 `UploadOptions::with_version_cache(cache.clone())` 传入同一缓存可减少上传前的重复读取。默认上传仍重新计算摘要。需要独立校验时使用 `FileVersion::read`。
 
 ### 内部实现
 
