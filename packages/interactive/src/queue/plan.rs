@@ -248,16 +248,21 @@ pub(crate) async fn build_filtered(
             if let Some(scan) = scope {
                 directories.insert(scan.root.id.clone());
             }
+            let mut resolved = if scope.is_none() {
+                preview_sources(drive, &draft.sources).await?
+            } else {
+                Default::default()
+            };
             for source in &draft.sources {
                 cloud_path(&source.path)?;
                 ensure!(source.path != "/", "请选择根目录下的条目");
                 let entry = match scope {
                     Some(scan) => scan.entries.get(&source.path).cloned(),
-                    None => metadata(drive, &source.path).await?,
+                    None => resolved.remove(&source.path),
                 }
                 .context("云端源条目不存在")?;
                 ensure!(
-                    source.id.is_empty() || source.id == entry.id,
+                    scope.is_none() || source.id.is_empty() || source.id == entry.id,
                     "云端源标识已变化，请刷新"
                 );
                 work.push_back((source.path.clone(), entry, root.clone(), None));
@@ -383,6 +388,11 @@ pub(crate) async fn build_filtered(
             } else {
                 None
             };
+            let mut resolved = if trash.is_none() {
+                preview_sources(drive, &draft.sources).await?
+            } else {
+                Default::default()
+            };
             for source in &draft.sources {
                 let source = if let Some(trash) = &trash {
                     trash
@@ -391,7 +401,8 @@ pub(crate) async fn build_filtered(
                         .cloned()
                         .context("回收站条目已变化")?
                 } else {
-                    resolve(drive, source).await?
+                    let entry = resolved.remove(&source.path).context("云端源条目不存在")?;
+                    item(source.path.clone(), &entry)
                 };
                 ensure!(
                     source.path != "/" && seen.insert(source.id.clone()),

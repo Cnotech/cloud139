@@ -379,12 +379,7 @@ async fn preview(
     };
     let mkdir = matches!(&request, Request::Prepare(draft) if draft.op == Operation::Mkdir);
     let plan = match request {
-        Request::Prepare(mut draft) => {
-            if browse::identify(&cloud, &mut draft).await.is_err() {
-                return Event::Error("搜索结果无法唯一定位或已变化，请进入所在目录刷新".into());
-            }
-            queue.prepare(&user.key, &scope, cloud, draft).await
-        }
+        Request::Prepare(draft) => queue.prepare(&user.key, &scope, cloud, draft).await,
         Request::PrepareConflict { task } => {
             queue
                 .prepare_conflict(&user.key, &scope, cloud, &task)

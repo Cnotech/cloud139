@@ -347,3 +347,43 @@ async fn login_contention_cancellation_and_invalid_tokens_never_replace_config()
     assert!(!s.backend.config.exists());
     Ok(())
 }
+
+#[tokio::test]
+async fn preview_resolves_search_and_selected_siblings_in_one_pass() -> Result<()> {
+    let server = MockServer::start();
+    let mut s = Session::open(&server).await?;
+    let listing = server.mock(|when, then| {
+        when.path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[
+          {"name":"x","fileId":"a","type":"file","size":2},
+          {"name":"y","fileId":"b","type":"file","size":2},
+          {"name":"z","fileId":"c","type":"file","size":2}
+        ]}}));
+    });
+    let draft = Draft {
+        op: Operation::Remove,
+        target: String::new(),
+        sources: [("y", "search:1:1:1"), ("z", "c"), ("x", "search:1:1:0")]
+            .into_iter()
+            .map(|(name, id)| Item {
+                id: id.into(),
+                name: name.into(),
+                path: format!("/{name}"),
+                size: Some(2),
+                ..Default::default()
+            })
+            .collect(),
+    };
+    let Event::Preview(plan) = s.request(Request::Prepare(draft)).await? else {
+        panic!("预览失败")
+    };
+    assert_eq!(
+        plan.rows
+            .iter()
+            .map(|row| row.source.id.as_str())
+            .collect::<Vec<_>>(),
+        ["b", "c", "a"]
+    );
+    listing.assert_calls(1);
+    Ok(())
+}

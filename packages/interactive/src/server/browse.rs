@@ -1,8 +1,8 @@
 use crate::{
     paths::Guard,
-    protocol::{Draft, Event, Item, View},
+    protocol::{Event, Item, View},
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use cloud139::{
     ClientError, Cloud139, EntryKind, EntryRef, search::SearchOptions, trash::TrashListOptions,
 };
@@ -219,39 +219,6 @@ pub(super) async fn serve(
             return;
         }
     }
-}
-
-// 搜索接口未必提供对象 ID。只为用户实际选择的结果定位，不预读文件内容。
-pub(super) async fn identify(cloud: &Cloud139, draft: &mut Draft) -> Result<()> {
-    for item in &mut draft.sources {
-        if !item.id.starts_with("search:") {
-            continue;
-        }
-        let (parent, name) = item.path.rsplit_once('/').context("搜索路径无效")?;
-        let mut pages = cloud
-            .personal()
-            .list_pages(if parent.is_empty() { "/" } else { parent })
-            .await?;
-        let mut found = None;
-        while let Some(page) = pages.next_page().await? {
-            for e in page {
-                if e.name == name {
-                    if found.is_some() {
-                        bail!("同名结果无法唯一定位，请先进入所在目录")
-                    }
-                    ensure!(
-                        e.is_folder() == item.dir
-                            && e.size == item.size
-                            && e.modified.map(|t| t.timestamp()) == item.modified,
-                        "搜索结果已变化，请刷新"
-                    );
-                    found = Some(e.id);
-                }
-            }
-        }
-        item.id = found.context("搜索结果已不存在")?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

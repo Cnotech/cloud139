@@ -1,7 +1,11 @@
 use anyhow::{Context, Result, ensure};
 use cloud139::{ClientError, Entry, EntryRef, PersonalDrive};
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, io::Read, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    io::Read,
+    path::Path,
+};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::{cloud_read, protocol::Item};
@@ -136,6 +140,96 @@ pub(super) async fn check_new_directory(
         page += 1;
     }
     Ok(())
+}
+
+// 仅在一次预览内共用分页。只保留需要的名称，搜索结果须读至末页以排除同名。
+pub(super) async fn matching(
+    drive: PersonalDrive<'_>,
+    directory: EntryRef<'_>,
+    names: &HashSet<&str>,
+    unique: bool,
+) -> Result<HashMap<String, Entry>> {
+    let mut pages = None;
+    let mut found = HashMap::new();
+    let mut page = 1;
+    while let Some(result) = cloud_read::read_page(
+        drive,
+        directory,
+        &mut pages,
+        "preview",
+        page,
+        Default::default(),
+    )
+    .await
+    .map_err(path_error)?
+    {
+        for entry in result.items {
+            if names.contains(entry.name.as_str()) {
+                ensure!(
+                    found.insert(entry.name.clone(), entry).is_none(),
+                    "同名条目无法唯一定位"
+                );
+            }
+        }
+        if !result.has_more || (!unique && found.len() == names.len()) {
+            break;
+        }
+        page += 1;
+    }
+    Ok(found)
+}
+
+pub(super) async fn preview_sources(
+    drive: PersonalDrive<'_>,
+    sources: &[Item],
+) -> Result<HashMap<String, Entry>> {
+    let mut groups = HashMap::<_, Vec<&Item>>::new();
+    for source in sources {
+        cloud_path(&source.path)?;
+        ensure!(source.path != "/", "请选择根目录下的条目");
+        groups.entry(parent(&source.path)).or_default().push(source);
+    }
+    let mut entries = HashMap::new();
+    for (directory, group) in groups {
+        let search = group.iter().any(|s| s.id.starts_with("search:"));
+        let mut found = if group.len() == 1 && !search {
+            let entry = metadata(drive, &group[0].path)
+                .await?
+                .context("云端源条目不存在")?;
+            HashMap::from([(entry.name.clone(), entry)])
+        } else {
+            let names = group.iter().map(|s| leaf(&s.path)).collect();
+            let result = matching(drive, EntryRef::Path(directory), &names, search).await;
+            if search {
+                result.context("搜索结果无法唯一定位或已变化，请进入所在目录刷新")?
+            } else {
+                result?
+            }
+        };
+        for source in group {
+            let entry = found.remove(leaf(&source.path)).context(if search {
+                "搜索结果已不存在或重复，请刷新"
+            } else {
+                "云端源条目不存在或重复，请刷新"
+            })?;
+            if source.id.starts_with("search:") {
+                ensure!(
+                    entry.name == source.name
+                        && entry.is_folder() == source.dir
+                        && entry.size == source.size
+                        && entry.modified.map(|t| t.timestamp()) == source.modified,
+                    "搜索结果已变化，请刷新"
+                );
+            } else {
+                ensure!(
+                    source.id.is_empty() || source.id == entry.id,
+                    "云端源标识已变化，请刷新"
+                );
+            }
+            entries.insert(source.path.clone(), entry);
+        }
+    }
+    Ok(entries)
 }
 
 pub(crate) async fn resolve(drive: PersonalDrive<'_>, source: &Item) -> Result<Item> {
