@@ -53,7 +53,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 | --- | --- |
 | `cloud139` | `Cloud139`、`Cloud139Builder`、`PersonalDrive`、`Config`、`ClientError`、`ConfigError`、`StorageQuota`、`Entry`、`EntryRef`、`EntryKind`、`Thumbnails`、`ConflictPolicy` |
 | `cloud139::error` | `ApiError`、`ConfigParseError` |
-| `cloud139::list` | `ListOptions`、`ListResult`、`ListPages`、`ListPagesOptions`、`ThumbnailMode` |
+| `cloud139::list` | `ListOptions`、`ListOrder`、`ListPage`、`ListResult`、`ListPages`、`ListPagesOptions`、`ThumbnailMode` |
 | `cloud139::search` | `SearchOptions`、`SearchEntry`、`SearchPage` |
 | `cloud139::upload` | `UploadOptions`、`UploadFailure`、`UploadIncomplete` |
 | `cloud139::download` | `DownloadOptions`、`OpenFileOptions`、`OpenedFile`、`ByteRange`、`ContentRange` |

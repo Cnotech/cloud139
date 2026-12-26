@@ -1,6 +1,6 @@
 use cloud139::{
     ClientError, Entry, EntryRef, PersonalDrive,
-    list::{ListOrder, ListPages, ListPagesOptions, ListResult},
+    list::{ListOrder, ListPage, ListPages, ListPagesOptions},
 };
 use std::time::Duration;
 
@@ -73,7 +73,7 @@ pub(super) async fn read_page<'a>(
     view: impl std::fmt::Display,
     page: u32,
     order: ListOrder,
-) -> Result<Option<ListResult>, ClientError> {
+) -> Result<Option<ListPage>, ClientError> {
     let mut retries = 0;
     loop {
         let result = async {
@@ -88,7 +88,7 @@ pub(super) async fn read_page<'a>(
                         .await?,
                 ),
             };
-            cursor.next_page().await
+            cursor.next_page_with_info().await
         }
         .await;
         let Err(error) = result else { return result };

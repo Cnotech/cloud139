@@ -6,6 +6,7 @@ use std::fmt;
 
 /// 云端目录的排序方式，同一分页游标始终使用相同排序。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub enum ListOrder {
     /// 名称升序。
     NameAsc,

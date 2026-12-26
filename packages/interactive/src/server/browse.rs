@@ -119,12 +119,7 @@ pub(super) async fn serve(
                             remaining_days: None,
                         })
                         .collect();
-                    (
-                        path,
-                        items,
-                        result.has_more,
-                        result.total.and_then(|n| n.try_into().ok()),
-                    )
+                    (path, items, result.has_more, None)
                 }
                 View::Search { path, keyword } => {
                     let mut options = SearchOptions::default();
@@ -249,7 +244,7 @@ pub(super) async fn identify(cloud: &Cloud139, draft: &mut Draft) -> Result<()> 
             .await?;
         let mut found = None;
         while let Some(page) = pages.next_page().await? {
-            for e in page.items {
+            for e in page {
                 if e.name == name {
                     if found.is_some() {
                         bail!("同名结果无法唯一定位，请先进入所在目录")

@@ -43,10 +43,23 @@ async fn directory_order_is_sent_on_every_cursor_page() {
                     "items":[{"fileId":id,"name":id,"type":"file"}],"nextPageCursor":next
                 }}));
             });
-            assert_eq!(pages.next_page().await.unwrap().unwrap().items[0].id, id);
+            assert_eq!(
+                pages.next_page_with_info().await.unwrap().unwrap().items[0].id,
+                id
+            );
             request.assert_calls(1);
         }
         assert!(pages.next_page().await.unwrap().is_none());
+        let counted = account
+            .personal()
+            .list_with_options(
+                "/",
+                ListOptions::default().with_order(order).with_page_size(1),
+            )
+            .await
+            .unwrap();
+        assert_eq!(counted.total, 2);
+        assert!(counted.has_more);
     }
 }
 
@@ -177,13 +190,16 @@ async fn pages_are_lazy_and_file_ids_avoid_a_second_lookup() {
     let cloud = account.personal();
     let mut pages = cloud.list_pages("/").await.unwrap();
     first.assert_calls(0);
-    let page = pages.next_page().await.unwrap().unwrap();
+    let page = pages.next_page_with_info().await.unwrap().unwrap();
     first.assert_calls(1);
     next.assert_calls(0);
     let mut opened = cloud.open_file(&page.items[0]).await.unwrap();
     assert_eq!(opened.try_next().await.unwrap().unwrap(), "data");
-    assert_eq!(pages.next_page().await.unwrap().unwrap().items[0].id, "two");
-    assert!(pages.next_page().await.unwrap().is_none());
+    assert_eq!(
+        pages.next_page_with_info().await.unwrap().unwrap().items[0].id,
+        "two"
+    );
+    assert!(pages.next_page_with_info().await.unwrap().is_none());
     first.assert_calls(1);
     next.assert_calls(1);
 }
@@ -215,15 +231,14 @@ async fn list_pages_applies_size_and_thumbnails_to_every_page() {
         .await
         .unwrap();
     for name in ["a", "b"] {
-        let page = pages.next_page().await.unwrap().unwrap();
+        let page = pages.next_page_with_info().await.unwrap().unwrap();
         assert_eq!(page.has_more, name == "a");
-        assert_eq!(page.total, None);
         assert_eq!(page.path.as_deref(), Some("/"));
         let items = page.items;
         assert_eq!(items[0].name, name);
         assert_eq!(items[0].thumbnails.preferred(), Some("signed-small"));
     }
-    assert!(pages.next_page().await.unwrap().is_none());
+    assert!(pages.next_page_with_info().await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -286,10 +301,10 @@ async fn list_pages_retries_mapping_failure_and_reads_a_full_final_page() {
     });
     let account = client(&server);
     let mut pages = account.personal().list_pages("/").await.unwrap();
-    let empty = pages.next_page().await.unwrap().unwrap();
+    let empty = pages.next_page_with_info().await.unwrap().unwrap();
     assert!(empty.items.is_empty());
     assert!(empty.has_more);
-    assert!(pages.next_page().await.is_err());
+    assert!(pages.next_page_with_info().await.is_err());
     first.assert_calls(1);
     invalid.assert_calls(1);
     invalid.delete();
@@ -303,10 +318,10 @@ async fn list_pages_retries_mapping_failure_and_reads_a_full_final_page() {
             .body_includes(r#""pageCursor":"next""#);
         then.json_body(json!({"success":true,"data":{"items":items,"nextPageCursor":""}}));
     });
-    let last = pages.next_page().await.unwrap().unwrap();
+    let last = pages.next_page_with_info().await.unwrap().unwrap();
     assert_eq!(last.items.len(), 100);
     assert!(!last.has_more);
-    assert!(pages.next_page().await.unwrap().is_none());
+    assert!(pages.next_page_with_info().await.unwrap().is_none());
     end.assert_calls(1);
 }
 
@@ -322,9 +337,12 @@ async fn list_pages_dropped_request_keeps_original_cursor() {
     let account = client(&server);
     let mut pages = account.personal().list_pages("/").await.unwrap();
     assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(200), pages.next_page())
-            .await
-            .is_err()
+        tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            pages.next_page_with_info()
+        )
+        .await
+        .is_err()
     );
     delayed.delete();
     let retry = server.mock(|when, then| {
@@ -333,6 +351,6 @@ async fn list_pages_dropped_request_keeps_original_cursor() {
             .body_includes(r#""pageCursor":"""#);
         then.json_body(json!({"success":true,"data":{"items":[]}}));
     });
-    assert!(!pages.next_page().await.unwrap().unwrap().has_more);
+    assert!(!pages.next_page_with_info().await.unwrap().unwrap().has_more);
     retry.assert_calls(1);
 }

@@ -57,7 +57,7 @@ fn render_list(result: &ListResult, pagination: Option<(i32, i32)>) -> anyhow::R
     Table {
         directory: result.path.as_deref(),
         keyword: "",
-        total: result.total.context("列表结果缺少总数")? as u64,
+        total: result.total as u64,
         pagination,
         items: result
             .items
@@ -120,7 +120,7 @@ fn list_json(
         path: path.to_owned(),
         page,
         page_size,
-        total: result.total.context("列表结果缺少总数")?,
+        total: result.total,
         items,
     })
 }
@@ -191,7 +191,7 @@ fn display_directory(
                 "list_directory",
                 json!({
                     "path": path,
-                    "total": result.total.context("列表结果缺少总数")?,
+                    "total": result.total,
                     "page": pagination.map(|(page, _)| page),
                     "page_size": pagination.map(|(_, size)| size)
                 }),

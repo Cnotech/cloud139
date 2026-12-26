@@ -208,7 +208,7 @@ pub(crate) async fn list<'a>(
         .await
         .map_err(|_| anyhow::anyhow!("无法完整扫描云端目录"))?
     {
-        entries.extend(page.items);
+        entries.extend(page);
         ensure!(entries.len() <= 100_000, "云端目录超过扫描上限");
     }
     Ok(entries)

@@ -255,7 +255,7 @@ M1 允许直接修改库的公开签名、返回类型和执行语义。优先�
 | 操作 | 沿用的入口 | M1 改动 |
 | --- | --- | --- |
 | 配置、登录与容量 | `ConfigStore`、`QrLogin`、`auth::login`、`Cloud139::quota` | 按[第 3.1 节](#31-配置管理)统一加载和续期。用已通过在线校验的登录结果识别账号。先验证现有账号字段和[容量请求已获取的用户域标识](../../../packages/lib/src/instance/quota.rs)的稳定性，不为此额外请求容量。容量失败不阻塞浏览 |
-| 目录 | [list_pages / list_pages_with_options](../../../packages/lib/src/instance/list.rs) → `ListPages::next_page` | 直接调整现有分页返回值和游标推进逻辑，见下文 |
+| 目录 | [list_pages / list_pages_with_options](../../../packages/lib/src/instance/list.rs) → `ListPages::next_page_with_info` | 使用游标分页结果，见下文 |
 | 搜索与定位 | [search_with_options](../../../packages/lib/src/instance/search.rs)、`metadata`、`EntryRef` | 沿用页码和总数。搜索结果缺少 ID 时按完整路径查元数据，确认前复核，存在歧义时要求刷新 |
 | 新建与改名 | [mkdir / mkdir_all / rename_with_options](../../../packages/lib/src/instance/directory.rs) | 沿用现有冲突校验及是否实际改动的结果。按父目录和条目 ID 核查未确认写入 |
 | 复制、移动、回收 | `cp_with_options`、`mv_with_options`、[prepare_remove → PendingRemoval::execute](../../../packages/lib/src/services/delete.rs) | 保留各自的路径、ID、递归和冲突预检。批量勾选回收时逐项准备并执行，按已确认的 ID 汇总 |
@@ -271,7 +271,7 @@ M1 允许直接修改库的公开签名、返回类型和执行语义。优先�
 
 交互服务按 `ClientError::is_transient` 判断是否重试目录读取，间隔 1 秒和 2 秒，最多重试两次。已有分页器时只重试当前游标。权限错误和目录不存在直接提示用户。见[目录浏览与恢复](../../interactive.md#目录浏览与恢复)。
 
-将 [ListPages::next_page](../../../packages/lib/src/services/list.rs) 的返回值从 `Result<Option<Vec<Entry>>, ClientError>` 改为 `Result<Option<ListResult>, ClientError>`。复用 `ListResult.items` 和 `path`，增加 `has_more: bool`，将 `total` 改为可选值。每次调用至多读取一个云端分页。最后一页随数据返回 `has_more = false`，后续调用直接返回 `None`。空页仍可能带后续游标。无需额外探测下一页。
+[ListPages::next_page](../../../packages/lib/src/services/list.rs) 返回 `Option<Vec<Entry>>`，`next_page_with_info` 共用同一游标并返回含路径、条目和 `has_more` 的 `ListPage`。每次调用至多读取一个云端分页。最后一页随数据返回 `has_more = false`，后续调用直接返回 `None`。空页仍可能带后续游标。无需额外探测下一页。
 
 [DirectoryCursor](../../../packages/lib/src/client/api/personal/listing.rs) 目前在请求前取走游标并登记到已访问集合。改为借用当前游标发起请求，整页解析、条目映射及循环检查通过后再提交新游标和已访问记录。可重试错误或请求被取消时状态不变。重复游标和无效响应明确报错，禁止无限重试。
 

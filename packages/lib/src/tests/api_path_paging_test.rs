@@ -182,6 +182,7 @@ async fn listing_preserves_page_size_and_thumbnails_across_partial_wire_pages() 
         .list_with_options(
             "/",
             ListOptions {
+                order: Default::default(),
                 page: 2,
                 page_size: 2,
                 thumbnails: crate::models::entry::ThumbnailMode::WithOriginal,
@@ -189,7 +190,7 @@ async fn listing_preserves_page_size_and_thumbnails_across_partial_wire_pages() 
         )
         .await
         .unwrap();
-    assert_eq!(result.total, Some(5));
+    assert_eq!(result.total, 5);
     assert_eq!(
         result
             .items

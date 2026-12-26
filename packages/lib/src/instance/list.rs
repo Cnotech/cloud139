@@ -37,7 +37,7 @@ impl<'a> PersonalDrive<'a> {
     /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
     /// let mut pages = cloud.list_pages("/").await?;
     /// while let Some(page) = pages.next_page().await? {
-    ///     for item in page.items {
+    ///     for item in page {
     ///         println!("{}", item.name);
     ///     }
     /// }
@@ -61,7 +61,7 @@ impl<'a> PersonalDrive<'a> {
     ///     .with_page_size(50)
     ///     .with_thumbnails(ThumbnailMode::Standard);
     /// let mut pages = cloud.list_pages_with_options("/", options).await?;
-    /// let first_page = pages.next_page().await?;
+    /// let first_page = pages.next_page_with_info().await?;
     /// # Ok(()) }
     /// ```
     pub async fn list_pages_with_options<'r>(
