@@ -1241,6 +1241,7 @@ test('TUI-A02.login 模拟扫码与配置写回', async t => {
     const ui = session('TUI-A02.login');
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '扫码');
+    assert.doesNotMatch((await ui.term.state()).text, /正在读取服务状态|正在核验账号/);
     await see(ui.term, '项目');
     assert.ok(existsSync(fx.config));
     assert.match(readFileSync(fx.config, 'utf8'), /account = "mock-user"/);

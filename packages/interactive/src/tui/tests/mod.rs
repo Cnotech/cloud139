@@ -580,6 +580,23 @@ fn display_handles_size_layout_and_100_percent_without_confirmed_status() {
 }
 
 #[test]
+fn account_login_clears_verification_when_switching_to_qr() {
+    let mut app = App::new(true);
+    app.receive(connected(true, None));
+    let verifying = crate::protocol::VERIFYING_ACCOUNT;
+    snapshot(&mut app, 0, Account::Invalid(verifying.into()), vec![]);
+    assert!(cells(&render(&mut app, 80, 24)).contains(verifying));
+    snapshot(&mut app, 1, Account::Missing, vec![]);
+    app.receive(Event::Login {
+        url: Some("https://localhost/simulation".into()),
+        message: "请扫码".into(),
+    });
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("请扫码") && text.contains('█'));
+    assert!(!text.contains(verifying));
+}
+
+#[test]
 fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
     let mut app = App::new(true);
     let screen = render(&mut app, 80, 24);
@@ -595,17 +612,25 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
     snapshot(&mut app, 1, Account::Missing, vec![]);
     snapshot(&mut app, 1, Account::Missing, vec![]);
     assert!(matches!(&app.take_requests()[..], [Request::LoginStart]));
+    let waiting = cells(&render(&mut app, 80, 24));
+    assert!(waiting.contains("正在获取二维码"));
+    assert!(!waiting.contains("正在读取服务状态"));
     app.receive(Event::Login {
         url: Some("https://localhost/simulation".into()),
         message: "请扫码".into(),
     });
     let screen = render(&mut app, 80, 24);
     assert!(cells(&screen).contains("请扫码"));
+    assert!(!cells(&screen).contains("正在读取服务状态"));
     assert!(cells(&screen).contains('█'));
     assert!(!cells(&screen).contains("localhost/simulation"));
     app.receive(Event::Disconnected("断线".into()));
     assert_eq!(app.page, Page::Files);
     assert!(app.qr.is_none());
+    assert!(cells(&render(&mut app, 80, 24)).contains("断线"));
+    app.receive(connected(true, None));
+    snapshot(&mut app, 1, Account::Missing, vec![]);
+    assert!(!cells(&render(&mut app, 80, 24)).contains("断线"));
 }
 
 #[test]

@@ -248,6 +248,7 @@ impl App {
             self.trash = Listing::new(trash_id, View::Trash);
         }
         if first {
+            self.message.clear();
             self.background_notice = None;
             self.notice = None;
         }
@@ -306,7 +307,6 @@ impl App {
             Account::Ready if first => {
                 self.login_running = false;
                 self.qr = None;
-                self.message.clear();
                 if saved {
                     self.notify(super::NoticeKind::Success, "已重新登录");
                 } else if restored {
