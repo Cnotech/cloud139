@@ -209,3 +209,27 @@ fn upgrades_v1_once_preserving_settings_and_backup() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn v3_removal_history_uses_the_source_index() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("tasks.sqlite3");
+    let old = Connection::open(&path)?;
+    old.execute_batch(include_str!("schema.sql"))?;
+    old.execute_batch(include_str!("v2.sql"))?;
+    old.execute_batch(include_str!("v3.sql"))?;
+    drop(old);
+    Store::open(&path)?.read(|db| {
+        let plan: String = db.query_row(
+            "EXPLAIN QUERY PLAN SELECT json_extract(step,'$.source.path') FROM items
+             WHERE account=?1 AND state='done' AND json_extract(step,'$.op')='Remove'
+             AND json_extract(step,'$.source.id')=?2 ORDER BY rowid DESC LIMIT 1",
+            ["account", "item"],
+            |row| row.get(3),
+        )?;
+        assert!(plan.contains("completed_removals"), "{plan}");
+        Ok(())
+    })?;
+    assert!(path.with_extension("sqlite3.v3.backup").exists());
+    Ok(())
+}
