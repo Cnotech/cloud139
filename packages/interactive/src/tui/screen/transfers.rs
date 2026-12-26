@@ -157,24 +157,41 @@ impl Screen<'_, '_> {
         app.transfer.top = top;
     }
 
-    pub(super) fn progress(&mut self, area: Rect, done: u64, total: u64, status: Status) {
-        let paused = status == Status::Paused;
-        let complete = status == Status::Done;
+    fn progress(&mut self, area: Rect, done: u64, total: u64, status: Status) {
         let unit = unit_for(total);
-        let amount = if complete {
-            bytes(total)
-        } else {
-            format!(
-                "{} / {} {}",
-                amount(done, unit),
-                amount(total, unit),
-                UNITS[unit]
-            )
-        };
+        let amount = format!(
+            "{} / {} {}",
+            amount(done, unit),
+            amount(total, unit),
+            UNITS[unit]
+        );
         let label = width(&amount).clamp(14, area.width - 14);
-        let cells = area.width - label - 10;
+        // 列表在进度条后留出百分比和传输量，详情弹窗单独使用整行。
+        let bar = Rect {
+            width: area.width - label - 8,
+            ..area
+        };
+        let percent = self.progress_bar(bar, done, total, status);
+        let ink = if status == Status::Paused { GRAY } else { FG };
+        self.right(area.right() - label - 2, area.y, &percent, ink);
+        self.right(area.right(), area.y, &amount, GRAY);
+    }
+
+    pub(super) fn progress_bar(
+        &mut self,
+        area: Rect,
+        done: u64,
+        total: u64,
+        status: Status,
+    ) -> String {
+        let cells = area.width - 2;
+        let paused = status == Status::Paused;
         // 只有已确认完成的任务可以显示零字节的满进度条。
-        let (done, total) = if complete { (1, 1) } else { (done, total) };
+        let (done, total) = match (status, total) {
+            (Status::Done, _) => (1, 1),
+            (_, 0) => (0, 1),
+            _ => (done, total),
+        };
         let fraction = (done as f64 / total as f64).min(1.0);
         let tip = u16::from(done > 0 && done < total);
         let filled = ((fraction * f64::from(cells)).round() as u16).clamp(tip, cells - tip);
@@ -197,12 +214,6 @@ impl Screen<'_, '_> {
             ]),
         );
         let percent = u128::from(done.min(total)) * 100 / u128::from(total);
-        self.right(
-            area.right() - label - 2,
-            area.y,
-            &format!("{percent}%"),
-            ink,
-        );
-        self.right(area.right(), area.y, &amount, GRAY);
+        format!("{percent}%")
     }
 }

@@ -601,6 +601,84 @@ fn parent_marker_uses_two_ascii_dots_in_the_checkbox_column() {
 }
 
 #[test]
+fn running_detail_updates_bytes_and_speed_without_resizing_the_meter() {
+    let mut app = online(true);
+    let mut task = Task {
+        op: Operation::Download,
+        name: "很长的文件名".repeat(10),
+        total: Some(1024 * 1024),
+        ..recovery::task(Status::Running)
+    };
+    snapshot(&mut app, 1, Account::Ready, vec![task.clone()]);
+    key(&mut app, KeyCode::Char('2'));
+    key(&mut app, KeyCode::Enter);
+    let initial = cells(&render(&mut app, 80, 24));
+    assert!(initial.contains("已传输0B·0%") && initial.contains("传输速度计算中…"));
+    assert!(initial.contains(&format!("[{}]", "-".repeat(54))));
+
+    task.bytes = 512 * 1024;
+    snapshot(&mut app, 1, Account::Ready, vec![task]);
+    for emoji in [true, false] {
+        app.emoji = emoji;
+        let terminal = render(&mut app, 80, 24);
+        let text = cells(&terminal);
+        let mut rows = text.lines().skip(4);
+        assert!(rows.next().unwrap().contains("…1MB"));
+        assert!(rows.next().unwrap().contains("下载到本地已传输512KB·50%"));
+        let meter = format!("[{}>{}]", "=".repeat(26), "-".repeat(27));
+        assert!(rows.nth(1).unwrap().contains(&meter));
+        assert!(text.contains("/s·剩余") && text.contains("p暂停任务"));
+        let b = terminal.backend().buffer();
+        assert_eq!(b[(67, 4)].symbol(), "B");
+        assert_eq!(b[(67, 5)].symbol(), "%");
+        assert_eq!(b[(67, 7)].symbol(), "]");
+    }
+}
+
+#[test]
+fn task_detail_distinguishes_waiting_paused_failed_and_unknown_size() {
+    for status in [
+        Status::Waiting,
+        Status::Paused,
+        Status::Failed,
+        Status::Running,
+    ] {
+        let mut app = online(true);
+        let task = Task {
+            op: Operation::Upload,
+            total: (status != Status::Running).then_some(8),
+            bytes: if status == Status::Waiting { 0 } else { 4 },
+            detail: "上传失败".into(),
+            ..recovery::task(status)
+        };
+        snapshot(&mut app, 1, Account::Ready, vec![task]);
+        key(&mut app, KeyCode::Char('2'));
+        key(&mut app, KeyCode::Enter);
+        let text = cells(&render(&mut app, 80, 24));
+        let subtitle = text.lines().nth(5).unwrap();
+        let meter = text.lines().nth(7).unwrap();
+        assert_eq!(text.contains("传输速度"), status == Status::Running);
+        match status {
+            Status::Waiting => {
+                assert!(subtitle.contains("上传到个人云0%"));
+                assert!(meter.contains(&format!("[{}]", "-".repeat(66))));
+            }
+            Status::Paused | Status::Failed => {
+                assert!(subtitle.contains("上传到个人云已传输4B·50%"));
+                assert!(meter.contains("=>-"));
+                assert_eq!(text.contains("说明上传失败"), status == Status::Failed);
+            }
+            Status::Running => {
+                assert!(subtitle.contains("上传到个人云已传输4B"));
+                assert!(!subtitle.contains('%') && !meter.contains('['));
+                assert!(!text.contains("剩余"));
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[test]
 fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
     let mut app = online(true);
     let mut task = Task {
@@ -629,7 +707,10 @@ fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
         let (x, y) = ((w - 62) / 2, (h - 19) / 2);
         let b = terminal.backend().buffer();
         assert_eq!(b[(x, y)].symbol(), "╭");
+        assert_eq!(b[(x + 58, y + 2)].symbol(), "B");
+        assert_eq!(b[(x + 58, y + 3)].symbol(), "%");
         assert_eq!(b[(x + 3, y + 5)].symbol(), "[");
+        assert_eq!(b[(x + 58, y + 5)].symbol(), "]");
         assert_eq!(b[(x + 3, y + 7)].symbol(), "目");
         assert_eq!(b[(x + 3, y + 9)].symbol(), "当");
         assert_eq!(b[(x + 3, y + 14)].symbol(), "─");
@@ -639,7 +720,9 @@ fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
         let text = cells(&terminal);
         assert!(text.contains(r"目标目录C:\下载"));
         assert!(!text.contains(r"\\?\") && !text.contains(r"C:\下载\会议记录.txt"));
-        assert!(text.contains("100%8B") && !text.contains("8/8B"));
+        assert!(text.contains("会议记录.txt8B") && text.contains("下载到本地100%"));
+        assert!(text.contains(&format!("[{}]", "=".repeat(54))));
+        assert!(!text.contains("已传输") && !text.contains("传输速度"));
         assert!(text.contains("当前状态已完成") && text.contains("Del移除任务"));
         assert!(text.contains("c复制路径") && !text.contains("i记录"));
     }
@@ -683,9 +766,9 @@ fn zero_byte_completed_upload_has_a_full_meter_and_cloud_parent() {
     key(&mut app, KeyCode::Char('2'));
     key(&mut app, KeyCode::Enter);
     let text = cells(&render(&mut app, 80, 24));
-    assert!(
-        text.contains("100%0B") && text.contains("目标目录/") && !text.contains("目标目录/空文件")
-    );
+    assert!(text.contains("空文件.txt0B") && text.contains("上传到个人云100%"));
+    assert!(text.contains(&format!("[{}]", "=".repeat(54))));
+    assert!(text.contains("目标目录/") && !text.contains("目标目录/空文件"));
 }
 
 #[test]

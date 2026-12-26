@@ -174,13 +174,29 @@ impl Screen<'_, '_> {
             dir: task.op == Operation::Mkdir,
             ..Item::default()
         };
-        self.subject(area, &item, direction);
-        let meter = Rect::new(area.x, area.y + 3, area.width, 1);
-        if let Some(total) = task.total.filter(|n| *n > 0 || task.status == Status::Done) {
-            self.progress(meter, task.bytes, total, task.status);
+        let mut header = area;
+        if let Some(total) = task.total {
+            let size = bytes(total);
+            header.width -= width(&size) + 2;
+            self.right(area.right(), area.y, &size, GRAY);
+
+            let meter = Rect::new(area.x, area.y + 3, area.width, 1);
+            let percent = self.progress_bar(meter, task.bytes, total, task.status);
+            let progress = match task.status {
+                Status::Done | Status::Waiting => percent,
+                _ => format!("已传输 {} · {percent}", bytes(task.bytes)),
+            };
+            let ink = if task.status == Status::Paused {
+                GRAY
+            } else {
+                FG
+            };
+            self.right(area.right(), area.y + 1, &progress, ink);
         } else if matches!(task.op, Operation::Upload | Operation::Download) {
-            self.text(meter, &format!("已传输 {}", bytes(task.bytes)), GRAY);
+            let progress = format!("已传输 {}", bytes(task.bytes));
+            self.right(area.right(), area.y + 1, &progress, GRAY);
         }
+        self.subject(header, &item, direction);
         let target = if task.target.is_empty() {
             "实际落点尚未确认"
         } else {

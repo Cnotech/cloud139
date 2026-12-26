@@ -891,6 +891,10 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await term.press('c');
     await see(term, '已向终端请求复制路径');
     const copied = await frame(term, 'copy-path');
+    assert.match(copied, /│  (?:📝 )?报告-00[12]\.txt +8 B  │/);
+    assert.match(copied, /下载到本地 +100%  │/);
+    assert.match(copied, /│  \[={66}\]  │/);
+    assert.doesNotMatch(copied, /已传输|传输速度/);
     assert.match(copied, /c 复制路径/);
     assert.ok(copied.indexOf('已向终端请求复制路径') < copied.indexOf('c 复制路径'));
     await see(term, '任务详情');
@@ -1037,7 +1041,12 @@ test('TUI-A07.transfer 显式连接仅退出客户端与直接中断都保留已
     await ui.term.press('Enter');
     await see(ui.term, '任务详情');
     await see(ui.term, 'p 暂停任务');
-    await frame(ui.term, 'task');
+    await see(ui.term, '已传输 4 B · 50%');
+    const task = await frame(ui.term, 'task');
+    assert.match(task, /报告-001\.txt +8 B  │/);
+    assert.match(task, /下载到服务主机 +已传输 4 B · 50%  │/);
+    assert.match(task, /│  \[={26}>-{27}\]  │/);
+    assert.match(task, /传输速度.*剩余/);
     await see(ui.term, 'Del 取消任务');
     await see(ui.term, '目标目录');
     assert.doesNotMatch((await ui.term.state()).text, /i 记录|有回执步骤|管理同批任务/);
