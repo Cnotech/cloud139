@@ -51,7 +51,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 
 | 导入路径 | 类型 |
 | --- | --- |
-| `cloud139` | `Cloud139`、`Cloud139Builder`、`PersonalDrive`、`Config`、`ClientError`、`ConfigError`、`StorageQuota`、`Entry`、`EntryRef`、`EntryKind`、`Thumbnails`、`ConflictPolicy` |
+| `cloud139` | `Cloud139`、`Cloud139Builder`、`PersonalDrive`、`Config`、`ConfigStore`、`ConfigSnapshot`、`ClientError`、`ConfigError`、`StorageQuota`、`Entry`、`EntryRef`、`EntryKind`、`Thumbnails`、`ConflictPolicy` |
 | `cloud139::execution` | `Event`、`Step`、`Receipt`、`BatchOperation`、`BatchTask`、`BatchItem`、`BatchItemResult` |
 | `cloud139::error` | `ApiError`、`ConfigParseError` |
 | `cloud139::list` | `ListOptions`、`ListOrder`、`ListPage`、`ListResult`、`ListPages`、`ListPagesOptions`、`ThumbnailMode` |
@@ -73,6 +73,15 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 | `rename_if_changed` | `rename_with_options`，与 `rename` 一样返回是否提交了改名请求 |
 
 用 `ConflictPolicy::Reject` 替换默认的 `ConflictOptions`，用 `ConflictPolicy::AllowFileConflict` 允许同名普通文件提交。后者不保证覆盖，涉及目录的同名冲突仍会报错。`rename_with_options` 和 `upload_stream` 直接接收该枚举，路径上传通过 `UploadOptions::with_conflict` 接收此枚举或 `UploadConflict`。单文件条件替换用上传或下载策略的 `ReplaceIfUnchanged`，分别核对云端版本和本地版本。只关心成功与否的调用方可以用 `.await?;` 忽略返回值。
+
+### 交互模式相关的库调用
+
+- 配置只读时用 `ConfigStore::load`。编辑已有配置时用 `load_snapshot` 读取，修改 `snapshot.config` 后调用 `save_if_unchanged(&snapshot)`。遇到 `ConfigError::Changed` 时重新读取并核对修改。首次创建用 `create`，明确允许覆盖时用 `overwrite`，续期写回用 `refresh_if_due`。
+- 同一账号下同时保存路径和 ID。可传入带路径的 `&Entry`，也可构造 `EntryRef::Located { path, id }`。穷举匹配 `EntryRef` 的调用方需处理新分支。需要路径的操作若只收到非根 ID，会在发起请求前报错。
+- `ListResult.total` 仍为 `i32`。同一游标上，`next_page()` 读取下一页条目，`next_page_with_info()` 读取带可选总数和 `has_more` 的下一页。两者都会推进游标，每页选用一种。
+- `UploadOptions.conflict` 使用 `UploadConflict`，原来直接赋值的调用方可改用 `with_conflict`。选项持有替换所需的版本，复用时显式克隆。
+- 需要在写入前持久化意图时用 `client.clone().with_managed_execution(callback)`。返回的客户端及其后续克隆使用受管执行规则。恢复已提交的批量任务时，使用原任务 ID、来源 ID 列表和操作类型构造 `BatchTask::new`，调用 `PersonalDrive::wait_batch` 只读查询，按来源 ID 核对逐项结果。交互队列独立维护持久化格式。
+- 离线测试在开发依赖中启用 `test-support`，用 `TestEndpoint::loopback` 绑定本机回环服务。生产构建无需开启此特性。
 
 ### 内部实现
 
