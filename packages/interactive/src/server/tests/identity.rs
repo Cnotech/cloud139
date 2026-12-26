@@ -231,7 +231,7 @@ async fn qr_login_progress_requires_explicit_save_before_creating_config() -> Re
 async fn session_maps_quota_and_search_results_to_client_units_and_view_ids() -> Result<()> {
     let server = MockServer::start();
     let _origin = identity_server(&server);
-    server.mock(|when, then| {
+    let quota = server.mock(|when, then| {
         when.path("/user/disk/quota/detail");
         then.json_body(
             json!({"success":true,"data":{"diskSize":10,"freeDiskSize":4,"quotaList":[]}}),
@@ -246,6 +246,23 @@ async fn session_maps_quota_and_search_results_to_client_units_and_view_ids() ->
     assert!(
         matches!(s.request(Request::Quota).await?,Event::Quota{used,total} if used==6*1024*1024 && total==10*1024*1024)
     );
+    assert!(matches!(
+        s.request(Request::Quota).await?,
+        Event::Quota { .. }
+    ));
+    quota.assert_calls(1);
+    s.backend.queue.store.write(|tx| {
+        tx.execute(
+            "INSERT INTO changes(account,files,trash) VALUES('alice',1,0)",
+            [],
+        )?;
+        Ok(())
+    })?;
+    assert!(matches!(
+        s.request(Request::Quota).await?,
+        Event::Quota { .. }
+    ));
+    quota.assert_calls(2);
     let query = View::Search {
         path: "/".into(),
         keyword: "file".into(),

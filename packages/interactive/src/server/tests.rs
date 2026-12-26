@@ -310,6 +310,7 @@ async fn two_sessions_share_settings_and_refuse_old_account_writes() -> Result<(
         status: Account::Ready,
         cloud: Some(cloud(&mock)?),
         key: "alice".into(),
+        quota: Default::default(),
     };
     let (tx, rx) = watch::channel(user.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await?;

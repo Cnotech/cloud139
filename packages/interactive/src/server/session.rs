@@ -457,8 +457,9 @@ fn dispatch(
             }
         }
         Request::Quota => {
+            let quota = user.quota.clone();
             tasks.spawn(async move {
-                let result = cloud.quota().await;
+                let result = quota.read(&queue, &key, &cloud).await;
                 if let Ok(q) = result {
                     let _ = tx
                         .send(Event::Quota {

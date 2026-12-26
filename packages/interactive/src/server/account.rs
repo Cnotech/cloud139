@@ -15,12 +15,61 @@ use std::{
 };
 use tokio::sync::{mpsc, watch};
 
+// 每份已核验的身份独立共享在途查询，账号切换时随身份一起丢弃。
+#[derive(Clone, Default)]
+pub(super) struct QuotaCache(std::sync::Arc<tokio::sync::Mutex<Option<CachedQuota>>>);
+
+struct CachedQuota {
+    account: String,
+    at: tokio::time::Instant,
+    changes: (u64, u64),
+    value: cloud139::StorageQuota,
+}
+
+impl QuotaCache {
+    pub(super) async fn read(
+        &self,
+        queue: &Queue,
+        account: &str,
+        cloud: &Cloud139,
+    ) -> Result<cloud139::StorageQuota> {
+        use rusqlite::OptionalExtension;
+        let mut slot = self.0.lock().await;
+        let changes = queue.store.read(|db| {
+            Ok(db
+                .query_row(
+                    "SELECT files,trash FROM changes WHERE account=?1",
+                    [account],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+                .unwrap_or_default())
+        })?;
+        if let Some(cached) = &*slot
+            && cached.account == account
+            && cached.changes == changes
+            && cached.at.elapsed() < Duration::from_secs(2)
+        {
+            return Ok(cached.value);
+        }
+        let value = cloud.quota().await?;
+        *slot = Some(CachedQuota {
+            account: account.into(),
+            at: tokio::time::Instant::now(),
+            changes,
+            value,
+        });
+        Ok(value)
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Identity {
     pub epoch: u64,
     pub status: Account,
     pub key: String,
     pub cloud: Option<Cloud139>,
+    pub quota: QuotaCache,
 }
 
 impl Identity {
@@ -30,6 +79,7 @@ impl Identity {
             status,
             key: String::new(),
             cloud: None,
+            quota: Default::default(),
         }
     }
 }
@@ -74,6 +124,7 @@ async fn verify(config: Config) -> Result<Identity> {
         status: Account::Ready,
         key: hex::encode(hash.finalize()),
         cloud: Some(cloud),
+        quota: Default::default(),
     })
 }
 

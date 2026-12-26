@@ -27,6 +27,7 @@ impl Session {
             status: Account::Ready,
             cloud: Some(cloud(mock)?),
             key: "alice".into(),
+            quota: Default::default(),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let mut stream = TcpStream::connect(listener.local_addr()?).await?;
