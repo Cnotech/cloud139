@@ -246,6 +246,12 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     await term.press('5');
     await see(term, '当前版本');
     const current = (await term.state()).text.match(/当前版本 +(v\S+)/)[1];
+    const checkVersions = text => {
+      for (const label of ['客户端版本', '服务端版本']) {
+        assert.equal(text.match(new RegExp(label + ' +(v\\S+)'))?.[1], current);
+      }
+      assert.doesNotMatch(text, /版本不一致|版本未知|版本较旧/);
+    };
     redirects.push(current);
     await term.press('End', 'Up', 'Up');
     await see(term, 'Enter 检查更新');
@@ -253,6 +259,7 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     await term.press('Enter');
     await see(term, '版本更新');
     await see(term, '正在检查更新…');
+    checkVersions((await term.state()).text);
     await until(checks, '首次检查版本');
     await term.press('Escape');
     await see(term, 'Enter 检查更新');
@@ -272,7 +279,8 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
       await until(() => checks() === count, '模拟发布接口故障');
       await term.getByText('正在检查更新…').wait({ state: 'hidden', timeout: 8000 });
       const text = (await term.state()).text;
-      assert.match(text, /版本更新[\s\S]*当前版本 +v\d+\.\d+\.\d+[\s\S]*Esc 关闭/);
+      checkVersions(text);
+      assert.match(text, /版本更新[\s\S]*Esc 关闭/);
       assert.doesNotMatch(text, /最新版本|失败|超时|错误/);
       await term.press('Escape');
     }

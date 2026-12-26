@@ -351,6 +351,7 @@ pub enum Event {
     Heartbeat,
     Connected {
         peer: String,
+        server_version: Option<String>,
         config_path: Option<String>,
         home_dir: Option<String>,
         local: bool,

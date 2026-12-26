@@ -180,7 +180,14 @@ impl Screen<'_, '_> {
             ("下载目录", format!("{download}  ›")),
             ("界面颜色", toggle(app.color)),
             ("文件和导航图标", toggle(app.emoji)),
-            ("当前版本", format!("{}  ›", crate::tui::version::CURRENT)),
+            (
+                "当前版本",
+                format!(
+                    "{}{}  ›",
+                    crate::tui::version::CURRENT,
+                    app.server_version.marker()
+                ),
+            ),
             ("重新登录", "›".into()),
             ("退出", "›".into()),
         ];
@@ -227,7 +234,13 @@ impl Screen<'_, '_> {
                 let w = width(&safe(&value)).min(room);
                 self.tail_text(Rect::new(right - w, y, w, 1), &value, FG);
             } else {
-                let ink = if value.starts_with("[ ]") { GRAY } else { FG };
+                let ink = if index == 4 && !app.server_version.matches_client() {
+                    GOLD
+                } else if value.starts_with("[ ]") {
+                    GRAY
+                } else {
+                    FG
+                };
                 self.right(right, y, &value, ink);
             }
             // 下一组标题前始终留一行。

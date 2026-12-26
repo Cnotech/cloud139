@@ -251,6 +251,7 @@ async fn session(
             if epoch.is_none() {
                 tx.send(Event::Connected {
                     peer: peer.clone(),
+                    server_version: welcome.server_version.clone(),
                     config_path: welcome.config_path.clone(),
                     home_dir: welcome.home_dir.clone(),
                     local,

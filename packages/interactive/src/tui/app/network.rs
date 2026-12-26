@@ -9,12 +9,15 @@ impl App {
             Event::Heartbeat => {}
             Event::Connected {
                 peer,
+                server_version,
                 config_path,
                 home_dir,
                 local,
                 direct_rename,
             } => {
                 self.peer = peer;
+                self.server_version =
+                    crate::tui::version::ServerVersion::new(server_version.as_deref());
                 self.config_path = config_path;
                 self.local = local;
                 self.default_download = if local {
@@ -306,7 +309,12 @@ impl App {
                     self.notify(super::NoticeKind::Success, "已重新登录");
                 } else if restored {
                     self.notify(super::NoticeKind::Success, "已重新连接");
+                } else if self.initial_version_check
+                    && let Some(message) = self.server_version.toast()
+                {
+                    self.notify(super::NoticeKind::Warning, message);
                 }
+                self.initial_version_check = false;
                 self.back.clear();
                 self.refresh_files();
                 self.outgoing.push(Request::Quota);

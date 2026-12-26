@@ -95,15 +95,20 @@ fn snapshot(app: &mut App, epoch: u64, account: Account, tasks: Vec<Task>) {
 
 fn online(local: bool) -> App {
     let mut app = App::new(local);
-    app.receive(Event::Connected {
+    app.receive(connected(local, Some(env!("CARGO_PKG_VERSION"))));
+    snapshot(&mut app, 1, Account::Ready, Vec::new());
+    app
+}
+
+fn connected(local: bool, version: Option<&str>) -> Event {
+    Event::Connected {
         peer: "127.0.0.1:37654".into(),
+        server_version: version.map(str::to_owned),
         config_path: Some("/服务主机/账号.toml".into()),
         home_dir: None,
         local,
         direct_rename: true,
-    });
-    snapshot(&mut app, 1, Account::Ready, Vec::new());
-    app
+    }
 }
 
 fn item(index: usize) -> Item {
@@ -579,6 +584,7 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
     assert!(cells(&screen).contains("正在连接"));
     app.receive(Event::Connected {
         peer: "127.0.0.1:1234".into(),
+        server_version: None,
         config_path: None,
         home_dir: None,
         local: true,

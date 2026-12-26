@@ -4,7 +4,7 @@ use super::{
     width,
 };
 use crate::protocol::{Item, Operation, Rule, Status, Task};
-use crate::tui::version::{CURRENT, Update};
+use crate::tui::version::{CURRENT, ServerVersion, Update};
 use ratatui::layout::Rect;
 
 pub(super) fn parent(item: &Item) -> &str {
@@ -59,10 +59,16 @@ impl Screen<'_, '_> {
         content: &Content,
         speed: Option<u64>,
         local: bool,
+        server: &ServerVersion,
     ) {
         match content {
             Content::Version(update) => {
-                self.info(area, 0, "当前版本", CURRENT);
+                self.info(area, 0, "客户端版本", CURRENT);
+                self.info(area, 1, "服务端版本", &server.display);
+                if let Some((warning, advice)) = server.advice() {
+                    self.text(Rect::new(area.x, area.y + 4, area.width, 1), warning, GOLD);
+                    self.text(Rect::new(area.x, area.y + 5, area.width, 1), advice, FG);
+                }
                 match update {
                     Update::Checking(_) => {
                         self.text(
@@ -74,9 +80,9 @@ impl Screen<'_, '_> {
                     Update::Finished(Some(version)) => {
                         let latest = format!("v{version}");
                         self.info(area, 2, "最新版本", &latest);
-                        if latest == CURRENT {
+                        if latest == CURRENT && server.matches_client() {
                             self.text(
-                                Rect::new(area.x, area.y + 3, area.width, 1),
+                                Rect::new(area.x, area.y + 4, area.width, 1),
                                 "当前已是最新版本",
                                 super::GREEN,
                             );

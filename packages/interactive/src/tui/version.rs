@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{cmp::Ordering, time::Duration};
 
 use semver::Version;
 use serde::Deserialize;
@@ -7,6 +7,59 @@ use tokio::task::JoinSet;
 use super::app::{App, Content, Dialog};
 
 pub(super) const CURRENT: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+
+pub(super) struct ServerVersion {
+    pub display: String,
+    order: Option<Ordering>,
+}
+
+impl ServerVersion {
+    pub fn new(value: Option<&str>) -> Self {
+        let Some(version) = value.and_then(parse_tag) else {
+            return Self {
+                display: "未知".into(),
+                order: None,
+            };
+        };
+        let client =
+            Version::parse(env!("CARGO_PKG_VERSION")).expect("软件版本应符合语义化版本规范");
+        Self {
+            display: format!("v{version}"),
+            order: Some(version.cmp_precedence(&client)),
+        }
+    }
+
+    pub fn matches_client(&self) -> bool {
+        self.order == Some(Ordering::Equal)
+    }
+
+    pub fn marker(&self) -> &'static str {
+        match self.order {
+            None => "  ⚠ 服务端版本未知",
+            Some(Ordering::Equal) => "",
+            _ => "  ⚠ 版本不一致",
+        }
+    }
+
+    pub fn toast(&self) -> Option<String> {
+        match self.order? {
+            Ordering::Less => Some(format!(
+                "服务端版本较旧（{}），部分功能可能不可用",
+                self.display
+            )),
+            Ordering::Greater => Some(format!("客户端版本较旧（{CURRENT}），建议升级")),
+            Ordering::Equal => None,
+        }
+    }
+
+    pub fn advice(&self) -> Option<(&'static str, &'static str)> {
+        match self.order? {
+            Ordering::Less => Some(("⚠ 服务端版本较旧", "建议在传输任务完成后升级并重启服务端")),
+            Ordering::Greater => Some(("⚠ 客户端版本较旧", "建议升级并重启客户端")),
+            Ordering::Equal => None,
+        }
+    }
+}
 
 pub(super) enum Update {
     Checking(JoinSet<Option<Version>>),

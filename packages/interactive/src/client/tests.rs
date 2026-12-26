@@ -92,11 +92,12 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                     events.recv().await,
                     Some(Event::Connected {
                         local: false,
+                        server_version: Some(version),
                         direct_rename: true,
                         config_path: Some(path),
                         home_dir: Some(home),
                         ..
-                    }) if path == "/服务主机/账号.toml" && home == "/home/user"
+                    }) if path == "/服务主机/账号.toml" && home == "/home/user" && version == env!("CARGO_PKG_VERSION")
                 ));
                 assert!(matches!(
                     events.recv().await,
