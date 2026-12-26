@@ -1069,7 +1069,11 @@ test('TUI-A11.ready 终端启动提示与可复制命令', async t => {
       const { text } = await ui.term.state();
       const address = text.match(/已启动，正在监听 (127\.0\.0\.1:\d+)/)?.[1];
       assert.ok(address && !address.endsWith(':0'));
-      assert.ok(text.includes('执行以下命令连接：'));
+      const rows = text.split(/\r?\n/);
+      const listen = rows.findIndex(row => row.includes('已启动，正在监听'));
+      assert.match(rows[listen + 1], /^[│ ]*$/);
+      assert.ok(rows[listen + 2].includes('执行以下命令连接：'));
+      assert.ok(rows[listen + 3].includes('cloud139 interactive --connect'));
       const command = 'cloud139 interactive --connect ' + address + ' --token ' + token;
       assert.equal(text.replace(/\r?\n/g, '').split(command).length, 2);
       if (cols === 120) {

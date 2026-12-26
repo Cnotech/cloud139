@@ -79,8 +79,8 @@ fn write_ready(
     let needed = width(&block).max(width(&listen)).max(width(&hint)) + 4;
     let frame = Frame::start(out, &title, columns, needed, needed)?;
     frame.row(out, &listen)?;
-    frame.row(out, &hint)?;
     frame.row(out, "")?;
+    frame.row(out, &hint)?;
     // 窄屏让终端自然折行，避免边框或强调线混入复制的命令。
     frame.row(out, if needed <= columns { &block } else { command })?;
     frame.finish(out)
