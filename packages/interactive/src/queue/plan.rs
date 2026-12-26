@@ -124,16 +124,10 @@ pub(crate) async fn build_filtered(
             };
             ensure!(destination.is_folder(), "目标路径不是目录");
             let mut work = VecDeque::new();
-            let mut roots = Vec::<PathBuf>::new();
+            let mut roots = HashSet::<PathBuf>::new();
             for source in &draft.sources {
                 let selected = guard.check(Path::new(&source.path), true)?;
-                ensure!(
-                    !roots
-                        .iter()
-                        .any(|path| selected.starts_with(path) || path.starts_with(&selected)),
-                    "上传来源重复或互相包含"
-                );
-                roots.push(selected.clone());
+                ensure!(roots.insert(selected.clone()), "上传来源重复或互相包含");
                 work.push_back((
                     selected,
                     draft.target.clone(),
@@ -141,6 +135,16 @@ pub(crate) async fn build_filtered(
                     Some(destination.id.clone()),
                 ));
             }
+            ensure!(
+                !roots.iter().any(|path| path
+                    .ancestors()
+                    .skip(1)
+                    .any(|parent| roots.contains(parent))),
+                "上传来源重复或互相包含"
+            );
+            // 广度优先队列中同一目录的子项连续，离开该目录即释放查重结果。
+            let mut current = String::new();
+            let mut conflicts = Default::default();
             while let Some((local, remote, prerequisite, parent_id)) = work.pop_front() {
                 if let Some(scan) = scope {
                     let relative = local
@@ -199,7 +203,21 @@ pub(crate) async fn build_filtered(
                 let existing = match (parent_id, scope) {
                     (None, _) => None,
                     (_, Some(scan)) => scan.entries.get(&target).cloned(),
-                    (_, None) => metadata(drive, &target).await?,
+                    (Some(id), None) => {
+                        if current != remote {
+                            let names = std::iter::once(name)
+                                .chain(
+                                    work.iter()
+                                        .take_while(|(_, parent, _, _)| parent == &remote)
+                                        .filter_map(|(path, _, _, _)| path.file_name()?.to_str()),
+                                )
+                                .collect();
+                            conflicts =
+                                matching(drive, cloud139::EntryRef::Id(&id), &names, false).await?;
+                            current.clone_from(&remote);
+                        }
+                        conflicts.remove(name)
+                    }
                 };
                 let (decision, choices, note) = match &existing {
                     Some(entry) if info.is_dir() && entry.is_folder() => (
@@ -393,6 +411,12 @@ pub(crate) async fn build_filtered(
             } else {
                 Default::default()
             };
+            let conflicts = if let Some(folder) = &target {
+                let names = resolved.values().map(|e| e.name.as_str()).collect();
+                matching(drive, cloud139::EntryRef::Id(&folder.id), &names, false).await?
+            } else {
+                Default::default()
+            };
             for source in &draft.sources {
                 let source = if let Some(trash) = &trash {
                     trash
@@ -439,7 +463,12 @@ pub(crate) async fn build_filtered(
                         }
                     };
                     step.destination_id = Some(parent_id);
-                    if let Some(existing) = metadata(drive, &step.target).await? {
+                    let existing = if target.is_some() {
+                        conflicts.get(&step.source.name).cloned()
+                    } else {
+                        metadata(drive, &step.target).await?
+                    };
+                    if let Some(existing) = existing {
                         choice = Decision::Skip;
                         choices = vec![Decision::Skip];
                         if !existing.is_folder() && !step.source.dir {

@@ -593,3 +593,55 @@ async fn sync_uses_content_baselines_and_preserves_independent_target_changes() 
     link.assert_calls(1);
     Ok(())
 }
+
+#[tokio::test]
+async fn upload_preview_shares_the_verified_destination_across_siblings() -> Result<()> {
+    let (dir, queue) = fixture();
+    let server = MockServer::start();
+    let root = server.mock(|when, then| {
+        when.path("/file/list")
+            .json_body_includes(json!({"parentFileId":"/"}).to_string());
+        then.json_body(
+            json!({"success":true,"data":{"items":[{"fileId":"d","type":"folder","name":"docs"}]}}),
+        );
+    });
+    let children = server.mock(|when, then| {
+        when.path("/file/list")
+            .json_body_includes(json!({"parentFileId":"d"}).to_string());
+        then.json_body(
+            json!({"success":true,"data":{"items":[{"fileId":"f","type":"file","name":"b"}]}}),
+        );
+    });
+    let mut sources = Vec::new();
+    for name in ["a", "b", "c"] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, name)?;
+        sources.push(Item {
+            path: path.to_str().unwrap().into(),
+            ..Default::default()
+        });
+    }
+    let preview = queue
+        .prepare(
+            "a",
+            "s",
+            fake_cloud(&server),
+            Draft {
+                op: Operation::Upload,
+                target: "/docs".into(),
+                sources,
+            },
+        )
+        .await?;
+    assert_eq!(
+        preview
+            .rows
+            .iter()
+            .map(|r| r.decision.clone())
+            .collect::<Vec<_>>(),
+        [Decision::Apply, Decision::Skip, Decision::Apply]
+    );
+    root.assert_calls(1);
+    children.assert_calls(1);
+    Ok(())
+}
