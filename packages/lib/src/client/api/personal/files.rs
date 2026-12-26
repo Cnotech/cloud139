@@ -55,7 +55,7 @@ impl PersonalClient<'_> {
             protocol::BATCH_TRASH,
             &[file_id.to_owned()],
             None,
-            "移入回收站",
+            crate::execution::BatchOperation::Remove,
         )
         .await
     }
@@ -65,8 +65,13 @@ impl PersonalClient<'_> {
         file_ids: &[String],
         target_id: &str,
     ) -> Result<(), ClientError> {
-        self.run_batch(protocol::BATCH_MOVE, file_ids, Some(target_id), "移动")
-            .await
+        self.run_batch(
+            protocol::BATCH_MOVE,
+            file_ids,
+            Some(target_id),
+            crate::execution::BatchOperation::Move,
+        )
+        .await
     }
 
     pub(crate) async fn copy_files(
@@ -74,7 +79,12 @@ impl PersonalClient<'_> {
         file_ids: &[String],
         target_id: &str,
     ) -> Result<(), ClientError> {
-        self.run_batch(protocol::BATCH_COPY, file_ids, Some(target_id), "复制")
-            .await
+        self.run_batch(
+            protocol::BATCH_COPY,
+            file_ids,
+            Some(target_id),
+            crate::execution::BatchOperation::Copy,
+        )
+        .await
     }
 }

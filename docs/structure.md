@@ -52,6 +52,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 | 导入路径 | 类型 |
 | --- | --- |
 | `cloud139` | `Cloud139`、`Cloud139Builder`、`PersonalDrive`、`Config`、`ClientError`、`ConfigError`、`StorageQuota`、`Entry`、`EntryRef`、`EntryKind`、`Thumbnails`、`ConflictPolicy` |
+| `cloud139::execution` | `Event`、`Step`、`Receipt`、`BatchOperation`、`BatchTask`、`BatchItem`、`BatchItemResult` |
 | `cloud139::error` | `ApiError`、`ConfigParseError` |
 | `cloud139::list` | `ListOptions`、`ListOrder`、`ListPage`、`ListResult`、`ListPages`、`ListPagesOptions`、`ThumbnailMode` |
 | `cloud139::search` | `SearchOptions`、`SearchEntry`、`SearchPage` |

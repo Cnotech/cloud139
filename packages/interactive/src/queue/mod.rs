@@ -22,6 +22,7 @@ mod background;
 mod batch;
 mod control;
 mod execute;
+mod journal;
 mod location;
 pub(crate) mod plan;
 mod plan_read;

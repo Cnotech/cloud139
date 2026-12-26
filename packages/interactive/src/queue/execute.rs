@@ -1,3 +1,4 @@
+use super::journal::{BatchItem, Event, Receipt, Step as Effect};
 use super::{
     Progress, Queue, Work, plan,
     record::{control, evidence, record, writable},
@@ -11,7 +12,6 @@ use anyhow::{Context, Result, bail, ensure};
 use cloud139::{
     ClientError, Cloud139, ConflictPolicy, EntryRef, PersonalDrive,
     download::{DownloadConflict, DownloadOptions, FileVersion},
-    execution::{BatchItem, Event, Receipt, Step as Effect},
     progress::TransferProgress,
     remove::RemoveOptions,
     upload::{RemoteFileVersion, UploadConflict, UploadOptions},
@@ -65,8 +65,13 @@ pub(super) async fn run(
         let callback_account = account.to_owned();
         let callback_work = work.clone();
         let managed = managed.with_managed_execution(move |event| {
-            record(&callback_queue, &callback_account, &callback_work, event)
-                .map_err(|_| ClientError::Other("写入未获许可或结果持久化失败".into()))
+            record(
+                &callback_queue,
+                &callback_account,
+                &callback_work,
+                event.try_into()?,
+            )
+            .map_err(|_| ClientError::Other("写入未获许可或结果持久化失败".into()))
         });
         let operation = execute(queue, account, managed.personal(), work);
         let result = if work.rule.is_some() {

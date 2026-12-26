@@ -1,5 +1,5 @@
+use super::journal::{Event, Receipt, Step as Effect};
 use anyhow::{Result, ensure};
-use cloud139::execution::{Event, Receipt, Step as Effect};
 use rusqlite::{OptionalExtension, params};
 use std::path::Path;
 
@@ -64,7 +64,8 @@ pub(super) fn record(queue: &Queue, account: &str, work: &Work, event: Event) ->
                         ensure!(work.step.source.id == *id && plan::leaf(&work.step.target) == name, "改名范围已变化");
                     }
                 }
-                Effect::Batch { sources, target, .. } => {
+                Effect::Batch { operation, sources, target } => {
+                    ensure!(operation.matches(&work.step), "批量操作类型已变化");
                     ensure!(sources.len() == 1, "批量范围已变化");
                     if work.step.decision == crate::protocol::Decision::Overwrite {
                         ensure!(work.step.existing_id.as_ref() == sources.first() && target.is_none(), "备份范围已变化");
@@ -81,7 +82,7 @@ pub(super) fn record(queue: &Queue, account: &str, work: &Work, event: Event) ->
                 tx.execute("
                     INSERT INTO effects(account,job,item,attempt,sequence,intent)
                     VALUES (?1,?2,?3,?4,(SELECT COALESCE(MAX(sequence),0)+1 FROM effects WHERE account=?1 AND job=?2 AND item=?3 AND attempt=?4),?5)",
-                    params![account, work.job, work.id, work.attempt, serde_json::to_string(&intent)?])?;
+                    params![account, work.job, work.id, work.attempt, super::journal::encode(&intent)?])?;
                 Ok(())
             })
         }
@@ -89,10 +90,10 @@ pub(super) fn record(queue: &Queue, account: &str, work: &Work, event: Event) ->
             let (sequence, prior): (u64, Option<String>) = tx.query_row("
                 SELECT sequence,receipt FROM effects WHERE account=?1 AND job=?2 AND item=?3 AND attempt=?4 ORDER BY sequence DESC LIMIT 1",
                 params![account, work.job, work.id, work.attempt], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            let mut receipts: Vec<Receipt> = prior.map(|data| serde_json::from_str(&data)).transpose()?.unwrap_or_default();
+            let mut receipts: Vec<Receipt> = prior.map(|data| super::journal::decode(&data)).transpose()?.unwrap_or_default();
             receipts.push(receipt);
             tx.execute("UPDATE effects SET receipt=?6 WHERE account=?1 AND job=?2 AND item=?3 AND attempt=?4 AND sequence=?5",
-                params![account, work.job, work.id, work.attempt, sequence, serde_json::to_string(&receipts)?])?;
+                params![account, work.job, work.id, work.attempt, sequence, super::journal::encode(&receipts)?])?;
             Ok(())
         }),
     }
@@ -104,9 +105,9 @@ pub(super) fn evidence(queue: &Queue, account: &str, work: &Work) -> Result<Vec<
         let mut rows = query.query(params![account, work.job, work.id, work.attempt])?;
         let mut records = Vec::new();
         while let Some(row) = rows.next()? {
-            let intent = serde_json::from_str(&row.get::<_, String>(0)?)?;
+            let intent = super::journal::decode(&row.get::<_, String>(0)?)?;
             let raw: Option<String> = row.get(1)?;
-            let receipts = raw.map(|data| serde_json::from_str(&data)).transpose()?.unwrap_or_default();
+            let receipts = raw.map(|data| super::journal::decode(&data)).transpose()?.unwrap_or_default();
             records.push((intent, receipts));
         }
         Ok(records)

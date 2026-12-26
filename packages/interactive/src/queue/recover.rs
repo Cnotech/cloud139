@@ -1,8 +1,6 @@
+use super::journal::{BatchItem, Event, Receipt, Step as Effect};
 use anyhow::{Context, Result, ensure};
-use cloud139::{
-    PersonalDrive,
-    execution::{BatchItem, Event, Receipt, Step as Effect},
-};
+use cloud139::PersonalDrive;
 
 use super::{
     Queue, Work, plan,
@@ -35,6 +33,7 @@ pub(super) async fn recover(
         Effect::Batch {
             sources, operation, ..
         } => {
+            ensure!(operation.matches(step), "批量回执与原任务类型不符");
             let Some(index) = sources.iter().position(|id| {
                 id == if replacing_cloud {
                     step.existing_id.as_deref().unwrap_or_default()
@@ -58,7 +57,13 @@ pub(super) async fn recover(
                 Receipt::Batch(task) => Some(task),
                 _ => None,
             }) {
-                let results = drive.query_batch(task, sources, operation).await?;
+                let task = cloud139::execution::BatchTask::new(task, sources, (*operation).into())?;
+                let results: Vec<BatchItem> = drive
+                    .wait_batch(&task)
+                    .await?
+                    .into_iter()
+                    .map(|row| row.status.into())
+                    .collect();
                 record(
                     queue,
                     account,

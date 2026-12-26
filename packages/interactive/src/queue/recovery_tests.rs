@@ -151,11 +151,11 @@ async fn copy_uses_unique_new_object_not_existing_namesake() -> Result<()> {
     Ok(())
 }
 
+use super::journal::{BatchItem, Event, Receipt, Step as Effect};
 use super::{
     record::record,
     recover::{Recovery, recover},
 };
-use cloud139::execution::{BatchItem, Event, Receipt, Step as Effect};
 
 fn running(queue: &Queue, step: Step) -> Result<Work> {
     queue.runtime.lock().unwrap().active_account = Some("a".into());
@@ -368,7 +368,7 @@ async fn overwrite_needs_both_backup_removal_and_verified_new_content() -> Resul
     })?;
     assert!(matches!(check().await?, Recovery::Unknown));
     intent(Effect::Batch {
-        operation: "remove".into(),
+        operation: super::journal::BatchKind::Remove,
         sources: vec!["old".into()],
         target: None,
     })?;
@@ -444,7 +444,11 @@ async fn rename_mkdir_and_batch_recovery_require_matching_evidence() -> Result<(
             })?,
             _ => {
                 intent(Effect::Batch {
-                    operation: format!("{op:?}"),
+                    operation: match op {
+                        Operation::Move => super::journal::BatchKind::Move,
+                        Operation::Restore => super::journal::BatchKind::Restore,
+                        _ => super::journal::BatchKind::Copy,
+                    },
                     sources: vec!["a".into()],
                     target: None,
                 })?;

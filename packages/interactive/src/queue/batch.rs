@@ -1,8 +1,6 @@
+use super::journal::{BatchItem, Event, Receipt, Step as Effect};
 use anyhow::{Result, bail, ensure};
-use cloud139::{
-    ClientError, Cloud139,
-    execution::{BatchItem, Event, Receipt, Step as Effect},
-};
+use cloud139::{ClientError, Cloud139};
 use rusqlite::params;
 
 use super::{
@@ -29,8 +27,13 @@ pub(super) async fn run_trash_group(queue: &Queue, account: &str, cloud: Cloud13
     });
     if complete {
         let managed = cloud.clone().with_managed_execution(move |event| {
-            record_trash_group(&callback_queue, &callback_account, &callback_group, event)
-                .map_err(|_| ClientError::Other("批量请求未获许可或回执持久化失败".into()))
+            record_trash_group(
+                &callback_queue,
+                &callback_account,
+                &callback_group,
+                event.try_into()?,
+            )
+            .map_err(|_| ClientError::Other("批量请求未获许可或回执持久化失败".into()))
         });
         let drive = managed.personal();
         let _ = if purge {
@@ -89,9 +92,10 @@ fn record_trash_group(queue: &Queue, account: &str, group: &[Work], event: Event
         }
         Event::Intent(effect @ Effect::Batch { .. }) => {
             ensure!(queue.accepting(account), "当前账号不可写");
-            let Effect::Batch { sources, target, .. } = &effect else { unreachable!() };
+            let Effect::Batch { operation, sources, target } = &effect else { unreachable!() };
+            ensure!(group.iter().all(|work|operation.matches(&work.step)), "回收站操作类型已变化");
             ensure!(target.is_none() && sources.iter().eq(group.iter().map(|work| &work.step.source.id)), "回收站批量范围已变化");
-            let intent = serde_json::to_string(&effect)?;
+            let intent = super::journal::encode(&effect)?;
             queue.store.write(|tx| {
                 for work in group {
                     let desired: String = tx.query_row("SELECT control FROM items WHERE account=?1 AND job=?2 AND id=?3",
@@ -108,10 +112,10 @@ fn record_trash_group(queue: &Queue, account: &str, group: &[Work], event: Event
             for work in group {
                 let prior: Option<String> = tx.query_row("SELECT receipt FROM effects WHERE account=?1 AND job=?2 AND item=?3 AND attempt=?4 AND sequence=1",
                     params![account,work.job,work.id,work.attempt], |row| row.get(0))?;
-                let mut receipts: Vec<Receipt> = prior.map(|raw| serde_json::from_str(&raw)).transpose()?.unwrap_or_default();
+                let mut receipts: Vec<Receipt> = prior.map(|raw| super::journal::decode(&raw)).transpose()?.unwrap_or_default();
                 receipts.push(receipt.clone());
                 tx.execute("UPDATE effects SET receipt=?5 WHERE account=?1 AND job=?2 AND item=?3 AND attempt=?4 AND sequence=1",
-                    params![account,work.job,work.id,work.attempt,serde_json::to_string(&receipts)?])?;
+                    params![account,work.job,work.id,work.attempt,super::journal::encode(&receipts)?])?;
             }
             Ok(())
         }),

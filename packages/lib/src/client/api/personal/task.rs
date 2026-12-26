@@ -20,17 +20,18 @@ impl PersonalClient<'_> {
         endpoint: &'static str,
         ids: &[String],
         target: Option<&str>,
-        operation: &str,
+        operation: crate::execution::BatchOperation,
     ) -> Result<(), ClientError> {
         let mut body = json!({"fileIds": ids});
         if let Some(target) = target {
             body["toParentFileId"] = json!(target);
         }
         self.http_client.execution.emit(Event::Intent(Step::Batch {
-            operation: operation.into(),
+            operation,
             sources: ids.to_vec(),
             target: target.map(str::to_owned),
         }))?;
+        let operation = operation.label();
         let response: Value = self.request(endpoint, &body).await?;
         if !is_response_successful(&response) {
             return Err(json_api_error(
@@ -56,14 +57,18 @@ impl PersonalClient<'_> {
         self.http_client
             .execution
             .emit(Event::Receipt(Receipt::Batch(task_id.into())))?;
-        self.poll_batch(
-            task_id,
-            ids,
-            operation,
-            self.http_client.execution.managed(),
-        )
-        .await
-        .map(drop)
+        let managed = self.http_client.execution.managed();
+        let results = self.poll_batch(task_id, ids, operation, managed).await?;
+        if managed {
+            let success = results.iter().all(|item| *item == BatchItem::Done);
+            self.http_client
+                .execution
+                .emit(Event::Receipt(Receipt::BatchResults(results)))?;
+            if !success {
+                return Err(ClientError::api("批量操作未全部确认成功".into()));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) async fn poll_batch(
@@ -71,11 +76,11 @@ impl PersonalClient<'_> {
         task_id: &str,
         ids: &[String],
         operation: &str,
-        managed: bool,
+        per_item: bool,
     ) -> Result<Vec<BatchItem>, ClientError> {
         timeout(
             TASK_TIMEOUT,
-            self.wait_for_batch(task_id, ids, operation, managed),
+            self.wait_for_batch(task_id, ids, operation, per_item),
         )
         .await
         .map_err(|error| {
@@ -90,7 +95,7 @@ impl PersonalClient<'_> {
         task_id: &str,
         ids: &[String],
         operation: &str,
-        managed: bool,
+        per_item: bool,
     ) -> Result<Vec<BatchItem>, ClientError> {
         let query = json!({"taskId": task_id});
         let mut delay = Duration::from_millis(100);
@@ -114,16 +119,8 @@ impl PersonalClient<'_> {
                 ))
             })?;
             let data = &response["data"];
-            if managed {
+            if per_item {
                 if let Some(results) = batch_items(data, task_id, ids) {
-                    self.http_client
-                        .execution
-                        .emit(Event::Receipt(Receipt::BatchResults(results.clone())))?;
-                    if self.http_client.execution.managed()
-                        && results.iter().any(|result| *result != BatchItem::Done)
-                    {
-                        return Err(ClientError::api("批量操作未全部确认成功".into()));
-                    }
                     return Ok(results);
                 }
             } else if batch_finished(data, task_id, ids, operation)? {

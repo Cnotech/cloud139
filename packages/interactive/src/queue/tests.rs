@@ -377,7 +377,7 @@ async fn trash_dispatches_one_hundred_and_one_with_partial_result_evidence() {
 
 #[tokio::test]
 async fn recovery_never_reissues_interrupted_write() {
-    use cloud139::execution::{Receipt, Step as Effect};
+    use super::journal::{Receipt, Step as Effect};
     let (temporary, queue) = fixture();
     let mut step = plan::basic(
         Operation::Purge,
@@ -395,7 +395,7 @@ async fn recovery_never_reissues_interrupted_write() {
         let item: String = tx.query_row("SELECT id FROM items WHERE account='旧' AND job=?1",[&job],|row|row.get(0))?;
         tx.execute("UPDATE items SET state='running',attempt=1 WHERE account='旧' AND job=?1",[&job])?;
         tx.execute("INSERT INTO effects(account,job,item,attempt,sequence,intent,receipt) VALUES ('旧',?1,?2,1,1,?3,?4)",
-            params![job,item,serde_json::to_string(&Effect::Batch { operation:"永久删除".into(),sources:vec!["old".into()],target:None })?,
+            params![job,item,serde_json::to_string(&Effect::Batch { operation:super::journal::BatchKind::Purge,sources:vec!["old".into()],target:None })?,
             serde_json::to_string(&vec![Receipt::Batch("已接收".into())])?])?;
         Ok(job)
     }).unwrap();

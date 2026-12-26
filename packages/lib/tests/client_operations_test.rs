@@ -760,3 +760,45 @@ async fn sync_preserves_directory_created_at_download_destination_after_scan() {
     root.assert_calls(1);
     link.assert_calls(0);
 }
+
+#[tokio::test]
+async fn batch_poll_is_read_only_and_returns_results_by_source() {
+    use cloud139::execution::{BatchItem, BatchOperation, BatchTask};
+    let server = MockServer::start();
+    let poll = server.mock(|when, then| {
+        when.method(POST)
+            .path("/task/get")
+            .json_body(json!({"taskId":"job"}));
+        then.json_body(json!({"success":true,"data":{
+            "taskInfo":{"taskId":"job","status":"PartialSucceed"},
+            "batchFileResults":[{"fileId":"b","errCode":"1234"},{"fileId":"a","errCode":"0000"}]
+        }}));
+    });
+    let unexpected = server.mock(|when, then| {
+        when.any_request();
+        then.status(500);
+    });
+    let ids = vec!["a".into(), "b".into(), "c".into()];
+    assert!(BatchTask::new("", &ids, BatchOperation::Copy).is_err());
+    assert!(BatchTask::new("job", &["x".into(), "x".into()], BatchOperation::Copy).is_err());
+    let task = BatchTask::new("job", &ids, BatchOperation::Copy).unwrap();
+    let plain = client(&server);
+    let managed = plain
+        .clone()
+        .with_managed_execution(|_| panic!("查询不能写入执行记录"));
+    for client in [plain, managed] {
+        let results = client.personal().wait_batch(&task).await.unwrap();
+        assert_eq!(
+            results
+                .iter()
+                .map(|item| item.entry_id.as_str())
+                .collect::<Vec<_>>(),
+            ids
+        );
+        assert_eq!(results[0].status, BatchItem::Done);
+        assert_eq!(results[1].status, BatchItem::Failed);
+        assert_eq!(results[2].status, BatchItem::Unknown);
+    }
+    poll.assert_calls(2);
+    unexpected.assert_calls(0);
+}

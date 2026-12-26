@@ -263,7 +263,7 @@ async fn empty_directory_transfers_record_created_object_and_never_replace_a_fil
         };
         assert_eq!(
             serde_json::from_str::<Value>(&evidence)?,
-            json!([{"Object":id}])
+            json!({"version":1,"data":[{"Object":id}]})
         );
     }
     Ok(())

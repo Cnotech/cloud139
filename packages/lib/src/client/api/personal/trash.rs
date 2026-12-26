@@ -29,12 +29,22 @@ impl PersonalClient<'_> {
     }
 
     pub(crate) async fn restore_from_trash(&self, ids: &[String]) -> Result<(), ClientError> {
-        self.run_batch(protocol::BATCH_RESTORE, ids, None, "还原回收站条目")
-            .await
+        self.run_batch(
+            protocol::BATCH_RESTORE,
+            ids,
+            None,
+            crate::execution::BatchOperation::Restore,
+        )
+        .await
     }
 
     pub(crate) async fn purge_from_trash(&self, ids: &[String]) -> Result<(), ClientError> {
-        self.run_batch(protocol::BATCH_DELETE, ids, None, "永久删除回收站条目")
-            .await
+        self.run_batch(
+            protocol::BATCH_DELETE,
+            ids,
+            None,
+            crate::execution::BatchOperation::Purge,
+        )
+        .await
     }
 }
