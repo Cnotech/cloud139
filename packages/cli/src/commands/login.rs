@@ -25,7 +25,7 @@ pub(super) async fn execute(
             #[cfg(feature = "offline-tui")]
             let origin = cloud139_interactive::offline_origin()?;
             #[cfg(feature = "offline-tui")]
-            let start = QrLogin::start_at(&origin);
+            let start = QrLogin::start_for_test(cloud139::TestEndpoint::loopback(&origin)?);
             #[cfg(not(feature = "offline-tui"))]
             let start = QrLogin::start();
             let session = login::waiting(

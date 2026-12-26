@@ -11,7 +11,7 @@ node --test .agents/skills/cloud139-e2e-test/scripts/tui/fixture.test.mjs
 node --test --test-concurrency=1 .agents/skills/cloud139-e2e-test/scripts/tui/offline.test.mjs
 ```
 
-终端测试入口用 Cargo 的 JSON 构建报告定位绝对路径。专用构建启用 `offline-tui`，产物置于 `target/tui-offline`。服务端只接受 `CLOUD139_TUI_MOCK` 指定的回环端点，`CLOUD139_TUI_HOME` 指向临时状态目录。用例独立隔离工作目录、用户目录、配置、服务运行状态、下载和日志。模拟扫码使用虚构公钥和账号，二维码和临时令牌只在本轮进程间传递。离线测试禁止生产端点。
+终端测试入口用 Cargo 的 JSON 构建报告定位绝对路径。专用构建通过 `offline-tui` 启用库的 `test-support`，扫码与账号客户端只使用显式端口的 IPv4 回环测试端点，产物置于 `target/tui-offline`。服务端只接受 `CLOUD139_TUI_MOCK` 指定的回环端点，`CLOUD139_TUI_HOME` 指向临时状态目录。用例独立隔离工作目录、用户目录、配置、服务运行状态、下载和日志。模拟扫码使用虚构公钥和账号，二维码和临时令牌只在本轮进程间传递。离线测试禁止生产端点。
 
 | 用例 | 步骤与外部核验 |
 | --- | --- |

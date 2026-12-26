@@ -224,7 +224,9 @@ fn cloud(mock: &MockServer) -> Result<Cloud139> {
     config.account = "虚构账号".into();
     config.authorization = "fake".into();
     config.personal_cloud_host = Some(mock.base_url());
-    Ok(Cloud139::new(config)?)
+    Ok(Cloud139::builder(config)
+        .test_endpoint(cloud139::TestEndpoint::loopback(&mock.base_url())?)
+        .build()?)
 }
 
 #[tokio::test]

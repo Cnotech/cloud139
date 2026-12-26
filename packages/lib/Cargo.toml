@@ -10,6 +10,10 @@ version.workspace = true
 edition = "2024"
 rust-version = "1.88"
 
+[features]
+# 仅为离线模拟服务开放回环端点构造入口。
+test-support = []
+
 [dependencies]
 reqwest = { version = "0.13", features = ["json", "stream"] }
 serde = { version = "1.0", features = ["derive"] }

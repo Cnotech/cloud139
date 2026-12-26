@@ -79,6 +79,8 @@ pub use client::auth;
 pub use config::account::Config;
 pub use config::store::{ConfigSnapshot, ConfigStore};
 pub use error::{client::ClientError, config::ConfigError};
+#[cfg(feature = "test-support")]
+pub use instance::TestEndpoint;
 pub use instance::{Cloud139, Cloud139Builder, PersonalDrive, StorageQuota};
 pub use models::entry::{Entry, EntryKind, EntryRef, Thumbnails};
 pub use services::conflict::ConflictPolicy;

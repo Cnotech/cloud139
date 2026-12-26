@@ -1,7 +1,6 @@
 use super::Cloud139;
 use crate::client::api::quota::UserClient;
 use crate::error::ClientError;
-use crate::protocol;
 
 /// 账号统一云空间的容量快照。云端按 MiB 统计，以下字段均已换算为字节。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,13 +15,13 @@ pub struct StorageQuota {
 }
 
 impl Cloud139 {
-    /// 由用户服务校验当前凭据并返回域标识。不要将该标识写入日志。
+    /// 由用户服务校验当前凭据并返回域标识。每次均请求验证，克隆共享首次确认的域，域发生变化时返回错误。不要将该标识写入日志。
     pub async fn account_domain(&self) -> Result<&str, ClientError> {
-        self.account_domain_at(protocol::USER_ORIGIN).await
+        self.account_domain_at(self.user_origin()).await
     }
 
     /// 向指定的受信任用户服务验证身份。此端点会收到账号凭据。
-    pub async fn account_domain_at(&self, origin: &str) -> Result<&str, ClientError> {
+    async fn account_domain_at(&self, origin: &str) -> Result<&str, ClientError> {
         let user = UserClient {
             http: &self.http,
             origin,
@@ -41,11 +40,11 @@ impl Cloud139 {
     /// 首次查询时获取用户域标识，后续调用与客户端克隆复用该标识。
     /// 每次调用都向云端重新查询容量。
     pub async fn quota(&self) -> Result<StorageQuota, ClientError> {
-        self.quota_at(protocol::USER_ORIGIN).await
+        self.quota_at(self.user_origin()).await
     }
 
     /// 在指定的受信任用户服务上查询容量。此端点会收到账号凭据。
-    pub async fn quota_at(&self, origin: &str) -> Result<StorageQuota, ClientError> {
+    async fn quota_at(&self, origin: &str) -> Result<StorageQuota, ClientError> {
         let user = UserClient {
             http: &self.http,
             origin,

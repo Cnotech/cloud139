@@ -463,10 +463,7 @@ fn dispatch(
         }
         Request::Quota => {
             tasks.spawn(async move {
-                #[cfg(not(any(test, feature = "offline-tui")))]
                 let result = cloud.quota().await;
-                #[cfg(any(test, feature = "offline-tui"))]
-                let result = cloud.quota_at(&account::mock().unwrap_or_default()).await;
                 if let Ok(q) = result {
                     let _ = tx
                         .send(Event::Quota {

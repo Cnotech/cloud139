@@ -56,6 +56,25 @@ impl Default for Config {
 }
 
 impl Config {
+    /// 返回用于展示的登录账号，隐藏大陆手机号的中间四位。不要用于身份校验。
+    pub fn display_account(&self) -> Option<String> {
+        let account = self.account.trim();
+        if account.is_empty() {
+            return None;
+        }
+        let number = account
+            .strip_prefix("+86")
+            .or_else(|| account.strip_prefix("86"))
+            .unwrap_or(account);
+        if number.len() == 11
+            && number.starts_with('1')
+            && number.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Some(format!("{}****{}", &number[..3], &number[7..]));
+        }
+        Some(account.to_owned())
+    }
+
     /// 从 TOML 字符串解析配置。解析失败时仅保留定位信息，避免错误中包含凭据。
     pub fn from_toml(text: &str) -> Result<Self, crate::ConfigError> {
         toml::from_str(text).map_err(|error| crate::ConfigError::parse(text, error))

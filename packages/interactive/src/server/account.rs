@@ -54,10 +54,10 @@ async fn verify(config: Config) -> Result<Identity> {
         config.personal_cloud_host.as_deref() == Some(mock()?.as_str()),
         "离线构建拒绝外部地址"
     );
-    let cloud = Cloud139::new(config.clone())?;
+    let builder = Cloud139::builder(config.clone());
     #[cfg(any(test, feature = "offline-tui"))]
-    let domain = cloud.account_domain_at(&mock()?).await?;
-    #[cfg(not(any(test, feature = "offline-tui")))]
+    let builder = builder.test_endpoint(cloud139::TestEndpoint::loopback(&mock()?)?);
+    let cloud = builder.build()?;
     let domain = cloud.account_domain().await?;
     // 使用认证服务返回的域和已校验凭据中的账号共同分区，绝不以配置中的显示名称恢复。
     let user = cloud139::auth::parse_login_token(&config.authorization)?;
@@ -245,7 +245,7 @@ async fn scan(
     progress_events: bool,
 ) -> Result<Config> {
     #[cfg(any(test, feature = "offline-tui"))]
-    let qr = QrLogin::start_at(&mock()?).await?;
+    let qr = QrLogin::start_for_test(cloud139::TestEndpoint::loopback(&mock()?)?).await?;
     #[cfg(not(any(test, feature = "offline-tui")))]
     let qr = QrLogin::start().await?;
     let url = qr.url();

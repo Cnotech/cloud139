@@ -11,7 +11,7 @@ edition = "2024"
 rust-version = "1.88"
 
 [features]
-offline-tui = ["cloud139-interactive/offline-tui"]
+offline-tui = ["cloud139-interactive/offline-tui", "cloud139/test-support"]
 
 [dependencies]
 cloud139.workspace = true

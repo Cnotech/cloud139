@@ -29,8 +29,10 @@ impl QrLogin {
         Self::start_with(WebClient::new()?).await
     }
 
-    /// 在指定的受信任服务上发起扫码。公钥、扫码与路由均由此服务提供。
-    pub async fn start_at(origin: &str) -> Result<Self, ClientError> {
+    /// 仅用于离线扫码测试，公钥、扫码与路由均由回环模拟服务提供。
+    #[cfg(feature = "test-support")]
+    pub async fn start_for_test(endpoint: crate::TestEndpoint) -> Result<Self, ClientError> {
+        let origin = endpoint.origin();
         let mut client = WebClient::new()?;
         client.web_origin = origin.to_owned();
         client.user_origin = origin.to_owned();

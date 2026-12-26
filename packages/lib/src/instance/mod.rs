@@ -19,15 +19,45 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::OnceCell;
 
+/// 仅用于离线测试的本地模拟服务。该服务将收到测试账号凭据。
+#[cfg(feature = "test-support")]
+#[derive(Clone, Debug)]
+pub struct TestEndpoint(String);
+
+#[cfg(feature = "test-support")]
+impl TestEndpoint {
+    /// 仅接受显式非零端口的 IPv4 回环 HTTP 地址，不允许路径或凭据。
+    pub fn loopback(origin: &str) -> Result<Self, ClientError> {
+        let port = origin
+            .strip_prefix("http://127.0.0.1:")
+            .and_then(|port| port.parse::<std::num::NonZeroU16>().ok())
+            .ok_or_else(|| crate::error::invalid("模拟服务必须使用 IPv4 回环地址和非零端口"))?;
+        Ok(Self(format!("http://127.0.0.1:{port}")))
+    }
+    pub(crate) fn origin(&self) -> &str {
+        &self.0
+    }
+}
+
 /// 客户端构造器。普通请求使用读取超时，上传分片单独按传输活动计时。
 #[must_use]
 pub struct Cloud139Builder {
     config: Config,
+    #[cfg(feature = "test-support")]
+    endpoint: Option<TestEndpoint>,
     connect: Duration,
     read: Duration,
 }
 
 impl Cloud139Builder {
+    /// 只用于离线夹具。固定当前客户端的个人云、用户及搜索路由服务。
+    #[cfg(feature = "test-support")]
+    pub fn test_endpoint(mut self, endpoint: TestEndpoint) -> Self {
+        self.config.personal_cloud_host = Some(endpoint.0.clone());
+        self.endpoint = Some(endpoint);
+        self
+    }
+
     /// 设置连接超时，默认 10 秒。
     pub fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.connect = timeout;
@@ -47,6 +77,8 @@ impl Cloud139Builder {
         Ok(Cloud139 {
             config,
             http: HttpClientWrapper::with_timeouts(self.connect, self.read)?,
+            #[cfg(feature = "test-support")]
+            endpoint: self.endpoint.map(Arc::new),
             user_domain_id: Arc::new(OnceCell::new()),
             progress: None,
         })
@@ -59,32 +91,36 @@ impl Cloud139Builder {
 pub struct Cloud139 {
     config: Arc<PersonalConfig<Config>>,
     http: HttpClientWrapper,
+    #[cfg(feature = "test-support")]
+    endpoint: Option<Arc<TestEndpoint>>,
     user_domain_id: Arc<OnceCell<String>>,
     progress: Option<SharedProgressFactory>,
 }
 
 impl Cloud139 {
+    fn user_origin(&self) -> &str {
+        #[cfg(feature = "test-support")]
+        if let Some(endpoint) = &self.endpoint {
+            return endpoint.origin();
+        }
+        crate::protocol::USER_ORIGIN
+    }
+
+    fn route_url(&self) -> std::borrow::Cow<'static, str> {
+        #[cfg(feature = "test-support")]
+        if let Some(endpoint) = &self.endpoint {
+            return format!("{}/user/route/qryRoutePolicy", endpoint.origin()).into();
+        }
+        crate::protocol::ROUTE_POLICY_URL.into()
+    }
+
     fn config(&self) -> PersonalConfig<&Config> {
         self.config.as_ref().as_ref()
     }
 
-    /// 返回用于展示的登录账号，隐藏大陆手机号的中间四位。不要用于身份校验。
+    /// 返回当前账号的展示名称，脱敏规则见 [Config::display_account]。
     pub fn display_account(&self) -> Option<String> {
-        let account = self.config.account.trim();
-        if account.is_empty() {
-            return None;
-        }
-        let number = account
-            .strip_prefix("+86")
-            .or_else(|| account.strip_prefix("86"))
-            .unwrap_or(account);
-        if number.len() == 11
-            && number.starts_with('1')
-            && number.bytes().all(|b| b.is_ascii_digit())
-        {
-            return Some(format!("{}****{}", &number[..3], &number[7..]));
-        }
-        Some(account.to_owned())
+        self.config.as_ref().as_ref().display_account()
     }
 
     /// 校验存储类型并创建 HTTP 客户端。调用云端操作时验证凭据。
@@ -96,6 +132,8 @@ impl Cloud139 {
     pub fn builder(config: Config) -> Cloud139Builder {
         Cloud139Builder {
             config,
+            #[cfg(feature = "test-support")]
+            endpoint: None,
             connect: Duration::from_secs(10),
             read: Duration::from_secs(30),
         }

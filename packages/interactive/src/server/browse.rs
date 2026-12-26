@@ -124,16 +124,6 @@ pub(super) async fn serve(
                 View::Search { path, keyword } => {
                     let mut options = SearchOptions::default();
                     options.page = page.try_into()?;
-                    #[cfg(any(test, feature = "offline-tui"))]
-                    let result = drive
-                        .search_at(
-                            &format!("{}/user/route/qryRoutePolicy", super::account::mock()?),
-                            keyword,
-                            path.as_str(),
-                            options,
-                        )
-                        .await?;
-                    #[cfg(not(any(test, feature = "offline-tui")))]
                     let result = drive
                         .search_with_options(keyword, path.as_str(), options)
                         .await?;
