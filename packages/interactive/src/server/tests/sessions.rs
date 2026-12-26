@@ -3,16 +3,16 @@ use crate::protocol::{
     Decision, Draft, Filter, Item, LoginToken, Operation, ReloginStatus, TaskQuery,
 };
 
-struct Session {
-    stream: TcpStream,
-    backend: Backend,
-    identity: watch::Sender<account::Identity>,
+pub(super) struct Session {
+    pub(super) stream: TcpStream,
+    pub(super) backend: Backend,
+    pub(super) identity: watch::Sender<account::Identity>,
     _workers: JoinSet<Result<()>>,
     _dir: tempfile::TempDir,
 }
 
 impl Session {
-    async fn open(mock: &MockServer) -> Result<Self> {
+    pub(super) async fn open(mock: &MockServer) -> Result<Self> {
         let dir = tempfile::tempdir()?;
         let guard = Guard::new(vec![dir.path().join("config")])?;
         let backend = Backend {
@@ -53,12 +53,12 @@ impl Session {
         })
     }
 
-    async fn send(&mut self, request: Request) -> Result<()> {
+    pub(super) async fn send(&mut self, request: Request) -> Result<()> {
         let epoch = self.identity.borrow().epoch;
         wire::send(&mut self.stream, &Command { epoch, request }).await
     }
 
-    async fn request(&mut self, request: Request) -> Result<Event> {
+    pub(super) async fn request(&mut self, request: Request) -> Result<Event> {
         self.send(request).await?;
         timeout(Duration::from_secs(6), async {
             loop {
@@ -71,7 +71,7 @@ impl Session {
         .await?
     }
 
-    async fn browse(&mut self, view: u64, query: View, page: u32) -> Result<Event> {
+    pub(super) async fn browse(&mut self, view: u64, query: View, page: u32) -> Result<Event> {
         self.request(Request::Browse {
             view,
             query,

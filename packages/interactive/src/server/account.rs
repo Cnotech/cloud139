@@ -1,8 +1,10 @@
+#[cfg(test)]
+pub(crate) use super::tests::mock_origin_for_test as mock;
 use crate::{
     protocol::{Account, Event, LoginToken, ReloginStatus},
     queue::Queue,
 };
-#[cfg(feature = "offline-tui")]
+#[cfg(all(not(test), feature = "offline-tui"))]
 use anyhow::Context;
 use anyhow::{Result, ensure};
 use cloud139::{Cloud139, Config, ConfigError, ConfigStore, auth::QrLogin};
@@ -33,7 +35,7 @@ impl Identity {
 }
 
 // 生产构建不读取测试环境变量。离线构建缺少回环端点时拒绝启动。
-#[cfg(feature = "offline-tui")]
+#[cfg(all(not(test), feature = "offline-tui"))]
 pub(crate) fn mock() -> Result<String> {
     let origin = std::env::var("CLOUD139_TUI_MOCK").context("缺少离线模拟服务地址")?;
     ensure!(
@@ -47,15 +49,15 @@ pub(crate) fn mock() -> Result<String> {
 }
 
 async fn verify(config: Config) -> Result<Identity> {
-    #[cfg(feature = "offline-tui")]
+    #[cfg(any(test, feature = "offline-tui"))]
     ensure!(
         config.personal_cloud_host.as_deref() == Some(mock()?.as_str()),
         "离线构建拒绝外部地址"
     );
     let cloud = Cloud139::new(config.clone())?;
-    #[cfg(feature = "offline-tui")]
+    #[cfg(any(test, feature = "offline-tui"))]
     let domain = cloud.account_domain_at(&mock()?).await?;
-    #[cfg(not(feature = "offline-tui"))]
+    #[cfg(not(any(test, feature = "offline-tui")))]
     let domain = cloud.account_domain().await?;
     // 使用认证服务返回的域和已校验凭据中的账号共同分区，绝不以配置中的显示名称恢复。
     let user = cloud139::auth::parse_login_token(&config.authorization)?;
@@ -76,13 +78,13 @@ async fn verify(config: Config) -> Result<Identity> {
 }
 
 async fn refresh(store: &ConfigStore) -> Result<Config> {
-    #[cfg(feature = "offline-tui")]
+    #[cfg(any(test, feature = "offline-tui"))]
     {
         let endpoint = format!("{}/tellin/authTokenRefresh.do", mock()?);
         let options = cloud139::auth::RefreshOptions::default().with_endpoint(&endpoint);
         Ok(store.refresh_if_due_with_options(options).await?)
     }
-    #[cfg(not(feature = "offline-tui"))]
+    #[cfg(not(any(test, feature = "offline-tui")))]
     {
         Ok(store.refresh_if_due().await?)
     }
@@ -128,7 +130,7 @@ pub(super) async fn monitor(path: PathBuf, queue: Queue, tx: watch::Sender<Ident
                     checked = tokio::time::Instant::now();
                     last = Some(fingerprint);
                     let result = async {
-                        #[cfg(feature = "offline-tui")]
+                        #[cfg(any(test, feature = "offline-tui"))]
                         ensure!(
                             config.personal_cloud_host.as_deref() == Some(mock()?.as_str()),
                             "离线构建拒绝外部配置"
@@ -207,9 +209,9 @@ pub(super) async fn login(
         Err(e) => return Err(e.into()),
     };
     let mut config = if let Some(token) = token {
-        #[cfg(not(feature = "offline-tui"))]
+        #[cfg(not(any(test, feature = "offline-tui")))]
         let config = cloud139::auth::login(&token.0).await?;
-        #[cfg(feature = "offline-tui")]
+        #[cfg(any(test, feature = "offline-tui"))]
         let config = {
             let mut config = cloud139::auth::parse_login_token(&token.0)?;
             config.personal_cloud_host = Some(mock()?);
@@ -242,9 +244,9 @@ async fn scan(
     id: Option<u64>,
     progress_events: bool,
 ) -> Result<Config> {
-    #[cfg(feature = "offline-tui")]
+    #[cfg(any(test, feature = "offline-tui"))]
     let qr = QrLogin::start_at(&mock()?).await?;
-    #[cfg(not(feature = "offline-tui"))]
+    #[cfg(not(any(test, feature = "offline-tui")))]
     let qr = QrLogin::start().await?;
     let url = qr.url();
     events

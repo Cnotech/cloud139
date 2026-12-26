@@ -424,3 +424,31 @@ async fn quit_only_closes_one_session_and_shutdown_releases_instance() -> Result
 }
 
 mod sessions;
+
+// 默认的单线程 Tokio 测试运行时内，每个用例独占回环端点，避免修改进程环境。
+thread_local! {
+    static ORIGIN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn mock_origin_for_test() -> Result<String> {
+    ORIGIN
+        .with_borrow(Clone::clone)
+        .context("未设置本机模拟服务")
+}
+
+struct LocalOrigin;
+
+impl LocalOrigin {
+    fn new(mock: &MockServer) -> Self {
+        assert!(ORIGIN.replace(Some(mock.base_url())).is_none());
+        Self
+    }
+}
+
+impl Drop for LocalOrigin {
+    fn drop(&mut self) {
+        ORIGIN.take();
+    }
+}
+
+mod identity;
