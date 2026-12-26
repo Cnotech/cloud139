@@ -93,7 +93,7 @@ impl QuotaOutput {
         let mut rows = Vec::new();
         if let Some(username) = &self.username {
             rows.push(clipped(
-                &format!("{}{}", icon("👤 "), visible(username)),
+                &format!("{}{}", icon("🧑 "), visible(username)),
                 inner,
             ));
         }
@@ -157,7 +157,7 @@ mod tests {
                 assert!(
                     rows.next()
                         .unwrap()
-                        .starts_with(&format!("│ {}mock-user ", icon("👤 ")))
+                        .starts_with(&format!("│ {}mock-user ", icon("🧑 ")))
                 );
                 assert!(rows.next().unwrap().contains("37.50%"));
             } else {
@@ -206,7 +206,7 @@ mod tests {
         assert!(plain.lines().all(|line| width(line) == 20));
         let mut rows = plain.lines().skip(1);
         let name = rows.next().unwrap();
-        assert!(name.starts_with(&format!("│ {}云\\n端用", icon("👤 "))));
+        assert!(name.starts_with(&format!("│ {}云\\n端用", icon("🧑 "))));
         assert!(name.contains('…'));
         assert!(rows.next().unwrap().contains("使用率  不可用"));
 

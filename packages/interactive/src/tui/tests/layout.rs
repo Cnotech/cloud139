@@ -17,16 +17,16 @@ fn username_above_quota_tracks_the_server_account_even_before_usage_arrives() {
     for height in [24, 30] {
         let text = cells(&render(&mut app, 100, height));
         let mut rows = text.lines().skip(usize::from(height - 6));
-        assert!(rows.next().unwrap().starts_with("│👤test-1│"));
+        assert!(rows.next().unwrap().starts_with("│🧑test-1│"));
         assert!(rows.next().unwrap().contains("10/100B│"));
     }
     snapshot(&mut app, 2, Account::Ready, vec![]);
     let text = cells(&render(&mut app, 100, 24));
     assert!(!text.contains("test-1"));
-    assert!(text.contains("👤test-2"));
+    assert!(text.contains("🧑test-2"));
     assert!(text.contains("容量未知"));
     app.username = Some("中文长用户名测试".into());
-    assert!(cells(&render(&mut app, 100, 24)).contains("│👤中文长用户名…│"));
+    assert!(cells(&render(&mut app, 100, 24)).contains("│🧑中文长用户名…│"));
     app.emoji = false;
     assert!(cells(&render(&mut app, 100, 24)).contains("│中文长用户名测试│"));
 }
