@@ -306,6 +306,7 @@ fn shortcut_help_keeps_navigation_and_only_current_page_hints() {
         assert!(help.contains("Tab进入操作栏，←→选择，Enter执行"));
         assert!(help.contains("Space勾选多项后按F10批量操作"));
         assert!(help.contains("e输入路径跳转到云端目录"));
+        assert!(help.contains("F8查看后台操作"));
         assert!(!help.contains("加载更多") && !help.contains("F9"));
         assert!(help.contains("Esc关闭"));
         let close = hit(&app, Hit::DialogButton(0));

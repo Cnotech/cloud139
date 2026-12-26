@@ -187,9 +187,9 @@ impl App {
         let text = match (count, problems) {
             (1, 0) if record.skipped > 0 => format!("{}结束，{}", record.name(), record.summary()),
             (1, 0) => format!("已{} {} 项", record.name(), record.done),
-            (1, _) => format!("{}结束，{} · F8 查看", record.name(), record.summary()),
+            (1, _) => format!("{}结束，{}", record.name(), record.summary()),
             (_, 0) => format!("已完成 {count} 个后台操作"),
-            _ => format!("{count} 个后台操作已结束，{problems} 个需核对 · F8 查看"),
+            _ => format!("{count} 个后台操作已结束，{problems} 个需核对"),
         };
         let kind = if problems == 0 {
             NoticeKind::Success

@@ -121,18 +121,7 @@ impl Screen<'_, '_> {
                 }
             }
         }
-        let mut line = Rect::new(2, bottom, area.width - 4, 1);
-        if app.ready() && !app.small && !app.totals.background.is_empty() {
-            let label = format!("F8 后台操作 {}", app.totals.background.len());
-            let w = width(&label);
-            self.button(
-                Rect::new(line.right() - w, bottom, w, 1),
-                &label,
-                Hit::Key(KeyCode::F(8)),
-                false,
-            );
-            line.width = line.width.saturating_sub(w + 2);
-        }
+        let line = Rect::new(2, bottom, area.width - 4, 1);
         let feedback = app.background_notice.as_ref().map(|f| &f.notice);
         let urgent = feedback.filter(|n| n.kind != NoticeKind::Success);
         if !app.ready() && !app.message.is_empty() {

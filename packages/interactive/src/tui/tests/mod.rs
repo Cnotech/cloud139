@@ -433,6 +433,7 @@ fn background_progress_yields_to_feedback_and_never_merges_records() {
     app.receive(update(vec![first.clone(), second.clone()]));
     let text = cells(&render(&mut app, 80, 24));
     assert!(text.contains("正在复制…3/129项") && text.contains("另有1个后台操作"));
+    assert!(!text.contains("F8"));
     app.notify(super::app::NoticeKind::Success, "已刷新");
     assert!(cells(&render(&mut app, 80, 24)).contains("已刷新"));
     app.expire_notice(std::time::Instant::now() + std::time::Duration::from_secs(4));
@@ -466,8 +467,19 @@ fn background_progress_yields_to_feedback_and_never_merges_records() {
     app.receive(update(finished.clone()));
     let text = cells(&render(&mut app, 80, 24));
     assert!(text.contains("2个后台操作已结束，1个需核对"));
+    assert!(!text.contains("F8"));
     app.receive(update(finished));
     assert!(cells(&render(&mut app, 80, 24)).contains("2个后台操作已结束"));
+    app.expire_notice(std::time::Instant::now() + std::time::Duration::from_secs(6));
+    assert!(
+        cells(&render(&mut app, 80, 24))
+            .lines()
+            .last()
+            .unwrap()
+            .is_empty()
+    );
+    key(&mut app, KeyCode::F(8));
+    assert!(matches!(app.dialogs.last(), Some(Dialog::Background(_))));
     snapshot(&mut app, 2, Account::Ready, vec![]);
     assert!(app.totals.background.is_empty() && app.background_notice.is_none());
 }
