@@ -42,7 +42,6 @@ impl Screen<'_, '_> {
             Field::Parallel => ("上传、下载和同步合计，按文件计数（1–16）", "保存"),
             Field::UploadPath => ("每行一条文件或目录路径", "添加到已选"),
             Field::RuleExcludes(_) => ("每行一项，可留空", "下一步"),
-            Field::Download(_) => ("默认保存目录", "保存"),
             Field::RuleInterval(_) => ("请输入正整数，单位为分钟", "下一步"),
             Field::RuleName(_) => ("为这条同步规则命名", "下一步"),
             Field::DecisionName { .. } => ("另存为", "保存"),
@@ -65,14 +64,6 @@ impl Screen<'_, '_> {
                 Rect::new(area.x, divider - 2, area.width, 1),
                 "Shift+Enter 换行",
                 GRAY,
-            );
-        }
-        if matches!(field, Field::Download(_)) {
-            self.button(
-                Rect::new(area.right() - 12, area.y, 12, 1),
-                "Tab 浏览目录",
-                Hit::Key(KeyCode::Tab),
-                false,
             );
         }
         let multiline = matches!(field, Field::UploadPath | Field::RuleExcludes(_));

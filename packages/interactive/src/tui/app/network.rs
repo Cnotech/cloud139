@@ -4,9 +4,6 @@ use qrcode::{Color, QrCode};
 
 impl App {
     pub(in crate::tui) fn receive(&mut self, event: Event) {
-        if self.download_response(&event) {
-            return;
-        }
         match event {
             Event::ServerStopping => self.quit = Some(super::Quit::Client),
             Event::Heartbeat => {}

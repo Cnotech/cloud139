@@ -709,8 +709,8 @@ fn mkdir_tabs_highlight_only_the_focused_control_and_keep_the_caret() {
 
 #[test]
 fn windows_paths_are_shortened_for_display_only() {
-    use KeyCode::{Char, Down, Enter, F, Tab};
-    for action in [Tab, F(9)] {
+    use KeyCode::{Char, Down, Enter, Esc, F};
+    for action in [Esc, F(9)] {
         let mut app = online(false);
         let raw = r"\\?\D:\我的资料";
         app.receive(Event::Connected {
@@ -727,16 +727,30 @@ fn windows_paths_are_shortened_for_display_only() {
         assert!(text.contains(r"配置文件C:\配置\账号.toml"));
         key(&mut app, Down);
         key(&mut app, Enter);
-        assert!(
-            matches!(app.dialogs.last(), Some(Dialog::Input { value, at, .. })
-            if value == r"D:\我的资料" && *at == value.len())
-        );
-        key(&mut app, action);
-        assert!(
-            matches!(app.take_requests().as_slice(), [Request::Browse { query: View::Local(path), .. }] if path == raw)
-        );
+        let requests = app.take_requests();
+        let [
+            Request::Browse {
+                view,
+                query: View::Local(path),
+                ..
+            },
+        ] = requests.as_slice()
+        else {
+            panic!("应直接浏览服务主机目录");
+        };
+        assert_eq!(path, raw);
+        app.receive(Event::Page {
+            view: *view,
+            path: raw.into(),
+            page: 1,
+            items: vec![],
+            more: false,
+            total: Some(0),
+        });
         let text = cells(&render(&mut app, 80, 24));
         assert!(text.contains(r"D:\我的资料") && !text.contains(r"\\?\"));
+        key(&mut app, action);
+        assert!(app.dialogs.is_empty());
         assert_eq!(app.download_dir(), raw);
     }
 }
@@ -810,8 +824,8 @@ fn version_dialog_confirms_only_a_matching_release() {
 }
 
 #[test]
-fn settings_shows_the_download_path_used_by_the_editor_and_picker() {
-    use KeyCode::{Char, Down, Enter, Tab};
+fn settings_opens_the_picker_at_the_displayed_download_directory() {
+    use KeyCode::{Char, Down, Enter};
     let mut local = online(true);
     key(&mut local, Char('5'));
     let cwd = std::env::current_dir().unwrap();
@@ -830,15 +844,16 @@ fn settings_shows_the_download_path_used_by_the_editor_and_picker() {
     });
     key(&mut remote, Char('5'));
     assert!(cells(&render(&mut remote, 80, 24)).contains("下载目录/home/用户›"));
-    key(&mut remote, Down);
-    key(&mut remote, Enter);
-    assert!(
-        matches!(remote.dialogs.last(), Some(Dialog::Input { value, .. }) if value == "/home/用户")
-    );
-    key(&mut remote, Tab);
-    assert!(
-        matches!(remote.dialogs.last(), Some(Dialog::Picker(p)) if p.listing.path == "/home/用户")
-    );
+    click(&mut remote, Hit::Row(1));
+    key(&mut local, Down);
+    key(&mut local, Enter);
+    for app in [&mut local, &mut remote] {
+        assert!(
+            matches!(app.dialogs.as_slice(), [Dialog::Picker(p)] if p.listing.path == app.download_dir() && p.button.is_none())
+        );
+        let text = cells(&render(app, 80, 24));
+        assert!(text.contains("Esc取消") && text.contains("e输入路径") && text.contains("F9保存"));
+    }
 }
 
 #[test]

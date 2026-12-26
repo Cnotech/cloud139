@@ -1,7 +1,7 @@
 use super::*;
 use crate::protocol::{Action, Rule, RuleSpec, Scope};
 use crate::tui::app::{Field, PickPurpose};
-use crossterm::event::KeyCode::{Char, Delete, Down, Enter, Esc, F, Tab};
+use crossterm::event::KeyCode::{Char, Delete, Down, Enter, Esc, F};
 
 fn check_bounds(app: &mut App, width: u16, height: u16) {
     for (w, h) in [(80, 24), (100, 30), (120, 36)] {
@@ -330,11 +330,7 @@ fn default_download_validates_current_service_path_and_ignores_cancelled_request
     for code in [Char('5'), Down, Enter] {
         key(&mut app, code);
     }
-    check_bounds(&mut app, 74, 11);
-    app.input(Input::Paste("/service".into()));
-    let submit = |app: &mut App| {
-        key(app, F(9));
-        key(app, F(9));
+    let browse = |app: &mut App, expected: &str| {
         let requests = app.take_requests();
         let [
             Request::Browse {
@@ -345,16 +341,21 @@ fn default_download_validates_current_service_path_and_ignores_cancelled_request
             },
         ] = requests.as_slice()
         else {
-            panic!("应只验证一次")
+            panic!("应只浏览一次目录");
         };
-        assert_eq!(path, "/service");
+        assert_eq!(path, expected);
         *view
     };
-    let old = submit(&mut app);
+    let old = browse(&mut app, "");
+    key(&mut app, F(9));
     key(&mut app, Esc);
+    assert!(app.download_dir().is_empty() && app.take_requests().is_empty());
     key(&mut app, Enter);
+    browse(&mut app, "");
+    key(&mut app, Char('e'));
     app.input(Input::Paste("/service".into()));
-    let current = submit(&mut app);
+    key(&mut app, Enter);
+    let current = browse(&mut app, "/service");
     let response = |view| Event::Page {
         view,
         path: "/service/verified".into(),
@@ -370,16 +371,16 @@ fn default_download_validates_current_service_path_and_ignores_cancelled_request
         message: "目录不存在".into(),
     });
     assert!(cells(&render(&mut app, 80, 24)).contains("目录不存在"));
-    let view = submit(&mut app);
+    key(&mut app, Enter);
+    let view = browse(&mut app, "/service");
     app.receive(response(view));
+    assert!(app.download_dir().is_empty());
+    key(&mut app, F(9));
     assert_eq!(app.download_dir(), "/service/verified");
     assert!(cells(&render(&mut app, 80, 24)).contains("下载目录/service/verified›"));
     assert!(app.dialogs.is_empty());
     key(&mut app, Enter);
-    key(&mut app, Tab);
-    assert!(
-        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.listing.query==View::Local(app.download_dir().to_owned()))
-    );
+    browse(&mut app, "/service/verified");
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use super::{App, Dialog, Field, Hit, Page, PickPurpose, Row, picker_parent};
+use super::{App, Dialog, Field, Hit, Page, Row, picker_parent};
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -22,9 +22,6 @@ impl App {
                     ..
                 }) = self.dialogs.last_mut()
                 {
-                    if matches!(kind, Field::Download(Some(_))) {
-                        return;
-                    }
                     let multiline = matches!(kind, Field::UploadPath | Field::RuleExcludes(_));
                     let value: String = value
                         .chars()
@@ -142,29 +139,18 @@ impl App {
                 button,
                 ..
             }) => {
-                if matches!(field, Field::Download(Some(_)))
-                    || key.kind == KeyEventKind::Repeat
-                        && matches!(code, KeyCode::Enter | KeyCode::F(9))
+                if key.kind == KeyEventKind::Repeat
+                    && matches!(code, KeyCode::Enter | KeyCode::F(9))
                 {
                     return;
                 }
-                if button.is_none() && code == KeyCode::Tab && key.modifiers.is_empty() {
-                    match field {
-                        Field::Download(_) => {
-                            let path = value.clone();
-                            self.close_dialog();
-                            self.picker(
-                                PickPurpose::DefaultDownload,
-                                super::View::Local(self.download_input_path(path)),
-                            );
-                            return;
-                        }
-                        Field::Search { scoped } => {
-                            *scoped = !*scoped;
-                            return;
-                        }
-                        _ => {}
-                    }
+                if button.is_none()
+                    && code == KeyCode::Tab
+                    && key.modifiers.is_empty()
+                    && let Field::Search { scoped } = field
+                {
+                    *scoped = !*scoped;
+                    return;
                 }
                 let paths = matches!(field, Field::UploadPath);
                 if move_focus(button, if paths { 3 } else { 2 }, key) {
@@ -456,7 +442,7 @@ impl App {
         if !self.dialogs.is_empty() {
             match hit {
                 Hit::Input | Hit::Key(_) => {
-                    // 点击表单快捷键时按输入区的绑定执行，包括 Tab 浏览目录。
+                    // 点击表单快捷键时按输入区的绑定执行。
                     if let Some(Dialog::Input { button, .. }) = self.dialogs.last_mut() {
                         *button = None;
                     }

@@ -256,7 +256,6 @@ impl App {
             self.dialogs.pop();
         }
         match field {
-            Field::Download(_) => self.validate_download(value),
             Field::Path => {
                 let path = cloud_resolve(&self.cwd_cloud(), &value);
                 self.navigate(View::Directory(path), None);

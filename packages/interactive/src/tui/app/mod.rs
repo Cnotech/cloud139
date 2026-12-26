@@ -283,7 +283,6 @@ pub(super) enum Field {
     Path,
     Search { scoped: bool },
     PickerPath,
-    Download(Option<u64>),
     UploadPath,
     Name(Draft),
     Parallel,

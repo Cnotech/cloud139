@@ -398,13 +398,10 @@ impl App {
                 limit: self.limit - 1,
                 revision: self.revision,
             }),
-            (1, KeyCode::Enter) => {
-                self.text_input(
-                    "下载目录",
-                    Field::Download(None),
-                    cloud139::display_path(self.download_dir()).to_owned(),
-                );
-            }
+            (1, KeyCode::Enter) => self.picker(
+                PickPurpose::DefaultDownload,
+                View::Local(self.download_dir().to_owned()),
+            ),
             (2, KeyCode::Enter) => self.color = !self.color,
             (3, KeyCode::Enter) => self.emoji = !self.emoji,
             (4, KeyCode::Enter) => self.dialog(
