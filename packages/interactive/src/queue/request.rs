@@ -5,7 +5,9 @@ use sha2::{Digest, Sha256};
 use std::{path::Path, sync::atomic::Ordering};
 use uuid::Uuid;
 
-use super::{ConflictPreview, Preview, Queue, Step, control::control, insert_job, plan};
+use super::{
+    ConflictPreview, Preview, Queue, Step, WriteReceipt, control::control, insert_job, plan,
+};
 use crate::protocol::{
     Decision, Draft, Operation, PLAN_PAGE, Plan, PlanKind, PlanMetric, PlanRow, RuleSpec, Write,
 };
@@ -190,16 +192,9 @@ impl Queue {
         Ok(())
     }
 
-    pub(crate) fn lookup(&self, account: &str, id: &str) -> Result<String> {
+    pub(crate) fn lookup(&self, account: &str, id: &str) -> Result<WriteReceipt> {
         self.store.read(|conn| {
-            let job: String = conn
-                .query_row(
-                    "SELECT job FROM requests WHERE account=?1 AND id=?2",
-                    params![account, id],
-                    |row| row.get(0),
-                )
-                .optional()?
-                .context("未查到已接收请求")?;
+            let job = request_job(conn, account, id)?;
             receipt(conn, account, &job)
         })
     }
@@ -210,7 +205,7 @@ impl Queue {
         session: &str,
         id: &str,
         write: Write,
-    ) -> Result<String> {
+    ) -> Result<WriteReceipt> {
         ensure!(!self.stopping.load(Ordering::Acquire), "服务正在停止");
         ensure!(!id.is_empty() && id.len() <= 128, "请求标识无效");
         let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&write)?));
@@ -231,6 +226,14 @@ impl Queue {
                 return receipt(tx, account, &job);
             }
             let (plan, result) = match &write {
+                Write::RecheckPurge { request } => {
+                    let job = request_job(tx, account, request)?;
+                    ensure!(matches!(receipt(tx, account, &job)?, WriteReceipt::Purge(_)), "未找到永久删除记录");
+                    tx.execute("UPDATE items SET state='recheck',checks=0,retry_at=0,
+                        detail='正在只读核查',revision=revision+1
+                        WHERE account=?1 AND job=?2 AND state='unknown'", params![account, job])?;
+                    (None, job)
+                }
                 Write::Rename { source, name } => {
                     let step = plan::rename(source, name)?;
                     (None, insert_job(tx, account, None, &[step])?)
@@ -244,6 +247,15 @@ impl Queue {
                         "预览已失效"
                     );
                     let steps = decide(&preview.rows, decisions)?;
+                    if steps.first().is_some_and(|step| step.op == Operation::Purge) {
+                        // 未确认的回收站操作仍占用原条目，不能让新弹窗无限排队或重复删除。
+                        let mut query = tx.prepare("SELECT json_extract(step,'$.source.id') FROM items
+                            WHERE account=?1 AND state IN ('waiting','running','checking','recheck','unknown','paused')
+                            AND json_extract(step,'$.op') IN ('Restore','Purge')")?;
+                        let held = query.query_map([account], |row| row.get::<_, String>(0))?
+                            .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+                        ensure!(!steps.iter().any(|step| held.contains(&step.source.id)), "所选条目仍有操作未完成或结果未确认，请先核对回收站");
+                    }
                     let job = if let Some(conflict) = &preview.conflict {
                         let valid: bool = tx.query_row("
                             SELECT EXISTS(
@@ -403,15 +415,32 @@ fn bump(tx: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
-fn receipt(conn: &rusqlite::Connection, account: &str, job: &str) -> Result<String> {
+fn request_job(conn: &rusqlite::Connection, account: &str, id: &str) -> Result<String> {
+    conn.query_row(
+        "SELECT job FROM requests WHERE account=?1 AND id=?2",
+        params![account, id],
+        |row| row.get(0),
+    )
+    .optional()?
+    .context("未查到已接收请求")
+}
+
+fn receipt(conn: &rusqlite::Connection, account: &str, job: &str) -> Result<WriteReceipt> {
     if job.is_empty() {
-        return Ok("操作已接收".into());
+        return Ok(WriteReceipt::Message("操作已接收".into()));
     }
-    let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM items WHERE account=?1 AND job=?2 AND (tracking=1 OR state IN ('unknown','released')))", params![account, job], |row| row.get(0))?;
-    Ok(if exists {
-        format!("已接收批次 {job}")
-    } else {
-        format!("批次 {job} 的历史已清除")
+    let purge: Option<bool> = conn
+        .query_row(
+            "SELECT json_extract(step,'$.op')='Purge' FROM items WHERE account=?1 AND job=?2
+         AND (tracking=1 OR state IN ('unknown','released')) LIMIT 1",
+            params![account, job],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(match purge {
+        Some(true) => WriteReceipt::Purge(job.to_owned()),
+        Some(false) => WriteReceipt::Message(format!("已接收批次 {job}")),
+        None => WriteReceipt::Message(format!("批次 {job} 的历史已清除")),
     })
 }
 

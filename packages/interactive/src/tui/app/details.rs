@@ -28,6 +28,7 @@ impl Choice {
             Self::ExitClient => (Char('c'), "c"),
             Self::AskShutdown => (Char('s'), "s"),
             Self::Shutdown => CONFIRM,
+            Self::Write(Write::RecheckPurge { .. }) => (Char('r'), "r"),
             Self::Write(Write::Control { action, scope, .. }) => match action {
                 Action::Resume if matches!(scope, Scope::Job(_)) => (Char('s'), "s"),
                 Action::Pause | Action::Resume => (Char('p'), "p"),

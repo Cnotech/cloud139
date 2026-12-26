@@ -29,7 +29,12 @@ fn seed(queue: &Queue, account: &str, steps: &[Step]) -> Result<String> {
     queue.store.write(|tx| insert_job(tx, account, None, steps))
 }
 
-fn control(queue: &Queue, request: &str, scope: Scope, action: Action) -> Result<String> {
+fn control(
+    queue: &Queue,
+    request: &str,
+    scope: Scope,
+    action: Action,
+) -> Result<super::WriteReceipt> {
     let state = queue.state_for_test(ACCOUNT)?;
     let revision = match &scope {
         Scope::Task(id) => {
@@ -255,7 +260,9 @@ fn history_cleanup_preserves_recent_unresolved_baselines_and_request_receipts() 
     assert_eq!(item_phases(&queue, &recent)?[0].0, "done");
     assert_eq!(item_phases(&queue, &paused)?[0].0, "paused");
     assert_eq!(item_phases(&queue, &unknown)?[0].0, "unknown");
-    assert!(queue.lookup(ACCOUNT, "prior")?.contains("历史已清除"));
+    assert!(
+        matches!(queue.lookup(ACCOUNT, "prior")?, super::WriteReceipt::Message(text) if text.contains("历史已清除"))
+    );
 
     queue.store.write(|tx| {
         super::control::control(tx, ACCOUNT, &Scope::All, Action::Clear, 0)?;

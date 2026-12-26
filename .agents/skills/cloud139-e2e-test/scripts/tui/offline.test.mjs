@@ -459,6 +459,48 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
   });
 });
 
+for (const partial of [false, true]) {
+  const name = partial ? 'TUI-A09.partial' : 'TUI-A09.purge';
+  test(name + ' 永久删除在原弹窗等待实际结果，传输页无记录', async t => {
+    const trashEntries = [
+      { fileId: 'old', name: '归档.txt', type: 'file', size: 8 },
+      { fileId: 'draft', name: '草稿.txt', type: 'file', size: 9 },
+    ];
+    await runCase(t, { trashEntries, holdPurge: true }, async (fx, session) => {
+      const ui = session(name, 'client', 0, [80, 24]);
+      const { term } = ui;
+      await ui.run(bin, ['interactive', '-c', fx.config]);
+      await see(term, '项目');
+      await term.press('4');
+      await see(term, '归档.txt');
+      await term.press('Home', 'Space', 'Down', 'Space', 'Delete');
+      await see(term, 'y 确认删除');
+      await term.press('y');
+      await until(() => fx.mock.requests.some(row => row.endpoint === '/task/get'), '核实永久删除结果');
+      await see(term, '正在永久删除');
+      await term.press('Escape', 'Enter', 'y', '2');
+      const pending = await frame(term, 'purging');
+      assert.match(pending, /已删除 0 \/ 2 项/);
+      assert.doesNotMatch(pending, /已提交永久删除|确认删除|暂无传输任务/);
+      fx.mock.releasePurge(partial ? 'draft' : undefined);
+      if (partial) {
+        await see(term, '永久删除结果');
+        await see(term, '已永久删除 1 项，共 2 项');
+        await see(term, '草稿.txt · 删除失败');
+        await term.press('Escape');
+        await see(term, '回收站 · 1 项');
+      } else {
+        await see(term, '已永久删除 2 项');
+        await see(term, '回收站为空');
+      }
+      await term.press('2');
+      await see(term, '暂无传输任务');
+      assert.equal(fx.mock.requests.filter(row => row.endpoint === '/file/batchDelete').length, 1);
+      await ui.quit();
+    });
+  });
+}
+
 test('TUI-A09.layout 回收站详情和删除风险位于清单前，取消不写入', async t => {
   const trashEntries = [
     { fileId: 'old-file', name: '预算表.xlsx', type: 'file', size: 88064, remainingTime: 1 },

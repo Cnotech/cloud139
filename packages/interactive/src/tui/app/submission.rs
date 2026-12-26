@@ -1,8 +1,10 @@
 use super::{
-    App, Check, Dialog, Draft, Request, Submission, Task,
+    App, Check, Choice, Dialog, Draft, Request, Submission, Task,
     paths::{cloud_parent, cloud_resolve},
 };
-use crate::protocol::{Action, Decision, Operation, PLAN_PAGE, Plan, PlanRow, Write};
+use crate::protocol::{
+    Action, Decision, Operation, PLAN_PAGE, Plan, PlanRow, PurgeProgress, Write,
+};
 
 // 自动提交前核对每一行，尤其不能用搜索结果的临时标识替代真实对象标识。
 fn matches_selection(draft: &Draft, offset: usize, rows: &[PlanRow]) -> bool {
@@ -53,7 +55,7 @@ fn submitted_notice(dialog: &Dialog) -> Option<String> {
         Operation::Move => "移动",
         Operation::Rename => "重命名",
         Operation::Mkdir => "新建文件夹",
-        Operation::Purge => "永久删除",
+        Operation::Purge => return None,
         Operation::Remove => "移入回收站",
         Operation::Restore => "还原",
         Operation::Sync(_) => "同步",
@@ -304,6 +306,12 @@ impl App {
             };
             self.submitting = Some(Submission {
                 id: id.clone(),
+                purge_status: if matches!(write, Write::RecheckPurge { .. }) {
+                    Some("正在核查删除结果…".into())
+                } else {
+                    matches!(dialog, Dialog::Review { draft, .. } if draft.op == Operation::Purge)
+                        .then(|| "正在提交…".into())
+                },
                 close,
                 discard_on_failure,
             });
@@ -313,6 +321,58 @@ impl App {
         self.outgoing.push(Request::Write { id, write });
     }
 
+    pub(super) fn purging(&self) -> bool {
+        self.submitting
+            .as_ref()
+            .is_some_and(|pending| pending.purge_status.is_some())
+    }
+
+    pub(super) fn purge_progress(&mut self, id: &str, progress: PurgeProgress, message: String) {
+        let Some(pending) = self
+            .submitting
+            .as_mut()
+            .filter(|pending| pending.id == id && pending.purge_status.is_some())
+        else {
+            return;
+        };
+        if progress.pending > 0 {
+            pending.purge_status = Some(message);
+            return;
+        }
+        self.dialogs
+            .truncate(self.dialogs.len().saturating_sub(pending.close));
+        self.reset_submission();
+        self.message.clear();
+        self.totals.trash_changed = self.totals.trash_changed.max(progress.trash_changed);
+        if progress.total > 0 {
+            self.totals.purging = progress.remaining_purges;
+        }
+        self.refresh_trash();
+        if progress.done > 0 {
+            self.outgoing.push(Request::Quota);
+        }
+        if progress.total > 0 && progress.done == progress.total && progress.issues.is_empty() {
+            self.notify(super::NoticeKind::Success, message);
+        } else {
+            let mut lines = Vec::new();
+            if progress.total > 0 {
+                lines.push(format!(
+                    "已永久删除 {} 项，共 {} 项",
+                    progress.done, progress.total
+                ));
+            }
+            lines.extend(progress.issues);
+            let mut buttons = vec![("关闭", Choice::Close)];
+            if progress.unknown > 0 {
+                buttons.push((
+                    "重新查询",
+                    Choice::Write(Write::RecheckPurge { request: id.into() }),
+                ));
+            }
+            self.dialog("永久删除结果", lines, buttons, false);
+        }
+    }
+
     pub(super) fn receipt(&mut self, id: &str, accepted: bool, mut message: String) {
         if self
             .submitting
@@ -320,6 +380,17 @@ impl App {
             .is_some_and(|pending| pending.id != id)
         {
             return;
+        }
+        if accepted && self.purging() {
+            // 旧服务只回执受理，不能据此判断删除成功。
+            return self.purge_progress(
+                id,
+                PurgeProgress {
+                    issues: vec!["服务未返回永久删除结果，请刷新回收站核对。".into()],
+                    ..Default::default()
+                },
+                message,
+            );
         }
         if let Some(pending) = self.submitting.take() {
             if accepted {

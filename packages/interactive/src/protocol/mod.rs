@@ -114,11 +114,26 @@ pub struct Totals {
     pub running: usize,
     pub waiting: usize,
     pub paused: usize,
+    #[serde(default)]
+    pub purging: usize,
     pub has_done: bool,
     pub more: bool,
     pub page: u32,
     pub files_changed: u64,
     pub trash_changed: u64,
+}
+
+// 永久删除进度只回传给提交或查询原请求的会话，与传输页筛选、翻页无关。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PurgeProgress {
+    pub total: usize,
+    pub done: usize,
+    pub pending: usize,
+    pub checking: usize,
+    pub unknown: usize,
+    pub remaining_purges: usize,
+    pub trash_changed: u64,
+    pub issues: Vec<String>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Evidence {
@@ -196,6 +211,9 @@ pub enum Scope {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Write {
+    RecheckPurge {
+        request: String,
+    },
     Rename {
         source: Item,
         name: String,
@@ -315,6 +333,8 @@ pub enum Event {
         id: String,
         #[serde(default)]
         accepted: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        purge: Option<PurgeProgress>,
         message: String,
     },
     Error(String),

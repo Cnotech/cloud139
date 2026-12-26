@@ -95,11 +95,34 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                         .await?;
                     let cmd: Command = wire::read(&mut peer).await?;
                     assert!(matches!(cmd.request, Request::Write { .. }));
+                    wire::send(
+                        &mut peer,
+                        &Update {
+                            revision: 4,
+                            epoch: round,
+                            event: Event::Receipt {
+                                id: "request".into(),
+                                accepted: Some(true),
+                                purge: Some(crate::protocol::PurgeProgress {
+                                    pending: 1,
+                                    total: 1,
+                                    ..Default::default()
+                                }),
+                                message: "正在永久删除…".into(),
+                            },
+                        },
+                    )
+                    .await?;
+                    assert!(matches!(
+                        events.recv().await,
+                        Some(Event::Receipt { purge: Some(_), .. })
+                    ));
                 } else {
                     let cmd: Command = wire::read(&mut peer).await?;
                     assert_eq!(cmd.epoch, 2);
                     assert!(matches!(cmd.request,Request::Lookup(id) if id=="request"));
                     let receipt = Event::Receipt {
+                        purge: None,
                         accepted: Some(true),
                         id: "request".into(),
                         message: "已接收".into(),

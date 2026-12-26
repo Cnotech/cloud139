@@ -59,6 +59,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
         frame,
         color: app.color,
         submitting: app.submitting.is_some(),
+        purge_status: app
+            .submitting
+            .as_ref()
+            .and_then(|pending| pending.purge_status.clone()),
         emoji: app.emoji,
         hits: Vec::new(),
     };
@@ -102,6 +106,7 @@ struct Screen<'a, 'b> {
     frame: &'a mut Frame<'b>,
     color: bool,
     submitting: bool,
+    purge_status: Option<String>,
     emoji: bool,
     hits: Vec<(Rect, Hit)>,
 }

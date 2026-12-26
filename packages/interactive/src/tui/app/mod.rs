@@ -430,6 +430,7 @@ pub(super) struct Check {
 
 pub(super) struct Submission {
     id: String,
+    pub(super) purge_status: Option<String>,
     close: usize,
     discard_on_failure: Option<String>,
 }

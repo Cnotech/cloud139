@@ -112,13 +112,17 @@ impl App {
         let waiting = self.totals.waiting.max(count(Status::Waiting));
         let paused = self.totals.paused.max(count(Status::Paused));
         let rules = self.rules.iter().filter(|rule| !rule.paused).count();
-        if running + waiting + paused + rules == 0 {
+        if running + waiting + paused + rules + self.totals.purging == 0 {
             return Vec::new();
         }
-        vec![
+        let mut activity = vec![
             format!("进行中 {running} 项，排队 {waiting} 项，已暂停 {paused} 项。"),
             format!("已启用 {rules} 条同步规则。"),
-        ]
+        ];
+        if self.totals.purging > 0 {
+            activity.push(format!("正在永久删除 {} 项。", self.totals.purging));
+        }
+        activity
     }
 
     pub(super) fn request_exit(&mut self) {

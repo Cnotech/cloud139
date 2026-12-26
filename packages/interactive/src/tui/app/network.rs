@@ -29,6 +29,7 @@ impl App {
             }
             Event::Disconnected(message) => self.disconnected(&message),
             Event::Fatal(message) => {
+                self.reset_submission();
                 self.disconnected(&message);
                 self.fatal = Some(message);
             }
@@ -184,8 +185,12 @@ impl App {
             Event::Receipt {
                 id,
                 accepted,
+                purge,
                 message,
             } => {
+                if let Some(progress) = purge {
+                    return self.purge_progress(&id, progress, message);
+                }
                 // 早期协议 v2 的拒绝回执只有固定前缀。
                 let accepted = accepted.unwrap_or_else(|| !message.starts_with("没有提交，"));
                 self.receipt(&id, accepted, message);
@@ -218,9 +223,11 @@ impl App {
         if epoch_changed || !was_connected {
             self.filter = super::Filter::All;
             self.transfer = Default::default();
-            self.dialogs.clear();
+            if epoch_changed || account != Account::Ready || !self.purging() {
+                self.dialogs.clear();
+                self.reset_submission();
+            }
             self.back.clear();
-            self.reset_submission();
             self.quota = None;
             self.transfer_scope = None;
             self.rule_scope = None;
@@ -251,6 +258,9 @@ impl App {
         self.limit = state.limit;
         self.rates.update(&state.tasks, std::time::Instant::now());
         self.tasks = state.tasks;
+        // 旧服务的快照可能仍包含永久删除记录。
+        self.tasks
+            .retain(|task| task.op != crate::protocol::Operation::Purge);
         self.refresh_completed_detail();
         // 只调整当前页显示顺序，同组保留服务端优先级，焦点仍按任务标识恢复。
         self.tasks.sort_by_key(|task| {
@@ -284,7 +294,7 @@ impl App {
                 self.login_running = false;
                 self.qr = None;
                 self.message.clear();
-                if restored {
+                if restored && !self.purging() {
                     self.notify(super::NoticeKind::Success, "已重新连接");
                 }
                 self.back.clear();
@@ -303,7 +313,7 @@ impl App {
                     self.refresh_files();
                     self.outgoing.push(Request::Quota);
                 }
-                if trash_changed && self.trash.page > 0 {
+                if trash_changed && self.trash.page > 0 && !self.purging() {
                     self.refresh_trash();
                 }
             }
@@ -332,8 +342,16 @@ impl App {
         self.notice = None;
         self.rates = Default::default();
         self.login_running = false;
-        self.dialogs.clear();
-        self.reset_submission();
+        if let Some(status) = self
+            .submitting
+            .as_mut()
+            .and_then(|s| s.purge_status.as_mut())
+        {
+            *status = "正在重连，等待核实删除结果…".into();
+        } else {
+            self.dialogs.clear();
+            self.reset_submission();
+        }
         self.qr = None;
         self.files.pending = None;
         self.trash.pending = None;

@@ -94,12 +94,13 @@ pub(super) fn control(
                 "UPDATE jobs SET control=?3,revision=revision+1
                 WHERE account=?1 AND (?2 IS NULL OR id=?2) AND control=?4
                     AND EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id
+                        AND json_extract(i.step,'$.op')!='Purge'
                         AND i.state IN ('waiting','running','blocked','paused','failed'))",
                 params![account, job, next, current],
             )?;
         }
     }
-    let filter = " WHERE account=?1 AND (?2 IS NULL OR job=?2) AND (?3 IS NULL OR id=?3)";
+    let filter = " WHERE account=?1 AND (?2 IS NULL OR job=?2) AND (?3 IS NULL OR id=?3) AND json_extract(step,'$.op')!='Purge'";
     let update = match action {
         Action::Pause => (
             "UPDATE items SET control='pause',state=CASE WHEN state='waiting' THEN 'paused' ELSE state END,revision=revision+1",

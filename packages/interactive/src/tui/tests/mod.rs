@@ -34,6 +34,7 @@ fn acknowledge(app: &mut App, requests: &[Request]) {
         panic!("应只有一个写请求")
     };
     app.receive(Event::Receipt {
+        purge: None,
         id: id.clone(),
         accepted: Some(true),
         message: "已接收".into(),
@@ -324,9 +325,87 @@ fn destructive_review_defaults_to_cancel_and_only_commits_once() {
     key(&mut app, KeyCode::Right);
     key(&mut app, KeyCode::Enter);
     key(&mut app, KeyCode::Enter);
-    assert!(
-        matches!(&app.take_requests()[..], [Request::Write { write: Write::Commit { plan, decisions }, .. }] if plan == "purge-1" && decisions == &[Decision::Apply])
-    );
+    let requests = app.take_requests();
+    let [
+        Request::Write {
+            id,
+            write: Write::Commit { plan, decisions },
+        },
+    ] = &requests[..]
+    else {
+        panic!("应只提交一次")
+    };
+    assert_eq!(plan, "purge-1");
+    assert_eq!(decisions, &[Decision::Apply]);
+    let update = |pending, message: &str| Event::Receipt {
+        id: id.clone(),
+        accepted: Some(true),
+        message: message.into(),
+        purge: Some(crate::protocol::PurgeProgress {
+            total: 1,
+            done: 1 - pending,
+            pending,
+            ..Default::default()
+        }),
+    };
+    app.receive(update(1, "正在永久删除…"));
+    assert!(cells(&render(&mut app, 80, 24)).contains("正在永久删除"));
+    assert!(app.notice.is_none());
+    key(&mut app, KeyCode::Esc);
+    key(&mut app, KeyCode::Enter);
+    assert!(app.take_requests().is_empty());
+    app.receive(Event::Disconnected("断线".into()));
+    assert!(cells(&render(&mut app, 80, 24)).contains("等待核实删除结果"));
+    snapshot(&mut app, 1, Account::Ready, vec![]);
+    app.take_requests();
+    app.receive(Event::Receipt {
+        id: id.clone(),
+        accepted: Some(true),
+        message: "请核对永久删除结果".into(),
+        purge: Some(crate::protocol::PurgeProgress {
+            total: 1,
+            unknown: 1,
+            issues: vec!["1. 我的文件1.txt · 结果未确认".into()],
+            ..Default::default()
+        }),
+    });
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("结果未确认") && text.contains("r重新查询") && text.contains("Esc关闭"));
+    assert!(app.notice.is_none());
+    app.take_requests();
+    key(&mut app, KeyCode::Char('r'));
+    let requests = app.take_requests();
+    let [
+        Request::Write {
+            id: query_id,
+            write: Write::RecheckPurge { request },
+        },
+    ] = &requests[..]
+    else {
+        panic!("只能重新查询")
+    };
+    assert_eq!(request, id);
+    app.receive(update(0, "已永久删除 1 项"));
+    assert!(app.submitting.is_some());
+    app.receive(Event::Receipt {
+        id: query_id.clone(),
+        accepted: Some(true),
+        message: "已永久删除 1 项".into(),
+        purge: Some(crate::protocol::PurgeProgress {
+            total: 1,
+            done: 1,
+            ..Default::default()
+        }),
+    });
+    assert!(app.dialogs.is_empty());
+    assert!(cells(&render(&mut app, 80, 24)).contains("已永久删除1项"));
+    assert!(app.take_requests().iter().any(|request| matches!(
+        request,
+        Request::Browse {
+            query: View::Trash,
+            ..
+        }
+    )));
 }
 
 #[test]

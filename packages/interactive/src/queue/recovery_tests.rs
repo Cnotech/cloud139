@@ -2,7 +2,7 @@ use super::{
     tests::{fake_cloud, fixture},
     *,
 };
-use crate::protocol::{Action, Scope, Status, Write};
+use crate::protocol::Write;
 use httpmock::prelude::*;
 use serde_json::json;
 
@@ -33,7 +33,14 @@ async fn ambiguous_receipt_rechecks_with_backoff_without_repeating_write() -> Re
         String::new(),
         None,
     );
-    queue.store.write(|tx| insert_job(tx, "a", None, &[step]))?;
+    let job = queue.store.write(|tx| {
+        let job = insert_job(tx, "a", None, &[step])?;
+        tx.execute(
+            "INSERT INTO requests(account,id,fingerprint,job) VALUES ('a','original','test',?1)",
+            [&job],
+        )?;
+        Ok(job)
+    })?;
     for i in 0..=3 {
         queue.tick("a", cloud.clone()).await?;
         queue.drain().await?;
@@ -50,6 +57,9 @@ async fn ambiguous_receipt_rechecks_with_backoff_without_repeating_write() -> Re
         })?;
         assert_eq!(checks, i);
         assert_eq!(phase, if i == 3 { "unknown" } else { "recheck" });
+        let progress = queue.purge_progress("a", &job)?;
+        assert_eq!(progress.checking, usize::from(i < 3));
+        assert_eq!(progress.pending, usize::from(i < 3));
         if i == 1 || i == 2 {
             assert!(at >= now() + if i == 1 { 0 } else { 3 });
             queue.store.write(|tx| {
@@ -65,23 +75,23 @@ async fn ambiguous_receipt_rechecks_with_backoff_without_repeating_write() -> Re
         when.method(POST).path("/task/get").json_body(json!({"taskId":"one"}));
         then.json_body(json!({"success":true,"data":{"taskInfo":{"taskId":"one","status":"Succeed"},"batchFileResults":[{"fileId":"a","errCode":"0000"}]}}));
     });
-    let task = queue.state_for_test("a")?.tasks.remove(0);
-    assert_eq!(task.status, Status::Unknown);
-    queue.write(
+    assert!(queue.state_for_test("a")?.tasks.is_empty());
+    let result = queue.purge_progress("a", &job)?;
+    assert_eq!(result.unknown, 1);
+    assert!(result.issues[0].contains("结果未确认"));
+    let receipt = queue.write(
         "a",
         "s",
         "query",
-        Write::Control {
-            scope: Scope::Task(task.id),
-            action: Action::Recheck,
-            revision: task.revision,
+        Write::RecheckPurge {
+            request: "original".into(),
         },
     )?;
+    assert_eq!(receipt, WriteReceipt::Purge(job.clone()));
     queue.tick("a", cloud).await?;
     queue.drain().await?;
-    let task = queue.state_for_test("a")?.tasks.remove(0);
-    assert_eq!(task.status, Status::Done);
-    assert_eq!(task.evidence.attempt, 1);
+    assert_eq!(queue.purge_progress("a", &job)?.done, 1);
+    assert!(queue.state_for_test("a")?.tasks.is_empty());
     confirmed.assert_calls(1);
     write.assert_calls(1);
     Ok(())

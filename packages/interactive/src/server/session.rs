@@ -7,6 +7,7 @@ use crate::protocol::{
     Account, Action, Event, Operation, Request, Scope, View, Write,
     wire::{self, Command, Update},
 };
+use crate::queue::{Queue, WriteReceipt};
 use anyhow::{Result, ensure};
 use std::{collections::BTreeMap, time::Duration};
 use tokio::{
@@ -394,27 +395,35 @@ fn dispatch(
             unreachable!()
         }
         Request::Discard(plan) => queue.discard(&key, session, &plan)?,
-        Request::Write { id, write } => {
-            let feedback = write_feedback(&write);
-            let result = crate::store::blocking(|| queue.write(&key, session, &id, write));
+        request @ (Request::Write { .. } | Request::Lookup(_)) => {
+            let (id, result) = match request {
+                Request::Write { id, write } => {
+                    let feedback = write_feedback(&write);
+                    let result = crate::store::blocking(|| queue.write(&key, session, &id, write))
+                        .map(|receipt| feedback.map(WriteReceipt::Message).unwrap_or(receipt))
+                        .map_err(|e| format!("没有提交，{e}"));
+                    (id, result)
+                }
+                Request::Lookup(id) => {
+                    let result = queue
+                        .lookup(&key, &id)
+                        .map_err(|_| "没有找到回执，请重新预览，未重复提交".to_owned());
+                    (id, result)
+                }
+                _ => unreachable!(),
+            };
             let accepted = Some(result.is_ok());
             let message = match result {
-                Ok(message) => feedback.unwrap_or(message),
-                Err(e) => format!("没有提交，{e}"),
+                Ok(WriteReceipt::Purge(job)) => {
+                    tasks.spawn(watch_purge(queue, key, id, job, tx));
+                    return Ok(());
+                }
+                Ok(WriteReceipt::Message(message)) | Err(message) => message,
             };
             tx.try_send(Event::Receipt {
                 id,
                 accepted,
-                message,
-            })?;
-        }
-        Request::Lookup(id) => {
-            let result = queue.lookup(&key, &id);
-            let accepted = Some(result.is_ok());
-            let message = result.unwrap_or_else(|_| "没有找到回执，请重新预览，未重复提交".into());
-            tx.try_send(Event::Receipt {
-                id,
-                accepted,
+                purge: None,
                 message,
             })?;
         }
@@ -425,10 +434,56 @@ fn dispatch(
     Ok(())
 }
 
+// 只观察已持久化的批次。断线终止观察，重连查询原请求时从当前进度继续。
+async fn watch_purge(queue: Queue, key: String, id: String, job: String, tx: mpsc::Sender<Event>) {
+    let mut pulse = interval(Duration::from_millis(200));
+    let mut last = None;
+    loop {
+        pulse.tick().await;
+        let generation = queue.store.generation();
+        if last == Some(generation) {
+            continue;
+        }
+        last = Some(generation);
+        let progress =
+            queue
+                .purge_progress(&key, &job)
+                .unwrap_or_else(|_| crate::protocol::PurgeProgress {
+                    issues: vec!["永久删除结果未确认，请刷新回收站核对。".into()],
+                    ..Default::default()
+                });
+        let finished = progress.pending == 0;
+        let message = if progress.checking > 0 {
+            format!(
+                "正在核查删除结果…  已删除 {} / {} 项",
+                progress.done, progress.total
+            )
+        } else if !finished {
+            format!(
+                "正在永久删除…  已删除 {} / {} 项",
+                progress.done, progress.total
+            )
+        } else if progress.issues.is_empty() {
+            format!("已永久删除 {} 项", progress.done)
+        } else {
+            "请核对永久删除结果".into()
+        };
+        let event = Event::Receipt {
+            id: id.clone(),
+            accepted: Some(true),
+            purge: Some(progress),
+            message,
+        };
+        if tx.send(event).await.is_err() || finished {
+            break;
+        }
+    }
+}
+
 fn write_feedback(write: &Write) -> Option<String> {
     match write {
         Write::Rename { .. } => Some("已提交重命名任务，按 2 查看进度".into()),
-        Write::Commit { .. } => None,
+        Write::Commit { .. } | Write::RecheckPurge { .. } => None,
         Write::SetLimit { limit, .. } => Some(format!("并行任务数已调整为 {limit}")),
         Write::Control { scope, action, .. } => Some(
             match action {

@@ -19,9 +19,11 @@ const success = data => ({ success: true, data });
 export async function startMock({
   latestRelease, releaseRedirect,
   failSecondPage = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
-  trashEntries, denyRootOn = [], holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
+  trashEntries, holdPurge = false, denyRootOn = [], holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
 } = {}) {
   const rename = Promise.withResolvers();
+  const purge = Promise.withResolvers();
+  let purging;
   const root = nestedMkdir ? [{ fileId: 'new-dir', name: '新建的', type: 'folder' }] : rootEntries.slice();
   const children = [];
   let rootAttempts = 0;
@@ -102,6 +104,19 @@ export async function startMock({
           if (listingDelayMs) await delay(listingDelayMs);
           if (trashEntries) return send(page(trashEntries, null));
           break;
+        case '/file/batchDelete':
+          if (!holdPurge || purging || !body.fileIds?.every(id => trashEntries.some(item => item.fileId === id))) break;
+          purging = body.fileIds;
+          return send(success({ taskId: 'purge' }));
+        case '/task/get': {
+          if (!purging || body.taskId !== 'purge') break;
+          const failed = await purge.promise;
+          trashEntries = trashEntries.filter(item => !purging.includes(item.fileId) || item.fileId === failed);
+          return send(success({
+            taskInfo: { taskId: 'purge', status: failed ? 'PartialSucceed' : 'Succeed' },
+            batchFileResults: purging.map(fileId => ({ fileId, errCode: fileId === failed ? '04000002' : '0000' })),
+          }));
+        }
         case listEndpoint: {
           if (listingDelayMs) await delay(listingDelayMs);
           if (denyRootOn.length && parent === '/' && cursor === '' && denyRootOn.includes(++rootAttempts)) {
@@ -183,6 +198,7 @@ export async function startMock({
   return {
     origin, requests, unexpected,
     releaseRename: rename.resolve,
+    releasePurge: purge.resolve,
     activeDownloads: () => pendingDownloads.size,
     releaseDownloads() {
       for (const response of pendingDownloads.values()) response.end('5678');

@@ -87,7 +87,11 @@ async fn run(
             Ok(Ok((stream, welcome))) => {
                 // 首次连接前可能已经按 q。重连时则丢弃旧连接遗留的请求。
                 if !first {
-                    while rx.try_recv().is_ok() {}
+                    while let Ok(request) = rx.try_recv() {
+                        if let Request::Write { id, .. } = request {
+                            pending.insert(id);
+                        }
+                    }
                 }
                 first = false;
                 let result =
@@ -243,7 +247,9 @@ async fn session(
             }
         }
         if Some(update.epoch) == epoch {
-            if let Event::Receipt { id, .. } = &update.event {
+            if let Event::Receipt { id, purge, .. } = &update.event
+                && purge.as_ref().is_none_or(|progress| progress.pending == 0)
+            {
                 pending.remove(id);
             }
             tx.send(update.event).await?;

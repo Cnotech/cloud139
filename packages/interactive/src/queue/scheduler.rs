@@ -40,11 +40,19 @@ impl Queue {
         while let Some(result) = runtime.jobs.try_join_next() {
             result?;
         }
+        while let Some(result) = runtime.purges.try_join_next() {
+            result?;
+        }
         runtime.active_account = Some(account.into());
         let limit = usize::from(self.store.parallelism()?);
         let work = self.store.write(|tx| {
             sweep(tx, account)?;
-            if runtime.jobs.len() >= limit {
+            // 确认弹窗会一直等待结果。单独派发一组永久删除，避免被长时间传输占满名额。
+            let mut slots = limit.saturating_sub(runtime.jobs.len());
+            let mut can_purge = runtime.purges.is_empty();
+            if slots == 0 && (!can_purge || !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM items WHERE account=?1 AND state IN ('waiting','recheck')
+                 AND json_extract(step,'$.op')='Purge')", [account], |row| row.get::<_, bool>(0))?) {
                 return Ok(Vec::new());
             }
             let mut entries = works(tx, account)?;
@@ -53,9 +61,12 @@ impl Queue {
             let mut running_sync = held.iter().any(|work| work.state == "running" && work.rule.is_some());
             entries.retain(|work| matches!(work.state.as_str(), "waiting" | "recheck"));
             let mut chosen = Vec::new();
-            while runtime.jobs.len() + chosen.len() < limit {
+            while slots > 0 || can_purge {
                 let prefer_sync = if limit == 1 { !runtime.last_sync } else { !running_sync };
                 let eligible = |work: &Work| {
+                    if work.step.op == Operation::Purge {
+                        if !can_purge { return false; }
+                    } else if slots == 0 { return false; }
                     if work.state == "recheck" { return true; }
                     let local_conflict = matches!(work.step.op, Operation::Download)
                         && local_holds.iter().any(|target| local_overlap(target, &work.step.target));
@@ -75,12 +86,19 @@ impl Queue {
                         } else { index += 1; }
                     }
                 }
+                if leader.step.op == Operation::Purge {
+                    can_purge = false;
+                } else {
+                    slots -= 1;
+                    if leader.state == "waiting" {
+                        runtime.last_sync = leader.rule.is_some();
+                        running_sync |= runtime.last_sync;
+                    }
+                }
                 for work in &mut group {
                     if work.state == "waiting" {
                         work.attempt += 1;
                         work.state = "running".into();
-                        runtime.last_sync = work.rule.is_some();
-                        running_sync |= runtime.last_sync;
                         held.push(work.clone());
                     } else { work.state = "checking".into(); }
                     tx.execute("UPDATE items SET state=?4, attempt=?5, revision=revision+1 WHERE account=?1 AND job=?2 AND id=?3", params![account, work.job, work.id, work.state, work.attempt])?;
@@ -97,7 +115,12 @@ impl Queue {
             let queue = self.clone();
             let account = account.to_owned();
             let cloud = cloud.clone();
-            runtime.jobs.spawn(async move {
+            let jobs = if group[0].step.op == Operation::Purge {
+                &mut runtime.purges
+            } else {
+                &mut runtime.jobs
+            };
+            jobs.spawn(async move {
                 if group.len() == 1 {
                     execute::run(&queue, &account, cloud, &group[0], progress).await;
                 } else {

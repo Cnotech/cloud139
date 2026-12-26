@@ -291,7 +291,7 @@ async fn trash_dispatches_one_hundred_and_one_with_partial_result_evidence() {
     last.assert_calls(0);
     assert_eq!(plan.rows.len(), 101);
     assert!(plan.rows.iter().all(|row| row.choices == [Decision::Apply]));
-    queue
+    let receipt = queue
         .write(
             "甲",
             "会话",
@@ -302,31 +302,51 @@ async fn trash_dispatches_one_hundred_and_one_with_partial_result_evidence() {
             },
         )
         .unwrap();
-    queue.tick("甲", cloud).await.unwrap();
+    assert_eq!(queue.lookup("甲", "删除").unwrap(), receipt);
+    let WriteReceipt::Purge(job) = receipt else {
+        panic!("应返回永久删除批次")
+    };
+    let state = queue.state_for_test("甲").unwrap();
+    assert!(state.tasks.is_empty());
+    assert_eq!(state.totals.purging, 101);
+    assert_eq!(state.totals.waiting, 0);
+    assert_eq!(queue.purge_progress("甲", &job).unwrap().pending, 101);
+    assert!(queue.purge_progress("乙", &job).is_err());
+    // 传输名额全部占用，暂停全部传输也不能阻塞弹窗内的永久删除。
+    queue
+        .write(
+            "甲",
+            "会话",
+            "暂停传输",
+            Write::Control {
+                scope: Scope::All,
+                action: Action::Pause,
+                revision: state.revision,
+            },
+        )
+        .unwrap();
+    let occupied = {
+        let mut runtime = queue.runtime.lock().unwrap();
+        (0..state.limit)
+            .map(|_| runtime.jobs.spawn(std::future::pending()))
+            .collect::<Vec<_>>()
+    };
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
-            let state = queue.state_for_test("甲").unwrap();
-            if state
-                .tasks
-                .iter()
-                .all(|task| matches!(task.status, Status::Done | Status::Failed))
-            {
-                assert_eq!(
-                    state
-                        .tasks
-                        .iter()
-                        .filter(|task| task.status == Status::Done)
-                        .count(),
-                    100
+            queue.tick("甲", cloud.clone()).await.unwrap();
+            let progress = queue.purge_progress("甲", &job).unwrap();
+            if progress.pending == 0 {
+                assert_eq!(progress.total, 101);
+                assert_eq!(progress.done, 100);
+                assert_eq!(progress.issues.len(), 1);
+                assert!(
+                    progress.issues[0].contains("100. 同名 · 删除失败"),
+                    "{progress:?}"
                 );
-                assert_eq!(
-                    state
-                        .tasks
-                        .iter()
-                        .filter(|task| task.status == Status::Failed)
-                        .count(),
-                    1
-                );
+                let state = queue.state_for_test("甲").unwrap();
+                assert!(state.tasks.is_empty());
+                assert!(!state.totals.has_done);
+                assert_eq!(state.totals.purging, 0);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -334,6 +354,9 @@ async fn trash_dispatches_one_hundred_and_one_with_partial_result_evidence() {
     })
     .await
     .unwrap();
+    for handle in occupied {
+        handle.abort();
+    }
     first.assert_calls(1);
     last.assert_calls(1);
     first_result.assert_calls(1);
@@ -355,14 +378,14 @@ async fn recovery_never_reissues_interrupted_write() {
         None,
     );
     step.note = Some("永久删除".into());
-    queue.store.write(|tx| {
+    let job = queue.store.write(|tx| {
         let job = insert_job(tx, "旧", None, &[step])?;
         let item: String = tx.query_row("SELECT id FROM items WHERE account='旧' AND job=?1",[&job],|row|row.get(0))?;
         tx.execute("UPDATE items SET state='running',attempt=1 WHERE account='旧' AND job=?1",[&job])?;
         tx.execute("INSERT INTO effects(account,job,item,attempt,sequence,intent,receipt) VALUES ('旧',?1,?2,1,1,?3,?4)",
             params![job,item,serde_json::to_string(&Effect::Batch { operation:"永久删除".into(),sources:vec!["old".into()],target:None })?,
             serde_json::to_string(&vec![Receipt::Batch("已接收".into())])?])?;
-        Ok(())
+        Ok(job)
     }).unwrap();
     drop(queue);
     let queue = Queue::open(
@@ -388,7 +411,7 @@ async fn recovery_never_reissues_interrupted_write() {
     read.assert_calls(0);
     queue.tick("旧", fake_cloud(&server)).await.unwrap();
     tokio::time::timeout(Duration::from_secs(4), async {
-        while queue.state_for_test("旧").unwrap().tasks[0].status != Status::Done {
+        while queue.purge_progress("旧", &job).unwrap().done != 1 {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
@@ -490,7 +513,7 @@ async fn sync_uses_content_baselines_and_preserves_independent_target_changes() 
     assert!(queue.state_for_test("甲")?.rules[0].last_success.is_some());
     old.delete();
     let mut remote_changed = listing(b"bbbb");
-    let rule_command = |queue: &Queue, id: &str, action: Action| -> Result<String> {
+    let rule_command = |queue: &Queue, id: &str, action: Action| -> Result<WriteReceipt> {
         let rule = queue
             .state_for_test("甲")?
             .rules

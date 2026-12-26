@@ -30,6 +30,12 @@ mod request;
 mod scheduler;
 mod snapshot;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum WriteReceipt {
+    Message(String),
+    Purge(String),
+}
+
 #[derive(Clone)]
 pub(crate) struct Queue {
     pub(crate) store: Store,
@@ -43,6 +49,7 @@ struct Runtime {
     active_account: Option<String>,
     active: HashMap<String, Arc<Progress>>,
     jobs: tokio::task::JoinSet<()>,
+    purges: tokio::task::JoinSet<()>,
     last_sync: bool,
     scan: Option<tokio::task::JoinHandle<()>>,
 }
@@ -128,20 +135,26 @@ impl Queue {
 
     // 调度者退出后不再派发新任务。扫描可取消，已经派发的写入先等待回执。
     pub(crate) async fn drain(&self) -> Result<()> {
-        let (scan, mut jobs) = {
+        let (scan, mut jobs, mut purges) = {
             let mut runtime = self
                 .runtime
                 .lock()
                 .map_err(|_| anyhow::anyhow!("任务队列不可用"))?;
-            (runtime.scan.take(), std::mem::take(&mut runtime.jobs))
+            (
+                runtime.scan.take(),
+                std::mem::take(&mut runtime.jobs),
+                std::mem::take(&mut runtime.purges),
+            )
         };
         if let Some(scan) = scan {
             scan.abort();
             let _ = scan.await;
         }
         let finished = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while let Some(result) = jobs.join_next().await {
-                result?;
+            for group in [&mut jobs, &mut purges] {
+                while let Some(result) = group.join_next().await {
+                    result?;
+                }
             }
             Ok::<_, anyhow::Error>(())
         })
@@ -152,6 +165,7 @@ impl Queue {
         // 保留未完成项及写入意图，重启时先查证，不能把超时视为写入失败。
         self.stop();
         jobs.shutdown().await;
+        purges.shutdown().await;
         anyhow::bail!("等待后台任务结束超时，重启后将核查中断任务")
     }
 
