@@ -267,6 +267,7 @@ async fn authenticate(
             "personal_new".into(),
             wire::DIRECT_RENAME.into(),
             wire::RELOGIN.into(),
+            wire::LOGIN.into(),
             wire::SHUTDOWN.into(),
         ],
     };

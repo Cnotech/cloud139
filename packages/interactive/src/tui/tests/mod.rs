@@ -587,12 +587,16 @@ fn account_login_clears_verification_when_switching_to_qr() {
     snapshot(&mut app, 0, Account::Invalid(verifying.into()), vec![]);
     assert!(cells(&render(&mut app, 80, 24)).contains(verifying));
     snapshot(&mut app, 1, Account::Missing, vec![]);
-    app.receive(Event::Login {
-        url: Some("https://localhost/simulation".into()),
-        message: "请扫码".into(),
+    let requests = app.take_requests();
+    let [Request::Login { id, token: None }] = requests.as_slice() else {
+        panic!("应仅发起一次扫码")
+    };
+    app.receive(Event::Relogin {
+        id: *id,
+        status: crate::protocol::ReloginStatus::Qr("https://localhost/simulation".into()),
     });
     let text = cells(&render(&mut app, 80, 24));
-    assert!(text.contains("请扫码") && text.contains('█'));
+    assert!(text.contains("等待扫码") && text.contains('█'));
     assert!(!text.contains(verifying));
 }
 
@@ -611,22 +615,25 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
     });
     snapshot(&mut app, 1, Account::Missing, vec![]);
     snapshot(&mut app, 1, Account::Missing, vec![]);
-    assert!(matches!(&app.take_requests()[..], [Request::LoginStart]));
     let waiting = cells(&render(&mut app, 80, 24));
     assert!(waiting.contains("正在获取二维码"));
     assert!(!waiting.contains("正在读取服务状态"));
-    app.receive(Event::Login {
-        url: Some("https://localhost/simulation".into()),
-        message: "请扫码".into(),
+    let requests = app.take_requests();
+    let [Request::Login { id, token: None }] = requests.as_slice() else {
+        panic!("应仅发起一次扫码")
+    };
+    app.receive(Event::Relogin {
+        id: *id,
+        status: crate::protocol::ReloginStatus::Qr("https://localhost/simulation".into()),
     });
     let screen = render(&mut app, 80, 24);
-    assert!(cells(&screen).contains("请扫码"));
+    assert!(cells(&screen).contains("等待扫码"));
     assert!(!cells(&screen).contains("正在读取服务状态"));
     assert!(cells(&screen).contains('█'));
     assert!(!cells(&screen).contains("localhost/simulation"));
     app.receive(Event::Disconnected("断线".into()));
     assert_eq!(app.page, Page::Files);
-    assert!(app.qr.is_none());
+    assert!(app.dialogs.is_empty());
     assert!(cells(&render(&mut app, 80, 24)).contains("断线"));
     app.receive(connected(true, None));
     snapshot(&mut app, 1, Account::Missing, vec![]);

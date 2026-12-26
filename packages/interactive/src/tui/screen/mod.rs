@@ -6,10 +6,10 @@ mod details;
 mod files;
 mod form;
 mod lists;
+mod login;
 mod modal;
 mod picker;
 mod popup;
-mod relogin;
 mod review;
 mod status_bar;
 mod transfers;
@@ -83,10 +83,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
                 screen.navigation(Rect::new(1, body.y, 21, body.height), app);
             }
             screen.main(body, app);
-        } else {
+        } else if app.dialogs.is_empty() {
             screen.connection(Rect::new(1, 1, area.width - 2, area.height - 4), app);
         }
-        if !app.ready() {
+        if !app.connected {
             screen.hits.clear();
         }
         screen.status(area, app);
@@ -305,71 +305,29 @@ impl Screen<'_, '_> {
             }
             return;
         }
-        let row = Rect::new(area.x + 2, area.y + 1, area.width - 4, 1);
-        let instruction = match &app.account {
-            Account::Invalid(_) => "配置无法读取",
-            _ if app.login_message.is_empty() => "请使用移动云盘 App 扫码",
-            _ => &app.login_message,
-        };
-        self.line(
-            row,
-            Line::styled(safe(instruction), self.style(FG)).alignment(Alignment::Center),
-        );
-        let controls = Rect::new(area.x + 2, area.bottom() - 2, area.width - 4, 1);
-        if !matches!(app.account, Account::Invalid(_)) {
-            self.button(
-                controls,
-                "r 刷新二维码",
-                Hit::Key(KeyCode::Char('r')),
-                false,
-            );
-            if app.login_running {
-                let from = controls.x + 17;
-                self.button(
-                    Rect::new(from, controls.y, controls.right() - from, 1),
-                    "Esc 取消",
-                    Hit::Key(KeyCode::Esc),
-                    false,
-                );
-            }
-        }
-        let Some(lines) = &app.qr else { return };
-        self.qr_code(
-            Rect::new(
-                area.x + 2,
-                row.y + 1,
-                area.width - 4,
-                controls.y - row.y - 1,
-            ),
-            lines,
-        );
-    }
-
-    fn qr_code(&mut self, area: Rect, lines: &[String]) {
-        let qr_height = lines.len() as u16;
-        let qr_width = lines.first().map_or(0, |line| width(line));
-        // 最外侧静区仅在屏幕高度不足时由白色画布补齐。
-        let room = area.height;
-        let trim = qr_height.saturating_sub(room);
-        if trim > 4 || qr_width > area.width {
-            self.center(area, "请放大窗口以显示二维码", GOLD);
+        if let Account::Invalid(reason) = &app.account {
+            let message = if reason == crate::protocol::VERIFYING_ACCOUNT {
+                crate::protocol::VERIFYING_ACCOUNT
+            } else {
+                "配置无法读取"
+            };
+            self.center(area, message, GRAY);
             return;
         }
-        let x = area.x + (area.width - qr_width) / 2;
-        let vertical_pad = usize::from(trim / 2);
-        let visible = lines.len() - usize::from(trim);
-        let y = area.y + (room - visible as u16) / 2;
-        let white = if self.color {
-            Style::default().fg(Color::Black).bg(Color::White)
-        } else {
-            Style::default().add_modifier(Modifier::REVERSED)
-        };
-        for (offset, line) in lines.iter().skip(vertical_pad).take(visible).enumerate() {
-            self.line(
-                Rect::new(x, y + offset as u16, qr_width, 1),
-                Line::styled(line, white),
-            );
-        }
+        let y = area.y + area.height / 2;
+        let x = area.x + (area.width - 30) / 2;
+        self.button(
+            Rect::new(x, y, 14, 1),
+            "r 扫码登录",
+            Hit::Key(KeyCode::Char('r')),
+            false,
+        );
+        self.button(
+            Rect::new(x + 16, y, 14, 1),
+            "F8 Token 登录",
+            Hit::Key(KeyCode::F(8)),
+            false,
+        );
     }
 }
 

@@ -22,11 +22,22 @@ pub(super) async fn execute(
         }
         (Some(LoginMethod::QrCode), None) => {
             let terminal = login::terminal()?;
-            let session = login::waiting(format, "正在获取登录二维码", QrLogin::start()).await?;
+            #[cfg(feature = "offline-tui")]
+            let origin = cloud139_interactive::offline_origin()?;
+            #[cfg(feature = "offline-tui")]
+            let start = QrLogin::start_at(&origin);
+            #[cfg(not(feature = "offline-tui"))]
+            let start = QrLogin::start();
+            let session = login::waiting(
+                format,
+                cloud139_interactive::ui::login::ScanState::Loading.message(),
+                start,
+            )
+            .await?;
             let prompt = login::QrPrompt::show(&terminal, &session.url(), format)?;
             save_after_verification(override_path, async {
                 let result = session
-                    .wait_with_confirmation(|| prompt.scanned(), || prompt.clear())
+                    .wait_with_confirmation(|| prompt.scanned(), || prompt.confirmed())
                     .await;
                 drop(prompt);
                 result

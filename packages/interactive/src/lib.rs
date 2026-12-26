@@ -9,8 +9,15 @@ mod server;
 mod store;
 mod sync;
 mod tui;
+pub mod ui;
 
 pub use server::{Server, ServerExit, start_server};
+
+/// 离线终端测试专用，命令与服务使用相同的回环地址校验。
+#[cfg(feature = "offline-tui")]
+pub fn offline_origin() -> anyhow::Result<String> {
+    server::mock_origin()
+}
 
 /// 显式连接使用对端的配置和本地磁盘，自动连接使用当前用户的实例记录。
 pub struct ClientOptions {

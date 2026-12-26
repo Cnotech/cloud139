@@ -21,11 +21,12 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 
 ## 交互模式
 
-只有零参数启动和显式 `interactive` 进入交互包。一次性命令不依赖后台服务。
+零参数启动和显式 `interactive` 进入交互模式。`login qrcode` 复用交互包的扫码面板，一次性命令不依赖后台服务。
 
 | 位置 | 职责 |
 | --- | --- |
 | [交互入口](../packages/interactive/src/lib.rs)、[终端](../packages/interactive/src/tui/) | 维护终端模式、焦点、目录和搜索视图、扫码和确认弹窗 |
+| [登录组件](../packages/interactive/src/ui/login/) | 首次登录、重新登录和 `login qrcode` 共用二维码编码、布局和扫码状态。交互模式绑定键鼠操作，CLI 将面板写入 stderr |
 | [客户端](../packages/interactive/src/client/)、[协议](../packages/interactive/src/protocol/) | 建立连接、接收快照、关联请求，断线后按原编号查询未确认操作 |
 | [服务端](../packages/interactive/src/server/)、[路径](../packages/interactive/src/paths/) | 按配置路径管理实例和监听端口，核验账号、保护服务主机文件、管理各会话的分页游标 |
 | [存储](../packages/interactive/src/store/)、[队列](../packages/interactive/src/queue/)、[同步](../packages/interactive/src/sync/) | 持久化请求、批次和执行回执，调度手动任务和单向规则，重启后核查中断步骤 |

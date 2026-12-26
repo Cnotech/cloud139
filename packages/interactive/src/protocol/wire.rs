@@ -9,6 +9,7 @@ pub const VERSION: u16 = 2;
 pub const SHUTDOWN: &str = "shutdown";
 pub const DIRECT_RENAME: &str = "direct_rename";
 pub const RELOGIN: &str = "relogin";
+pub const LOGIN: &str = "login";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

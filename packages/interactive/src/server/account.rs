@@ -193,14 +193,17 @@ pub(super) async fn login(
     events: mpsc::Sender<Event>,
     id: Option<u64>,
     token: Option<LoginToken>,
+    progress_events: bool,
+    missing: bool,
 ) -> Result<ConfigStoreLogin> {
     let store = ConfigStore::new(path);
     let previous = match store.load() {
-        Ok(config) => {
+        Ok(config) if !missing => {
             config.require_personal()?;
             Some(config)
         }
-        Err(ConfigError::NotFound) if id.is_none() => None,
+        Ok(_) => anyhow::bail!("配置已变化，请重试"),
+        Err(ConfigError::NotFound) if missing => None,
         Err(e) => return Err(e.into()),
     };
     let mut config = if let Some(token) = token {
@@ -220,7 +223,7 @@ pub(super) async fn login(
         };
         config
     } else {
-        scan(events, id).await?
+        scan(events, id, progress_events).await?
     };
     config.require_personal()?;
     if let Some(old) = &previous {
@@ -234,7 +237,11 @@ pub(super) async fn login(
     Ok(ConfigStoreLogin(store, config, changed))
 }
 
-async fn scan(events: mpsc::Sender<Event>, id: Option<u64>) -> Result<Config> {
+async fn scan(
+    events: mpsc::Sender<Event>,
+    id: Option<u64>,
+    progress_events: bool,
+) -> Result<Config> {
     #[cfg(feature = "offline-tui")]
     let qr = QrLogin::start_at(&mock()?).await?;
     #[cfg(not(feature = "offline-tui"))]
@@ -253,18 +260,28 @@ async fn scan(events: mpsc::Sender<Event>, id: Option<u64>) -> Result<Config> {
         })
         .await?;
     let config = qr
-        .wait(|| {
-            let _ = events.try_send(match id {
-                Some(id) => Event::Relogin {
-                    id,
-                    status: ReloginStatus::Scanned,
-                },
-                None => Event::Login {
-                    url: Some(url),
-                    message: "已扫码，请在手机上确认".into(),
-                },
-            });
-        })
+        .wait_with_confirmation(
+            || {
+                let _ = events.try_send(match id {
+                    Some(id) => Event::Relogin {
+                        id,
+                        status: ReloginStatus::Scanned,
+                    },
+                    None => Event::Login {
+                        url: Some(url),
+                        message: "已扫码，请在手机上确认".into(),
+                    },
+                });
+            },
+            || {
+                if let Some(id) = id.filter(|_| progress_events) {
+                    let _ = events.try_send(Event::Relogin {
+                        id,
+                        status: ReloginStatus::Verifying,
+                    });
+                }
+            },
+        )
         .await?;
     Ok(config)
 }

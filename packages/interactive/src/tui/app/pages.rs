@@ -411,7 +411,7 @@ impl App {
                 vec![("关闭", Choice::Close)],
                 false,
             ),
-            (5, KeyCode::Enter) => self.open_relogin(),
+            (5, KeyCode::Enter) => self.open_login(),
             (6, KeyCode::Enter) => self.request_exit(),
             _ => {}
         }
@@ -440,7 +440,8 @@ impl App {
             let mut rows = vec![("q", "退出")];
             if self.connected && !matches!(self.account, super::Account::Invalid(_)) {
                 rows.push(("r", "刷新二维码"));
-                if self.login_running {
+                rows.push(("F8", "Token 登录"));
+                if matches!(self.dialogs.last(), Some(super::Dialog::Login(_))) {
                     rows.push(("Esc", "取消扫码"));
                 }
             }

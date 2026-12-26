@@ -3,12 +3,12 @@ mod details;
 mod dialogs;
 mod download;
 mod input;
+mod login;
 mod menu;
 mod network;
 mod pages;
 mod paths;
 mod rates;
-mod relogin;
 mod service_path;
 mod submission;
 
@@ -19,8 +19,8 @@ use ratatui::layout::Rect;
 
 pub(super) use background::Activity;
 pub(super) use details::Content;
+pub(super) use login::LoginDialog;
 pub(super) use menu::FileMenu;
-pub(super) use relogin::Relogin;
 pub(super) use service_path::service_parent;
 
 use crate::protocol::{
@@ -342,7 +342,7 @@ pub(super) enum ReviewAction {
 }
 
 pub(super) enum Dialog {
-    Relogin(Relogin),
+    Login(LoginDialog),
     Background(Activity),
     Files(FileMenu),
     Text {
@@ -486,8 +486,6 @@ pub(super) struct App {
     pub message: String,
     pub notice: Option<Notice>,
     pub background_notice: Option<background::Feedback>,
-    pub login_message: String,
-    pub qr: Option<Vec<String>>,
     pub quota: Option<(u64, u64)>,
     pub files: Listing,
     back: Vec<Listing>,
@@ -512,7 +510,6 @@ pub(super) struct App {
     pub quit: Option<Quit>,
     pub clipboard: Option<String>,
     pub fatal: Option<String>,
-    pub login_running: bool,
     pub tools: Option<usize>,
     epoch: Option<u64>,
     pub(super) local: bool,
@@ -544,8 +541,6 @@ impl App {
             message: String::new(),
             notice: None,
             background_notice: None,
-            login_message: String::new(),
-            qr: None,
             quota: None,
             files: Listing::new(1, View::Directory("/".into())),
             back: Vec::new(),
@@ -570,7 +565,6 @@ impl App {
             quit: None,
             clipboard: None,
             fatal: None,
-            login_running: false,
             tools: None,
             epoch: None,
             local,

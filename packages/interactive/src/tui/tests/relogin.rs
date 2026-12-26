@@ -4,7 +4,7 @@ use KeyCode::{Char, End, Enter, Esc, F, Up};
 
 fn qr_request(app: &mut App) -> u64 {
     let requests = app.take_requests();
-    let [Request::Relogin { id, token: None }] = requests.as_slice() else {
+    let [Request::Login { id, token: None }] = requests.as_slice() else {
         panic!("应发起一次扫码请求");
     };
     *id
@@ -18,6 +18,40 @@ fn open() -> (App, u64) {
     }
     let id = qr_request(&mut app);
     (app, id)
+}
+
+#[test]
+fn initial_and_settings_login_hide_the_code_on_scan_or_direct_confirmation() {
+    for scanned in [true, false] {
+        let mut initial = App::new(true);
+        initial.receive(connected(true, None));
+        snapshot(&mut initial, 1, Account::Missing, vec![]);
+        let first = qr_request(&mut initial);
+        for (mut app, id) in [(initial, first), open()] {
+            let update = |status| Event::Relogin { id, status };
+            app.receive(update(ReloginStatus::Qr(
+                "https://localhost/simulation".into(),
+            )));
+            let waiting = cells(&render(&mut app, 80, 24));
+            assert!(waiting.contains('█') && waiting.contains("等待扫码"));
+            if scanned {
+                app.receive(update(ReloginStatus::Scanned));
+                let text = cells(&render(&mut app, 80, 24));
+                assert!(text.contains("已扫码，请在手机上确认"));
+                assert!(!text.contains('█'));
+            }
+            app.receive(update(ReloginStatus::Verifying));
+            let text = cells(&render(&mut app, 100, 30));
+            assert!(text.contains("正在验证登录信息"));
+            assert!(!text.contains('█'));
+            key(&mut app, Esc);
+            app.receive(update(ReloginStatus::Verified));
+            assert!(matches!(
+                app.take_requests().as_slice(),
+                [Request::LoginCancel]
+            ));
+        }
+    }
 }
 
 #[test]
@@ -37,7 +71,7 @@ fn refresh_switch_cancel_and_late_qr_are_isolated() {
         let text = cells(&render(&mut app, w, h));
         for label in [
             "重新登录",
-            "移动云盘App扫码",
+            "移动云盘App或微信",
             "等待扫码",
             "█",
             "Esc取消",
@@ -105,7 +139,7 @@ fn masked_token_retries_in_place_and_refreshes_once_after_account_change() {
     key(&mut app, F(9));
     let requests = app.take_requests();
     let [
-        Request::Relogin {
+        Request::Login {
             id,
             token: Some(token),
         },
@@ -124,7 +158,7 @@ fn masked_token_retries_in_place_and_refreshes_once_after_account_change() {
     assert!(text.contains("验证失败") && text.contains("••••"));
     key(&mut app, Enter);
     let requests = app.take_requests();
-    let [Request::Relogin { id, .. }] = requests.as_slice() else {
+    let [Request::Login { id, .. }] = requests.as_slice() else {
         panic!("应重试")
     };
     for _ in 0..2 {

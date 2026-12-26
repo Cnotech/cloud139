@@ -198,6 +198,21 @@ async fn invalid_config_rejects_login_without_touching_file() -> Result<()> {
     )
     .await?;
     assert!(matches!(receive(&mut stream).await?.event, Event::Error(_)));
+    wire::send(
+        &mut stream,
+        &Command {
+            epoch,
+            request: Request::Login { id: 7, token: None },
+        },
+    )
+    .await?;
+    assert!(matches!(
+        receive(&mut stream).await?.event,
+        Event::Relogin {
+            id: 7,
+            status: crate::protocol::ReloginStatus::Failed(_)
+        }
+    ));
     assert_eq!(std::fs::read(tmp.path().join("config.toml"))?, b"[bad");
     handle.abort();
     let _ = handle.await;

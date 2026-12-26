@@ -295,6 +295,7 @@ impl std::fmt::Debug for LoginToken {
 pub enum ReloginStatus {
     Qr(String),
     Scanned,
+    Verifying,
     Verified,
     Failed(String),
     Saved { changed: bool },
@@ -305,6 +306,10 @@ pub enum Request {
     Shutdown,
     LoginStart,
     LoginCancel,
+    Login {
+        id: u64,
+        token: Option<LoginToken>,
+    },
     Relogin {
         id: u64,
         token: Option<LoginToken>,

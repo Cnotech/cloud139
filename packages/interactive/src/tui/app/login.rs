@@ -1,24 +1,25 @@
 use super::{
     App, Dialog, NoticeKind, Request,
     input::{edit_text, move_focus},
-    network::qr_lines,
 };
 use crate::protocol::{LoginToken, ReloginStatus};
+use crate::ui::login::{Codes, ScanState};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 #[derive(Default)]
-pub(in crate::tui) struct Relogin {
+pub(in crate::tui) struct LoginDialog {
     pub token: Option<String>,
     pub at: usize,
     pub button: Option<usize>,
-    pub qr: Option<Vec<String>>,
+    pub initial: bool,
+    pub scan: ScanState,
     pub pending: Option<u64>,
     pub committing: bool,
     pub message: String,
     pub failed: bool,
 }
 
-impl Relogin {
+impl LoginDialog {
     pub fn verifying(&self) -> bool {
         self.token.is_some() && self.pending.is_some()
     }
@@ -26,12 +27,13 @@ impl Relogin {
     fn fail(&mut self, message: String) {
         self.committing = false;
         self.pending = None;
-        self.qr = None;
-        self.message = message;
-        self.failed = true;
         if self.token.is_some() {
+            self.message = message;
             self.button = None;
+        } else {
+            self.scan = ScanState::Failed(message);
         }
+        self.failed = true;
     }
 
     pub(super) fn paste(&mut self, text: &str) {
@@ -48,33 +50,49 @@ impl Relogin {
 }
 
 impl App {
-    pub(super) fn open_relogin(&mut self) {
-        self.dialogs.push(Dialog::Relogin(Relogin::default()));
+    pub(super) fn open_login(&mut self) {
+        self.dialogs.push(Dialog::Login(LoginDialog::default()));
         self.refresh_qr();
+    }
+
+    pub(super) fn open_token_login(&mut self) {
+        self.dialogs.push(Dialog::Login(LoginDialog {
+            initial: true,
+            token: Some(String::new()),
+            ..Default::default()
+        }));
     }
 
     fn refresh_qr(&mut self) {
         let id = self.next_id();
-        if let Some(Dialog::Relogin(login)) = self.dialogs.last_mut() {
-            *login = Relogin {
+        let initial = !self.ready();
+        if let Some(Dialog::Login(login)) = self.dialogs.last_mut() {
+            *login = LoginDialog {
+                initial,
                 pending: Some(id),
                 button: Some(2),
-                message: "正在获取二维码…".into(),
                 ..Default::default()
             };
             // 服务端收到新请求时会同时撤销本会话的旧轮询。
-            self.outgoing.push(Request::Relogin { id, token: None });
+            self.outgoing.push(Request::Login { id, token: None });
         }
     }
 
-    pub(super) fn relogin_key(&mut self, key: KeyEvent) {
-        let Some(Dialog::Relogin(login)) = self.dialogs.last_mut() else {
+    pub(super) fn login_key(&mut self, key: KeyEvent) {
+        let Some(Dialog::Login(login)) = self.dialogs.last_mut() else {
             return;
         };
         if login.committing || login.verifying() {
             return;
         }
         let manual = login.token.is_some();
+        if login.initial && !manual && key.kind == KeyEventKind::Press {
+            match key.code {
+                KeyCode::Char('q') => return self.request_exit(),
+                KeyCode::Char('?') => return self.help(),
+                _ => {}
+            }
+        }
         if move_focus(&mut login.button, 3, key) {
             if !manual && login.button.is_none() {
                 login.button = Some(
@@ -110,7 +128,8 @@ impl App {
                 if login.pending.is_some() {
                     self.outgoing.push(Request::LoginCancel);
                 }
-                *login = Relogin {
+                *login = LoginDialog {
+                    initial: login.initial,
                     token: Some(String::new()),
                     ..Default::default()
                 };
@@ -128,55 +147,55 @@ impl App {
                 login.button = None;
                 login.message = "正在验证 Token…".into();
                 login.failed = false;
-                self.outgoing.push(Request::Relogin { id, token });
+                self.outgoing.push(Request::Login { id, token });
             }
             _ => self.refresh_qr(),
         }
     }
 
-    pub(super) fn relogin_update(&mut self, id: u64, status: ReloginStatus) {
-        let Some(Dialog::Relogin(login)) = self.dialogs.last_mut() else {
+    pub(super) fn login_update(&mut self, id: u64, status: ReloginStatus) {
+        let Some(login) = self.dialogs.iter_mut().find_map(|d| match d {
+            Dialog::Login(login) => Some(login),
+            _ => None,
+        }) else {
             return;
         };
         if login.pending != Some(id) {
             return;
         }
         match status {
-            ReloginStatus::Qr(url) => {
-                // 低纠错级别让实际登录链接在 80×24 下仍能显示全部数据行。
-                match qr_lines(&url, qrcode::EcLevel::L) {
-                    Ok(lines) => {
-                        login.qr = Some(lines);
-                        login.message = "等待扫码…".into();
-                    }
-                    Err(_) => {
-                        self.outgoing.push(Request::LoginCancel);
-                        login.fail("无法显示二维码，请刷新重试".into());
-                    }
+            ReloginStatus::Qr(url) => match Codes::new(&url) {
+                Some(codes) => login.scan = ScanState::Waiting(codes),
+                None => {
+                    self.outgoing.push(Request::LoginCancel);
+                    login.fail("无法显示二维码，请刷新重试".into());
                 }
-            }
-            ReloginStatus::Scanned => login.message = "已扫码，请在手机上确认".into(),
+            },
+            ReloginStatus::Scanned => login.scan = ScanState::Scanned,
+            ReloginStatus::Verifying => login.scan = ScanState::Verifying,
             ReloginStatus::Verified => {
                 if !login.committing {
+                    login.scan = ScanState::Verifying;
                     login.committing = true;
                     login.message = "正在保存登录信息…".into();
                     self.outgoing.push(Request::SaveLogin(id));
                 }
             }
             ReloginStatus::Failed(message) => login.fail(message),
-            ReloginStatus::Saved { changed: true } => {
-                // 配置监视器切换账号期间保持弹窗，收到新账号快照后再刷新。
-                *login = Relogin {
-                    committing: true,
-                    message: crate::protocol::VERIFYING_ACCOUNT.into(),
-                    ..Default::default()
-                };
-            }
-            ReloginStatus::Saved { changed: false } => {
+            ReloginStatus::Saved { changed: false } if !login.initial => {
                 self.dialogs.pop();
                 self.refresh_files();
                 self.outgoing.push(Request::Quota);
                 self.notify(NoticeKind::Success, "已重新登录");
+            }
+            ReloginStatus::Saved { .. } => {
+                // 配置监视器切换账号期间保持弹窗，收到新账号快照后再刷新。
+                *login = LoginDialog {
+                    initial: login.initial,
+                    committing: true,
+                    message: crate::protocol::VERIFYING_ACCOUNT.into(),
+                    ..Default::default()
+                };
             }
         }
     }

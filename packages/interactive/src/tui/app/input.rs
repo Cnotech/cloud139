@@ -14,7 +14,7 @@ impl App {
             Event::Key(key) => self.key(key),
             Event::Mouse(mouse) => self.mouse(mouse),
             Event::Paste(value) => {
-                if let Some(Dialog::Relogin(login)) = self.dialogs.last_mut() {
+                if let Some(Dialog::Login(login)) = self.dialogs.last_mut() {
                     login.paste(&value);
                 } else if let Some(Dialog::Input {
                     value: field,
@@ -32,7 +32,11 @@ impl App {
                     *button = None;
                     field.insert_str(*at, &value);
                     *at += value.len();
-                } else if self.dialogs.is_empty() && !self.small && (self.wide || !self.nav) {
+                } else if self.ready()
+                    && self.dialogs.is_empty()
+                    && !self.small
+                    && (self.wide || !self.nav)
+                {
                     self.pasted_paths(&value);
                 }
             }
@@ -79,8 +83,19 @@ impl App {
         }
         if !self.ready() {
             match code {
-                KeyCode::Char('r') => self.start_login(),
-                KeyCode::Esc => self.cancel_login(),
+                KeyCode::Char('r') | KeyCode::F(8)
+                    if self.connected
+                        && matches!(
+                            self.account,
+                            super::Account::Missing | super::Account::Expired
+                        ) =>
+                {
+                    if code == KeyCode::F(8) {
+                        self.open_token_login();
+                    } else {
+                        self.open_login();
+                    }
+                }
                 _ => {}
             }
             return;
@@ -138,7 +153,7 @@ impl App {
             return;
         }
         match self.dialogs.last_mut() {
-            Some(Dialog::Relogin(_)) => self.relogin_key(key),
+            Some(Dialog::Login(_)) => self.login_key(key),
             Some(Dialog::Input {
                 value,
                 at,
@@ -454,7 +469,7 @@ impl App {
         if !self.dialogs.is_empty() {
             match hit {
                 Hit::Input | Hit::Key(_) => {
-                    if let Some(Dialog::Relogin(login)) = self.dialogs.last_mut()
+                    if let Some(Dialog::Login(login)) = self.dialogs.last_mut()
                         && matches!(hit, Hit::Input)
                     {
                         login.button = None;

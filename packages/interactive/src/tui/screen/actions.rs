@@ -26,7 +26,7 @@ impl<'a> Action<'a> {
         self.danger = danger;
         self
     }
-    fn columns(&self) -> u16 {
+    pub(super) fn columns(&self) -> u16 {
         width(self.key) + 1 + width(self.label)
     }
 }
@@ -84,31 +84,37 @@ impl Screen<'_, '_> {
                     x
                 };
                 let rect = Rect::new(start, y, w, 1);
-                let color = if action.danger { RED } else { STRONG };
-                let value = format!("{} {}", action.key, action.label);
-                if selected == Some(j) {
-                    let style = if self.color {
-                        Style::default()
-                            .fg(Color::Rgb(23, 23, 23))
-                            .bg(color)
-                            .add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default().add_modifier(Modifier::REVERSED)
-                    };
-                    self.line(
-                        rect,
-                        Line::styled(format!("{:p$}{value}", "", p = pad as usize), style),
-                    );
-                } else {
-                    let mut text = Rect::new(rect.x + pad, y, w.saturating_sub(2 * pad), 1);
-                    self.text(text, &value, if action.danger { RED } else { FG });
-                    text.width = text.width.min(width(action.key));
-                    self.text(text, action.key, GRAY);
-                }
-                self.hit(rect, action.hit);
+                self.action(rect, action, pad, selected == Some(j));
                 x += w + 1;
             }
         }
         divider
+    }
+
+    pub(super) fn action(&mut self, rect: Rect, action: &Action<'_>, pad: u16, selected: bool) {
+        let y = rect.y;
+        let w = rect.width;
+        let color = if action.danger { RED } else { STRONG };
+        let value = format!("{} {}", action.key, action.label);
+        if selected {
+            let style = if self.color {
+                Style::default()
+                    .fg(Color::Rgb(23, 23, 23))
+                    .bg(color)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().add_modifier(Modifier::REVERSED)
+            };
+            self.line(
+                rect,
+                Line::styled(format!("{:p$}{value}", "", p = pad as usize), style),
+            );
+        } else {
+            let mut text = Rect::new(rect.x + pad, y, w.saturating_sub(2 * pad), 1);
+            self.text(text, &value, if action.danger { RED } else { FG });
+            text.width = text.width.min(width(action.key));
+            self.text(text, action.key, GRAY);
+        }
+        self.hit(rect, action.hit);
     }
 }

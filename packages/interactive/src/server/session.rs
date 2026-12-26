@@ -163,15 +163,19 @@ pub(super) async fn serve(
                                 if relogin.take().is_some() { continue; }
                                 Some(Event::Login { url: None, message: "扫码已取消".into() })
                             }
+                            Request::Login { id, .. } if matches!(user.status, Account::Invalid(_)) => {
+                                Some(Event::Relogin { id, status: ReloginStatus::Failed("当前账号不可用，请重试".into()) })
+                            }
                             Request::Relogin { id, .. } if user.status != Account::Ready => {
                                 Some(Event::Relogin { id, status: ReloginStatus::Failed("当前账号不可用，请重试".into()) })
                             }
                             Request::LoginStart if !matches!(user.status, Account::Missing | Account::Expired) => {
                                 Some(Event::Error("当前账号无法发起扫码".into()))
                             }
-                            request @ (Request::LoginStart | Request::Relogin { .. }) => {
+                            request @ (Request::LoginStart | Request::Relogin { .. } | Request::Login { .. }) => {
+                                let progress_events = matches!(request, Request::Login { .. });
                                 let (confirmation, token) = match request {
-                                    Request::Relogin {id, token} => {
+                                    Request::Login {id, token} | Request::Relogin {id, token} => {
                                         let (save, rx) = oneshot::channel();
                                         relogin = Some(Relogin {id, manual: token.is_some(), save: Some(save)});
                                         (Some((id, rx)), token)
@@ -181,7 +185,8 @@ pub(super) async fn serve(
                                 login = JoinSet::new();
                                 let (tx, progress) = mpsc::channel(4);
                                 qr = Some(progress);
-                                login.spawn(start_login(backend.clone(), tx, confirmation, token));
+                                login.spawn(start_login(backend.clone(), tx, confirmation, token,
+                                    progress_events, user.status == Account::Missing));
                                 continue;
                             }
                             _ if user.cloud.is_none() => Some(Event::Error("请先登录".into())),
@@ -335,12 +340,22 @@ async fn start_login(
     tx: mpsc::Sender<Event>,
     confirmation: Option<(u64, oneshot::Receiver<()>)>,
     token: Option<LoginToken>,
+    progress_events: bool,
+    missing: bool,
 ) -> Result<(account::ConfigStoreLogin, tokio::sync::OwnedSemaphorePermit)> {
     let permit = timeout(Duration::from_millis(200), backend.login.acquire_owned())
         .await
         .map_err(|_| LoginBusy)??;
     let id = confirmation.as_ref().map(|(id, _)| *id);
-    let attempt = account::login(&backend.config, tx.clone(), id, token).await?;
+    let attempt = account::login(
+        &backend.config,
+        tx.clone(),
+        id,
+        token,
+        progress_events,
+        missing,
+    )
+    .await?;
     // 客户端只会为仍在显示的这一次验证自动回执。取消、刷新或断线后不能写回旧结果。
     if let Some((id, rx)) = confirmation {
         tx.send(Event::Relogin {
@@ -502,6 +517,7 @@ fn dispatch(
             })?;
         }
         Request::LoginStart
+        | Request::Login { .. }
         | Request::LoginCancel
         | Request::Relogin { .. }
         | Request::SaveLogin(_) => {

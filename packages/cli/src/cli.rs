@@ -217,7 +217,7 @@ pub(crate) struct LoginArgs {
 pub(crate) enum LoginMethod {
     /// 在终端显示二维码，使用中国移动云盘 App 或微信扫码确认
     ///
-    /// 二维码有效期为 5 分钟。标准错误需要连接终端。扫码后二维码收起，请在手机上确认登录。
+    /// 二维码有效期为 5 分钟。标准错误需要连接终端。扫码后二维码收起，请在手机上确认登录，随后自动验证登录信息。
     #[command(name = "qrcode")]
     QrCode,
 }

@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 impl Screen<'_, '_> {
-    pub(super) fn modal(&mut self, rect: Rect, title: &str, menu: bool) {
+    pub(super) fn backdrop(&mut self, rect: Rect) {
         let area = self.frame.area();
         if self.color {
             self.frame
@@ -31,6 +31,10 @@ impl Screen<'_, '_> {
                 .buffer_mut()
                 .set_style(rect, Style::default().bg(Color::Rgb(32, 32, 32)).fg(FG));
         }
+    }
+
+    pub(super) fn modal(&mut self, rect: Rect, title: &str, menu: bool) {
+        self.backdrop(rect);
         self.frame.render_widget(
             Block::bordered()
                 .border_type(BorderType::Rounded)

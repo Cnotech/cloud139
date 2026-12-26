@@ -5,7 +5,7 @@ use crate::{
     ClientOptions,
     paths::Paths,
     protocol::{
-        Account, Event, Request,
+        Account, Event, ReloginStatus, Request,
         wire::{self, Authenticate, Command, Update, Welcome},
     },
     server::discovery,
@@ -188,6 +188,9 @@ async fn session(
     let direct_rename = capabilities.iter().any(|c| c == wire::DIRECT_RENAME);
     let supports_shutdown = capabilities.iter().any(|c| c == wire::SHUTDOWN);
     let supports_relogin = capabilities.iter().any(|c| c == wire::RELOGIN);
+    let supports_login = capabilities.iter().any(|c| c == wire::LOGIN);
+    let mut ready = false;
+    let mut legacy_scan = None;
     let mut deferred = None;
     let peer = stream.peer_addr()?.to_string();
     let (mut reader, mut writer) = stream.into_split();
@@ -209,14 +212,27 @@ async fn session(
                     }
                 }, if epoch.is_some() => {
                     let Some(request) = request else {break 'connected};
-                    if let Request::Relogin {id, ..} = &request
-                        && !supports_relogin {
-                        tx.send(Event::Relogin {
-                            id: *id,
-                            status: crate::protocol::ReloginStatus::Failed("请升级并重启服务端后重试".into()),
-                        }).await?;
-                        continue;
-                    }
+                    // 旧服务只支持首次扫码，登录后才能使用带请求号的重新登录。
+                    let request = match request {
+                        Request::Login { id, token } if !supports_login => {
+                            if ready && supports_relogin {
+                                Request::Relogin { id, token }
+                            } else if !ready && token.is_none() {
+                                legacy_scan = Some(id);
+                                Request::LoginStart
+                            } else {
+                                tx.send(Event::Relogin {
+                                    id, status: ReloginStatus::Failed("请升级并重启服务端后重试".into()),
+                                }).await?;
+                                continue;
+                            }
+                        }
+                        Request::LoginCancel => {
+                            legacy_scan = None;
+                            Request::LoginCancel
+                        }
+                        other => other,
+                    };
                     if matches!(request, Request::Shutdown) && !supports_shutdown {
                         tx.send(Event::Fatal("当前服务版本不支持退出服务端，请升级并重启服务".into())).await?;
                         return Ok(());
@@ -248,6 +264,10 @@ async fn session(
         } = &update.event
         {
             ensure!(*next == update.epoch, "快照代次无效");
+            ready = *account == Account::Ready;
+            if epoch != Some(*next) {
+                legacy_scan = None;
+            }
             if epoch.is_none() {
                 tx.send(Event::Connected {
                     peer: peer.clone(),
@@ -283,7 +303,22 @@ async fn session(
             if let Event::Receipt { id, .. } = &update.event {
                 pending.remove(id);
             }
-            tx.send(update.event).await?;
+            let event = match update.event {
+                Event::Login { url, message } => {
+                    let Some(id) = legacy_scan else { continue };
+                    let status = match url {
+                        Some(_) if message.starts_with("已扫码") => ReloginStatus::Scanned,
+                        Some(url) => ReloginStatus::Qr(url),
+                        None if message.starts_with("已登录") => {
+                            ReloginStatus::Saved { changed: true }
+                        }
+                        None => ReloginStatus::Failed(message),
+                    };
+                    Event::Relogin { id, status }
+                }
+                other => other,
+            };
+            tx.send(event).await?;
         }
     }
     // 让服务端读到 EOF，等它释放本会话的读取任务并关闭写端。

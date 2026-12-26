@@ -5,14 +5,14 @@ use ratatui::layout::Rect;
 
 fn bounds(dialog: &Dialog) -> (u16, u16, &str) {
     match dialog {
-        Dialog::Relogin(login) => (
+        Dialog::Login(login) => (
             62,
-            if login.token.is_some() || login.committing {
-                11
+            11,
+            if login.initial {
+                "登录"
             } else {
-                32
+                "重新登录"
             },
-            "重新登录",
         ),
         Dialog::Background(view) => (
             74,
@@ -91,9 +91,16 @@ impl Screen<'_, '_> {
         if app.small {
             return;
         }
+        if let Dialog::Login(login) = dialog
+            && login.token.is_none()
+            && !login.committing
+        {
+            self.scan_login(area, login);
+            return;
+        }
         let (w, h, title) = bounds(dialog);
         let width = w.min(area.width - 4);
-        let margin = if matches!(dialog, Dialog::Relogin(_)) {
+        let margin = if matches!(dialog, Dialog::Login(_)) {
             0
         } else if matches!(dialog, Dialog::Files(_)) {
             1
@@ -112,7 +119,7 @@ impl Screen<'_, '_> {
         self.hit(interior, Hit::Body);
         let mut error_y = interior.bottom() - 2;
         match dialog {
-            Dialog::Relogin(login) => self.relogin(rect, login),
+            Dialog::Login(login) => self.login(rect, login),
             Dialog::Background(view) => self.activity(interior, view, &app.totals.background),
             Dialog::Files(menu) => self.file_menu(rect, menu),
             Dialog::Checking(check) => self.checking(interior, check),

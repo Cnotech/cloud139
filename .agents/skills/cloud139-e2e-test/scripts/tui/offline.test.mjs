@@ -1236,12 +1236,57 @@ test('TUI-A11.server 默认无头监听与端口占用', async t => {
   });
 });
 
+test('TUI-A02.qrcode 单次命令与交互模式使用相同的扫码提示', async t => {
+  await runCase(t, { config: 'missing', listingDelayMs: 600 }, async (fx, session) => {
+    const ui = session('TUI-A02.qrcode', 'client', 0, [80, 24]);
+    await ui.run(bin, ['login', 'qrcode', '-c', fx.config]);
+    await see(ui.term, '等待扫码');
+    const waiting = (await ui.term.state()).text;
+    assert.match(waiting, /扫描左侧二维码/);
+    assert.doesNotMatch(waiting, /F8|Esc 取消|刷新二维码/);
+    await see(ui.term, '已扫码，请在手机上确认');
+    assert.doesNotMatch((await ui.term.state()).text, /[█▀▄]/);
+    await see(ui.term, '正在验证登录信息');
+    await ui.waitExit();
+    assert.ok(existsSync(fx.config));
+    assert.doesNotMatch(readFileSync(ui.log, 'utf8'), /qrcLogin|sID=/);
+  });
+});
+
+test('TUI-A02.token 首次登录可切换方式、取消并重新输入 Token', async t => {
+  await runCase(t, { config: 'missing', qr: 'wait' }, async (fx, session) => {
+    const ui = session('TUI-A02.token', 'client', 0, [80, 24]);
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '等待扫码');
+    await term.press('F8');
+    await see(term, 'F9 登录');
+    await term.press('Escape');
+    await see(term, 'r 扫码登录');
+    assert.ok(!existsSync(fx.config));
+    await term.press('F8');
+    await see(term, 'F9 登录');
+    const credential = Buffer.from('pc:first-user:a|b|c|4102444800000').toString('base64');
+    await term.type(credential);
+    await see(term, '••••');
+    assert.ok(!(await term.state()).text.includes(credential));
+    await term.press('Enter');
+    await see(term, '项目');
+    assert.ok(readFileSync(fx.config, 'utf8').includes('account = "first-user"'));
+    await ui.quit();
+    assert.ok(!readFileSync(ui.log, 'utf8').includes(credential));
+  });
+});
+
 test('TUI-A02.login 模拟扫码与配置写回', async t => {
-  await runCase(t, { config: 'missing' }, async (fx, session) => {
+  await runCase(t, { config: 'missing', listingDelayMs: 600 }, async (fx, session) => {
     const ui = session('TUI-A02.login');
     await ui.run(bin, ['interactive', '-c', fx.config]);
-    await see(ui.term, '扫码');
+    await see(ui.term, '等待扫码');
     assert.doesNotMatch((await ui.term.state()).text, /正在读取服务状态|正在核验账号/);
+    await see(ui.term, '已扫码，请在手机上确认');
+    assert.doesNotMatch((await ui.term.state()).text, /[█▀▄]/);
+    await see(ui.term, '正在验证登录信息');
     await see(ui.term, '项目');
     assert.ok(existsSync(fx.config));
     assert.match(readFileSync(fx.config, 'utf8'), /account = "mock-user"/);
@@ -1296,7 +1341,7 @@ test('TUI-A02.relogin 重新登录支持刷新、取消、回退和掩码 Token 
 });
 
 test('TUI-A02.rescan 重新扫码确认后自动关闭并恢复焦点', async t => {
-  await runCase(t, {}, async (fx, session) => {
+  await runCase(t, { listingDelayMs: 600 }, async (fx, session) => {
     const ui = session('TUI-A02.rescan');
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '项目');
@@ -1305,6 +1350,8 @@ test('TUI-A02.rescan 重新扫码确认后自动关闭并恢复焦点', async t 
     await ui.term.getByText('重新登录').click();
     await see(ui.term, '等待扫码');
     await see(ui.term, '已扫码，请在手机上确认');
+    assert.doesNotMatch((await ui.term.state()).text, /[█▀▄]/);
+    await see(ui.term, '正在验证登录信息');
     await see(ui.term, '已重新登录');
     await see(ui.term, 'Enter 重新登录');
     await ui.quit();

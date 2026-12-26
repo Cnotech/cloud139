@@ -25,7 +25,7 @@
 | --- | --- |
 | `qr_poll` | `state=waiting` 等待扫码，`scanned` 等待手机确认，`confirmed` 收到确认，`failed` 查询失败，`expired` 本地等待到期。确认时 `scan_observed=false` 表示轮询跳过了中间状态 |
 | `qr_retry` | `retry` 和 `limit` 为本轮重试序号和上限，`timeout` 标记是否超时。具体耗时见此前 `/user/thirdlogin` 的 `http_request_end` |
-| `qr_prompt` | `state=shown` 显示二维码，`scanned` 替换为手机确认提示，`cleared` 清除临时内容 |
+| `qr_prompt` | `state=shown` 显示二维码，`scanned` 替换为手机确认提示，`confirmed` 切换到验证提示，`cleared` 清除临时内容 |
 | `qr_verify_start`、`qr_verify_end` | 确认后开始和结束凭据校验，`ok` 标记校验结果 |
 
 ## 标准输出格式

@@ -114,9 +114,9 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 - 运行 `cargo test --locked --offline -p cloud139 --lib client::auth::web`。用本地 mock 延迟扫码状态响应，核对首次查询 2 秒超时后沿用原二维码，每次重试最多等待 4 秒。收到已扫码状态只通知一次。直接收到确认时跳过扫码提示，在校验凭据前通知确认。连续 4 次超时应报告“查询扫码状态超时”，保留超时分类。取消、失效、限流和无效响应直接结束，重试不延长 5 分钟有效期。
 - **Windows 路径展示**　运行 `cargo test --locked -p cloud139 --test display_path`，核对普通盘符路径隐藏 `\\?\`，UNC、设备、卷和特殊名称保留原样。用 `sync_shortens_windows_paths_only_in_text_output` 核对同步预览文本与 JSON。登录、下载和同步的文本输出使用简化路径，JSON 和 NDJSON 的路径字段保留原值。
-- 运行 `cargo test --locked --offline -p cloud139-cli --bin cloud139 -- presentation::prompt::login presentation::output::login`，核对登录结果只含保存状态和配置路径。用虚构会话核对 90×32 整框、80×24 左右并排、45×24 紧凑布局及更小窗口报错。核对每行宽度、二维码四周留白、无颜色模式和结构化模式下的简洁提示。
+- 运行 `cargo test --locked --offline -p cloud139-cli --bin cloud139 -- presentation::prompt::login presentation::output::login`，核对登录结果只含保存状态和配置路径。运行 `cargo test --locked --offline -p cloud139-interactive --test login_panel`，用虚构会话核对 90×32 整框、80×24 左右并排、45×24 紧凑布局及更小窗口报错。核对每行宽度、二维码四周留白、无颜色模式和结构化模式下的简洁提示。
 - Windows 下用同一虚构会话分别核对传统 `conhost.exe` 窗口（新宋体）和 ConPTY 终端。开启颜色时，前者用 `▄` 的背景和前景分别绘制上下半格，纯色格也要覆盖，后者保留原来的空格、`█`、`▀`、`▄`。检查整框和并排布局均能解码为原始虚构地址，扫码提示不受配色影响。`NO_COLOR=1` 时两者均不输出配色序列。
-- 用伪终端模拟扫码、确认和取消。扫码后原地收起二维码，等待手机确认。成功时只输出一次配置路径，取消时保留原配置。耗时超过 180 毫秒的 Token 验证只在文本终端显示等待提示。检查文件日志中没有二维码、会话参数或凭据。用 `qr_login_rejects_redirected_stderr_without_network_or_writes` 验证 stderr 重定向时在发请求前失败。
+- 用[离线终端套件](interactive.md)的 `TUI-A02.qrcode` 模拟扫码和手机确认。扫码后原地收起二维码，等待手机确认，确认后显示验证提示。成功时只输出一次配置路径，取消时保留原配置。耗时超过 180 毫秒的 Token 验证只在文本终端显示等待提示。检查文件日志中没有二维码、会话参数或凭据。用 `qr_login_rejects_redirected_stderr_without_network_or_writes` 验证 stderr 重定向时在发请求前失败。
 
 用 `config_errors_never_print_toml_or_credentials` 验证损坏的配置仅输出定位信息和通用说明，标准输出和错误输出均不含原始凭据。库的 `parse_errors_omit_credentials_from_every_cause` 还会逐层检查错误链。
 

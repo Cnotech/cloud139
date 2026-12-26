@@ -1,6 +1,5 @@
 use super::{Account, App, Dialog, Listing, Page, Request, State, View};
 use crate::protocol::{Event, PLAN_PAGE};
-use qrcode::{Color, QrCode};
 
 impl App {
     pub(in crate::tui) fn receive(&mut self, event: Event) {
@@ -26,9 +25,6 @@ impl App {
                     home_dir.unwrap_or_default()
                 };
                 self.direct_rename = direct_rename;
-                if self.epoch.is_none() {
-                    self.message = "正在读取服务状态…".into();
-                }
             }
             Event::Disconnected(message) => self.disconnected(&message),
             Event::Fatal(message) => {
@@ -43,18 +39,8 @@ impl App {
                 state,
             } => self.snapshot(epoch, account, username, state),
             Event::Quota { used, total } => self.quota = Some((used, total)),
-            Event::Relogin { id, status } => self.relogin_update(id, status),
-            Event::Login { url, message } => {
-                self.login_running = url.is_some();
-                self.qr = url.and_then(|value| match qr_lines(&value, qrcode::EcLevel::M) {
-                    Ok(lines) => Some(lines),
-                    Err(error) => {
-                        self.message = format!("无法显示二维码：{error}");
-                        None
-                    }
-                });
-                self.login_message = message;
-            }
+            Event::Relogin { id, status } => self.login_update(id, status),
+            Event::Login { .. } => {}
             Event::Page {
                 view,
                 path,
@@ -225,11 +211,16 @@ impl App {
             self.tasks.clear();
             self.transfer = Default::default();
         }
-        let saved = matches!(self.dialogs.last(), Some(Dialog::Relogin(login)) if login.committing && login.pending.is_none());
+        let saved = self.dialogs.iter().find_map(|dialog| match dialog {
+            Dialog::Login(login) if login.committing && login.pending.is_none() => {
+                Some(login.initial)
+            }
+            _ => None,
+        });
         if epoch_changed || !was_connected {
             self.filter = super::Filter::All;
             self.transfer = Default::default();
-            if !saved
+            if saved.is_none()
                 || !matches!(&account, Account::Invalid(reason) if reason == crate::protocol::VERIFYING_ACCOUNT)
             {
                 self.dialogs.clear();
@@ -305,9 +296,7 @@ impl App {
         }
         match &self.account {
             Account::Ready if first => {
-                self.login_running = false;
-                self.qr = None;
-                if saved {
+                if saved == Some(false) {
                     self.notify(super::NoticeKind::Success, "已重新登录");
                 } else if restored {
                     self.notify(super::NoticeKind::Success, "已重新连接");
@@ -340,7 +329,7 @@ impl App {
                     self.refresh_trash();
                 }
             }
-            Account::Missing if first => self.start_login(),
+            Account::Missing if first => self.open_login(),
             Account::Expired => {
                 if was_ready {
                     self.dialogs.clear();
@@ -348,11 +337,12 @@ impl App {
                     self.files.checked.clear();
                     self.trash.checked.clear();
                     self.reset_submission();
-                    self.qr = None;
                 }
-                self.message = "登录已失效，请重新扫码".into();
+                self.message = "登录已失效，请重新登录".into();
             }
-            Account::Invalid(message) => self.message.clone_from(message),
+            Account::Invalid(message) if message != crate::protocol::VERIFYING_ACCOUNT => {
+                self.message.clone_from(message)
+            }
             _ => {}
         }
     }
@@ -364,10 +354,8 @@ impl App {
         self.tools = None;
         self.notice = None;
         self.rates = Default::default();
-        self.login_running = false;
         self.dialogs.clear();
         self.reset_submission();
-        self.qr = None;
         self.files.pending = None;
         self.trash.pending = None;
         self.message = message.to_string();
@@ -406,10 +394,9 @@ impl App {
                 self.dialog_error = Some("详情请求未发送，请返回后重新打开".into());
                 return;
             }
-            Request::LoginStart => self.login_running = false,
-            Request::Relogin { id, .. } | Request::SaveLogin(id) => {
+            Request::Login { id, .. } | Request::SaveLogin(id) => {
                 self.outgoing.push(Request::LoginCancel);
-                return self.relogin_update(
+                return self.login_update(
                     id,
                     crate::protocol::ReloginStatus::Failed("请求暂未发送，请重试".into()),
                 );
@@ -438,25 +425,6 @@ impl App {
             Dialog::Picker(picker) if picker.listing.id == id => Some(&mut picker.listing),
             _ => None,
         })
-    }
-
-    pub(super) fn start_login(&mut self) {
-        if !self.connected || matches!(self.account, Account::Invalid(_) | Account::Ready) {
-            return;
-        }
-        self.qr = None;
-        self.login_running = true;
-        self.login_message = "正在获取二维码…".into();
-        self.outgoing.push(Request::LoginStart);
-    }
-
-    pub(super) fn cancel_login(&mut self) {
-        if self.login_running {
-            self.qr = None;
-            self.login_running = false;
-            self.login_message = "已取消扫码，按 r 重试".into();
-            self.outgoing.push(Request::LoginCancel);
-        }
     }
 
     pub(super) fn next_id(&mut self) -> u64 {
@@ -528,34 +496,4 @@ impl App {
         self.trash.restart(id, false);
         self.browse(id, 1);
     }
-}
-
-pub(super) fn qr_lines(
-    value: &str,
-    level: qrcode::EcLevel,
-) -> Result<Vec<String>, qrcode::types::QrError> {
-    let code = QrCode::with_error_correction_level(value.as_bytes(), level)?;
-    let width = code.width();
-    let pixels = code.to_colors();
-    let extent = width + 8;
-    let dark = |x: usize, y: usize| {
-        x >= 4
-            && y >= 4
-            && x - 4 < width
-            && y - 4 < width
-            && pixels[(y - 4) * width + x - 4] == Color::Dark
-    };
-    Ok((0..extent)
-        .step_by(2)
-        .map(|y| {
-            (0..extent)
-                .map(|x| match (dark(x, y), dark(x, y + 1)) {
-                    (true, true) => '█',
-                    (true, false) => '▀',
-                    (false, true) => '▄',
-                    (false, false) => ' ',
-                })
-                .collect()
-        })
-        .collect())
 }

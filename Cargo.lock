@@ -407,7 +407,6 @@ dependencies = [
  "httpmock",
  "indicatif",
  "log",
- "qrcode",
  "ratatui",
  "rustix",
  "serde",
