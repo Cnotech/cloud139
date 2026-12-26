@@ -1,0 +1,226 @@
+use super::*;
+use KeyCode::{Backspace, Char, Down, Enter, Esc, F, Left, Right, Tab};
+
+fn keys(app: &mut App, codes: &[KeyCode]) {
+    for &code in codes {
+        key(app, code);
+    }
+}
+
+fn listing(app: &mut App, expected: View, path: &str, items: Vec<Item>) {
+    let requests = app.take_requests();
+    let [
+        Request::Browse {
+            view,
+            query,
+            page: 1,
+            ..
+        },
+    ] = requests.as_slice()
+    else {
+        panic!("应仅请求目录首页：{requests:?}")
+    };
+    assert_eq!(query, &expected);
+    app.receive(Event::Page {
+        view: *view,
+        path: path.into(),
+        page: 1,
+        items,
+        more: false,
+        total: None,
+    });
+}
+
+fn remote() -> App {
+    let mut app = online(false);
+    app.take_requests();
+    let view = app.files.id;
+    page(&mut app, view, 1, vec![], false);
+    app
+}
+
+#[test]
+fn uploading_from_scoped_search_requires_an_explicit_target_and_keeps_sources_on_back() {
+    let mut app = remote();
+    key(&mut app, Char('e'));
+    app.input(Input::Paste("/a/../工程".into()));
+    key(&mut app, Enter);
+    listing(&mut app, View::Directory("/工程".into()), "/工程", vec![]);
+    keys(&mut app, &[Char('/'), Tab, Enter]);
+    assert!(app.message.contains("请输入搜索关键词"));
+    app.input(Input::Paste("资料".into()));
+    key(&mut app, Enter);
+    listing(
+        &mut app,
+        View::Search {
+            path: "/工程".into(),
+            keyword: "资料".into(),
+        },
+        "/工程",
+        vec![],
+    );
+    keys(&mut app, &[Char('u'), F(9)]);
+    assert!(app.message.contains("等待目录验证"));
+    let source = Item {
+        path: "/home/x".into(),
+        name: "x".into(),
+        ..item(1)
+    };
+    listing(
+        &mut app,
+        View::Local(String::new()),
+        "/home",
+        vec![source.clone()],
+    );
+    key(&mut app, F(9));
+    assert!(app.message.contains("请先勾选"));
+    keys(&mut app, &[Enter, F(9)]);
+    listing(&mut app, View::Directory("/工程".into()), "/工程", vec![]);
+    assert!(cells(&render(&mut app, 100, 30)).contains("选择上传位置"));
+    key(&mut app, Left);
+    listing(&mut app, View::Directory("/".into()), "/", vec![]);
+    key(&mut app, Esc);
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.selected==[source.clone()] && p.cloud_target.is_none())
+    );
+    key(&mut app, F(9));
+    listing(&mut app, View::Directory("/工程".into()), "/工程", vec![]);
+    key(&mut app, F(9));
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if d.sources==[source] && d.target=="/工程")
+    );
+}
+
+#[test]
+fn navigating_local_parents_by_key_and_mouse_preserves_checked_sources() {
+    let mut app = remote();
+    key(&mut app, Char('u'));
+    let file = Item {
+        path: "/home/sub/x".into(),
+        ..item(1)
+    };
+    listing(
+        &mut app,
+        View::Local(String::new()),
+        "/home/sub",
+        vec![file],
+    );
+    keys(&mut app, &[Char(' '), Char(' '), Tab, Char(' '), Down]);
+    assert!(matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.selected.is_empty()));
+    keys(&mut app, &[Enter, Backspace]);
+    listing(&mut app, View::Local("/home".into()), "/home", vec![]);
+    render(&mut app, 100, 30);
+    click(&mut app, Hit::PickerRow(0));
+    listing(&mut app, View::Local("/".into()), "/", vec![]);
+    key(&mut app, F(9));
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if d.sources.len()==1 && d.sources[0].path=="/home/sub/x")
+    );
+}
+
+#[test]
+fn multiline_source_entry_separates_locating_from_selecting_and_deduplicates() {
+    let mut app = remote();
+    key(&mut app, Char('u'));
+    listing(&mut app, View::Local(String::new()), "/home", vec![]);
+    key(&mut app, Char('e'));
+    app.input(Input::Paste("a".into()));
+    app.input(Input::Key(KeyEvent::new(Enter, KeyModifiers::SHIFT)));
+    app.input(Input::Paste("b\nc\nb".into()));
+    key(&mut app, F(8));
+    assert!(app.message.contains("只能输入一条") && app.take_requests().is_empty());
+    keys(&mut app, &[Enter, Char('v'), Down, Char(' ')]);
+    render(&mut app, 100, 30);
+    click(&mut app, Hit::PickerCheck(0));
+    keys(&mut app, &[Enter, Char('e')]);
+    app.input(Input::Paste("sub".into()));
+    keys(&mut app, &[Tab, Right, Enter]);
+    listing(
+        &mut app,
+        View::Local("/home/sub".into()),
+        "/home/sub",
+        vec![],
+    );
+    key(&mut app, F(9));
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if d.sources.len()==1 && d.sources[0].path=="/home/c")
+    );
+}
+
+#[test]
+fn remote_input_rejects_client_uris_and_paths_for_the_wrong_host() {
+    let mut app = remote();
+    key(&mut app, Char('u'));
+    listing(&mut app, View::Local(String::new()), "/home", vec![]);
+    for (value, error) in [
+        ("file:///local", "远程客户端"),
+        (r"C:\local", "绝对路径"),
+        ("", "至少输入"),
+    ] {
+        key(&mut app, Char('e'));
+        app.input(Input::Paste(value.into()));
+        key(&mut app, Enter);
+        assert!(app.message.contains(error) && app.take_requests().is_empty());
+        assert!(matches!(app.dialogs.last(),Some(Dialog::Input{value:text,..}) if text==value));
+        key(&mut app, Esc);
+    }
+}
+
+#[test]
+fn malformed_paste_never_opens_a_preview_and_valid_file_uris_decode_once() {
+    let mut app = online(true);
+    app.take_requests();
+    for raw in [
+        "'a' b",
+        "''",
+        "a\tb",
+        "https://example.invalid",
+        "/a /b",
+        "a file:///b",
+        "a C:/b",
+        "file://remote/x",
+        "file:////server/share",
+        "file:///x#y",
+        "file:///x?y",
+        "file:///x%",
+        "file:///%FF",
+        "file:///%0A",
+        "'unclosed",
+    ] {
+        app.input(Input::Paste(raw.into()));
+        assert!(
+            app.dialogs.is_empty() && app.take_requests().is_empty(),
+            "{raw}"
+        );
+        assert!(app.notice.take().unwrap().text.contains("格式不明确"));
+    }
+    let uri = if cfg!(windows) {
+        "file://localhost/C:/a%20b%2520.txt"
+    } else {
+        "file://localhost/a%20b%2520.txt"
+    };
+    app.input(Input::Paste(uri.into()));
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if d.sources.len()==1 && d.sources[0].name=="a b%20.txt")
+    );
+}
+
+#[test]
+fn invalid_sync_fields_remain_editable_and_keep_multiline_exclusions() {
+    let mut app = remote();
+    keys(&mut app, &[Char('3'), Char('n'), Right, Enter, Enter]);
+    assert!(app.message.contains("请输入规则名称"));
+    app.input(Input::Paste("规则".into()));
+    keys(&mut app, &[Enter, Backspace, Backspace, Char('0'), Enter]);
+    assert!(app.message.contains("正整数"));
+    keys(&mut app, &[Backspace, Char('7'), Enter]);
+    app.input(Input::Paste("*.txt\n\n *.tmp ".into()));
+    key(&mut app, Enter);
+    listing(&mut app, View::Local(String::new()), "/local", vec![]);
+    key(&mut app, F(9));
+    listing(&mut app, View::Directory("/".into()), "/", vec![]);
+    key(&mut app, F(9));
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if matches!(&d.op,Operation::Sync(r) if r.interval_minutes==7 && r.excludes==["*.txt","*.tmp"]))
+    );
+}

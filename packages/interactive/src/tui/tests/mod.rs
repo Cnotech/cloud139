@@ -6,6 +6,7 @@ mod feedback;
 mod interaction;
 mod layout;
 mod paging;
+mod picker;
 mod recovery;
 mod relogin;
 mod rename;
