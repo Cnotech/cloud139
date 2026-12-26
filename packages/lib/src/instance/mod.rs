@@ -68,6 +68,25 @@ impl Cloud139 {
         self.config.as_ref().as_ref()
     }
 
+    /// 返回用于展示的登录账号，隐藏大陆手机号的中间四位。不要用于身份校验。
+    pub fn display_account(&self) -> Option<String> {
+        let account = self.config.account.trim();
+        if account.is_empty() {
+            return None;
+        }
+        let number = account
+            .strip_prefix("+86")
+            .or_else(|| account.strip_prefix("86"))
+            .unwrap_or(account);
+        if number.len() == 11
+            && number.starts_with('1')
+            && number.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Some(format!("{}****{}", &number[..3], &number[7..]));
+        }
+        Some(account.to_owned())
+    }
+
     /// 校验存储类型并创建 HTTP 客户端。调用云端操作时验证凭据。
     pub fn new(config: Config) -> Result<Self, ClientError> {
         Self::builder(config).build()

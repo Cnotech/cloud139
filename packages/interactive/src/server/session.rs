@@ -277,6 +277,10 @@ pub(super) async fn serve(
                 Event::Snapshot {
                     epoch: user.epoch,
                     account: user.status,
+                    username: user
+                        .cloud
+                        .as_ref()
+                        .and_then(cloud139::Cloud139::display_account),
                     state,
                 }
             }

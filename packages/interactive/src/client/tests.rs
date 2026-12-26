@@ -59,6 +59,7 @@ fn snapshot(revision: u64, epoch: u64, account: Account) -> Update {
         event: Event::Snapshot {
             epoch,
             account,
+            username: None,
             state: State {
                 totals: Default::default(),
                 limit: 5,

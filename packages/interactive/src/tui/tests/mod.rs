@@ -79,6 +79,7 @@ fn cells(terminal: &Terminal<TestBackend>) -> String {
 fn snapshot(app: &mut App, epoch: u64, account: Account, tasks: Vec<Task>) {
     app.receive(Event::Snapshot {
         epoch,
+        username: (account == Account::Ready).then(|| format!("test-{epoch}")),
         account,
         state: State {
             totals: crate::protocol::Totals {
@@ -425,6 +426,7 @@ fn background_progress_yields_to_feedback_and_never_merges_records() {
     let update = |background| Event::Snapshot {
         epoch: 1,
         account: Account::Ready,
+        username: None,
         state: State {
             totals: Totals {
                 background,

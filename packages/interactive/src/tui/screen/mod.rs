@@ -236,6 +236,13 @@ impl Screen<'_, '_> {
             self.hit(row, Hit::Nav(page));
         }
         let capacity = Rect::new(area.x + 2, area.bottom() - 2, area.width - 4, 1);
+        if let Some(username) = &app.username {
+            let row = Rect {
+                y: capacity.y - 1,
+                ..capacity
+            };
+            self.text(row, &format!("用户  {username}"), FG);
+        }
         if let Some((used, total)) = app.quota.filter(|(_, total)| *total > 0) {
             let unit = unit_for(total);
             let label = format!(

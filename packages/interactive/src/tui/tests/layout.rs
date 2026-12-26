@@ -7,6 +7,28 @@ fn hit(app: &App, target: Hit) -> Rect {
 }
 
 #[test]
+fn username_above_quota_tracks_the_server_account_even_before_usage_arrives() {
+    let mut app = online(false);
+    app.receive(Event::Quota {
+        used: 10,
+        total: 100,
+    });
+    for height in [24, 30] {
+        let text = cells(&render(&mut app, 100, height));
+        let mut rows = text.lines().skip(usize::from(height - 6));
+        assert!(rows.next().unwrap().starts_with("│用户test-1│"));
+        assert!(rows.next().unwrap().contains("10/100B│"));
+    }
+    snapshot(&mut app, 2, Account::Ready, vec![]);
+    let text = cells(&render(&mut app, 100, 24));
+    assert!(!text.contains("test-1"));
+    assert!(text.contains("用户test-2"));
+    assert!(text.contains("容量未知"));
+    app.username = Some("中文长用户名测试".into());
+    assert!(cells(&render(&mut app, 100, 24)).contains("│用户中文长用户…│"));
+}
+
+#[test]
 fn file_grid_matches_panel_gutters_focus_and_footer_at_each_size() {
     let mut app = online(true);
     app.color = true;

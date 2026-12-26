@@ -39,8 +39,9 @@ impl App {
             Event::Snapshot {
                 epoch,
                 account,
+                username,
                 state,
-            } => self.snapshot(epoch, account, state),
+            } => self.snapshot(epoch, account, username, state),
             Event::Quota { used, total } => self.quota = Some((used, total)),
             Event::Relogin { id, status } => self.relogin_update(id, status),
             Event::Login { url, message } => {
@@ -203,7 +204,7 @@ impl App {
         }
     }
 
-    pub(super) fn snapshot(&mut self, epoch: u64, account: Account, state: State) {
+    fn snapshot(&mut self, epoch: u64, account: Account, username: Option<String>, state: State) {
         let was_connected = self.connected;
         let epoch_changed = self.epoch != Some(epoch);
         let was_ready = self.account == Account::Ready;
@@ -253,6 +254,7 @@ impl App {
         self.connected = true;
         self.epoch = Some(epoch);
         self.account = account;
+        self.username = username;
         let old_task = self
             .filtered_tasks()
             .nth(self.transfer.index)

@@ -362,6 +362,8 @@ pub enum Event {
     Snapshot {
         epoch: u64,
         account: Account,
+        #[serde(default)]
+        username: Option<String>,
         state: State,
     },
     Login {

@@ -336,6 +336,7 @@ fn stale_transfer_snapshots_do_not_end_filter_loading_or_enable_old_rows() {
         app.receive(Event::Snapshot {
             epoch: 1,
             account: Account::Ready,
+            username: None,
             state: State {
                 totals,
                 revision: 1,

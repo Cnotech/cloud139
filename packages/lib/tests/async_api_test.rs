@@ -5,6 +5,22 @@ use cloud139::{
 
 fn assert_send<T: Send>(_: T) {}
 
+#[test]
+fn display_account_masks_phone_numbers_and_preserves_usernames() {
+    for (account, expected) in [
+        ("  ", None),
+        ("  云端用户  ", Some("云端用户")),
+        ("13912345678", Some("139****5678")),
+        ("+8613912345678", Some("139****5678")),
+        ("8613912345678", Some("139****5678")),
+    ] {
+        let mut config = Config::default();
+        config.account = account.into();
+        let client = Cloud139::new(config).unwrap();
+        assert_eq!(client.display_account().as_deref(), expected);
+    }
+}
+
 // 只检查类型，避免向云端发送请求。
 #[allow(dead_code)]
 fn check(
