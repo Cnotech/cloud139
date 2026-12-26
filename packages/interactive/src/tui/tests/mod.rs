@@ -724,21 +724,21 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
     assert!(
         preview.contains("处理同步冲突")
             && preview.contains("目标有独立改动")
-            && preview.contains("(●)1跳过本次")
+            && preview.contains("(●)跳过本次")
     );
-    assert_row_spacing(&mut app, &["1跳过本次", "2使用个人云版本"]);
+    assert_row_spacing(&mut app, &["跳过本次", "使用个人云版本"]);
     key(&mut app, KeyCode::Char(' '));
     let overwrite = cells(&render(&mut app, 80, 24));
-    assert!(overwrite.contains("(●)2使用个人云版本覆盖本地文件") && overwrite.contains("确认覆盖"));
+    assert!(overwrite.contains("(●)使用个人云版本覆盖本地文件") && overwrite.contains("确认覆盖"));
     key(&mut app, KeyCode::Right);
-    click(&mut app, Hit::Key(KeyCode::Char('1')));
+    click(&mut app, Hit::ConflictChoice(0));
     assert!(
         matches!(app.dialogs.last(),Some(Dialog::Review{button:0,decisions,..}) if decisions==&[Decision::Skip])
     );
     key(&mut app, KeyCode::Up);
     assert!(cells(&render(&mut app, 80, 24)).contains("确认覆盖"));
     key(&mut app, KeyCode::Down);
-    assert!(cells(&render(&mut app, 80, 24)).contains("(●)1跳过本次"));
+    assert!(cells(&render(&mut app, 80, 24)).contains("(●)跳过本次"));
     if let Some(Dialog::Review { plan, .. }) = app.dialogs.last_mut() {
         plan.rows[0]
             .choices
@@ -746,12 +746,15 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
     }
     assert_row_spacing(
         &mut app,
-        &["1跳过本次", "2使用个人云版本", "3保留两份", "4另存为"],
+        &["跳过本次", "使用个人云版本", "保留两份", "另存为"],
     );
     let full = cells(&render(&mut app, 80, 30));
-    assert!(full.contains("4另存为") && full.contains("↑↓或数字键选择"));
-    key(&mut app, KeyCode::Char('2'));
-    key(&mut app, KeyCode::Char('9'));
+    assert!(full.contains("↑↓选择处理方式") && !full.contains("数字键"));
+    for n in '1'..='9' {
+        key(&mut app, KeyCode::Char(n));
+    }
+    assert_eq!(cells(&render(&mut app, 80, 30)), full);
+    click(&mut app, Hit::ConflictChoice(1));
     key(&mut app, KeyCode::F(9));
     assert!(app.take_requests().is_empty());
     key(&mut app, KeyCode::Right);

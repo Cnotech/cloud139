@@ -1,3 +1,4 @@
+use super::dialogs::ConflictSelection;
 use super::{App, Dialog, Field, Hit, Page, Row, picker_parent};
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -356,10 +357,14 @@ impl App {
             }) => {
                 if conflict_task.is_some()
                     && plan.rows.len() == 1
-                    && matches!(code, KeyCode::Up | KeyCode::Down | KeyCode::Char('1'..='9'))
+                    && matches!(code, KeyCode::Up | KeyCode::Down)
                 {
                     if key.kind != KeyEventKind::Repeat {
-                        self.review_decision(code);
+                        self.review_decision(if code == KeyCode::Up {
+                            ConflictSelection::Previous
+                        } else {
+                            ConflictSelection::Next
+                        });
                     }
                     return;
                 }
@@ -393,7 +398,7 @@ impl App {
                         self.activate(selected);
                     }
                     KeyCode::Char(' ') if key.kind != KeyEventKind::Repeat => {
-                        self.review_decision(code)
+                        self.review_decision(ConflictSelection::Next)
                     }
                     KeyCode::Char('t') if plain_press && self.dialog_error.is_none() => {
                         self.retarget_review()
@@ -518,6 +523,7 @@ impl App {
                         }
                     }
                 }
+                Hit::ConflictChoice(i) => self.review_decision(ConflictSelection::At(i)),
                 Hit::PlanRow(index) => {
                     if let Some(Dialog::Review {
                         cursor,
@@ -527,7 +533,7 @@ impl App {
                     {
                         cursor.index = index;
                         if double {
-                            self.review_decision(KeyCode::Char(' '));
+                            self.review_decision(ConflictSelection::Next);
                         }
                     }
                 }

@@ -324,7 +324,7 @@ impl Screen<'_, '_> {
             } else if !can_change {
                 ""
             } else if conflict {
-                "↑↓ 或数字键选择"
+                "↑↓ 选择处理方式"
             } else {
                 "Space 切换冲突处理"
             };

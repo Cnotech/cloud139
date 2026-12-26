@@ -6,6 +6,12 @@ use super::{
 use crate::protocol::{Action, Decision, Operation, Plan, Scope, Write};
 use crossterm::event::KeyCode;
 
+pub(super) enum ConflictSelection {
+    Previous,
+    Next,
+    At(usize),
+}
+
 impl Plan {
     // 页内下标对应全量统计中的偏移位置。冲突取决于原始预览，不随用户的选择改变。
     pub(in crate::tui) fn is_conflict(&self, index: usize) -> bool {
@@ -483,7 +489,7 @@ impl App {
         }
     }
 
-    pub(super) fn review_decision(&mut self, code: KeyCode) {
+    pub(super) fn review_decision(&mut self, selection: ConflictSelection) {
         let Some(Dialog::Review {
             draft,
             plan,
@@ -514,16 +520,15 @@ impl App {
             .choices
             .iter()
             .position(|choice| std::mem::discriminant(choice) == std::mem::discriminant(current));
-        let choice = match code {
-            KeyCode::Char(n @ '1'..='9') => row.choices.get(n as usize - '1' as usize),
-            KeyCode::Up => position
+        let choice = match selection {
+            ConflictSelection::At(i) => row.choices.get(i),
+            ConflictSelection::Previous => position
                 .and_then(|i| i.checked_sub(1))
                 .and_then(|i| row.choices.get(i))
                 .or_else(|| row.choices.last()),
-            KeyCode::Down | KeyCode::Char(' ') => position
+            ConflictSelection::Next => position
                 .and_then(|i| row.choices.get(i + 1))
                 .or_else(|| row.choices.first()),
-            _ => None,
         };
         if choice.is_some() {
             *button = 0;

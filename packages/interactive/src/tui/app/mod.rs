@@ -258,6 +258,7 @@ pub(super) enum Hit {
     PickerCheck(usize),
     DialogButton(usize),
     PlanRow(usize),
+    ConflictChoice(usize),
     BackgroundRow(usize),
 }
 

@@ -1,6 +1,5 @@
 use super::{FG, GRAY, Hit, RED, STRONG, Screen, datetime, size};
 use crate::protocol::{Decision, PlanRow};
-use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
 pub(super) fn bounds(row_gap: u16) -> (u16, u16, &'static str) {
@@ -97,14 +96,13 @@ impl Screen<'_, '_> {
             };
             let mark = if selected { "(●)" } else { "( )" };
             self.text(line, mark, if selected { STRONG } else { GRAY });
-            self.text(Rect::new(line.x + 5, y, 2, 1), &(i + 1).to_string(), GRAY);
             self.text(
-                Rect::new(line.x + 8, y, 22, 1),
+                Rect::new(line.x + 5, y, 22, 1),
                 title,
                 if selected { STRONG } else { FG },
             );
             self.text(
-                Rect::new(line.x + 30, y, line.width - 30, 1),
+                Rect::new(line.x + 27, y, line.width - 27, 1),
                 effect,
                 if *choice == Decision::Overwrite {
                     RED
@@ -112,7 +110,7 @@ impl Screen<'_, '_> {
                     GRAY
                 },
             );
-            self.hit(line, Hit::Key(KeyCode::Char(char::from(b'1' + i as u8))));
+            self.hit(line, Hit::ConflictChoice(i));
         }
     }
 }
