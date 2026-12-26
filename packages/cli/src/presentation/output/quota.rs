@@ -26,20 +26,27 @@ impl QuotaOutput {
         }
     }
 
-    fn capacity(bytes: u64) -> String {
-        let gb = bytes as f64 / (1_u64 << 30) as f64;
-        if bytes > 0 && gb < 0.005 {
-            return "<0.01GB".into();
+    fn capacity(value: f64, unit: &str) -> String {
+        if value > 0.0 && value < 0.005 {
+            return format!("<0.01{unit}");
         }
-        let value = format!("{gb:.2}");
-        format!("{}GB", value.trim_end_matches('0').trim_end_matches('.'))
+        let value = format!("{value:.2}");
+        format!(
+            "{}{unit}",
+            value.trim_end_matches('0').trim_end_matches('.')
+        )
     }
 
     fn labels(&self) -> (String, String) {
-        (
-            format!("已使用{}", Self::capacity(self.used_bytes)),
-            format!("总量{}", Self::capacity(self.total_bytes)),
-        )
+        const GB: u64 = 1 << 30;
+        const TB: u64 = 1024 * GB;
+        let used = Self::capacity(self.used_bytes as f64 / GB as f64, "GB");
+        let total = if self.total_bytes > TB {
+            Self::capacity(self.total_bytes as f64 / TB as f64, "TB")
+        } else {
+            Self::capacity(self.total_bytes as f64 / GB as f64, "GB")
+        };
+        (format!("已使用{used}"), format!("总量{total}"))
     }
 
     fn usage(&self) -> String {
@@ -163,15 +170,14 @@ mod tests {
             } else {
                 assert!(!plain.contains("mock-user"));
             }
-            for value in ["已使用768GB", "总量2048GB", "37.50%"] {
+            for value in ["已使用768GB", "总量2TB", "37.50%"] {
                 assert_eq!(plain.matches(value).count(), 1, "{plain}");
             }
             if columns >= 48 {
                 assert!(
-                    plain
-                        .lines()
-                        .any(|line| line.starts_with("│ 已使用768GB")
-                            && line.ends_with("总量2048GB │")),
+                    plain.lines().any(
+                        |line| line.starts_with("│ 已使用768GB") && line.ends_with("总量2TB │")
+                    ),
                     "{plain}"
                 );
             }
@@ -245,18 +251,39 @@ mod tests {
     }
 
     #[test]
-    fn quota_formats_compact_gb_and_exact_json_bytes() {
-        assert_eq!(QuotaOutput::capacity(0), "0GB");
-        assert_eq!(QuotaOutput::capacity(1 << 20), "<0.01GB");
-        assert_eq!(QuotaOutput::capacity(1536 << 20), "1.5GB");
-        assert_eq!(QuotaOutput::capacity(1600 << 20), "1.56GB");
+    fn quota_switches_only_the_total_to_tb_above_one_tb() {
+        for (bytes, used, total) in [
+            (0, "0GB", "0GB"),
+            (1 << 20, "<0.01GB", "<0.01GB"),
+            (1536 << 20, "1.5GB", "1.5GB"),
+            (1600 << 20, "1.56GB", "1.56GB"),
+            (1 << 40, "1024GB", "1024GB"),
+            ((1 << 40) + (1 << 20), "1024GB", "1TB"),
+            (1536 << 30, "1536GB", "1.5TB"),
+            (1600 << 30, "1600GB", "1.56TB"),
+        ] {
+            let quota = QuotaOutput {
+                username: None,
+                total_bytes: bytes,
+                used_bytes: bytes,
+                free_bytes: 0,
+            };
+            assert_eq!(
+                quota.labels(),
+                (format!("已使用{used}"), format!("总量{total}"))
+            );
+        }
+    }
+
+    #[test]
+    fn quota_formats_compact_text_and_exact_json_bytes() {
         let quota = QuotaOutput {
             username: Some("mock-user".into()),
             total_bytes: 2 << 40,
             used_bytes: 768 << 30,
             free_bytes: 1280 << 30,
         };
-        assert_eq!(quota.text(), "已使用768GB\n总量2048GB\n使用率  37.50%");
+        assert_eq!(quota.text(), "已使用768GB\n总量2TB\n使用率  37.50%");
         assert_eq!(
             serde_json::to_value(quota).unwrap(),
             serde_json::json!({

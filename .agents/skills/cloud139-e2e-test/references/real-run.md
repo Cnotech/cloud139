@@ -96,7 +96,7 @@ CASE_ID=1.8.ndjson c139 --format ndjson quota
 unset REQUEST_LIMITS
 ```
 
-三次均返回 0。进度条下方显示 `已使用…GB` 和 `总量…GB`，标签、数值和单位之间没有空格。按 1024 进制换算并与 JSON 字节数核对。总容量为零时使用率为“不可用”。JSON 只有一行，三个非负整数字段满足 `totalBytes = usedBytes + freeBytes`，按 MiB 换算成字节。NDJSON 依次为 `command_started`、`result`、`command_finished`，中间事件的 `result` 使用相同结构。每次独立进程各请求一次账号状态与容量详情，不列目录。凭据续期单独统计。日志不含账号标识或凭据。
+三次均返回 0。进度条下方显示 `已使用…GB` 和总量。总容量超过 1 TB 时显示 `总量…TB`，否则显示 `总量…GB`。标签、数值和单位之间没有空格。按 1024 进制换算并与 JSON 字节数核对。总容量为零时使用率为“不可用”。JSON 只有一行，三个非负整数字段满足 `totalBytes = usedBytes + freeBytes`，按 MiB 换算成字节。NDJSON 依次为 `command_started`、`result`、`command_finished`，中间事件的 `result` 使用相同结构。每次独立进程各请求一次账号状态与容量详情，不列目录。凭据续期单独统计。日志不含账号标识或凭据。
 
 ## 判断操作结果
 

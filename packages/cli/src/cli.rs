@@ -50,7 +50,8 @@ pub(crate) enum Commands {
     Login(LoginArgs),
     /// 查询账号云空间的已使用容量、总量和使用率
     ///
-    /// 终端框内在进度条上方显示当前用户名。进度条显示使用率，已使用容量和总量以 GB 显示。
+    /// 终端框内在进度条上方显示当前用户名。进度条显示使用率。
+    /// 已使用容量以 GB 显示，总容量超过 1 TB 时用 TB，否则用 GB。
     /// 重定向时只输出已使用容量、总量和使用率三行纯文本。
     /// 使用 --format json 获取精确字节数和剩余容量。
     #[command(after_help = "示例\n  cloud139 quota\n  cloud139 quota --format json")]
