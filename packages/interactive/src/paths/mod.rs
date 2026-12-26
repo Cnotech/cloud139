@@ -157,14 +157,19 @@ fn resolve(path: &Path) -> Result<PathBuf> {
 }
 
 #[derive(Clone)]
-pub(crate) struct Guard(Vec<PathBuf>);
+pub(crate) struct Guard(Vec<(PathBuf, PathBuf)>);
 
 impl Guard {
     pub fn new(protected: Vec<PathBuf>) -> Result<Self> {
         Ok(Self(
             protected
                 .iter()
-                .map(|p| resolve(p))
+                .map(|p| {
+                    resolve(p).map(|real| {
+                        let normalized = identity(&real);
+                        (real, normalized)
+                    })
+                })
                 .collect::<Result<_>>()?,
         ))
     }
@@ -182,11 +187,11 @@ impl Guard {
                 );
             }
         }
-        for blocked in &self.0 {
-            let target = identity(blocked);
-            if normalized.starts_with(&target)
+        let file = !self.0.is_empty() && real.is_file();
+        for (blocked, target) in &self.0 {
+            if normalized.starts_with(target)
                 || recursive && target.starts_with(&normalized)
-                || (real.is_file() && blocked.is_file() && same_file::is_same_file(&real, blocked)?)
+                || (file && blocked.is_file() && same_file::is_same_file(&real, blocked)?)
             {
                 bail!("不能选择账号配置、后台状态、日志或包含这些文件的目录")
             }

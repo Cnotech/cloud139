@@ -18,7 +18,14 @@ pub(super) struct Directory {
 pub(super) type Pages = mpsc::Receiver<u32>;
 pub(super) type Events = mpsc::Sender<Event>;
 
-fn local(guard: &Guard, path: &str) -> Result<(String, Vec<Item>)> {
+// 固定视图的排序与范围，只在读取页面时构造完整路径和详情。
+#[derive(Clone)]
+struct LocalName {
+    name: String,
+    dir: bool,
+}
+
+fn local(guard: &Guard, path: &str) -> Result<(String, Vec<LocalName>)> {
     let dir = if path.is_empty() {
         guard.home()?
     } else {
@@ -35,20 +42,12 @@ fn local(guard: &Guard, path: &str) -> Result<(String, Vec<Item>)> {
         if (!kind.is_dir() && !kind.is_file()) || guard.check(&path, false).is_err() {
             continue;
         }
-        let Some(path) = path.to_str() else { continue };
-        let meta = entry.metadata()?;
-        items.push(Item {
-            id: path.into(),
-            name: entry.file_name().to_string_lossy().into_owned(),
-            path: path.into(),
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        items.push(LocalName {
+            name,
             dir: kind.is_dir(),
-            size: kind.is_file().then_some(meta.len()),
-            modified: meta
-                .modified()
-                .ok()
-                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() as i64),
-            remaining_days: None,
         });
     }
     items.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.cmp(&b.name)));
@@ -56,6 +55,39 @@ fn local(guard: &Guard, path: &str) -> Result<(String, Vec<Item>)> {
         dir.to_str().context("请使用可显示的目录路径")?.to_owned(),
         items,
     ))
+}
+
+fn local_page(guard: &Guard, dir: &str, names: &[LocalName]) -> Result<Vec<Item>> {
+    names
+        .iter()
+        .map(|entry| {
+            let path = std::path::Path::new(dir).join(&entry.name);
+            ensure!(guard.check(&path, false)? == path, "本地路径已变化，请刷新");
+            let meta = path.symlink_metadata()?;
+            ensure!(
+                if entry.dir {
+                    meta.is_dir()
+                } else {
+                    meta.is_file()
+                },
+                "本地条目类型已变化，请刷新"
+            );
+            let path = path.to_str().context("路径无法显示")?;
+            Ok(Item {
+                id: path.into(),
+                name: entry.name.clone(),
+                path: path.into(),
+                dir: entry.dir,
+                size: meta.is_file().then_some(meta.len()),
+                modified: meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64),
+                remaining_days: None,
+            })
+        })
+        .collect()
 }
 
 // 页码只在整页成功后推进。每个视图由独立任务借用自己的账号客户端和游标。
@@ -179,9 +211,15 @@ pub(super) async fn serve(
                     let (path, rows) = files.as_ref().unwrap();
                     let start = 100 * (page as usize - 1);
                     let end = (start + 100).min(rows.len());
+                    let names = rows[start..end].to_vec();
+                    let guard = guard.clone();
+                    let dir = path.clone();
+                    let items =
+                        tokio::task::spawn_blocking(move || local_page(&guard, &dir, &names))
+                            .await??;
                     (
                         path.clone(),
-                        rows[start..end].to_vec(),
+                        items,
                         end < rows.len(),
                         Some(rows.len() as u64),
                     )
@@ -231,10 +269,16 @@ mod tests {
         let secret = tmp.path().join("config");
         std::fs::write(&secret, "private")?;
         std::fs::write(tmp.path().join("a"), "hello")?;
-        let (_, rows) = local(&Guard::new(vec![secret])?, tmp.path().to_str().unwrap())?;
+        let guard = Guard::new(vec![secret])?;
+        let (dir, rows) = local(&guard, tmp.path().to_str().unwrap())?;
         assert_eq!(rows.len(), 2);
         assert!(rows[0].dir);
-        assert_eq!(rows[1].size, Some(5));
+        assert_eq!(local_page(&guard, &dir, &rows)?[1].size, Some(5));
+        std::fs::write(tmp.path().join("a"), "new")?;
+        assert_eq!(local_page(&guard, &dir, &rows[1..])?[0].size, Some(3));
+        std::fs::remove_file(tmp.path().join("a"))?;
+        std::fs::create_dir(tmp.path().join("a"))?;
+        assert!(local_page(&guard, &dir, &rows[1..]).is_err());
         Ok(())
     }
 }
