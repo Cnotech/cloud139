@@ -59,9 +59,6 @@ impl Screen<'_, '_> {
             return;
         }
         let tasks: Vec<_> = app.filtered_tasks().collect();
-        let dense = area.height < 25;
-        let step = if dense { 1 } else { 2 };
-        let spacing = if area.height >= 30 { 4 } else { 3 };
         // 顶部滚出分组后仍显示分组标题，按实际占用行数保证当前项可见。
         let layout = |start: usize| {
             let mut rows = Vec::new();
@@ -69,11 +66,12 @@ impl Screen<'_, '_> {
             let mut y = area.y + 2;
             for (index, task) in tasks.iter().enumerate().skip(start) {
                 let header = if previous != Some(task.status) {
-                    if previous.is_some() && !dense {
+                    if previous.is_some() && self.row_gap == 0 {
                         y += 1;
                     }
-                    y += step;
-                    Some(y - step)
+                    let line = y;
+                    y += 1 + self.row_gap;
+                    Some(line)
                 } else {
                     None
                 };
@@ -83,7 +81,7 @@ impl Screen<'_, '_> {
                     break;
                 }
                 rows.push((index, header, y, height));
-                y += if compact { step } else { spacing };
+                y += height + self.row_gap;
                 previous = Some(task.status);
             }
             rows

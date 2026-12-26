@@ -293,6 +293,11 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
 
 test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
   await runCase(t, {}, async (fx, session) => {
+    const checkRows = (text, first, second, stride) => {
+      const rows = text.split('\n');
+      const y = rows.findIndex(row => row.includes(first));
+      assert.ok(y >= 0 && rows[y + stride]?.includes(second), `${first} 与 ${second} 的起始行应相差 ${stride} 行`);
+    };
     const ui = session('TUI-A10.layout');
     const { term } = ui;
     await ui.run(bin, ['interactive', '-c', fx.config]);
@@ -348,6 +353,12 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.press('Enter');
     await see(term, '报告-001.txt');
     await see(term, '..  上一级');
+    checkRows((await term.state()).text, '报告-001.txt', '报告-002.txt', 2);
+    await term.press('5');
+    await see(term, '重新登录');
+    checkRows((await term.state()).text, '当前版本', '重新登录', 2);
+    await term.press('1');
+    await see(term, '报告-001.txt');
     await term.press('Home', 'Down', 'Enter');
     await see(term, '文件操作');
     await see(term, '移入回收站');
@@ -358,6 +369,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.press('Escape');
     await term.resize(80, 24);
     await see(term, '← 菜单');
+    checkRows((await term.state()).text, '报告-001.txt', '报告-002.txt', 1);
     await term.press('F10');
     await see(term, '选中文件');
     await term.getByText('复制路径').click();
@@ -375,6 +387,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, 'cwd  ›');
     await see(term, '配置文件');
     const settings = await frame(term, 'settings-80');
+    checkRows(settings, '当前版本', '重新登录', 1);
     assert.match(settings, /当前版本 +v\d+\.\d+\.\d+ +›/);
     assert.doesNotMatch(settings, /最新版本|检查中|失败|超时/);
     await see(term, '退出');

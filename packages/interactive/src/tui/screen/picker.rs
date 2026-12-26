@@ -107,6 +107,7 @@ impl Screen<'_, '_> {
     }
 
     pub(super) fn picker(&mut self, area: Rect, picker: &mut Picker, message: &str, local: bool) {
+        let stride = 1 + self.row_gap;
         if let Some(cursor) = &mut picker.chosen {
             let divider = self.actions(
                 area,
@@ -121,7 +122,7 @@ impl Screen<'_, '_> {
                 GRAY,
             );
             self.divider(area, area.y + 2);
-            let capacity = (divider - area.y - 5) as usize;
+            let capacity = (divider - area.y - 5).div_ceil(stride) as usize;
             cursor.fit(count, capacity);
             for (offset, item) in picker
                 .selected
@@ -131,7 +132,7 @@ impl Screen<'_, '_> {
                 .enumerate()
             {
                 let i = cursor.top + offset;
-                let line = Rect::new(area.x, area.y + 3 + offset as u16, area.width, 1);
+                let line = Rect::new(area.x, area.y + 3 + offset as u16 * stride, area.width, 1);
                 if cursor.index == i {
                     self.highlight(line);
                     self.text(line, "›", STRONG);
@@ -166,7 +167,6 @@ impl Screen<'_, '_> {
             .collect();
         let controls_y = self.actions(area, &tools, picker.button);
         let y = rule + 2;
-        let stride = if area.height >= 20 { 2 } else { 1 };
         let available = controls_y.saturating_sub(y + 1);
         let parent = picker_parent(picker);
         let count = picker.listing.count(parent);

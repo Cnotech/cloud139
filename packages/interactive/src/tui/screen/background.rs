@@ -55,16 +55,17 @@ impl Screen<'_, '_> {
             self.center(body, "暂无后台操作", GRAY);
             return;
         }
-        let height = body.height as usize;
-        view.cursor.fit(records.len(), height);
+        let stride = 1 + self.row_gap;
+        let capacity = body.height.div_ceil(stride) as usize;
+        view.cursor.fit(records.len(), capacity);
         for (offset, record) in records
             .iter()
             .skip(view.cursor.top)
-            .take(height)
+            .take(capacity)
             .enumerate()
         {
             let index = view.cursor.top + offset;
-            let y = body.y + offset as u16;
+            let y = body.y + offset as u16 * stride;
             let row = Rect::new(body.x, y, body.width, 1);
             let selected = index == view.cursor.index && view.button.is_none();
             if selected {
@@ -100,7 +101,7 @@ impl Screen<'_, '_> {
             self.right(row.right(), y, &status, color);
             self.hit(row, Hit::BackgroundRow(index));
         }
-        if records.len() > height {
+        if records.len() > capacity {
             self.right(
                 body.right(),
                 divider - 1,

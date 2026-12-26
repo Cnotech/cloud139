@@ -419,10 +419,11 @@ impl Screen<'_, '_> {
         decisions: &[Decision],
         base: Option<&str>,
     ) {
-        let capacity = area.height.div_ceil(2) as usize;
+        let stride = 1 + self.row_gap;
+        let capacity = area.height.div_ceil(stride) as usize;
         cursor.fit(plan.rows.len(), capacity);
         for (i, row) in plan.rows.iter().enumerate().skip(cursor.top).take(capacity) {
-            let y = area.y + 2 * (i - cursor.top) as u16;
+            let y = area.y + stride * (i - cursor.top) as u16;
             let line = Rect::new(area.x - 1, y, area.width + 2, 1);
             self.hit(line, Hit::PlanRow(i));
             if i == cursor.index {
@@ -461,7 +462,7 @@ impl Screen<'_, '_> {
         decisions: &[Decision],
         op: &Operation,
     ) {
-        let stride = if matches!(
+        let height = if matches!(
             op,
             Operation::Purge | Operation::Restore | Operation::Remove
         ) {
@@ -469,11 +470,12 @@ impl Screen<'_, '_> {
         } else {
             2
         };
-        let capacity = (area.height / stride) as usize;
+        let stride = height + self.row_gap;
+        let capacity = ((area.height + self.row_gap) / stride) as usize;
         cursor.fit(plan.rows.len(), capacity);
         for (offset, row) in plan.rows.iter().skip(cursor.top).take(capacity).enumerate() {
             let index = cursor.top + offset;
-            let line = Rect::new(area.x, area.y + offset as u16 * stride, area.width, stride);
+            let line = Rect::new(area.x, area.y + offset as u16 * stride, area.width, height);
             self.hit(line, Hit::PlanRow(index));
             if index == cursor.index {
                 self.option(line);
@@ -485,13 +487,13 @@ impl Screen<'_, '_> {
                 Decision::Skip => GOLD,
                 _ => FG,
             };
-            if stride == 1 && *decision == Decision::Apply {
+            if height == 1 && *decision == Decision::Apply {
                 self.right(line.right() - 1, line.y, &super::size(&row.source), GRAY);
             } else {
                 self.right(line.right() - 1, line.y, label(decision), color);
             }
-            let mut source = super::files::label(&row.source, stride != 1);
-            if stride == 1 && self.emoji {
+            let mut source = super::files::label(&row.source, height != 1);
+            if height == 1 && self.emoji {
                 source = format!("{} {source}", super::files::icon(&row.source));
             }
             if matches!(op,Operation::Sync(rule) if !rule.upload) {
@@ -502,7 +504,7 @@ impl Screen<'_, '_> {
                 &source,
                 FG,
             );
-            if stride == 1 {
+            if height == 1 {
                 continue;
             }
             let target = if matches!(op,Operation::Sync(rule) if rule.upload) {

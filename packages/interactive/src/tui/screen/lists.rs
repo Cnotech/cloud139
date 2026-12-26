@@ -101,8 +101,8 @@ impl Screen<'_, '_> {
     fn rules(&mut self, area: Rect, app: &mut App) {
         let x = area.x + 3;
         let right = area.right() - 3;
-        let stride = if area.height >= 25 { 4 } else { 3 };
-        // 已启用和已暂停各占一个组标题；从中间滚入时也保留当前组标题。
+        let stride = 2 + self.row_gap;
+        // 预留上下边距、两个组标题和组间空行，最后一项不需要尾部空行。
         let capacity = (area.height - 6) / stride;
         app.sync.fit(app.rules.len(), capacity.into());
         if app.rules.is_empty() {
@@ -119,6 +119,9 @@ impl Screen<'_, '_> {
             .take(capacity.into())
         {
             if previous != Some(rule.paused) {
+                if previous.is_some() && self.row_gap == 0 {
+                    y += 1;
+                }
                 self.group(
                     area,
                     y,
@@ -130,7 +133,7 @@ impl Screen<'_, '_> {
                     "",
                 );
                 previous = Some(rule.paused);
-                y += 2;
+                y += 1 + self.row_gap;
             }
             let focused = !app.nav && app.tools.is_none() && index == app.sync.index;
             self.entry(Rect::new(x - 1, y, area.width - 4, 2), index, focused);
@@ -181,13 +184,13 @@ impl Screen<'_, '_> {
             ("重新登录", "›".into()),
             ("退出", "›".into()),
         ];
-        let stride = if area.height >= 28 { 2 } else { 1 };
+        let stride = 1 + self.row_gap;
         let x = area.x + 3;
         let mut y = area.y + 2;
         for (index, (name, value)) in settings.into_iter().enumerate() {
             if matches!(index, 0 | 2 | 4) {
                 self.group(area, y, ["传输", "界面", "会话"][index / 2], "");
-                y += 2;
+                y += stride;
             }
             if index == 4 {
                 // 配置路径只读，不占用键盘光标或鼠标操作行。
@@ -210,7 +213,7 @@ impl Screen<'_, '_> {
                 y += stride;
                 let path = app.config_path.as_deref().unwrap_or("—");
                 let rows = self.config_path(area, y, path, stride);
-                y += stride.max(rows);
+                y += rows + self.row_gap;
             }
             let focused = !app.nav && app.tools.is_none() && index == app.settings.index;
             self.entry(Rect::new(x - 1, y, area.width - 4, 1), index, focused);
@@ -227,7 +230,8 @@ impl Screen<'_, '_> {
                 let ink = if value.starts_with("[ ]") { GRAY } else { FG };
                 self.right(right, y, &value, ink);
             }
-            y += stride + u16::from(matches!(index, 1 | 3));
+            // 下一组标题前始终留一行。
+            y += if matches!(index, 1 | 3) { 2 } else { stride };
         }
     }
 
@@ -244,7 +248,9 @@ impl Screen<'_, '_> {
         }
         // 为当前版本、重新登录、退出和下边框留出空间。
         let lines = super::files::wrapped(&path, right - start);
-        let rows = lines.len().min((area.bottom() - 2 - 2 * stride - y).into());
+        let rows = lines
+            .len()
+            .min((area.bottom() - 2 - 2 * stride - self.row_gap - y).into());
         let mut remaining = path.as_str();
         for (i, line) in lines.iter().take(rows).enumerate() {
             let rect = Rect::new(start, y + i as u16, right - start, 1);

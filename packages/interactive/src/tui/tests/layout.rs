@@ -39,6 +39,83 @@ fn file_grid_matches_panel_gutters_focus_and_footer_at_each_size() {
 }
 
 #[test]
+fn window_height_sets_the_same_gap_for_all_pages_and_navigation() {
+    use crate::protocol::{Rule, RuleSpec};
+    let mut app = online(true);
+    let tasks = [Status::Running, Status::Running, Status::Done, Status::Done]
+        .into_iter()
+        .enumerate()
+        .map(|(i, status)| Task {
+            id: i.to_string(),
+            ..recovery::task(status)
+        })
+        .collect();
+    snapshot(&mut app, 1, Account::Ready, tasks);
+    key(&mut app, KeyCode::Char('4'));
+    for id in [app.files.id, app.trash.id] {
+        page(&mut app, id, 1, vec![item(1), item(2)], false);
+    }
+    app.rules = (0..16)
+        .map(|i| Rule {
+            id: i.to_string(),
+            paused: i >= 12,
+            revision: 1,
+            last_attempt: None,
+            last_success: None,
+            next_run: 0,
+            last_error: None,
+            issues: 0,
+            detail: String::new(),
+            spec: RuleSpec {
+                name: format!("规则{i}"),
+                local: "/资料".into(),
+                cloud: "/备份".into(),
+                upload: true,
+                interval_minutes: 15,
+                excludes: vec![],
+            },
+        })
+        .collect();
+    for (w, h, gap) in [
+        (80, 24, 0),
+        (100, 28, 0),
+        (120, 29, 0),
+        (100, 30, 1),
+        (80, 30, 1),
+        (120, 36, 1),
+        (100, 24, 0),
+    ] {
+        for page in Page::ALL {
+            app.page = page;
+            key(&mut app, KeyCode::Home);
+            render(&mut app, w, h);
+            let assert_gap = |a, b| {
+                let first = hit(&app, a);
+                let next = hit(&app, b);
+                assert_eq!(next.y - first.bottom(), gap, "{page:?} {w}×{h}");
+            };
+            assert_gap(Hit::Row(0), Hit::Row(1));
+            if w >= 100 {
+                assert_gap(Hit::Nav(Page::Files), Hit::Nav(Page::Transfers));
+            }
+            if page == Page::Transfers {
+                assert_gap(Hit::Row(2), Hit::Row(3));
+            }
+            if page == Page::Settings {
+                assert_gap(Hit::Row(4), Hit::Row(5));
+                assert_gap(Hit::Row(5), Hit::Row(6));
+                assert!(hit(&app, Hit::Row(6)).bottom() <= h - 4);
+            }
+            if page == Page::Sync {
+                key(&mut app, KeyCode::End);
+                render(&mut app, w, h);
+                assert!(hit(&app, Hit::Row(15)).bottom() <= h - 4);
+            }
+        }
+    }
+}
+
+#[test]
 fn file_menu_has_exclusive_hits_and_keeps_batch_separate_from_current_item() {
     let mut app = online(true);
     app.color = true;
@@ -181,7 +258,7 @@ fn narrow_menu_and_long_address_do_not_replace_the_list_or_footer() {
     assert!(cells(&screen).contains("←菜单"));
     click(&mut app, Hit::Key(KeyCode::Left));
     let screen = render(&mut app, 80, 24);
-    assert_eq!(screen.backend().buffer()[(23, 5)].symbol(), "╭");
+    assert_eq!(screen.backend().buffer()[(23, 7)].symbol(), "╭");
     assert_eq!(screen.backend().buffer()[(1, 1)].symbol(), "╭");
     click(&mut app, Hit::Nav(Page::Settings));
     assert!(!app.nav);
@@ -584,6 +661,10 @@ fn download_picker_tabs_between_rows_and_visible_buttons() {
         key(&mut app, Down);
         let list = render(&mut app, w, h);
         let row = hit(&app, Hit::PickerRow(2));
+        assert_eq!(
+            row.y - hit(&app, Hit::PickerRow(1)).bottom(),
+            u16::from(h >= 30)
+        );
         assert_eq!(list.backend().buffer()[(row.x, row.y)].symbol(), "›");
         for (code, action) in [
             (Tab, Esc),
@@ -863,7 +944,14 @@ fn settings_opens_the_picker_at_the_displayed_download_directory() {
 fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
     use super::super::app::Quit;
     use KeyCode::{Char, Down, End, Enter, Up};
-    for (w, h) in [(80, 24), (100, 24), (100, 29), (100, 30), (120, 36)] {
+    for (w, h) in [
+        (80, 24),
+        (100, 24),
+        (100, 29),
+        (100, 30),
+        (100, 31),
+        (120, 36),
+    ] {
         let mut app = online(true);
         app.take_requests();
         key(&mut app, Char('5'));

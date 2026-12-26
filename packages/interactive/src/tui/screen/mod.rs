@@ -62,6 +62,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
         color: app.color,
         submitting: app.submitting.is_some(),
         emoji: app.emoji,
+        // 30 行能在设置页容纳三个分组和九个条目。整帧共用条目间距，续行不留空。
+        row_gap: u16::from(area.height >= 30),
         hits: Vec::new(),
     };
     if screen.color {
@@ -105,6 +107,7 @@ struct Screen<'a, 'b> {
     color: bool,
     submitting: bool,
     emoji: bool,
+    row_gap: u16,
     hits: Vec<(Rect, Hit)>,
 }
 
@@ -199,7 +202,8 @@ impl Screen<'_, '_> {
         self.border(area, ">cloud139", app.nav);
         self.hit(area, Hit::NavArea);
         for (index, page) in Page::ALL.iter().copied().enumerate() {
-            let row = Rect::new(area.x + 1, area.y + 2 + index as u16 * 2, area.width - 2, 1);
+            let y = area.y + 2 + index as u16 * (1 + self.row_gap);
+            let row = Rect::new(area.x + 1, y, area.width - 2, 1);
             let selected = app.page == page;
             if selected {
                 self.highlight(row);

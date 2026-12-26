@@ -68,7 +68,7 @@ impl Screen<'_, '_> {
             View::Search { keyword, .. } => Some(keyword.as_str()),
             _ => None,
         };
-        let stride = if area.height >= 24 { 2 } else { 1 };
+        let stride = 1 + self.row_gap;
         let header = area.y + 2;
         let bottom = area.bottom() - 2;
         let end = bottom + 1;

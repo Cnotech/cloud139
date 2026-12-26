@@ -56,11 +56,23 @@ impl Screen<'_, '_> {
     }
 
     pub(super) fn nav_menu(&mut self, area: Rect, app: &App) {
-        let rect = Rect::new((area.width - 34) / 2, (area.height - 13) / 2, 34, 13);
+        let stride = 1 + self.row_gap;
+        let height = 5 + (Page::ALL.len() as u16 - 1) * stride;
+        let rect = Rect::new(
+            (area.width - 34) / 2,
+            (area.height - height) / 2,
+            34,
+            height,
+        );
         self.modal(rect, "菜单", true);
         self.hit(rect, Hit::NavArea);
         for (i, page) in Page::ALL.into_iter().enumerate() {
-            let row = Rect::new(rect.x + 2, rect.y + 2 + i as u16 * 2, rect.width - 4, 1);
+            let row = Rect::new(
+                rect.x + 2,
+                rect.y + 2 + i as u16 * stride,
+                rect.width - 4,
+                1,
+            );
             if page == app.page {
                 self.option(row);
                 self.text(Rect::new(row.x + 1, row.y, 1, 1), "›", STRONG);
