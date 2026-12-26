@@ -529,6 +529,10 @@ pub(super) struct App {
     pub notice: Option<Notice>,
     pub background_notice: Option<background::Feedback>,
     pub quota: Option<(u64, u64)>,
+    refresh_due: Option<Instant>,
+    files_due: bool,
+    trash_due: bool,
+    quota_due: bool,
     pub files: Listing,
     back: Vec<Listing>,
     pub trash: Listing,
@@ -587,6 +591,10 @@ impl App {
             notice: None,
             background_notice: None,
             quota: None,
+            refresh_due: None,
+            files_due: false,
+            trash_due: false,
+            quota_due: false,
             files: Listing::new(1, View::Directory("/".into())),
             back: Vec::new(),
             trash: Listing::new(2, View::Trash),
@@ -657,6 +665,7 @@ impl App {
     }
 
     pub(super) fn expire_notice(&mut self, now: Instant) -> bool {
+        self.flush_refresh(now);
         let mut changed = self.files.tick_refresh(now) | self.trash.tick_refresh(now);
         changed |= Notice::expire(&mut self.notice, now);
         changed |= self

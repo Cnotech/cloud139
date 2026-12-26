@@ -99,6 +99,21 @@ fn snapshot(
         )
         .optional()?
         .unwrap_or_default();
+    if totals.files_changed > 0 {
+        totals.changed_paths = conn
+            .query_row(
+                "SELECT source,target FROM last_file_change WHERE account=?1",
+                [account],
+                |r| {
+                    Ok([r.get::<_, Option<String>>(0)?, r.get(1)?]
+                        .into_iter()
+                        .flatten()
+                        .collect())
+                },
+            )
+            .optional()?
+            .unwrap_or_default();
+    }
     let filter = match view.filter {
         Filter::All => "1",
         Filter::Upload => "j.rule IS NULL AND json_extract(i.step,'$.op')='Upload'",

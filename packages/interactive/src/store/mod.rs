@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 // SQLite 是同步接口。多线程运行时让出执行器线程，单线程测试和普通线程直接执行。
 pub(crate) fn blocking<T>(work: impl FnOnce() -> T) -> T {
@@ -96,7 +96,10 @@ impl Store {
             if version < 4 {
                 migration.execute_batch(include_str!("v4.sql"))?;
             }
-            migration.execute_batch(include_str!("v5.sql"))?;
+            if version < 5 {
+                migration.execute_batch(include_str!("v5.sql"))?;
+            }
+            migration.execute_batch(include_str!("v6.sql"))?;
             migration.commit()?;
         }
         connection.pragma_update(None, "foreign_keys", "ON")?;

@@ -120,6 +120,9 @@ pub struct Totals {
     pub more: bool,
     pub page: u32,
     pub files_changed: u64,
+    // 只在收到连续的单次变更时用于精确刷新，旧服务或路径未知时保守失效。
+    #[serde(default)]
+    pub changed_paths: Vec<String>,
     pub trash_changed: u64,
 }
 

@@ -1,7 +1,49 @@
 use super::{Account, App, Dialog, Listing, Page, Request, State, View};
 use crate::protocol::{Event, PLAN_PAGE};
 
+// 目录只显示直属条目。改名、移动或删除祖先时也须重新解析当前路径。
+fn affected(view: &View, paths: &[String]) -> bool {
+    if paths.is_empty() {
+        return true;
+    }
+    let View::Directory(dir) = view else {
+        return true;
+    };
+    paths.iter().any(|path| {
+        !path.starts_with('/')
+            || dir == path
+            || dir
+                .strip_prefix(path)
+                .is_some_and(|rest| rest.starts_with('/'))
+            || path
+                .rsplit_once('/')
+                .is_some_and(|(parent, _)| parent == dir.trim_end_matches('/'))
+    })
+}
+
 impl App {
+    pub(super) fn flush_refresh(&mut self, now: std::time::Instant) {
+        if !(self.files_due || self.trash_due || self.quota_due)
+            || !self.ready()
+            || self.refresh_due.is_some_and(|due| now < due)
+        {
+            return;
+        }
+        let before = self.outgoing.len();
+        if self.files_due && self.files.pending.is_none() && self.sorting.is_none() {
+            self.refresh_files();
+        }
+        if std::mem::take(&mut self.quota_due) {
+            self.outgoing.push(Request::Quota);
+        }
+        if self.trash_due && self.trash.pending.is_none() {
+            self.refresh_trash();
+        }
+        if self.outgoing.len() > before {
+            self.refresh_due = Some(now + std::time::Duration::from_secs(1));
+        }
+    }
+
     pub(in crate::tui) fn receive(&mut self, event: Event) {
         match event {
             Event::ServerStopping => self.quit = Some(super::Quit::Client),
@@ -247,6 +289,10 @@ impl App {
             self.reset_submission();
             self.back.clear();
             self.quota = None;
+            self.files_due = false;
+            self.trash_due = false;
+            self.quota_due = false;
+            self.refresh_due = None;
             self.transfer_scope = None;
             self.rule_scope = None;
             self.tasks.clear();
@@ -272,6 +318,7 @@ impl App {
             .map(|task| task.id.clone());
         let old_rule = self.rules.get(self.sync.index).map(|rule| rule.id.clone());
         // 完成通知独立于当前筛选和页码。翻历史页不会触发云端刷新。
+        let previous = self.totals.files_changed;
         let files_changed = state.totals.files_changed != self.totals.files_changed;
         let trash_changed = state.totals.trash_changed != self.totals.trash_changed;
         if self.account == Account::Ready && !epoch_changed && was_ready {
@@ -334,19 +381,22 @@ impl App {
             }
             Account::Ready => {
                 if files_changed {
-                    // 返回先前的目录时重新读取，但保留已加载条目和光标。
+                    let paths = if previous.checked_add(1) == Some(self.totals.files_changed) {
+                        self.totals.changed_paths.as_slice()
+                    } else {
+                        &[]
+                    };
                     for listing in &mut self.back {
-                        listing.stale = true;
+                        listing.stale |= affected(&listing.query, paths);
                     }
-                    self.refresh_files();
-                    self.outgoing.push(Request::Quota);
+                    if affected(&self.files.query, paths) {
+                        self.files_due = true;
+                    }
                 }
-                if trash_changed && !files_changed {
-                    self.outgoing.push(Request::Quota);
-                }
-                if trash_changed && self.trash.page > 0 {
-                    self.refresh_trash();
-                }
+                self.quota_due |= files_changed || trash_changed;
+                self.trash_due |=
+                    trash_changed && (self.trash.page > 0 || self.trash.pending.is_some());
+                self.flush_refresh(std::time::Instant::now());
             }
             Account::Missing if first => self.open_login(),
             Account::Expired => {
@@ -515,6 +565,7 @@ impl App {
     }
 
     pub(super) fn refresh_files(&mut self) {
+        self.files_due = false;
         if let Some((view, _)) = self.sorting {
             self.finish_sort(view, Some("目录已刷新，请重试"));
         }
@@ -524,6 +575,7 @@ impl App {
     }
 
     pub(super) fn refresh_trash(&mut self) {
+        self.trash_due = false;
         let id = self.next_id();
         self.trash.restart(id, false);
         self.browse(id, 1);

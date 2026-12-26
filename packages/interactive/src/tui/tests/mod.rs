@@ -770,3 +770,50 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
         if plan == "fresh-conflict" && decisions == &[Decision::Overwrite]
     ));
 }
+
+#[test]
+fn completion_bursts_refresh_once_more_after_the_pending_page() {
+    let mut app = online(true);
+    app.take_requests();
+    let view = app.files.id;
+    page(&mut app, view, 1, vec![], false);
+    let send = |app: &mut App, count, path: &str| {
+        app.receive(Event::Snapshot {
+            epoch: 1,
+            username: None,
+            account: Account::Ready,
+            state: State {
+                totals: crate::protocol::Totals {
+                    files_changed: count,
+                    changed_paths: vec![path.into()],
+                    ..Default::default()
+                },
+                limit: 5,
+                revision: count,
+                tasks: vec![],
+                rules: vec![],
+            },
+        });
+    };
+    send(&mut app, 1, "/other/file");
+    assert!(matches!(app.take_requests().as_slice(), [Request::Quota]));
+    send(&mut app, 2, "/a");
+    send(&mut app, 3, "/b");
+    assert!(app.take_requests().is_empty());
+    let now = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    app.expire_notice(now);
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Browse { .. }, Request::Quota]
+    ));
+    send(&mut app, 4, "/c");
+    let view = app.files.id;
+    app.expire_notice(now + std::time::Duration::from_secs(2));
+    assert!(matches!(app.take_requests().as_slice(), [Request::Quota]));
+    page(&mut app, view, 1, vec![], false);
+    app.expire_notice(now + std::time::Duration::from_secs(4));
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Browse { .. }]
+    ));
+}
