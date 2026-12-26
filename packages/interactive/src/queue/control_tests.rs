@@ -370,3 +370,31 @@ fn forgotten_work_requires_explicit_release_and_never_replays_children() -> Resu
     assert_eq!(phases[1].0, "cancelled");
     Ok(())
 }
+
+#[test]
+fn refresh_paths_are_account_scoped_and_never_expose_upload_sources() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let queue = open(dir.path())?;
+    let mut file = step("cloud", None);
+    file.source.path = "local-private".into();
+    let job = seed(&queue, ACCOUNT, &[file])?;
+    set_phase(&queue, &job, 0, "done", "run")?;
+    let state = queue.state_for_test(ACCOUNT)?;
+    assert_eq!(state.totals.changed_paths, ["/cloud"]);
+    assert!(
+        queue
+            .state_for_test("其他账号")?
+            .totals
+            .changed_paths
+            .is_empty()
+    );
+    let mut moved = step("new", None);
+    moved.op = Operation::Move;
+    moved.source.path = "/old".into();
+    let job = seed(&queue, ACCOUNT, &[moved])?;
+    set_phase(&queue, &job, 0, "done", "run")?;
+    let state = queue.state_for_test(ACCOUNT)?;
+    assert_eq!(state.totals.changed_paths, ["/old", "/new"]);
+    assert_eq!(state.totals.files_changed, 2);
+    Ok(())
+}

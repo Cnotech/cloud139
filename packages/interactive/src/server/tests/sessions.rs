@@ -388,3 +388,37 @@ async fn preview_resolves_search_and_selected_siblings_in_one_pass() -> Result<(
     listing.assert_calls(1);
     Ok(())
 }
+
+#[tokio::test]
+async fn search_preview_rejects_a_duplicate_on_a_later_page() -> Result<()> {
+    let server = MockServer::start();
+    let mut s = Session::open(&server).await?;
+    let mut pages = Vec::new();
+    for (cursor, next, id) in [("", "more", "a"), ("more", "", "b")] {
+        pages.push(server.mock(|when, then| {
+            when.path("/file/list")
+                .json_body_includes(json!({"pageInfo":{"pageCursor":cursor}}).to_string());
+            then.json_body(json!({"success":true,"data":{"items":[
+                {"name":"x","fileId":id,"type":"file","size":2}
+            ],"nextPageCursor":next}}));
+        }));
+    }
+    let draft = Draft {
+        op: Operation::Remove,
+        target: String::new(),
+        sources: vec![Item {
+            id: "search:1:1:0".into(),
+            path: "/x".into(),
+            name: "x".into(),
+            size: Some(2),
+            ..Item::default()
+        }],
+    };
+    assert!(
+        matches!(s.request(Request::Prepare(draft)).await?,Event::Error(message) if message.contains("搜索结果"))
+    );
+    for page in pages {
+        page.assert_calls(1);
+    }
+    Ok(())
+}
