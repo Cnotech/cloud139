@@ -129,8 +129,10 @@ pub struct SyncPlanOptions {
 
 impl SyncPlanOptions {
     /// 在结果中记录文件路径明细。
-    pub fn with_path_details() -> Self {
-        Self { track_paths: true }
+    #[must_use]
+    pub fn with_path_details(mut self, track: bool) -> Self {
+        self.track_paths = track;
+        self
     }
 }
 

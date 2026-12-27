@@ -8,9 +8,9 @@ pub(super) async fn execute(
     args: UploadArgs,
     cloud: PersonalDrive<'_>,
 ) -> anyhow::Result<UploadOutput> {
-    let mut options = UploadOptions::default();
-    options.conflict = super::conflict_policy(args.force).into();
-    options.contents_only = args.local_path.ends_with(['/', '\\']);
+    let options = UploadOptions::default()
+        .with_conflict(super::conflict_policy(args.force))
+        .with_contents_only(args.local_path.ends_with(['/', '\\']));
     let path = cloud
         .upload_with_options(&args.local_path, &args.remote_path, options)
         .await

@@ -314,7 +314,7 @@ async fn default_move_rejects_a_conflict_and_recursive_remove_requires_opt_in() 
     trash.assert_calls(0);
 
     cloud
-        .remove_with_options("/docs", RemoveOptions::recursive())
+        .remove_with_options("/docs", RemoveOptions::default().with_recursive(true))
         .await
         .unwrap();
     root.assert_calls(3);
@@ -421,7 +421,10 @@ async fn exact_file_destination_rejects_an_existing_directory_without_reading_co
 
     let error = client(&server)
         .personal()
-        .download_with_options("/note.txt", DownloadOptions::to_path(local.path()))
+        .download_with_options(
+            "/note.txt",
+            DownloadOptions::default().with_exact_path(local.path()),
+        )
         .await
         .unwrap_err();
 
@@ -591,7 +594,7 @@ async fn reserved_sync_names_report_conflicts_and_prevent_remote_cleanup() {
         .unwrap();
         let plan = if details {
             cloud
-                .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
+                .plan_sync_with_options(request, SyncPlanOptions::default().with_path_details(true))
                 .await
         } else {
             cloud.plan_sync(request).await
@@ -650,7 +653,7 @@ async fn sync_keeps_local_file_replaced_after_delete_plan_was_created() {
     .unwrap();
     let plan = client(&server)
         .personal()
-        .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
+        .plan_sync_with_options(request, SyncPlanOptions::default().with_path_details(true))
         .await
         .unwrap();
     assert!(matches!(
@@ -698,7 +701,7 @@ async fn sync_keeps_remote_directory_that_gained_a_file_after_scan() {
     .unwrap();
     let plan = client(&server)
         .personal()
-        .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
+        .plan_sync_with_options(request, SyncPlanOptions::default().with_path_details(true))
         .await
         .unwrap();
     assert!(matches!(
@@ -750,7 +753,7 @@ async fn sync_preserves_directory_created_at_download_destination_after_scan() {
     .unwrap();
     let plan = client(&server)
         .personal()
-        .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
+        .plan_sync_with_options(request, SyncPlanOptions::default().with_path_details(true))
         .await
         .unwrap();
     assert!(matches!(
@@ -834,8 +837,7 @@ async fn predicted_destination_never_appends_a_second_file_name() {
         then.body("abc");
     });
     let output = tempfile::tempdir().unwrap();
-    let mut options = DownloadOptions::default();
-    options.local_path = Some(output.path());
+    let options = DownloadOptions::default().with_local_path(output.path());
     let predicted = options.destination("/a").unwrap();
     fs::create_dir(&predicted).unwrap();
     assert!(
@@ -847,4 +849,18 @@ async fn predicted_destination_never_appends_a_second_file_name() {
     );
     assert!(!predicted.join("a").exists());
     blob.assert_calls(0);
+}
+
+#[test]
+fn explicit_download_destinations_do_not_depend_on_existing_directories() {
+    use cloud139::download::DownloadOptions;
+    let dir = tempfile::tempdir().unwrap();
+    let exact = DownloadOptions::default().with_exact_path(dir.path());
+    assert_eq!(exact.destination("/a").unwrap(), dir.path());
+    let new = dir.path().join("new");
+    assert_eq!(
+        exact.with_directory(&new).destination("/a").unwrap(),
+        new.join("a")
+    );
+    assert_eq!(exact.with_local_path(&new).destination("/a").unwrap(), new);
 }

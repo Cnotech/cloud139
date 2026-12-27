@@ -30,34 +30,58 @@ pub enum DownloadConflict<'a> {
     ReplaceIfUnchanged(&'a FileVersion),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum DestinationMode {
+    #[default]
+    Auto,
+    Exact,
+    Directory,
+}
+
 /// 下载的保存位置和目录处理方式。
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
 pub struct DownloadOptions<'a> {
     /// 本地保存位置，省略时根据云端路径推导文件名。已有目录和以 `/` 结尾的路径默认会拼接云端名称。
-    pub local_path: Option<&'a Path>,
+    pub(crate) local_path: Option<&'a Path>,
     /// 允许递归下载目录。
     pub recursive: bool,
     /// 将本地路径直接用作目标，适用于将目录内容下载到已有目录。
-    pub exact_destination: bool,
+    pub(crate) mode: DestinationMode,
     /// 本地文件冲突策略。
     pub conflict: DownloadConflict<'a>,
 }
 
 impl<'a> DownloadOptions<'a> {
-    /// 下载到指定路径。递归下载时直接将内容写入该目录。
-    pub fn to_path(local_path: &'a Path) -> Self {
-        Self {
-            local_path: Some(local_path),
-            exact_destination: true,
-            ..Self::default()
-        }
+    /// 精确落点，不追加名称。递归下载会直接在此目录下写入子项。
+    #[must_use]
+    pub fn with_exact_path(mut self, path: &'a Path) -> Self {
+        self.local_path = Some(path);
+        self.mode = DestinationMode::Exact;
+        self
     }
 
-    /// 允许递归下载目录。
+    /// 目标目录，始终追加源名称，即使本地目录尚不存在。
     #[must_use]
-    pub fn with_recursive(mut self) -> Self {
-        self.recursive = true;
+    pub fn with_directory(mut self, path: &'a Path) -> Self {
+        self.local_path = Some(path);
+        self.mode = DestinationMode::Directory;
+        self
+    }
+
+    /// 自动判断。已有目录或以本机路径分隔符结尾时追加源名称，否则使用精确路径。
+    /// 三种位置设置以后一次为准。未指定时使用当前目录下的源名称。
+    #[must_use]
+    pub fn with_local_path(mut self, path: &'a Path) -> Self {
+        self.local_path = Some(path);
+        self.mode = DestinationMode::Auto;
+        self
+    }
+
+    /// 允许递归下载目录，默认关闭。不能与单文件版本授权同时使用。
+    #[must_use]
+    pub fn with_recursive(mut self, recursive: bool) -> Self {
+        self.recursive = recursive;
         self
     }
 
@@ -86,8 +110,9 @@ impl<'a> DownloadOptions<'a> {
     fn destination_for_name(&self, name: &str) -> PathBuf {
         match self.local_path.filter(|path| !path.as_os_str().is_empty()) {
             Some(path)
-                if !self.exact_destination
-                    && (path.is_dir() || path.as_os_str().as_encoded_bytes().ends_with(b"/")) =>
+                if self.mode == DestinationMode::Directory
+                    || self.mode == DestinationMode::Auto
+                        && (path.is_dir() || ends_in_separator(path)) =>
             {
                 path.join(name)
             }
@@ -98,12 +123,12 @@ impl<'a> DownloadOptions<'a> {
 
     async fn checked_destination(&self, remote: &str) -> Result<PathBuf, ClientError> {
         let destination = self.local_path.map(Path::to_owned);
-        let exact_destination = self.exact_destination;
+        let mode = self.mode;
         let remote = remote.to_owned();
         tokio::task::spawn_blocking(move || {
             let options = DownloadOptions {
                 local_path: destination.as_deref(),
-                exact_destination,
+                mode,
                 ..Default::default()
             };
             let local = options.destination_for_normalized_path(&remote);
@@ -113,6 +138,11 @@ impl<'a> DownloadOptions<'a> {
         .await
         .map_err(ClientError::background)?
     }
+}
+
+fn ends_in_separator(path: &Path) -> bool {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    bytes.ends_with(b"/") || cfg!(windows) && bytes.ends_with(b"\\")
 }
 
 /// 直接通过文件 ID 下载。仅在需要推导目标时使用云端返回的文件名。
@@ -134,9 +164,10 @@ async fn download_by_id(
             .local_path
             .filter(|p| !p.as_os_str().is_empty())
             .ok_or_else(|| invalid("下载响应缺少有效文件名，请指定本地文件路径"))?;
-        if !options.exact_destination
-            && (path.as_os_str().as_encoded_bytes().ends_with(b"/")
-                || tokio::fs::metadata(path).await.is_ok_and(|m| m.is_dir()))
+        if options.mode == DestinationMode::Directory
+            || options.mode == DestinationMode::Auto
+                && (ends_in_separator(path)
+                    || tokio::fs::metadata(path).await.is_ok_and(|m| m.is_dir()))
         {
             return Err(invalid("下载响应缺少有效文件名，请指定本地文件路径"));
         }

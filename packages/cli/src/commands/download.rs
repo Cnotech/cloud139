@@ -7,10 +7,11 @@ use std::path::Path;
 
 impl DownloadArgs {
     pub(crate) fn download_options(&self) -> DownloadOptions<'_> {
-        let mut options = DownloadOptions::default();
-        options.local_path = self.local_path.as_deref().map(Path::new);
-        options.recursive = self.recursive;
-        options
+        let options = DownloadOptions::default().with_recursive(self.recursive);
+        match self.local_path.as_deref() {
+            Some(path) => options.with_local_path(Path::new(path)),
+            None => options,
+        }
     }
 }
 

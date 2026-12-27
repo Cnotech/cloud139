@@ -1440,7 +1440,9 @@ async fn recursive_download_rejects_local_case_or_unicode_collisions() {
             .personal()
             .download_with_options(
                 "/folder",
-                DownloadOptions::to_path(&destination).with_recursive(),
+                DownloadOptions::default()
+                    .with_exact_path(&destination)
+                    .with_recursive(true),
             )
             .await;
         if aliases {
@@ -1664,7 +1666,7 @@ async fn recursive_download_requires_flag_preserves_empty_and_file_contents() {
             .personal()
             .download_with_options(
                 "/dir",
-                DownloadOptions::to_path(std::path::Path::new(local))
+                DownloadOptions::default().with_exact_path(std::path::Path::new(local))
             )
             .await
             .is_err()
@@ -1675,7 +1677,9 @@ async fn recursive_download_requires_flag_preserves_empty_and_file_contents() {
         .personal()
         .download_with_options(
             "/dir",
-            DownloadOptions::to_path(std::path::Path::new(local)).with_recursive(),
+            DownloadOptions::default()
+                .with_exact_path(std::path::Path::new(local))
+                .with_recursive(true),
         )
         .await
         .unwrap();
@@ -1708,7 +1712,9 @@ async fn recursive_download_validates_listed_size_without_content_length() {
             .personal()
             .download_with_options(
                 "/dir",
-                DownloadOptions::to_path(std::path::Path::new(local)).with_recursive(),
+                DownloadOptions::default()
+                    .with_exact_path(std::path::Path::new(local))
+                    .with_recursive(true),
             )
             .await;
         if valid {
@@ -1735,7 +1741,12 @@ async fn malicious_names_and_local_kind_conflicts_fail_before_writes() {
             Cloud139::new(server.config())
                 .unwrap()
                 .personal()
-                .download_with_options("/dir", DownloadOptions::to_path(&out).with_recursive())
+                .download_with_options(
+                    "/dir",
+                    DownloadOptions::default()
+                        .with_exact_path(&out)
+                        .with_recursive(true)
+                )
                 .await
                 .is_err()
         );
@@ -1748,7 +1759,12 @@ async fn malicious_names_and_local_kind_conflicts_fail_before_writes() {
         Cloud139::new(server.config())
             .unwrap()
             .personal()
-            .download_with_options("/dir", DownloadOptions::to_path(&out).with_recursive())
+            .download_with_options(
+                "/dir",
+                DownloadOptions::default()
+                    .with_exact_path(&out)
+                    .with_recursive(true)
+            )
             .await
             .is_err()
     );
@@ -2767,7 +2783,9 @@ async fn symlinks_in_upload_and_download_are_rejected() {
             .personal()
             .download_with_options(
                 "/dir",
-                DownloadOptions::to_path(&tmp.path().join("link/out")).with_recursive()
+                DownloadOptions::default()
+                    .with_exact_path(&tmp.path().join("link/out"))
+                    .with_recursive(true)
             )
             .await
             .is_err()
@@ -2779,7 +2797,12 @@ async fn symlinks_in_upload_and_download_are_rejected() {
         Cloud139::new(server.config())
             .unwrap()
             .personal()
-            .download_with_options("/dir", DownloadOptions::to_path(&out).with_recursive())
+            .download_with_options(
+                "/dir",
+                DownloadOptions::default()
+                    .with_exact_path(&out)
+                    .with_recursive(true)
+            )
             .await
             .is_err()
     );

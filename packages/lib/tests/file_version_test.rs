@@ -35,12 +35,12 @@ async fn conditional_replacement_requires_a_complete_current_version() {
         when.path("/data");
         then.body("new");
     });
-    let options = DownloadOptions::to_path(&path);
+    let options = DownloadOptions::default().with_exact_path(&path);
     let id = EntryRef::Id("file");
     let conditional = options.with_conflict(DownloadConflict::ReplaceIfUnchanged(&version));
     assert!(
         drive
-            .download_with_options(id, conditional.with_recursive())
+            .download_with_options(id, conditional.with_recursive(true))
             .await
             .is_err()
     );

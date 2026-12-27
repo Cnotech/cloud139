@@ -81,6 +81,13 @@ pub struct UploadOptions {
 }
 
 impl UploadOptions {
+    /// 仅上传目录中的内容，不在目标下新建同名顶层目录。默认关闭。
+    #[must_use]
+    pub fn with_contents_only(mut self, contents_only: bool) -> Self {
+        self.contents_only = contents_only;
+        self
+    }
+
     /// 允许上传前复用同一可信本地文件版本的摘要。默认重新计算。
     /// 分片传输仍校验实际字节。条件替换仍独立核对远端旧版本。
     #[must_use]

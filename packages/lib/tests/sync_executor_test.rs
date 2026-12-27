@@ -43,7 +43,7 @@ async fn sync_preview_reports_download_and_pruning_without_touching_files() {
     .unwrap();
     let plan = client(&server)
         .personal()
-        .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
+        .plan_sync_with_options(request, SyncPlanOptions::default().with_path_details(true))
         .await
         .unwrap();
     let SyncOutcome::Report(report) = plan.execute().await.unwrap() else {
@@ -365,7 +365,9 @@ async fn managed_local_changes_require_permission_and_stop_on_receipt_failure() 
             cloud139::ClientErrorDetail::OperationCancelled,
         ))
     });
-    let opts = cloud139::download::DownloadOptions::to_path(&dst).with_recursive();
+    let opts = cloud139::download::DownloadOptions::default()
+        .with_exact_path(&dst)
+        .with_recursive(true);
     assert!(
         managed
             .personal()

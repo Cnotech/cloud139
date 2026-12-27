@@ -154,8 +154,7 @@ pub(super) async fn serve(
                     (path, items, result.has_more, None)
                 }
                 View::Search { path, keyword } => {
-                    let mut options = SearchOptions::default();
-                    options.page = page.try_into()?;
+                    let options = SearchOptions::default().with_page(page.try_into()?);
                     let result = drive
                         .search_with_options(keyword, path.as_str(), options)
                         .await?;

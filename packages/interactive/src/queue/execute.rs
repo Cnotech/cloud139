@@ -298,7 +298,7 @@ async fn execute(
                     record(queue, account, work, Event::Receipt(Receipt::Object(id)))?;
                 }
             } else {
-                let options = DownloadOptions::to_path(&local);
+                let options = DownloadOptions::default().with_exact_path(&local);
                 if step.decision == Decision::Overwrite {
                     let version = FileVersion::from_parts(
                         step.existing_id
@@ -354,11 +354,7 @@ async fn execute(
             drive
                 .prepare_remove(
                     source_ref,
-                    if step.source.dir {
-                        RemoveOptions::recursive()
-                    } else {
-                        RemoveOptions::default()
-                    },
+                    RemoveOptions::default().with_recursive(step.source.dir),
                 )
                 .await?
                 .execute()

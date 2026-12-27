@@ -17,8 +17,10 @@ pub struct RemoveOptions {
 
 impl RemoveOptions {
     /// 允许递归移除目录。
-    pub fn recursive() -> Self {
-        Self { recursive: true }
+    #[must_use]
+    pub fn with_recursive(mut self, recursive: bool) -> Self {
+        self.recursive = recursive;
+        self
     }
 }
 

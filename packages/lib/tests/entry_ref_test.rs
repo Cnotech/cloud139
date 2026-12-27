@@ -74,7 +74,7 @@ async fn id_and_root_resolution_are_local_and_invalid_targets_never_send_request
         ));
         assert!(matches!(
             cloud
-                .remove_with_options(root, RemoveOptions::recursive())
+                .remove_with_options(root, RemoveOptions::default().with_recursive(true))
                 .await,
             Err(ClientError {
                 detail: cloud139::ClientErrorDetail::CannotOperateOnRoot,
@@ -243,7 +243,7 @@ async fn lookup_stops_on_the_matching_page_and_preserves_removal_guards() {
                 path: "/docs",
                 id: "dir",
             },
-            RemoveOptions::recursive(),
+            RemoveOptions::default().with_recursive(true),
         )
         .await
         .unwrap();
@@ -355,7 +355,9 @@ async fn recursive_id_operations_keep_paths_and_empty_folders() {
     assert_eq!(tree[0].items[0].id, "empty");
     assert_eq!(tree[1].path.as_deref(), Some("/docs/empty"));
     let dir = tempfile::tempdir().unwrap();
-    let options = cloud139::download::DownloadOptions::to_path(dir.path()).with_recursive();
+    let options = cloud139::download::DownloadOptions::default()
+        .with_exact_path(dir.path())
+        .with_recursive(true);
     assert_eq!(
         cloud.download_with_options(id, options).await.unwrap(),
         dir.path()

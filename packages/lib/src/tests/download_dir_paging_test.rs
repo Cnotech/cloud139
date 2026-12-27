@@ -53,7 +53,7 @@ async fn download_dir_check_stops_at_first_page() {
     let result = Cloud139::new(config_for(&server))
         .unwrap()
         .personal()
-        .download_with_options("/hit", DownloadOptions::to_path(&local))
+        .download_with_options("/hit", DownloadOptions::default().with_exact_path(&local))
         .await;
 
     let err = result.expect_err("目录不应被下载");
@@ -105,7 +105,10 @@ async fn public_link_and_download_fall_back_when_cdn_link_is_empty() {
     Cloud139::new(config.clone())
         .unwrap()
         .personal()
-        .download_with_options("/file.txt", DownloadOptions::to_path(&target))
+        .download_with_options(
+            "/file.txt",
+            DownloadOptions::default().with_exact_path(&target),
+        )
         .await
         .unwrap();
     assert_eq!(std::fs::read(target).unwrap(), b"data");

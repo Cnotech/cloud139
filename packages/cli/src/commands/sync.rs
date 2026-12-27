@@ -82,7 +82,7 @@ async fn scan(
     crate::debug!("开始同步扫描 event=sync_phase_start phase=scan");
     let options = match format {
         OutputFormat::Text => SyncPlanOptions::default(),
-        _ => SyncPlanOptions::with_path_details(),
+        _ => SyncPlanOptions::default().with_path_details(true),
     };
     let plan = cloud.plan_sync_with_options(request, options).await;
     crate::debug!(

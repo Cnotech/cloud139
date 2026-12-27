@@ -27,8 +27,7 @@ pub(super) async fn execute(
     cloud: PersonalDrive<'_>,
     format: OutputFormat,
 ) -> anyhow::Result<DeleteOutput> {
-    let mut options = RemoveOptions::default();
-    options.recursive = args.recursive;
+    let options = RemoveOptions::default().with_recursive(args.recursive);
     let target = cloud
         .prepare_remove(&args.path, options)
         .await

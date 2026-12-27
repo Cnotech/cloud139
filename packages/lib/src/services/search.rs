@@ -31,6 +31,19 @@ impl Default for SearchOptions {
 }
 
 impl SearchOptions {
+    /// 页码从 1 起。请求前校验页码与每页数量之积不超过 i32 上限。
+    #[must_use]
+    pub fn with_page(mut self, page: i32) -> Self {
+        self.page = page;
+        self
+    }
+    /// 每页 1 到 100 项，默认 100。
+    #[must_use]
+    pub fn with_page_size(mut self, page_size: i32) -> Self {
+        self.page_size = page_size;
+        self
+    }
+
     /// 本地校验关键词、目录路径和分页区间，不访问云端。
     pub fn validate<'r>(
         &self,

@@ -5,9 +5,9 @@ use anyhow::Context;
 use cloud139::{PersonalDrive, search::SearchOptions};
 
 pub(super) fn preflight(args: &SearchArgs) -> Result<SearchOptions, CommandExit> {
-    let mut options = SearchOptions::default();
-    options.page = args.page;
-    options.page_size = args.page_size;
+    let options = SearchOptions::default()
+        .with_page(args.page)
+        .with_page_size(args.page_size);
     options
         .validate(&args.keyword, &args.path)
         .map_err(CommandExit::invalid_arguments)?;

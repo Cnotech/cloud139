@@ -109,7 +109,7 @@ async fn one_progress_factory_serves_upload_download_and_sync() -> anyhow::Resul
         options,
     )?;
     let plan = cloud
-        .plan_sync_with_options(request, SyncPlanOptions::with_path_details())
+        .plan_sync_with_options(request, SyncPlanOptions::default().with_path_details(true))
         .await?;
     drop(client);
     assert_eq!(plan.execute().await?.failed(), 0);
@@ -305,7 +305,9 @@ async fn directory_download_reports_the_whole_batch_before_each_file() -> anyhow
         let server = MockServer::start();
         let (client, progress) = directory_client(&server, "1234", size)?;
         let dest = tempfile::tempdir()?;
-        let options = DownloadOptions::to_path(dest.path()).with_recursive();
+        let options = DownloadOptions::default()
+            .with_exact_path(dest.path())
+            .with_recursive(true);
         client
             .personal()
             .download_with_options("/", options)
@@ -335,7 +337,9 @@ async fn failed_directory_download_skips_progress_for_unstarted_files() -> anyho
     // 首个文件只收到 2 字节，未达到目录列表中的 4 字节。
     let (client, progress) = directory_client(&server, "12", Some(6))?;
     let dest = tempfile::tempdir()?;
-    let options = DownloadOptions::to_path(dest.path()).with_recursive();
+    let options = DownloadOptions::default()
+        .with_exact_path(dest.path())
+        .with_recursive(true);
     assert!(
         client
             .personal()
