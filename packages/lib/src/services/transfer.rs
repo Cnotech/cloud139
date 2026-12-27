@@ -9,7 +9,7 @@ use crate::client::api::personal::listing::PathLookupCache;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::entry::{EntryRef, Target};
+use crate::models::entry::{EntryRef, Target, check_id};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,7 +59,7 @@ pub(crate) async fn transfer(
         .await
         .map_err(|err| err.with_remote_path("远程目标目录", &target))?;
     let target_id = require_directory(entry::resolved(target_entry)?, &target)?;
-    entry::check_id(expected_target.as_deref(), &target_id)?;
+    check_id(expected_target.as_deref(), &target_id)?;
     let mut names = HashMap::new();
     let mut ids = Vec::new();
     for (source, expected) in &sources {
@@ -68,7 +68,7 @@ pub(crate) async fn transfer(
             .await
             .map_err(|err| err.with_remote_path("远程源路径", source))?;
         let entry = entry::resolved(item)?;
-        entry::check_id(expected.as_deref(), &entry.id)?;
+        check_id(expected.as_deref(), &entry.id)?;
         let (parent, name) = source
             .rsplit_once('/')
             .ok_or(ClientError::InvalidSourcePath)?;

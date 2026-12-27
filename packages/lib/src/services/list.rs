@@ -6,7 +6,7 @@ use crate::client::api::personal::listing::{DirectoryCursor, ListPageOptions};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::entry::{Entry, ListOrder, Target, ThumbnailMode};
+use crate::models::entry::{Entry, ListOrder, Target, ThumbnailMode, check_id};
 use crate::{debug, protocol};
 
 const DEFAULT_PAGE_SIZE: i32 = 100;
@@ -183,7 +183,7 @@ impl<'a> ListPages<'a> {
             Target::Id(id) => id.clone(),
             Target::Located { path, id } => {
                 let parent = super::directory::directory_with_listing(&listing, path).await?;
-                entry::check_id(Some(id), &parent)?;
+                check_id(Some(id), &parent)?;
                 parent
             }
         };

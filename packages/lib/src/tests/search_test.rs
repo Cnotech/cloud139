@@ -156,6 +156,34 @@ async fn scoped_search_resolves_only_the_requested_folder_and_checks_boundaries(
 }
 
 #[tokio::test]
+async fn scoped_search_rejects_replaced_folder_before_searching() {
+    let server = MockServer::start();
+    let _route = routes(&server);
+    let root = listing(
+        &server,
+        "/",
+        json!([{"type":"folder","fileId":"new","name":"项目"}]),
+    );
+    let page = server.mock(|when, then| {
+        when.path_suffix("/SearchFile");
+        then.status(400);
+    });
+    let error = query(
+        &server,
+        crate::EntryRef::Located {
+            path: "/项目",
+            id: "old",
+        },
+        SearchOptions::default(),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("标识已变更"));
+    root.assert_calls(1);
+    page.assert_calls(0);
+}
+
+#[tokio::test]
 async fn search_never_falls_back_to_root_or_uses_personal_as_search_host() {
     let server = MockServer::start();
     let mut route = routes(&server);

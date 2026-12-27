@@ -7,7 +7,7 @@ use super::route::query_route_policy;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::entry::Target;
+use crate::models::entry::{Target, check_id};
 use crate::models::search::{SearchEntryResponse, SearchResponse};
 use crate::protocol;
 use serde_json::json;
@@ -53,7 +53,7 @@ pub(crate) async fn search_page(
             .resolve_path(&path)
             .await?
             .ok_or(ClientError::FileNotFound)?;
-        crate::services::entry::check_id(
+        check_id(
             expected.as_deref(),
             folder
                 .file_id

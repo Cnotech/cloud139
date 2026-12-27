@@ -3,7 +3,7 @@ use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::entry::{Entry, EntryKind, Target, ThumbnailMode, Thumbnails};
+use crate::models::entry::{Entry, EntryKind, Target, ThumbnailMode, Thumbnails, check_id};
 use crate::models::list::{PersonalEntry, parse_personal_time};
 use crate::protocol;
 
@@ -101,11 +101,4 @@ pub(crate) async fn resolve_entry(
     let entry = resolve_path(listing, &path).await?;
     check_id(expected.as_deref(), &entry.id)?;
     Ok(ResolvedEntry { path, entry })
-}
-
-pub(crate) fn check_id(expected: Option<&str>, actual: &str) -> Result<(), ClientError> {
-    if expected.is_some_and(|id| id != actual) {
-        return Err(crate::error::invalid("云端条目标识已变更"));
-    }
-    Ok(())
 }

@@ -5,7 +5,7 @@ use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::entry::Target;
+use crate::models::entry::{Target, check_id};
 use crate::utils::remote_path;
 
 /// 在原目录中将 `source` 重命名为 `target`。`target` 是单个名称。
@@ -23,12 +23,12 @@ pub(crate) async fn rename(
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
     if source.rsplit('/').next() == Some(target) {
         let entry = super::entry::resolve_path(&personal, &source).await?;
-        super::entry::check_id(expected.as_deref(), &entry.id)?;
+        check_id(expected.as_deref(), &entry.id)?;
         return Ok(false);
     }
     let (entry, siblings) = personal.resolve_path_with_siblings(&source).await?;
     let entry = entry.ok_or(ClientError::FileNotFound)?;
-    super::entry::check_id(
+    check_id(
         expected.as_deref(),
         entry
             .file_id

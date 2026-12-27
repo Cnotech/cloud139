@@ -224,6 +224,14 @@ impl fmt::Debug for Thumbnails {
     }
 }
 
+/// 解析路径后复核调用方提供的条目标识，避免误操作同名替代项。
+pub(crate) fn check_id(expected: Option<&str>, actual: &str) -> Result<(), crate::ClientError> {
+    if expected.is_some_and(|id| id != actual) {
+        return Err(crate::error::invalid("云端条目标识已变更"));
+    }
+    Ok(())
+}
+
 /// 已完成本地校验的定位参数。根目录的两种写法都规范为根路径。
 pub(crate) enum Target {
     Path(String),
