@@ -33,8 +33,8 @@ fn debug_builds_log_by_default_and_release_builds_do_not() {
     let root = tempfile::tempdir().unwrap();
     let server = MockServer::start();
     let list = server.mock(|when, then| {
-        when.method(POST).path("/file/list");
-        then.json_body(json!({"success":true,"data":{"items":[]}}));
+        when.method(POST).path("/file/search");
+        then.json_body(json!({"success":true,"data":{"totalCount":0,"items":[]}}));
     });
     let output = command(root.path(), server.base_url())
         .args(["ls", "--format", "json"])
@@ -51,7 +51,7 @@ fn debug_builds_log_by_default_and_release_builds_do_not() {
         let path = files[0].as_ref().unwrap().path();
         assert_eq!(path.extension().unwrap(), "log");
         let log = fs::read_to_string(path).unwrap();
-        assert!(log.contains("endpoint=/file/list status=200"));
+        assert!(log.contains("endpoint=/file/search status=200"));
         assert!(!log.contains(AUTHORIZATION));
     } else {
         assert!(!logs.exists());
@@ -334,7 +334,7 @@ fn log_file_omits_untrusted_api_error_details() {
     let root = tempfile::tempdir().unwrap();
     let server = MockServer::start();
     let rejected = server.mock(|when, then| {
-        when.method(POST).path("/file/list");
+        when.method(POST).path("/file/search");
         then.json_body(json!({"success":false,"message":format!(
             "Authorization: {AUTHORIZATION} Cookie: {REFRESH_TOKEN} https://cdn.invalid/?sign={SIGNATURE}"
         )}));
@@ -346,7 +346,7 @@ fn log_file_omits_untrusted_api_error_details() {
     assert_eq!(output.status.code(), Some(1));
     rejected.assert_calls(1);
     let log = fs::read_to_string(root.path().join("rejected.log")).unwrap();
-    assert!(log.contains("endpoint=/file/list status=200"));
+    assert!(log.contains("endpoint=/file/search status=200"));
     assert!(log.contains("error 操作失败"));
     for secret in [AUTHORIZATION, REFRESH_TOKEN, SIGNATURE] {
         assert!(!log.contains(secret));

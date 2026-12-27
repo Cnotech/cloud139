@@ -16,6 +16,8 @@ pub(crate) struct PersonalListResp {
 #[derive(Debug, Deserialize)]
 pub(crate) struct PersonalListData {
     pub items: Vec<PersonalEntry>,
+    #[serde(rename = "totalCount")]
+    pub total: Option<usize>,
     #[serde(rename = "nextPageCursor", default)]
     pub next_page_cursor: Option<String>,
 }

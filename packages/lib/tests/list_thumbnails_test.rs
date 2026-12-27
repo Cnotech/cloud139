@@ -50,6 +50,16 @@ async fn directory_order_is_sent_on_every_cursor_page() {
             request.assert_calls(1);
         }
         assert!(pages.next_page().await.unwrap().is_none());
+        let first = server.mock(|when, then| {
+            when.method(POST).path("/file/search").json_body(json!({
+                "parentFileId": "/", "orderBy": field, "orderDirection": direction,
+                "pageInfo": {"pageCursor": "", "pageSize": 1},
+                "recursive":false,"returnTotalCount":true
+            }));
+            then.json_body(json!({"success":true,"data":{
+                "totalCount":1000,"items":[{"name":"a","fileId":"a","type":"file"}],"nextPageCursor":"next"
+            }}));
+        });
         let counted = account
             .personal()
             .list_with_options(
@@ -58,7 +68,8 @@ async fn directory_order_is_sent_on_every_cursor_page() {
             )
             .await
             .unwrap();
-        assert_eq!(counted.total, 2);
+        first.assert_calls(1);
+        assert_eq!(counted.total, 1000);
         assert!(counted.has_more);
     }
 }
@@ -85,8 +96,10 @@ async fn modes_filter_signed_urls_and_preserve_metadata() {
             {"style":"large","url":"signed-large"}
         ]);
         server.mock(|when, then| {
-            when.method(POST).path("/file/list").json_body(request);
-            then.json_body(json!({"success":true, "data":{"items":[
+            request["recursive"] = false.into();
+            request["returnTotalCount"] = true.into();
+            when.method(POST).path("/file/search").json_body(request);
+            then.json_body(json!({"success":true, "data":{"totalCount":4,"items":[
                 {"fileId":"id-a","name":"a","type":"file","size":0,"updatedAt":"2026-07-01T12:34:56.123+08:00","thumbnailUrls":urls},
                 {"fileId":"id-b","name":"b","type":"folder","size":-1,"thumbnailUrls":urls},
                 {"fileId":"id-c","name":"c","type":"file","thumbnailUrls":[{"style":"Small","url":"signed-c"}]},
@@ -137,6 +150,14 @@ async fn recursive_and_default_lists_skip_thumbnails_including_lookup() {
             json!({"name":"a","fileId":"a","type":"file","thumbnailUrls":[{"style":"Large","url":"signed"}]}),
         ),
     ] {
+        if id == "dir" {
+            server.mock(|when,then|{
+                when.method(POST).path("/file/search").json_body(json!({"parentFileId":id,
+                    "recursive":false,"returnTotalCount":true,
+                    "orderBy":"updated_at","orderDirection":"DESC","pageInfo":{"pageCursor":"","pageSize":100}}));
+                then.json_body(json!({"success":true,"data":{"totalCount":1,"items":[item]}}));
+            });
+        }
         server.mock(|when,then|{
             when.method(POST).path("/file/list").json_body(json!({"parentFileId":id,
                 "orderBy":"updated_at","orderDirection":"DESC","pageInfo":{"pageCursor":"","pageSize":100}}));
@@ -281,7 +302,7 @@ async fn metadata_and_business_errors_are_structured() {
     assert!(cloud.metadata("/absent").await.unwrap_err().is_not_found());
     let server = MockServer::start();
     server.mock(|when, then| {
-        when.path("/file/list");
+        when.path("/file/search");
         then.json_body(json!({"success":false,"code":"04000015","message":"临时故障"}));
     });
     let err = client(&server).personal().list("/").await.unwrap_err();
@@ -356,4 +377,17 @@ async fn list_pages_dropped_request_keeps_original_cursor() {
     });
     assert!(!pages.next_page_with_info().await.unwrap().unwrap().has_more);
     retry.assert_calls(1);
+}
+
+#[tokio::test]
+async fn counted_listing_rejects_missing_or_inconsistent_totals() {
+    for total in [json!(null), json!(2)] {
+        let server = MockServer::start();
+        let first = server.mock(|when, then| {
+            when.method(POST).path("/file/search");
+            then.json_body(json!({"success":true,"data":{"items":[],"totalCount":total}}));
+        });
+        assert!(client(&server).personal().list("/").await.is_err());
+        first.assert_calls(1);
+    }
 }

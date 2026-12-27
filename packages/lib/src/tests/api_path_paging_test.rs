@@ -162,15 +162,17 @@ async fn listing_preserves_page_size_and_thumbnails_across_partial_wire_pages() 
     let config = config_for(&server);
     let mock_page = |cursor: &str, names: &[&str], next: &str| {
         server.mock(|when, then| {
-            when.method(POST).path("/file/list").json_body_includes(
+            when.method(POST).path("/file/search").json_body_includes(
                 json!({
                     "imageThumbnailStyleList": ["Small", "Large", "Original"],
                     "pageInfo": {"pageCursor": cursor, "pageSize": 2},
                 })
                 .to_string(),
             );
-            let items = names.iter().map(|name| folder(name, name)).collect();
-            then.body(page(items, next));
+            let items: Vec<_> = names.iter().map(|name| folder(name, name)).collect();
+            then.json_body(
+                json!({"success":true,"data":{"totalCount":5,"items":items,"nextPageCursor":next}}),
+            );
         })
     };
     let first = mock_page("", &["a"], "next");

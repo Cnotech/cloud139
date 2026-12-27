@@ -110,7 +110,7 @@ impl Server {
                             }
                         }
                         let response = match path.as_str() {
-                            "/file/list" => {
+                            "/file/list" | "/file/search" => {
                                 if let Some((request, _, _)) = &state.mutate_source_on_list {
                                     let count = state
                                         .requests
@@ -189,7 +189,7 @@ impl Server {
                                 } else {
                                     String::new()
                                 };
-                                json!({"success":true,"data":{"items":items.get(offset..end).unwrap_or_default(),"nextPageCursor":next}})
+                                json!({"success":true,"data":{"totalCount":items.len(),"items":items.get(offset..end).unwrap_or_default(),"nextPageCursor":next}})
                             }
                             "/file/create" => {
                                 if (state.fail_upload && body["type"] == "file")
@@ -1640,6 +1640,8 @@ async fn recursive_listing_collects_all_pages_empty_dirs_and_detects_cycles() {
 #[tokio::test]
 async fn ordinary_ls_rejects_cursor_cycles() {
     let server = Server::new();
+    server.set("/", vec![file("a", "a"), file("b", "b"), file("c", "c")]);
+    server.state.lock().unwrap().page_size = 1;
     server.state.lock().unwrap().cycle = true;
     let args = ListOptions::default();
     assert!(
@@ -2828,7 +2830,7 @@ async fn failed_or_missing_listing_data_is_never_treated_as_empty() {
     ] {
         let server = MockServer::start();
         let mock = server.mock(|when, then| {
-            when.method(POST).path("/file/list");
+            when.method(POST).path_matches(r"^/file/(list|search)$");
             then.status(200).json_body(response);
         });
         let config = {

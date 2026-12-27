@@ -41,8 +41,8 @@ impl TransferProgress for FileProgress {
 async fn one_progress_factory_serves_upload_download_and_sync() -> anyhow::Result<()> {
     let server = MockServer::start();
     let listing = server.mock(|when, then| {
-        when.method(POST).path("/file/list");
-        then.json_body(json!({"success": true, "data": {"items": [
+        when.method(POST).path_matches(r"^/file/(list|search)$");
+        then.json_body(json!({"success": true, "data": {"totalCount":1,"items": [
             {"fileId":"remote-id","name":"remote.bin","type":"file","size":4}
         ], "nextPageCursor":""}}));
     });

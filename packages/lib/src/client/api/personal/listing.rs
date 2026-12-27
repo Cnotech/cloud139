@@ -15,6 +15,7 @@ use std::{
 pub(crate) struct ListPageOptions {
     pub size: i32,
     pub order: ListOrder,
+    pub counted: bool,
     pub thumbnails: Option<&'static [&'static str]>,
 }
 
@@ -22,6 +23,7 @@ impl Default for ListPageOptions {
     fn default() -> Self {
         Self {
             size: 100,
+            counted: false,
             order: ListOrder::default(),
             thumbnails: None,
         }
@@ -31,6 +33,8 @@ impl Default for ListPageOptions {
 pub(crate) struct DirectoryCursor {
     next: Option<String>,
     seen: HashSet<String>,
+    total: Option<usize>,
+    received: usize,
 }
 
 impl Default for DirectoryCursor {
@@ -38,11 +42,18 @@ impl Default for DirectoryCursor {
         Self {
             next: Some(String::new()),
             seen: HashSet::new(),
+            total: None,
+            received: 0,
         }
     }
 }
 
 impl DirectoryCursor {
+    pub(crate) fn total(&self) -> Result<usize, ClientError> {
+        self.total
+            .ok_or_else(|| ClientError::api("云端未返回目录条目总数".into()))
+    }
+
     pub(crate) async fn next_page(
         &mut self,
         client: &PersonalClient<'_>,
@@ -74,7 +85,21 @@ impl DirectoryCursor {
                 "分页游标重复，已停止列目录".into(),
             )));
         }
+        let received = self.received + page.items.len();
+        if options.counted {
+            let total = page
+                .total
+                .ok_or_else(|| ClientError::api("云端未返回目录条目总数".into()))?;
+            if self.total.is_some_and(|previous| total != previous)
+                || received > total
+                || (next.is_none() && received != total)
+            {
+                return Err(ClientError::entry_changed("目录条目总数与分页结果不一致"));
+            }
+        }
         let items = map(page.items)?;
+        self.total = page.total;
+        self.received = received;
         // 解析与条目映射成功后才推进，取消或可重试失败保留原游标。
         self.seen.insert(cursor.to_owned());
         let has_more = next.is_some();
@@ -317,12 +342,17 @@ impl PersonalClient<'_> {
         if let Some(styles) = options.thumbnails {
             body["imageThumbnailStyleList"] = serde_json::json!(styles);
         }
+        let endpoint = if options.counted {
+            body["recursive"] = false.into();
+            body["returnTotalCount"] = true.into();
+            protocol::SEARCH_DIRECTORY
+        } else {
+            protocol::LIST_FILES
+        };
         // 分页器推进游标前，先重试当前请求；业务失败判定也在重试范围内
         // （云侧“系统服务调用超时”会以 success=false 返回）。
         let request = || async {
-            let response = self
-                .request::<PersonalListResp>(protocol::LIST_FILES, &body)
-                .await?;
+            let response = self.request::<PersonalListResp>(endpoint, &body).await?;
             require_success(response.base, "获取目录列表失败")?;
             response.data.ok_or_else(|| {
                 ClientError::new(crate::ClientErrorDetail::Api(

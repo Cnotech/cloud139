@@ -16,7 +16,7 @@ async fn client_reuses_connection_across_list_calls() {
         for _ in 0..2 {
             let mut line = String::new();
             stream.read_line(&mut line).unwrap();
-            assert_eq!(line, "POST /file/list HTTP/1.1\r\n");
+            assert_eq!(line, "POST /file/search HTTP/1.1\r\n");
             let mut length = None;
             loop {
                 line.clear();
@@ -32,7 +32,8 @@ async fn client_reuses_connection_across_list_calls() {
             }
             let mut body = vec![0; length.unwrap()];
             stream.read_exact(&mut body).unwrap();
-            let response = r#"{"success":true,"data":{"items":[],"nextPageCursor":""}}"#;
+            let response =
+                r#"{"success":true,"data":{"items":[],"totalCount":0,"nextPageCursor":""}}"#;
             write!(
                 stream.get_mut(),
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{response}",

@@ -12,6 +12,7 @@ pub(crate) const AUTH_TOKEN_REFRESH_URL: &str =
 pub(crate) const GET_FILE: &str = "/file/get";
 pub(crate) const BATCH_GET_FILES: &str = "/file/batchGet";
 pub(crate) const LIST_FILES: &str = "/file/list";
+pub(crate) const SEARCH_DIRECTORY: &str = "/file/search";
 pub(crate) const SEARCH_FILE: &str = "/SearchFile";
 pub(crate) const CREATE_FILE: &str = "/file/create";
 pub(crate) const UPDATE_FILE: &str = "/file/update";

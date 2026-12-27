@@ -201,3 +201,5 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 ## 终端交互
 
 使用[交互模式回归](interactive.md)中的 `offline-tui` 专用构建和回环模拟服务执行 A01–A15。执行前确认状态目录、配置和日志均属于本轮夹具。
+
+普通列表使用 `/file/search` 并关闭递归，校验总数与分页一致。覆盖短页拼接、首屏不预取、缺失总数报错。按需游标保持 `/file/list`。

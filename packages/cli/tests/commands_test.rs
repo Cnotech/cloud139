@@ -39,9 +39,9 @@ fn write_profile(root: &Path, server: &MockServer) -> PathBuf {
 fn mock_list<'a>(server: &'a MockServer, parent: &str, items: Value) -> Mock<'a> {
     server.mock(|when, then| {
         when.method(POST)
-            .path("/file/list")
+            .path_matches(r"^/file/(list|search)$")
             .json_body_includes(json!({"parentFileId": parent}).to_string());
-        then.json_body(json!({"success": true, "data": {"items": items}}));
+        then.json_body(json!({"success": true, "data": {"items": items,"totalCount":items.as_array().unwrap().len()}}));
     })
 }
 

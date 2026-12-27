@@ -207,6 +207,7 @@ impl<'a> ListPages<'a> {
             cursor: DirectoryCursor::default(),
             options: ListPageOptions {
                 size,
+                counted: false,
                 thumbnails,
                 order,
             },
@@ -258,28 +259,29 @@ pub(crate) async fn list_personal(
     .await?;
     let page_size = args.page_size as usize;
     let start = (args.page as usize - 1).saturating_mul(page_size);
-    let mut total: usize = 0;
+    // 页码是逻辑分页。云端可能返回短页或空页，收齐目标页后无需继续统计。
+    pages.options.counted = true;
     let mut items = Vec::new();
+    let mut received = 0usize;
     while let Some(page) = pages.next_page_with_info().await? {
-        let offset = start.saturating_sub(total);
-        total += page.items.len();
+        let offset = start.saturating_sub(received);
+        received += page.items.len();
         items.extend(
             page.items
                 .into_iter()
                 .skip(offset)
                 .take(page_size - items.len()),
         );
+        if items.len() == page_size || start >= pages.cursor.total()? || !page.has_more {
+            break;
+        }
     }
+    let total = pages.cursor.total()?;
     debug!("云端目录列表读取完成 count={} total={}", items.len(), total);
     Ok(ListResult {
-        path: match target {
-            Target::Path(path) | Target::Located { path, .. } => Some(path),
-            Target::Id(_) => None,
-        },
+        path: pages.path,
         has_more: start.saturating_add(items.len()) < total,
-        total: i32::try_from(total).map_err(|_| {
-            ClientError::new(crate::ClientErrorDetail::Api("目录条目数超过范围".into()))
-        })?,
+        total: i32::try_from(total).map_err(|_| ClientError::api("目录条目数超过范围".into()))?,
         items,
     })
 }
