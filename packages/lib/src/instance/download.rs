@@ -67,7 +67,7 @@ impl PersonalDrive<'_> {
     /// 将单个云端文件下载到指定位置，成功后替换已有的可写同名文件并返回实际路径。
     ///
     /// # 条目定位
-    /// 单文件优先传 ID 或条目，直接取链接。递归时推荐路径或带路径条目，纯 ID 默认禁止反查。 详见 [crate::EntryRef]。
+    /// 单文件优先传 ID 或条目，直接取链接。递归时仅给 ID 会逐层查询父目录。详见 [crate::EntryRef]。
     pub async fn download<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,
@@ -86,7 +86,7 @@ impl PersonalDrive<'_> {
     /// 递归下载保留空目录，失败前已完成的条目会保留。
     ///
     /// # 条目定位
-    /// 单文件优先传 ID 或条目，直接取链接。递归时推荐路径或带路径条目，纯 ID 默认禁止反查。 详见 [crate::EntryRef]。
+    /// 单文件优先传 ID 或条目，直接取链接。递归时仅给 ID 会逐层查询父目录。详见 [crate::EntryRef]。
     ///
     /// 默认拒绝覆盖。已确认精确落点时用 `with_exact_path`，传入目录用 `with_directory`。
     /// 自动模式会在已有目录或以分隔符结尾的路径下追加一次源名称。根目录使用 `download`。

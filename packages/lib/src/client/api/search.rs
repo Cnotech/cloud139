@@ -21,7 +21,6 @@ pub(crate) async fn search_page(
     keyword: &str,
     window: RangeInclusive<i32>,
 ) -> Result<(String, u64, Vec<SearchEntryResponse>), ClientError> {
-    target.check_lookup(http.id_lookup_policy)?;
     let routes = query_route_policy(
         http,
         route_url,

@@ -86,16 +86,13 @@ pub enum ClientErrorDetail {
         /// 完整目标路径。
         path: String,
     },
-    /// 只提供了标识，操作需要路径。
-    #[error("此操作需要云端路径，请传入路径或同时提供路径和标识")]
-    PathRequired,
     /// 条目标识格式无效。
     #[error("云端条目标识无效")]
     InvalidEntryId,
     /// 路径、对象身份或版本与预期不符。
     #[error("{0}")]
     EntryChanged(String),
-    /// 遍历超过保护上限。
+    /// 父目录链成环或超过查询上限。
     #[error("{0}")]
     LookupLimitExceeded(String),
     /// 参数校验失败。
@@ -238,13 +235,11 @@ pub enum ClientErrorKind {
     FileConflict,
     /// 冲突涉及目录。
     DirectoryConflict,
-    /// 操作需要已知路径或显式允许反查。
-    PathRequired,
     /// 标识无效。
     InvalidEntryId,
     /// 身份或内容发生变化。
     EntryChanged,
-    /// 反查超过保护上限。
+    /// 父目录链成环或超过查询上限。
     LookupLimitExceeded,
     /// 未登录或凭据失效。
     Authentication,
@@ -380,7 +375,6 @@ impl ClientError {
                 K::DirectoryConflict
             }
             InvalidEntryId => K::InvalidEntryId,
-            PathRequired => K::PathRequired,
             LookupLimitExceeded(_) => K::LookupLimitExceeded,
             EntryChanged(_) => K::EntryChanged,
             OperationCancelled => K::Cancelled,

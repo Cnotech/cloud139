@@ -370,10 +370,8 @@ async fn recursive_id_operations_keep_paths_and_empty_folders() {
     list(&server, "empty", json!([]));
     let account = client(&server);
     let cloud = account.personal();
-    let id = EntryRef::Located {
-        path: "/docs",
-        id: "d",
-    };
+    let detail = get(&server, "d", "/", "docs", "folder");
+    let id = EntryRef::Id("d");
     let tree = cloud.list_recursive(id).await.unwrap();
     assert_eq!(tree[0].path.as_deref(), Some("/docs"));
     assert_eq!(tree[0].items[0].id, "empty");
@@ -387,12 +385,17 @@ async fn recursive_id_operations_keep_paths_and_empty_folders() {
         dir.path()
     );
     assert!(dir.path().join("empty").is_dir());
+    detail.assert_calls(2);
 }
 
 #[tokio::test]
 async fn unsafe_download_name_and_untyped_removal_are_rejected() {
     let server = MockServer::start();
     list(&server, "/", json!([{"fileId":"a","name":"a"}]));
+    let detail = server.mock(|when, then| {
+        when.path("/file/get").json_body(json!({"fileId":"a"}));
+        then.json_body(json!({"success":true,"data":{"fileId":"a","parentFileId":"/","name":"a"}}));
+    });
     let link = server.mock(|when, then| {
         when.method(POST).path("/file/getDownloadUrl");
         then.json_body(
@@ -409,6 +412,7 @@ async fn unsafe_download_name_and_untyped_removal_are_rejected() {
     assert!(cloud.download(EntryRef::Id("a"), dir.path()).await.is_err());
     assert!(cloud.remove(EntryRef::Id("a")).await.is_err());
     assert!(cloud.remove("/a").await.is_err());
+    detail.assert_calls(1);
     link.assert_calls(1);
     extra.assert_calls(0);
 }
@@ -436,7 +440,7 @@ async fn id_copy_rejects_a_replacement_at_the_same_path() {
         when.any_request();
         then.status(500);
     });
-    let account = allowing(&server);
+    let account = client(&server);
     let error = account
         .personal()
         .cp(&[EntryRef::Id("old")], EntryRef::Id("d"))
@@ -449,38 +453,32 @@ async fn id_copy_rejects_a_replacement_at_the_same_path() {
 }
 
 #[tokio::test]
-async fn missing_paths_never_trigger_an_implicit_lookup() {
+async fn id_only_mutations_resolve_then_verify_the_original_identity() {
     let server = MockServer::start();
-    let requests = server.mock(|when, then| {
-        when.any_request();
-        then.status(500);
+    let lookup = get(&server, "original", "/", "note", "file");
+    let root = list(
+        &server,
+        "/",
+        json!([{"fileId":"original","name":"note","type":"file"}]),
+    );
+    let rename = server.mock(|when, then| {
+        when.path("/file/update")
+            .json_body_includes(json!({"fileId":"original","name":"new"}).to_string());
+        then.json_body(json!({"success":true}));
     });
     let account = client(&server);
     let drive = account.personal();
-    let id = EntryRef::Id("unknown");
-    assert_eq!(
-        drive.metadata(id).await.unwrap_err().kind(),
-        cloud139::ClientErrorKind::PathRequired
-    );
-    assert!(drive.list_recursive(id).await.is_err());
-    assert!(drive.rename(id, "other").await.is_err());
-    assert!(drive.mv(&[id], "/").await.is_err());
-    assert!(drive.remove(id).await.is_err());
-    assert!(drive.search("name", id).await.is_err());
-    requests.assert_calls(0);
-}
-
-fn allowing(server: &MockServer) -> Cloud139 {
-    let mut config = Config::default();
-    config.personal_cloud_host = Some(server.base_url());
-    Cloud139::builder(config)
-        .id_lookup_policy(cloud139::IdLookupPolicy::Allow)
-        .build()
-        .unwrap()
+    let id = EntryRef::Id("original");
+    let pending = drive.prepare_remove(id, Default::default()).await.unwrap();
+    assert_eq!(pending.path(), "/note");
+    assert!(drive.rename(id, "new").await.unwrap());
+    lookup.assert_calls(2);
+    root.assert_calls(2);
+    rename.assert_calls(1);
 }
 
 #[tokio::test]
-async fn enabled_lookup_reuses_metadata_and_batches_all_missing_paths() {
+async fn id_lookup_reuses_metadata_and_batches_all_missing_paths() {
     let server = MockServer::start();
     let root = list(
         &server,
@@ -502,10 +500,13 @@ async fn enabled_lookup_reuses_metadata_and_batches_all_missing_paths() {
             {"srcFile":{"fileId":"a","name":"a","parentFileId":"/","type":"file"}}
         ]),
     );
-    let account = allowing(&server).clone();
+    let account = client(&server).clone();
     let drive = account.personal();
     let a = EntryRef::Id("a");
-    assert_eq!(drive.metadata(a).await.unwrap().path.as_deref(), Some("/a"));
+    let cached = Entry::new("a", "stale-name", EntryKind::File);
+    let fresh = drive.metadata(&cached).await.unwrap();
+    assert_eq!(fresh.path.as_deref(), Some("/a"));
+    assert_eq!(fresh.size, Some(12));
     root.assert_calls(0);
     single.assert_calls(1);
     let err = drive
@@ -524,7 +525,7 @@ async fn lookup_limits_are_distinct_from_missing_entries() {
     let leaf = get(&server, "absent", "d", "a", "file");
     let parent = get(&server, "d", "second", "d", "folder");
     let other = get(&server, "second", "d", "second", "folder");
-    let error = allowing(&server)
+    let error = client(&server)
         .personal()
         .metadata(EntryRef::Id("absent"))
         .await
@@ -686,7 +687,7 @@ async fn batch_lookup_reuses_shared_ancestors_and_keeps_source_order() {
         t.json_body(json!({"success":true,"data":{"taskInfo":{"taskId":"task","status":"Succeed","progress":100},
           "batchFileResults":[{"fileId":"a","errCode":"0000"},{"fileId":"b","errCode":"0000"}]}}));
     });
-    allowing(&server)
+    client(&server)
         .personal()
         .cp(&[EntryRef::Id("b"), EntryRef::Id("a")], EntryRef::Id("dst"))
         .await
@@ -712,7 +713,7 @@ async fn batch_lookup_does_not_write_on_partial_or_inconsistent_results() {
             w.any_request();
             t.status(500);
         });
-        let err = allowing(&server)
+        let err = client(&server)
             .personal()
             .mv(&[EntryRef::Id("a"), EntryRef::Id("b")], "/target")
             .await
@@ -724,4 +725,27 @@ async fn batch_lookup_does_not_write_on_partial_or_inconsistent_results() {
         lookup.assert_calls(1);
         extra.assert_calls(0);
     }
+}
+
+#[tokio::test]
+async fn lookup_preserves_server_errors_without_retrying_via_listing() {
+    let server = MockServer::start();
+    let failed = server.mock(|when, then| {
+        when.path("/file/get");
+        then.json_body(json!({"success":false,"code":"04000015","message":"稍后重试"}));
+    });
+    let extra = server.mock(|when, then| {
+        when.any_request();
+        then.status(500);
+    });
+    let error = client(&server)
+        .personal()
+        .remove(EntryRef::Id("unknown"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.api_code(), Some("04000015"));
+    assert!(error.is_transient());
+    assert!(!error.is_not_found());
+    failed.assert_calls(1);
+    extra.assert_calls(0);
 }

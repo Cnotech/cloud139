@@ -1,4 +1,4 @@
-//! 按已知路径解析条目并复核预期标识。只读反查复用命中条目。
+//! 按路径复核预期标识。只读操作传入 ID 时复用详情查询结果。
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};

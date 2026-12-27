@@ -111,6 +111,12 @@ async fn scoped_search_resolves_only_the_requested_folder_and_checks_boundaries(
         "p",
         json!([{"type":"folder","fileId":"target","name":"甲"}]),
     );
+    let details = [("target","p","甲"),("p","/","项目")].map(|(id,parent,name)| {
+        server.mock(|when,then| {
+            when.method(POST).path("/hcy/file/get").json_body(json!({"fileId":id}));
+            then.json_body(json!({"success":true,"data":{"type":"folder","name":name,"fileId":id,"parentFileId":parent}}));
+        })
+    });
     for (base, allowed) in [
         ("/项目/甲/子目录", true),
         ("/项目/甲方", false),
@@ -126,6 +132,7 @@ async fn scoped_search_resolves_only_the_requested_folder_and_checks_boundaries(
             ]}));
         });
         for reference in [
+            crate::EntryRef::Id("target"),
             crate::EntryRef::Path("项目//甲/"),
             crate::EntryRef::Located {
                 path: "/项目/甲",
@@ -147,10 +154,13 @@ async fn scoped_search_resolves_only_the_requested_folder_and_checks_boundaries(
                 assert_eq!(page.items[0].path, "/项目/甲/子目录/合同.txt");
             }
         }
-        page.assert_calls(2);
+        page.assert_calls(3);
         page.delete();
     }
-    route.assert_calls(6);
+    for detail in details {
+        detail.assert_calls(3);
+    }
+    route.assert_calls(9);
     root.assert_calls(6);
     parent.assert_calls(6);
 }

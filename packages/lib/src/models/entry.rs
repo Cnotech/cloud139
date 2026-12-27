@@ -55,14 +55,14 @@ pub enum EntryKind {
 /// | `resolve_id` | ID | 本地格式校验 | 取 ID，不查询路径 |
 /// | `open_file`、`download_url`、单文件下载 | ID 或条目 | 直接取链接，名称可能依赖响应 | 直接用 ID |
 /// | `list`、`list_pages` | 浏览用 ID，需路径时保留路径 | 跳过祖先，路径可能缺失 | 复核目录身份 |
-/// | `metadata`、`search` 范围、`list_recursive`、递归下载 | 路径或带路径条目 | 需反查 | 复核身份 |
-/// | `prepare_remove`、`remove`、`rename` 源 | 路径和 ID | 需反查 | 复核身份 |
-/// | `cp`、`mv` 源和目标 | 路径和 ID | 合并反查 | 复核身份、冲突及子树 |
+/// | `metadata`、`search` 范围、`list_recursive`、递归下载 | 路径或带路径条目 | 逐级查询详情 | 复核身份 |
+/// | `prepare_remove`、`remove`、`rename` 源 | 路径和 ID | 逐级查询详情 | 复核身份 |
+/// | `cp`、`mv` 源和目标 | 路径和 ID | 合并父链查询 | 复核身份、冲突及子树 |
 ///
-/// 需要反查时默认在请求前返回 [crate::ClientErrorKind::PathRequired]。
-/// 可显式调用 [crate::PersonalDrive::locate_entry] 或使用
-/// [crate::Cloud139Builder::id_lookup_policy] 启用 [crate::IdLookupPolicy::Allow]。
-/// 沿父目录 ID 逐层查询，复用同批祖先。路径超过 256 层、单次超过 100000 个唯一条目或发现循环时停止。
+/// 仅在操作需要完整路径时沿父目录 ID 逐级查询。单项每层一次详情请求，
+/// 多项按层合并，同一操作内每个不同 ID 只查询一次详情。失败时不会扫描整盘。
+/// 路径超过 256 层、单次超过 100000 个唯一条目或发现循环时停止。
+/// 可通过 [crate::PersonalDrive::locate_entry] 单独获取路径。变更操作还会按路径复核 ID。
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EntryRef<'a> {
     /// 云端路径，根目录为 `/`。
@@ -328,23 +328,11 @@ impl Target {
         }
     }
 
-    pub(crate) fn check_lookup(&self, policy: crate::IdLookupPolicy) -> Result<(), ClientError> {
-        if matches!(self, Self::Id(_)) && policy == crate::IdLookupPolicy::Deny {
-            return Err(ClientError::new(crate::ClientErrorDetail::PathRequired));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn with_policy(self, policy: crate::IdLookupPolicy) -> Result<Self, ClientError> {
-        self.check_lookup(policy)?;
-        Ok(self)
-    }
-
     pub(crate) fn into_path(self) -> Result<(String, Option<String>), ClientError> {
         match self {
             Self::Path(path) => Ok((path, None)),
             Self::Located { path, id } => Ok((path, Some(id))),
-            Self::Id(_) => Err(ClientError::new(crate::ClientErrorDetail::PathRequired)),
+            Self::Id(_) => Err(ClientError::api("未能解析云端条目的完整路径".into())),
         }
     }
 

@@ -88,7 +88,7 @@ impl<'a> PersonalDrive<'a> {
     /// 递归列出指定目录及各子目录的所有条目，按目录分组，包含空目录。
     ///
     /// # 条目定位
-    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后沿父目录逐级查询。 详见 [crate::EntryRef]。
+    /// 仅给 ID 时沿父目录逐层查询并复用条目详情。路径和 ID 同时提供时按路径复核身份。详见 [crate::EntryRef]。
     pub async fn list_recursive<'r>(
         self,
         root: impl Into<EntryRef<'r>> + Send,
@@ -96,7 +96,7 @@ impl<'a> PersonalDrive<'a> {
         list::list_recursive(
             self.client.config(),
             &self.client.http,
-            Target::new(root.into())?.with_policy(self.client.http.id_lookup_policy)?,
+            Target::new(root.into())?,
         )
         .await
     }

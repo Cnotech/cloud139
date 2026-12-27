@@ -48,9 +48,6 @@ pub(crate) async fn transfer(
         .map(Target::non_root)
         .collect::<Result<Vec<_>, _>>()?;
     inputs.push(Target::new(target)?);
-    for t in &inputs {
-        t.check_lookup(client.id_lookup_policy)?;
-    }
     let listing = if inputs.iter().any(|t| matches!(t, Target::Id(_))) {
         let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
         entry::locate_targets(&listing, &mut inputs).await?;

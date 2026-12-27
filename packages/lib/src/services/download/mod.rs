@@ -192,11 +192,6 @@ pub(crate) async fn download(
     if options.recursive && matches!(options.conflict, DownloadConflict::ReplaceIfUnchanged(_)) {
         return Err(invalid("文件版本授权仅支持单文件下载"));
     }
-    let remote = if options.recursive {
-        remote.with_policy(client.id_lookup_policy)?
-    } else {
-        remote
-    };
     let local = match &remote {
         Target::Path(path) => {
             if path == "/" && !options.recursive {

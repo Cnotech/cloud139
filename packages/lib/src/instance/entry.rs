@@ -14,7 +14,7 @@ impl PersonalDrive<'_> {
     /// 查询文件或目录元数据。根目录 ID 为 `/`。优先提供已知路径和 ID。
     ///
     /// # 条目定位
-    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后沿父目录逐级查询。 详见 [crate::EntryRef]。
+    /// 仅给 ID 时沿父目录逐层查询并复用条目详情。路径和 ID 同时提供时按路径复核身份。详见 [crate::EntryRef]。
     pub async fn metadata<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,
@@ -22,7 +22,7 @@ impl PersonalDrive<'_> {
         entry::metadata(
             self.client.config(),
             &self.client.http,
-            Target::new(remote.into())?.with_policy(self.client.http.id_lookup_policy)?,
+            Target::new(remote.into())?,
         )
         .await
     }

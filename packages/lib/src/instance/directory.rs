@@ -36,7 +36,7 @@ impl PersonalDrive<'_> {
     /// 批量复制并等待全部条目完成。遇到同名条目时返回错误。
     ///
     /// # 条目定位
-    /// 推荐源、目标都带路径和 ID。纯 ID 默认拒绝，启用后合并反查并复核身份。 详见 [crate::EntryRef]。
+    /// 推荐源、目标都带路径和 ID。仅给 ID 时按层批量查询，再复核路径与身份。详见 [crate::EntryRef]。
     pub async fn cp<'r>(
         self,
         sources: &[EntryRef<'_>],
@@ -50,7 +50,7 @@ impl PersonalDrive<'_> {
     /// 等待最多 120 秒。超时后任务可能仍在执行，请先核对云端状态再决定是否重试。
     ///
     /// # 条目定位
-    /// 推荐源、目标都带路径和 ID。纯 ID 默认拒绝，启用后合并反查并复核身份。 详见 [crate::EntryRef]。
+    /// 推荐源、目标都带路径和 ID。仅给 ID 时按层批量查询，再复核路径与身份。详见 [crate::EntryRef]。
     pub async fn cp_with_options<'r>(
         self,
         sources: &[EntryRef<'_>],
@@ -79,7 +79,7 @@ impl PersonalDrive<'_> {
     /// ```
     ///
     /// # 条目定位
-    /// 推荐源、目标都带路径和 ID。纯 ID 默认拒绝，启用后合并反查并复核身份。 详见 [crate::EntryRef]。
+    /// 推荐源、目标都带路径和 ID。仅给 ID 时按层批量查询，再复核路径与身份。详见 [crate::EntryRef]。
     pub async fn mv<'r>(
         self,
         sources: &[EntryRef<'_>],
@@ -93,7 +93,7 @@ impl PersonalDrive<'_> {
     /// 等待最多 120 秒。超时后任务可能仍在执行，请先核对云端状态再决定是否重试。
     ///
     /// # 条目定位
-    /// 推荐源、目标都带路径和 ID。纯 ID 默认拒绝，启用后合并反查并复核身份。 详见 [crate::EntryRef]。
+    /// 推荐源、目标都带路径和 ID。仅给 ID 时按层批量查询，再复核路径与身份。详见 [crate::EntryRef]。
     pub async fn mv_with_options<'r>(
         self,
         sources: &[EntryRef<'_>],
@@ -114,7 +114,7 @@ impl PersonalDrive<'_> {
     /// 在原目录中重命名云端文件或目录。目标是单个名称。返回是否提交了改名请求。
     ///
     /// # 条目定位
-    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后沿父目录逐级查询。 详见 [crate::EntryRef]。
+    /// 推荐路径和 ID。仅给 ID 时沿父目录逐层补全路径，再按路径复核身份。详见 [crate::EntryRef]。
     pub async fn rename<'r>(
         self,
         source: impl Into<EntryRef<'r>> + Send,
@@ -128,7 +128,7 @@ impl PersonalDrive<'_> {
     /// 名称相同时仍确认源条目存在，成功后返回 `false`。
     ///
     /// # 条目定位
-    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后沿父目录逐级查询。 详见 [crate::EntryRef]。
+    /// 推荐路径和 ID。仅给 ID 时沿父目录逐层补全路径，再按路径复核身份。详见 [crate::EntryRef]。
     pub async fn rename_with_options<'r>(
         self,
         source: impl Into<EntryRef<'r>> + Send,

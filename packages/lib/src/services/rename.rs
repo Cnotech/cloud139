@@ -14,12 +14,11 @@ use crate::utils::remote_path;
 pub(crate) async fn rename(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
-    source: Target,
+    mut source: Target,
     target: &str,
     policy: ConflictPolicy,
 ) -> Result<bool, ClientError> {
     remote_path::validate_name(target).map_err(|error| error.context("远程新名称无效"))?;
-    let mut source = source.with_policy(client.id_lookup_policy)?;
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
     super::entry::locate_targets(&personal, std::slice::from_mut(&mut source)).await?;
     let (source, expected) = source.into_path()?;
