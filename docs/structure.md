@@ -52,20 +52,28 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 
 | 导入路径 | 类型 |
 | --- | --- |
-| `cloud139` | `Cloud139`、`Cloud139Builder`、`PersonalDrive`、`Config`、`ConfigStore`、`ConfigSnapshot`、`FileVersionCache`、`ClientError`、`ConfigError`、`StorageQuota`、`Entry`、`EntryRef`、`EntryKind`、`Thumbnails`、`ConflictPolicy` |
+| `cloud139` | `Cloud139`、`Cloud139Builder`、`PersonalDrive`、`Config`、`ConfigStore`、`ConfigSnapshot`、`FileVersionCache`、`IdLookupPolicy`、`ClientError`、`ClientErrorKind`、`ClientErrorDetail`、`ConfigError`、`StorageQuota`、`Entry`、`EntryRef`、`EntryKind`、`Thumbnails`、`ConflictPolicy` |
 | `cloud139::execution` | `Event`、`Step`、`Receipt`、`BatchOperation`、`BatchTask`、`BatchItem`、`BatchItemResult` |
 | `cloud139::error` | `ApiError`、`ConfigParseError` |
 | `cloud139::list` | `ListOptions`、`ListOrder`、`ListPage`、`ListResult`、`ListPages`、`ListPagesOptions`、`ThumbnailMode` |
 | `cloud139::search` | `SearchOptions`、`SearchEntry`、`SearchPage` |
-| `cloud139::upload` | `UploadOptions`、`UploadConflict`、`RemoteFileVersion`、`UploadFailure`、`UploadIncomplete` |
+| `cloud139::upload` | `UploadOptions`、`UploadConflict`、`RemoteFileVersion`、`UploadedFile`、`UploadFailure`、`UploadIncomplete` |
 | `cloud139::download` | `DownloadOptions`、`DownloadConflict`、`FileIdentity`、`FileVersion`、`OpenFileOptions`、`OpenedFile`、`ByteRange`、`ContentRange` |
 | `cloud139::remove` | `RemoveOptions`、`PendingRemoval` |
+| `cloud139::sync` | `SyncEndpoint`、`SyncRequest`、`SyncOptions`、`SyncPlanOptions`、`SyncPlan`、`SyncAction`、`SyncTarget`、`ChangeKind`、`SyncOutcome`、`SyncChange`、`SyncOperation`、`SyncFailure` |
 | `cloud139::trash` | `TrashListOptions`、`TrashEntry`、`TrashPage` |
 
 以下变更需要在升级主版本时修改调用方。旧方法和旧导入路径均不保留别名。
 
 | 旧调用 | 新调用与返回值 |
 | --- | --- |
+| `ClientError::Context`、`ClientError::Retried` 嵌套匹配 | 用 `error.kind()` 分支，用 `error.detail()`、`error.contexts()` 和 `error.retries()` 读取详情 |
+| `DownloadOptions::to_path(p)` | `DownloadOptions::default().with_exact_path(p)`，始终追加源名称用 `with_directory(p)`，自动判断用 `with_local_path(p)` |
+| 普通下载覆盖同名文件 | 下载默认拒绝覆盖。显式选择 `DownloadConflict::Overwrite` 或提供 `ReplaceIfUnchanged` 版本 |
+| `RemoveOptions::recursive()`、下载 `with_recursive()` | 选项从 `default()` 构造，统一使用 `with_recursive(true)` |
+| `upload_stream` 返回 `()` | 返回 `UploadedFile`。复用 `id` 读取文件，`path` 缺失时不能假定沿用请求路径 |
+| `SyncOutcome::Summary`、`SyncOutcome::Report` | 直接读取 `SyncOutcome` 的计数、失败及路径明细，用 `SyncPlanOptions::default().with_path_details(true)` 请求执行明细 |
+| `SyncPlan::actions()` | `raw_actions()` 查看原始差异，确认页使用 `preview_actions()` 或 `preview_report()` |
 | `copy`、`move_entries` | `cp`、`mv`，源参数仍为 `&[EntryRef<'_>]` |
 | `copy_with_options`、`move_entries_with_options` | `cp_with_options`、`mv_with_options`，最后一个参数为 `ConflictPolicy` |
 | `entry_ref.resolve_id(drive)` | `drive.resolve_id(entry_ref)` |
@@ -79,6 +87,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 
 - 配置只读时用 `ConfigStore::load`。编辑已有配置时用 `load_snapshot` 读取，修改 `snapshot.config` 后调用 `save_if_unchanged(&snapshot)`。遇到 `ConfigError::Changed` 时重新读取并核对修改。首次创建用 `create`，明确允许覆盖时用 `overwrite`，续期写回用 `refresh_if_due`。
 - 同一账号下同时保存路径和 ID。可传入带路径的 `&Entry`，也可构造 `EntryRef::Located { path, id }`。CLI 和交互客户端均沿用默认策略。需要路径的操作若只收到非根 ID，默认会在发起请求前报错。
+- 直接按 ID 查元数据仍需验证路由。[139netdisk 的 Get 接口](https://pkg.go.dev/cnb.cool/tanlisheng/139netdisk@v0.8.0/pkg/mcloud/api#Client.Get)使用开放平台服务，样例包含名称、类型和父目录 ID。该样例无法确认当前个人云路由也支持同一请求。未接入未经验证的端点，也不会把请求失败当成不存在。
 - `ListResult.total` 仍为 `i32`。同一游标上，`next_page()` 读取下一页条目，`next_page_with_info()` 读取带可选路径和 `has_more` 的下一页，不额外统计总数。两者都会推进游标，每页选用一种。
 - `UploadOptions.conflict` 使用 `UploadConflict`，原来直接赋值的调用方可改用 `with_conflict`。选项持有替换所需的版本，复用时显式克隆。
 - 需要在写入前持久化意图时用 `client.clone().with_managed_execution(callback)`。返回的客户端及其后续克隆使用受管执行规则。恢复已提交的批量任务时，使用原任务 ID、来源 ID 列表和操作类型构造 `BatchTask::new`，调用 `PersonalDrive::wait_batch` 只读查询，按来源 ID 核对逐项结果。交互队列独立维护持久化格式。
