@@ -248,6 +248,8 @@ fn serve_one(
         return;
     }
     let response = match path.as_str() {
+        // 流式上传在创建前仍需按名称查重，完成结果不确定时才按 ID 复核。
+        "/file/list" => json!({"success":true,"data":{"items":[]}}),
         "/file/get" => {
             let items = listed_items.lock().unwrap();
             json!({"success": true, "data": items.first()})
@@ -549,6 +551,8 @@ async fn retry_sequential_part_without_rereading_source() {
         .await
         .unwrap();
     assert_eq!(cloud.count("/part"), 2);
+    assert_eq!(cloud.count("/file/list"), 1);
+    assert_eq!(cloud.count("/file/get"), 0);
     assert_eq!(cloud.count("/file/create"), 1);
     assert_eq!(cloud.count("/file/complete"), 1);
 }
