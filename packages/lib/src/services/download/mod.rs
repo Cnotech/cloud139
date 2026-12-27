@@ -4,7 +4,7 @@ pub(crate) mod stream;
 pub(super) mod transfer;
 
 use self::directory::download_directory;
-use self::transfer::{download_personal, download_to_path, write_download};
+use self::transfer::{download_to_path, write_download};
 use super::entry;
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
@@ -211,32 +211,16 @@ pub(crate) async fn download(
 
     let size = entry.size.and_then(|n| i64::try_from(n).ok());
     let pb = progress.and_then(|make| make(&target.path, entry.size.unwrap_or_default()));
-    let result = async {
-        if options.exact_destination {
-            download_to_path(
-                &personal,
-                &entry.id,
-                &local,
-                pb.clone(),
-                size,
-                options.conflict,
-            )
-            .await
-            .map(|_| local)
-        } else {
-            download_personal(
-                &personal,
-                &target.path,
-                &entry.id,
-                &local,
-                pb.clone(),
-                size,
-                options.conflict,
-            )
-            .await
-        }
-    }
-    .await;
+    let result = download_to_path(
+        &personal,
+        &entry.id,
+        &local,
+        pb.clone(),
+        size,
+        options.conflict,
+    )
+    .await
+    .map(|_| local);
     complete_progress(pb.as_ref(), result.is_ok());
     result
 }

@@ -8,46 +8,11 @@ use crate::error::{ClientError, invalid};
 use crate::execution::{Event, Receipt, Step};
 use crate::progress::Progress;
 use crate::utils::path::{local_parent_directory, safe_local};
-use crate::utils::remote_path;
 use futures_util::TryStreamExt;
 use sha2::{Digest, Sha256};
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tokio::io::AsyncWriteExt;
-
-pub(super) async fn download_personal(
-    personal: &PersonalClient<'_>,
-    remote_path: &str,
-    file_id: &str,
-    local_path: &Path,
-    pb: Option<Progress>,
-    listed_size: Option<i64>,
-    conflict: DownloadConflict<'_>,
-) -> Result<PathBuf, ClientError> {
-    let mut link = personal.download_link(file_id).await?;
-
-    if tokio::fs::metadata(local_path)
-        .await
-        .is_ok_and(|meta| meta.is_dir())
-    {
-        let file_name = link.name.take().unwrap_or_else(|| {
-            remote_path
-                .trim_start_matches('/')
-                .rsplit('/')
-                .next()
-                .unwrap_or(remote_path)
-                .to_string()
-        });
-        remote_path::validate_name(&file_name)?;
-        let file_path = local_path.join(&file_name);
-        write_download(link, &file_path, pb, listed_size, conflict).await?;
-        return Ok(file_path);
-    } else {
-        write_download(link, local_path, pb, listed_size, conflict).await?;
-    }
-
-    Ok(local_path.to_owned())
-}
 
 pub(in crate::services) async fn download_scanned_personal(
     config: PersonalConfig<&Config>,

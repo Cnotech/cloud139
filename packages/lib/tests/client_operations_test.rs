@@ -802,3 +802,35 @@ async fn batch_poll_is_read_only_and_returns_results_by_source() {
     poll.assert_calls(2);
     unexpected.assert_calls(0);
 }
+
+#[tokio::test]
+async fn predicted_destination_never_appends_a_second_file_name() {
+    let server = MockServer::start();
+    listing(
+        &server,
+        "/",
+        json!([{"fileId":"a","name":"a","type":"file","size":3}]),
+    );
+    server.mock(|when, then| {
+        when.path("/file/getDownloadUrl");
+        then.json_body(json!({"success":true,"data":{"url":server.url("/blob"),"fileName":"a"}}));
+    });
+    let blob = server.mock(|when, then| {
+        when.path("/blob");
+        then.body("abc");
+    });
+    let output = tempfile::tempdir().unwrap();
+    let mut options = DownloadOptions::default();
+    options.local_path = Some(output.path());
+    let predicted = options.destination("/a").unwrap();
+    fs::create_dir(&predicted).unwrap();
+    assert!(
+        client(&server)
+            .personal()
+            .download_with_options("/a", options)
+            .await
+            .is_err()
+    );
+    assert!(!predicted.join("a").exists());
+    blob.assert_calls(0);
+}
