@@ -29,7 +29,9 @@ pub(crate) async fn mkdir(
         return if parents {
             Ok(false)
         } else {
-            Err(ClientError::CannotOperateOnRoot)
+            Err(ClientError::new(
+                crate::ClientErrorDetail::CannotOperateOnRoot,
+            ))
         };
     }
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;

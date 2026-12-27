@@ -71,7 +71,9 @@ impl ListOptions {
     /// 检查普通列表的分页参数，不发起请求。
     pub fn validate(&self) -> Result<(), ClientError> {
         if self.page < 1 || self.page_size < 1 {
-            return Err(ClientError::InvalidPagination);
+            return Err(ClientError::new(
+                crate::ClientErrorDetail::InvalidPagination,
+            ));
         }
         Ok(())
     }
@@ -175,7 +177,9 @@ impl<'a> ListPages<'a> {
             order,
         } = options;
         if size < 1 {
-            return Err(ClientError::InvalidPagination);
+            return Err(ClientError::new(
+                crate::ClientErrorDetail::InvalidPagination,
+            ));
         }
         let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
         let parent = match target {
@@ -273,7 +277,9 @@ pub(crate) async fn list_personal(
             Target::Id(_) => None,
         },
         has_more: start.saturating_add(items.len()) < total,
-        total: i32::try_from(total).map_err(|_| ClientError::Api("目录条目数超过范围".into()))?,
+        total: i32::try_from(total).map_err(|_| {
+            ClientError::new(crate::ClientErrorDetail::Api("目录条目数超过范围".into()))
+        })?,
         items,
     })
 }
@@ -291,7 +297,9 @@ pub(crate) async fn list_recursive(
     let mut grouped = std::collections::BTreeMap::<String, Vec<Entry>>::new();
     grouped.insert(root, vec![]);
     for entry::ResolvedEntry { path, entry } in entries {
-        let (parent, _) = path.rsplit_once('/').ok_or(ClientError::InvalidFilePath)?;
+        let (parent, _) = path
+            .rsplit_once('/')
+            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
         if entry.is_folder() {
             grouped.entry(path.clone()).or_default();
         }

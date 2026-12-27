@@ -88,7 +88,9 @@ pub(super) async fn write_download(
     };
     if managed {
         if !tokio::fs::symlink_metadata(parent).await?.is_dir() {
-            return Err(invalid("下载目标的父目录已变化"));
+            return Err(ClientError::new(crate::ClientErrorDetail::EntryChanged(
+                "下载目标的父目录已变化".into(),
+            )));
         }
     } else {
         link.execution().create_dirs(parent).await?;
@@ -184,7 +186,10 @@ pub(super) async fn write_download(
     .await
     .map_err(ClientError::background)?
     .map_err(|err| match err {
-        ClientError::Io(inner) => local_error(inner),
+        ClientError {
+            detail: crate::ClientErrorDetail::Io(inner),
+            ..
+        } => local_error(inner),
         _ => err,
     })?;
     link.execution().emit(Event::Receipt(Receipt::Done))
@@ -405,7 +410,10 @@ mod tests {
                 .await
                 .expect_err("HTTP error must not be treated as a file");
             match err {
-                err @ ClientError::Http(_) => {
+                err @ ClientError {
+                    detail: crate::ClientErrorDetail::Http(_),
+                    ..
+                } => {
                     assert_eq!(err.http_status(), Some(503))
                 }
                 other => panic!("unexpected error: {other}"),

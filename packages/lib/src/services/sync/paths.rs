@@ -24,12 +24,12 @@ pub(crate) fn sync_direction(
     match (src, dest) {
         (SyncEndpoint::Local(_), SyncEndpoint::Cloud(_)) => Ok(SyncDirection::LocalToCloud),
         (SyncEndpoint::Cloud(_), SyncEndpoint::Local(_)) => Ok(SyncDirection::CloudToLocal),
-        (SyncEndpoint::Local(_), SyncEndpoint::Local(_)) => {
-            Err(ClientError::InvalidSyncEndpoints { both_remote: false })
-        }
-        (SyncEndpoint::Cloud(_), SyncEndpoint::Cloud(_)) => {
-            Err(ClientError::InvalidSyncEndpoints { both_remote: true })
-        }
+        (SyncEndpoint::Local(_), SyncEndpoint::Local(_)) => Err(ClientError::new(
+            crate::ClientErrorDetail::InvalidSyncEndpoints { both_remote: false },
+        )),
+        (SyncEndpoint::Cloud(_), SyncEndpoint::Cloud(_)) => Err(ClientError::new(
+            crate::ClientErrorDetail::InvalidSyncEndpoints { both_remote: true },
+        )),
     }
 }
 

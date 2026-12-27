@@ -72,7 +72,9 @@ pub(crate) fn normalize(path: &str) -> Result<String, ClientError> {
 pub(crate) fn non_root(path: &str) -> Result<String, ClientError> {
     let path = normalize(path)?;
     if path == "/" {
-        return Err(ClientError::CannotOperateOnRoot);
+        return Err(ClientError::new(
+            crate::ClientErrorDetail::CannotOperateOnRoot,
+        ));
     }
     Ok(path)
 }

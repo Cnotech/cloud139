@@ -111,7 +111,9 @@ impl HttpClientWrapper {
         .into_iter()
         .find(|p| p.mod_name.as_deref() == Some(protocol::PERSONAL_MODULE))
         .map(|p| p.https_url.unwrap_or_default())
-        .ok_or_else(|| ClientError::Other("未找到个人云地址".into()))?;
+        .ok_or_else(|| {
+            ClientError::new(crate::ClientErrorDetail::Other("未找到个人云地址".into()))
+        })?;
 
         debug!("已解析个人云地址");
         Ok(host)

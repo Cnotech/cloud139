@@ -57,20 +57,29 @@ async fn id_and_root_resolution_are_local_and_invalid_targets_never_send_request
     for root in [EntryRef::Path("/abc/.."), EntryRef::Id("/")] {
         assert!(matches!(
             root.validate_non_root(),
-            Err(ClientError::CannotOperateOnRoot)
+            Err(ClientError {
+                detail: cloud139::ClientErrorDetail::CannotOperateOnRoot,
+                ..
+            })
         ));
         let entry = cloud.metadata(root).await.unwrap();
         assert!(entry.is_root() && entry.is_folder());
         assert_eq!(cloud.resolve_id(&entry).await.unwrap(), "/");
         assert!(matches!(
             cloud.open_file(root).await,
-            Err(ClientError::CannotOperateOnRoot)
+            Err(ClientError {
+                detail: cloud139::ClientErrorDetail::CannotOperateOnRoot,
+                ..
+            })
         ));
         assert!(matches!(
             cloud
                 .remove_with_options(root, RemoveOptions::recursive())
                 .await,
-            Err(ClientError::CannotOperateOnRoot)
+            Err(ClientError {
+                detail: cloud139::ClientErrorDetail::CannotOperateOnRoot,
+                ..
+            })
         ));
         assert!(cloud.rename(root, "new").await.is_err());
         assert!(cloud.mv(&[root], "/other").await.is_err());
@@ -223,7 +232,10 @@ async fn lookup_stops_on_the_matching_page_and_preserves_removal_guards() {
                 id: "dir"
             })
             .await,
-        Err(ClientError::RecursiveRemoveRequired)
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::RecursiveRemoveRequired,
+            ..
+        })
     ));
     let dir = cloud
         .prepare_remove(

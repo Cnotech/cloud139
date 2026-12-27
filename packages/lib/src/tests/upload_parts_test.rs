@@ -119,7 +119,9 @@ async fn truncated_local_file_never_uploads_a_partial_part_or_completes() {
     })
     .await
     .unwrap_err();
-    assert!(matches!(error, ClientError::Io(e) if e.kind() == std::io::ErrorKind::UnexpectedEof));
+    assert!(
+        matches!(error, ClientError {detail:crate::ClientErrorDetail::Io(e), ..} if e.kind() == std::io::ErrorKind::UnexpectedEof)
+    );
     urls.assert_calls(0);
     part.assert_calls(0);
     complete.assert_calls(0);
@@ -411,7 +413,13 @@ async fn complete_upload_does_not_retry_business_error() {
         .await
         .unwrap_err();
     assert!(
-        matches!(error, ClientError::Api(_)),
+        matches!(
+            error,
+            ClientError {
+                detail: crate::ClientErrorDetail::Api(_),
+                ..
+            }
+        ),
         "应为普通业务错误: {error}"
     );
     assert_eq!(cloud.count("/file/complete"), 1);
@@ -509,10 +517,8 @@ async fn unconfirmed_completed_upload_reports_original_failure() {
     let error = transfer_pack(&personal, source.path(), 17)
         .await
         .unwrap_err();
-    assert!(
-        matches!(error, ClientError::Retried { attempts: 1, .. }),
-        "应保留重放失败的原始错误: {error}"
-    );
+    assert_eq!(error.kind(), crate::ClientErrorKind::OutcomeUnknown);
+    assert!(error.retries() == 1, "应保留重放失败的原始错误: {error}");
     assert_eq!(cloud.count("/file/complete"), 2);
     assert_eq!(cloud.count("/file/list"), 1);
 }

@@ -126,7 +126,7 @@ pub(crate) async fn upload_path(
     };
     let metadata = match tokio::fs::metadata(local).await {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(ClientError::FileNotFound);
+            return Err(ClientError::new(crate::ClientErrorDetail::FileNotFound));
         }
         result => result.map_err(|err| ClientError::local_io("本地源路径", local, err))?,
     };
@@ -171,7 +171,7 @@ pub(crate) async fn upload_path(
     let file_name = local
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or(ClientError::InvalidFilePath)?;
+        .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
     let file_size = i64::try_from(metadata.len()).map_err(|_| invalid("文件过大"))?;
     crate::debug!("准备上传文件 local={} remote={}", local.display(), remote);
     crate::debug!("已读取本地文件大小 size_bytes={}", file_size);
@@ -245,10 +245,13 @@ async fn resolve_file_target<'a>(
     policy: ConflictPolicy,
 ) -> Result<FileTarget<'a>, ClientError> {
     let missing_directory = |path: &str, error| match error {
-        ClientError::FileNotFound => ClientError::UploadDirectoryNotFound {
+        ClientError {
+            detail: crate::ClientErrorDetail::FileNotFound,
+            ..
+        } => ClientError::new(crate::ClientErrorDetail::UploadDirectoryNotFound {
             path: path.to_owned(),
             source: Box::new(error),
-        },
+        }),
         _ => error,
     };
     let parent_id = if directory_only || remote == "/" {
@@ -258,16 +261,16 @@ async fn resolve_file_target<'a>(
     } else {
         let (directory, name) = remote
             .rsplit_once('/')
-            .ok_or(ClientError::InvalidFilePath)?;
+            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
         let directory = if directory.is_empty() { "/" } else { directory };
         let (parent_id, item) = listing
             .resolve_destination(remote)
             .await
             .map_err(|err| missing_directory(directory, err))?;
         match item {
-            Some(entry) if entry.is_folder() => {
-                entry.file_id.ok_or(ClientError::InvalidFilePath)?
-            }
+            Some(entry) if entry.is_folder() => entry
+                .file_id
+                .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?,
             existing => {
                 // 已经查过目标名称，直接用父目录 ID 创建文件，无需再列目录或改名。
                 if let Some(item) = existing {
@@ -332,7 +335,11 @@ async fn upload_to_parent(
         .into_iter()
         .find(|item| item.file_id.as_deref() == Some(&uploaded.id) && !item.is_folder())
         .and_then(|item| item.name)
-        .ok_or_else(|| ClientError::Api("上传已提交，但无法确认云端文件名称".into()))
+        .ok_or_else(|| {
+            ClientError::new(crate::ClientErrorDetail::Api(
+                "上传已提交，但无法确认云端文件名称".into(),
+            ))
+        })
 }
 
 pub(super) fn log_uploaded(name: &str) {

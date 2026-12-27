@@ -15,9 +15,11 @@ use crate::{
 
 pub(super) fn require_directory(entry: Entry, path: &str) -> Result<String, ClientError> {
     if !entry.is_folder() {
-        return Err(ClientError::RemoteNotDirectory {
-            path: path.to_owned(),
-        });
+        return Err(ClientError::new(
+            crate::ClientErrorDetail::RemoteNotDirectory {
+                path: path.to_owned(),
+            },
+        ));
     }
     Ok(entry.id)
 }
@@ -83,19 +85,24 @@ pub(super) async fn ensure_personal_child_dir(
     let name = path.rsplit('/').next().unwrap_or_default();
     let (item, created) = if let Some(item) = listing.find_child(parent_id, name).await? {
         if !item.is_folder() {
-            return Err(ClientError::RemoteNotDirectory {
-                path: path.to_owned(),
-            });
+            return Err(ClientError::new(
+                crate::ClientErrorDetail::RemoteNotDirectory {
+                    path: path.to_owned(),
+                },
+            ));
         }
         if last && !parents {
-            return Err(ClientError::DirectoryExists {
-                path: path.to_owned(),
-            });
+            return Err(ClientError::new(
+                crate::ClientErrorDetail::DirectoryExists {
+                    path: path.to_owned(),
+                },
+            ));
         }
         (item, false)
     } else {
         if !parents && !last {
-            return Err(ClientError::FileNotFound.context(format!("远程父目录 {path}")));
+            return Err(ClientError::new(crate::ClientErrorDetail::FileNotFound)
+                .context(format!("远程父目录 {path}")));
         }
         listing.create_directory(parent_id, name).await?;
         // 重新解析实际目录，防止后续操作误用自动改名后创建的同级目录。
@@ -111,7 +118,7 @@ pub(super) async fn ensure_personal_child_dir(
     let id = item
         .file_id
         .filter(|id| is_non_root_file_id(id))
-        .ok_or(ClientError::InvalidFilePath)?;
+        .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
     Ok(EnsuredDirectory { id, created })
 }
 

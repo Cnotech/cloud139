@@ -26,13 +26,19 @@ async fn command_dispatch_uses_its_own_config_path() {
     );
     assert!(matches!(
         first.unwrap_err().downcast_ref::<ClientError>(),
-        Some(ClientError::UnsupportedStorage)
+        Some(ClientError {
+            detail: cloud139::ClientErrorDetail::UnsupportedStorage,
+            ..
+        })
     ));
     let error = second.unwrap_err();
     assert_eq!(error.downcast_ref::<CommandExit>().unwrap().code(), 2);
     assert!(matches!(
         error.root_cause().downcast_ref::<ClientError>(),
-        Some(ClientError::VerifyRequiresUpload)
+        Some(ClientError {
+            detail: cloud139::ClientErrorDetail::VerifyRequiresUpload,
+            ..
+        })
     ));
 }
 

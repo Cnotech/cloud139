@@ -61,9 +61,11 @@ impl OpenFileOptions {
     pub(crate) fn validate(&self) -> Result<(), ClientError> {
         match self.range {
             Some(ByteRange::Inclusive { start, end }) if start > end => {
-                Err(ClientError::InvalidRange)
+                Err(ClientError::new(crate::ClientErrorDetail::InvalidRange))
             }
-            Some(ByteRange::Suffix(0)) => Err(ClientError::InvalidRange),
+            Some(ByteRange::Suffix(0)) => {
+                Err(ClientError::new(crate::ClientErrorDetail::InvalidRange))
+            }
             _ => Ok(()),
         }
     }
@@ -148,17 +150,17 @@ impl Stream for OpenedFile {
                         *remaining = left;
                     } else {
                         self.body = None;
-                        return Poll::Ready(Some(Err(ClientError::Api(
-                            "下载内容超过预期长度".into(),
+                        return Poll::Ready(Some(Err(ClientError::new(
+                            crate::ClientErrorDetail::Api("下载内容超过预期长度".into()),
                         ))));
                     }
                 }
                 return Poll::Ready(Some(Ok(chunk)));
             }
             Some(Err(error)) => Some(error),
-            None if self.remaining.is_some_and(|n| n > 0) => {
-                Some(ClientError::Api("下载内容短于预期长度".into()))
-            }
+            None if self.remaining.is_some_and(|n| n > 0) => Some(ClientError::new(
+                crate::ClientErrorDetail::Api("下载内容短于预期长度".into()),
+            )),
             None => None,
         };
         self.body = None;

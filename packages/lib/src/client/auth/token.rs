@@ -21,16 +21,23 @@ pub fn parse_login_token(token: &str) -> Result<Config, ClientError> {
 
 fn parse_token(token: &str) -> Result<(String, String, i64), ClientError> {
     let decoded = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, token)
-        .map_err(|_| ClientError::Other("Token 格式错误，无法解析".to_string()))?;
+        .map_err(|_| {
+            ClientError::new(crate::ClientErrorDetail::Other(
+                "Token 格式错误，无法解析".to_string(),
+            ))
+        })?;
 
-    let decode_str =
-        String::from_utf8(decoded).map_err(|_| ClientError::Other("Token 编码无效".to_string()))?;
+    let decode_str = String::from_utf8(decoded).map_err(|_| {
+        ClientError::new(crate::ClientErrorDetail::Other(
+            "Token 编码无效".to_string(),
+        ))
+    })?;
 
     let parts: Vec<&str> = decode_str.split(':').collect();
     if parts.len() < 3 {
-        return Err(ClientError::Other(
+        return Err(ClientError::new(crate::ClientErrorDetail::Other(
             "Token 格式不完整，缺少必要字段".to_string(),
-        ));
+        )));
     }
 
     let account = parts[1].to_string();
@@ -38,14 +45,16 @@ fn parse_token(token: &str) -> Result<(String, String, i64), ClientError> {
 
     let token_parts: Vec<&str> = token_info.split('|').collect();
     if token_parts.len() < 4 {
-        return Err(ClientError::Other(
+        return Err(ClientError::new(crate::ClientErrorDetail::Other(
             "Token 信息不完整，可能已损坏".to_string(),
-        ));
+        )));
     }
 
-    let expire_time = token_parts[3]
-        .parse::<i64>()
-        .map_err(|_| ClientError::Other("Token 过期时间无效".to_string()))?;
+    let expire_time = token_parts[3].parse::<i64>().map_err(|_| {
+        ClientError::new(crate::ClientErrorDetail::Other(
+            "Token 过期时间无效".to_string(),
+        ))
+    })?;
 
     Ok((account, token_info, expire_time))
 }

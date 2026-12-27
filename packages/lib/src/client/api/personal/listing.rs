@@ -70,7 +70,9 @@ impl DirectoryCursor {
             .as_ref()
             .is_some_and(|next| next == cursor || self.seen.contains(next))
         {
-            return Err(ClientError::Api("分页游标重复，已停止列目录".into()));
+            return Err(ClientError::new(crate::ClientErrorDetail::Api(
+                "分页游标重复，已停止列目录".into(),
+            )));
         }
         let items = map(page.items)?;
         // 解析与条目映射成功后才推进，取消或可重试失败保留原游标。
@@ -170,15 +172,17 @@ async fn resolve_path_with(
             Some(item) if item.is_folder() => item
                 .file_id
                 .as_deref()
-                .ok_or(ClientError::InvalidFilePath)?,
+                .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?,
             Some(_) => {
                 let parent = crate::utils::remote_path::components(path)
                     .take(depth)
                     .collect::<Vec<_>>()
                     .join("/");
-                return Err(ClientError::RemoteNotDirectory {
-                    path: format!("/{parent}"),
-                });
+                return Err(ClientError::new(
+                    crate::ClientErrorDetail::RemoteNotDirectory {
+                        path: format!("/{parent}"),
+                    },
+                ));
             }
             None => protocol::ROOT_FILE_ID,
         };
@@ -204,12 +208,12 @@ async fn resolve_path_with(
             | Lookup::WithSiblings(client, _)
             | Lookup::Destination(client, _) => client.find_child(parent, part).await?,
         }
-        .ok_or(ClientError::FileNotFound)?;
+        .ok_or(ClientError::new(crate::ClientErrorDetail::FileNotFound))?;
         let id = item
             .file_id
             .as_ref()
             .filter(|id| id.as_str() == protocol::ROOT_FILE_ID || protocol::is_non_root_file_id(id))
-            .ok_or(ClientError::InvalidFilePath)?;
+            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
         if !seen.insert(id.clone()) {
             return Err(invalid("路径解析返回根目录别名或目录循环"));
         }
@@ -226,7 +230,12 @@ impl PersonalClient<'_> {
     ) -> Result<(String, Option<PersonalEntry>), ClientError> {
         let mut parent = None;
         let item = resolve_path_with(path, Lookup::Destination(self, &mut parent)).await?;
-        Ok((parent.ok_or(ClientError::CannotOperateOnRoot)?, item))
+        Ok((
+            parent.ok_or(ClientError::new(
+                crate::ClientErrorDetail::CannotOperateOnRoot,
+            ))?,
+            item,
+        ))
     }
 
     /// 解析规范化后的路径。根目录没有对应的列表条目。
@@ -315,9 +324,11 @@ impl PersonalClient<'_> {
                 .request::<PersonalListResp>(protocol::LIST_FILES, &body)
                 .await?;
             require_success(response.base, "获取目录列表失败")?;
-            response
-                .data
-                .ok_or_else(|| ClientError::Api("获取目录列表失败: 无数据".into()))
+            response.data.ok_or_else(|| {
+                ClientError::new(crate::ClientErrorDetail::Api(
+                    "获取目录列表失败: 无数据".into(),
+                ))
+            })
         };
         match self.retry {
             ListingRetry::None => request().await,
@@ -330,10 +341,10 @@ impl PersonalClient<'_> {
                     tokio::time::timeout(timeout, request())
                         .await
                         .map_err(|error| {
-                            ClientError::Io(std::io::Error::new(
+                            ClientError::new(crate::ClientErrorDetail::Io(std::io::Error::new(
                                 std::io::ErrorKind::TimedOut,
                                 error,
-                            ))
+                            )))
                         })?
                         .map_err(Into::into)
                 } else {
@@ -351,10 +362,7 @@ impl PersonalClient<'_> {
                     .downcast::<ClientError>()
                     .unwrap_or_else(ClientError::from_anyhow);
                 match attempts {
-                    Some(attempts) => ClientError::Retried {
-                        attempts,
-                        source: Box::new(error),
-                    },
+                    Some(attempts) => error.retried(attempts),
                     None => error,
                 }
             }),

@@ -38,7 +38,7 @@ pub(super) async fn upload_personal_tree(
             .path
             .file_name()
             .and_then(|s| s.to_str())
-            .ok_or(ClientError::InvalidFilePath)?;
+            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
         remote_path::validate_name(name)?;
         format!("{}/{}", remote.trim_end_matches('/'), name)
     };

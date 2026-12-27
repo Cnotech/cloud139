@@ -29,7 +29,9 @@ fn upload_creation_error(response: &BaseResp, file_size: i64) -> ClientError {
     } else {
         message
     };
-    ClientError::Api(crate::error::ApiError::new(message, code))
+    ClientError::new(crate::ClientErrorDetail::Api(crate::error::ApiError::new(
+        message, code,
+    )))
 }
 
 pub(crate) fn get_part_size(size: i64, custom_size: i64) -> i64 {
@@ -76,27 +78,32 @@ impl PersonalClient<'_> {
         if !response.base.success {
             return Err(upload_creation_error(&response.base, file_size));
         }
-        let data = response
-            .data
-            .ok_or_else(|| ClientError::Api("服务端未返回上传结果".into()))?;
+        let data = response.data.ok_or_else(|| {
+            ClientError::new(crate::ClientErrorDetail::Api("服务端未返回上传结果".into()))
+        })?;
         let file_id = data
             .file_id
             .filter(|id| is_non_root_file_id(id))
-            .ok_or_else(|| ClientError::Api("服务端未返回新文件 ID".into()))?;
+            .ok_or_else(|| {
+                ClientError::new(crate::ClientErrorDetail::Api(
+                    "服务端未返回新文件 ID".into(),
+                ))
+            })?;
         let rapid_upload_confirmed = data.rapid_upload == Some(true) || data.exist == Some(true);
         let pending = match data.part_infos.filter(|parts| !parts.is_empty()) {
             Some(parts) => {
-                let upload_id = data
-                    .upload_id
-                    .filter(|id| !id.is_empty())
-                    .ok_or_else(|| ClientError::Api("服务端未返回分片上传 ID".into()))?;
+                let upload_id = data.upload_id.filter(|id| !id.is_empty()).ok_or_else(|| {
+                    ClientError::new(crate::ClientErrorDetail::Api(
+                        "服务端未返回分片上传 ID".into(),
+                    ))
+                })?;
                 Some(PendingUpload { upload_id, parts })
             }
             None if rapid_upload_confirmed || file_size == 0 => None,
             None => {
-                return Err(ClientError::Api(
+                return Err(ClientError::new(crate::ClientErrorDetail::Api(
                     "服务端未确认秒传，也未返回上传分片".into(),
-                ));
+                )));
             }
         };
         Ok(CreatedUpload {
@@ -261,7 +268,9 @@ pub(crate) async fn get_upload_urls_for_test(
     let config = PersonalConfig::new(config)?;
     let layout = UploadLayout::new(file_size, part_size)?;
     if !(0..=layout.part_count()).contains(&part_count) {
-        return Err(ClientError::Api("请求的分片数量超出文件分片范围".into()));
+        return Err(ClientError::new(crate::ClientErrorDetail::Api(
+            "请求的分片数量超出文件分片范围".into(),
+        )));
     }
     let client = HttpClientWrapper::new()?;
     let personal = PersonalClient::with_host(config, host, &client, ListingRetry::None);

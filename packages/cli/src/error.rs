@@ -22,7 +22,10 @@ impl CommandExit {
 
     pub(crate) fn invalid_arguments(error: ClientError) -> Self {
         let message = match &error {
-            ClientError::Other(message) => message.clone(),
+            ClientError {
+                detail: cloud139::ClientErrorDetail::Other(message),
+                ..
+            } => message.clone(),
             _ => error.to_string(),
         };
         Self::invalid_arguments_with_message(error, message)
@@ -76,14 +79,17 @@ mod tests {
 
     #[test]
     fn invalid_arguments_preserve_client_error_and_exit_code() {
-        let error = anyhow::Error::new(CommandExit::invalid_arguments(
-            ClientError::InvalidPagination,
-        ));
+        let error = anyhow::Error::new(CommandExit::invalid_arguments(ClientError::new(
+            cloud139::ClientErrorDetail::InvalidPagination,
+        )));
         assert_eq!(error.downcast_ref::<CommandExit>().unwrap().code(), 2);
         assert_eq!(error.to_string(), "页码和每页数量必须大于 0");
         assert!(matches!(
             error.root_cause().downcast_ref::<ClientError>(),
-            Some(ClientError::InvalidPagination)
+            Some(ClientError {
+                detail: cloud139::ClientErrorDetail::InvalidPagination,
+                ..
+            })
         ));
     }
 }

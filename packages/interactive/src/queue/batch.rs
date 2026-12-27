@@ -33,7 +33,11 @@ pub(super) async fn run_trash_group(queue: &Queue, account: &str, cloud: Cloud13
                 &callback_group,
                 event.try_into()?,
             )
-            .map_err(|_| ClientError::Other("批量请求未获许可或回执持久化失败".into()))
+            .map_err(|_| {
+                ClientError::new(cloud139::ClientErrorDetail::Other(
+                    "批量请求未获许可或回执持久化失败".into(),
+                ))
+            })
         });
         let drive = managed.personal();
         let _ = if purge {

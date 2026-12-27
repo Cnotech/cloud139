@@ -41,6 +41,8 @@ pub struct SyncReport {
 #[non_exhaustive]
 #[derive(Debug, Clone, Serialize)]
 pub struct SyncFailure {
+    /// 失败的业务类别，供调用方决定如何恢复。
+    pub kind: crate::ClientErrorKind,
     /// 相对于同步根目录的路径。
     pub path: String,
     /// 失败原因。
@@ -139,13 +141,21 @@ impl SyncReport {
             .or_else(|| {
                 error
                     .downcast_ref::<ClientError>()
-                    .and_then(|error| match error {
-                        ClientError::Retried { attempts, .. } => Some(*attempts),
-                        _ => None,
-                    })
+                    .map(ClientError::retries)
             })
             .unwrap_or(0);
+        let kind = error
+            .chain()
+            .find_map(|e| e.downcast_ref::<ClientError>().map(ClientError::kind))
+            .unwrap_or_else(|| {
+                if error.chain().any(|e| e.is::<std::io::Error>()) {
+                    crate::ClientErrorKind::Io
+                } else {
+                    crate::ClientErrorKind::Other
+                }
+            });
         self.failures.push(SyncFailure {
+            kind,
             path: path.into(),
             error: message,
             retries,
@@ -183,11 +193,8 @@ mod tests {
     #[test]
     fn failure_retries_come_from_client_retry_count() {
         let mut report = SyncReport::default();
-        let error = anyhow::Error::new(ClientError::Retried {
-            attempts: 2,
-            source: Box::new(ClientError::Api("完成上传失败".into())),
-        })
-        .context("同步上传 pack.bin 失败");
+        let error = anyhow::Error::new(ClientError::api("完成上传失败".into()).retried(2))
+            .context("同步上传 pack.bin 失败");
         report.record_failure("pack.bin", &error, format!("{error:#}"));
         assert_eq!(report.failures[0].retries, 2);
     }

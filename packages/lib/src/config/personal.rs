@@ -44,7 +44,9 @@ impl Config {
         if self.storage_type == PERSONAL_STORAGE_TYPE {
             Ok(())
         } else {
-            Err(ClientError::UnsupportedStorage)
+            Err(ClientError::new(
+                crate::ClientErrorDetail::UnsupportedStorage,
+            ))
         }
     }
 }

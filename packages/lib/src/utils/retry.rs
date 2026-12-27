@@ -38,7 +38,10 @@ pub(crate) fn backoff_delay(attempt: u32, base_secs: u64) -> Duration {
 /// 业务错误（FileNotFound、Api 返回的业务码、未登录、配置错）重试不会变好，直接返回。
 #[must_use]
 pub(crate) fn is_transient(err: &anyhow::Error) -> bool {
-    transient_causes(err.chain())
+    !err.chain().any(|c| {
+        c.downcast_ref::<ClientError>()
+            .is_some_and(ClientError::outcome_unknown)
+    }) && transient_causes(err.chain())
 }
 
 pub(crate) fn transient_causes<'a>(
@@ -46,17 +49,15 @@ pub(crate) fn transient_causes<'a>(
 ) -> bool {
     for cause in causes {
         if let Some(client_err) = cause.downcast_ref::<ClientError>() {
-            return match client_err {
-                ClientError::Http(err) => err
+            return match client_err.detail() {
+                crate::ClientErrorDetail::Http(err) => err
                     .downcast_ref::<reqwest::Error>()
                     .is_some_and(http_is_transient),
-                ClientError::Io(io) => io_is_transient(io.kind()),
-                ClientError::ApiTransient(_) => true,
+                crate::ClientErrorDetail::Io(io) => io_is_transient(io.kind()),
+                crate::ClientErrorDetail::ApiTransient(_) => true,
                 // 分片停滞是本地等满一个窗口后的结论，重试只会再等一个窗口。
-                ClientError::TransferStalled(_) => false,
-                ClientError::Context { .. }
-                | ClientError::Operation(_)
-                | ClientError::Retried { .. } => continue,
+                crate::ClientErrorDetail::TransferStalled(_) => false,
+                crate::ClientErrorDetail::Operation(_) => continue,
                 _ => false,
             };
         }
@@ -132,7 +133,7 @@ where
 
 /// 同上，但直接作用于返回 `ClientError` 的调用点（上传分片、完成上传等）。
 ///
-/// 用尽重试时用 `ClientError::Retried` 保留实际尝试次数：同步报告靠它给出
+/// 用尽重试时用 `ClientError::retries` 保留实际尝试次数：同步报告靠它给出
 /// `failures[].retries`，CLI 也能在错误里看到"重试过几次仍失败"。
 pub(crate) async fn with_client_retries<T, F, Fut>(
     retries: u32,
@@ -148,22 +149,15 @@ where
         match action().await {
             Ok(value) => return Ok(value),
             Err(err) => {
-                let error = anyhow::Error::new(err);
-                if attempt >= retries || !is_transient(&error) {
-                    let err = error
-                        .downcast::<ClientError>()
-                        .unwrap_or_else(|error| ClientError::Other(format!("{error:#}")));
+                if attempt >= retries || err.outcome_unknown() || !err.is_transient() {
                     return if attempt == 0 {
                         Err(err)
                     } else {
-                        Err(ClientError::Retried {
-                            attempts: attempt,
-                            source: Box::new(err),
-                        })
+                        Err(err.retried(attempt))
                     };
                 }
                 let delay = backoff_delay(attempt, base_secs);
-                warn!("操作失败，{} 秒后重试: {error:#}", delay.as_secs());
+                warn!("操作失败，{} 秒后重试: {err:#}", delay.as_secs());
                 tokio::time::sleep(delay).await;
                 attempt += 1;
             }
@@ -190,20 +184,23 @@ mod tests {
 
     #[test]
     fn business_errors_are_not_transient() {
-        let err: anyhow::Error = ClientError::FileNotFound.into();
+        let err: anyhow::Error = ClientError::new(crate::ClientErrorDetail::FileNotFound).into();
         assert!(!is_transient(&err));
 
-        let err: anyhow::Error = ClientError::Api("文件或目录不存在".into()).into();
+        let err: anyhow::Error =
+            ClientError::new(crate::ClientErrorDetail::Api("文件或目录不存在".into())).into();
         assert!(!is_transient(&err));
 
-        let err: anyhow::Error = ClientError::NotLoggedIn.into();
+        let err: anyhow::Error = ClientError::new(crate::ClientErrorDetail::NotLoggedIn).into();
         assert!(!is_transient(&err));
     }
 
     #[test]
     fn io_errors_are_transient() {
         let io = std::io::Error::new(std::io::ErrorKind::ConnectionReset, "reset");
-        let err: anyhow::Error = ClientError::Io(io).context("连接失败").into();
+        let err: anyhow::Error = ClientError::new(crate::ClientErrorDetail::Io(io))
+            .context("连接失败")
+            .into();
         assert!(is_transient(&err));
     }
 
@@ -229,7 +226,7 @@ mod tests {
         let mut calls = 0;
         let result: anyhow::Result<()> = with_retries(3, 0, || {
             calls += 1;
-            async { Err(ClientError::FileNotFound.into()) }
+            async { Err(ClientError::new(crate::ClientErrorDetail::FileNotFound).into()) }
         })
         .await;
         assert!(result.is_err());
@@ -244,10 +241,10 @@ mod tests {
             calls += 1;
             async {
                 Err::<(), anyhow::Error>(
-                    ClientError::Io(std::io::Error::new(
+                    ClientError::new(crate::ClientErrorDetail::Io(std::io::Error::new(
                         std::io::ErrorKind::ConnectionReset,
                         "reset",
-                    ))
+                    )))
                     .into(),
                 )
             }
@@ -270,11 +267,13 @@ mod tests {
             let current = calls;
             async move {
                 if current < 2 {
-                    Err(ClientError::Io(std::io::Error::new(
-                        std::io::ErrorKind::ConnectionReset,
-                        "reset",
-                    ))
-                    .into())
+                    Err(
+                        ClientError::new(crate::ClientErrorDetail::Io(std::io::Error::new(
+                            std::io::ErrorKind::ConnectionReset,
+                            "reset",
+                        )))
+                        .into(),
+                    )
                 } else {
                     Ok(current)
                 }
@@ -294,13 +293,15 @@ mod tests {
             let current = calls;
             async move {
                 if current == 1 {
-                    Err(ClientError::Io(std::io::Error::new(
-                        std::io::ErrorKind::ConnectionReset,
-                        "reset",
-                    ))
-                    .into())
+                    Err(
+                        ClientError::new(crate::ClientErrorDetail::Io(std::io::Error::new(
+                            std::io::ErrorKind::ConnectionReset,
+                            "reset",
+                        )))
+                        .into(),
+                    )
                 } else {
-                    Err(ClientError::FileNotFound.into())
+                    Err(ClientError::new(crate::ClientErrorDetail::FileNotFound).into())
                 }
             }
         })
@@ -310,7 +311,10 @@ mod tests {
         assert_eq!(err.downcast_ref::<RetryError>().unwrap().attempts, 1);
         assert!(matches!(
             err.downcast_ref::<ClientError>(),
-            Some(ClientError::FileNotFound)
+            Some(ClientError {
+                detail: crate::ClientErrorDetail::FileNotFound,
+                ..
+            })
         ));
         assert!(
             format!("{err:#}").contains("重试 1 次后仍失败"),
@@ -321,23 +325,30 @@ mod tests {
     /// 云侧"系统服务调用超时"是唯一登记过的可重试业务码。
     #[test]
     fn retryable_api_code_is_classified_as_transient() {
-        let err: anyhow::Error =
-            ClientError::ApiTransient("API 错误: 系统服务调用超时(00010015)".into()).into();
+        let err: anyhow::Error = ClientError::new(crate::ClientErrorDetail::ApiTransient(
+            "API 错误: 系统服务调用超时(00010015)".into(),
+        ))
+        .into();
         assert!(is_transient(&err));
     }
 
     /// 已登记码之外的业务错误一次就返回。
     #[test]
     fn other_api_codes_are_not_transient() {
-        let err: anyhow::Error = ClientError::Api("权益不足（错误码: 04010319）".into()).into();
+        let err: anyhow::Error = ClientError::new(crate::ClientErrorDetail::Api(
+            "权益不足（错误码: 04010319）".into(),
+        ))
+        .into();
         assert!(!is_transient(&err));
     }
 
     /// 包在 context 里的瞬时错误仍要重试。
     #[test]
     fn transient_error_behind_context_is_detected() {
-        let err =
-            anyhow::Error::new(ClientError::ApiTransient("timeout".into())).context("同步上传失败");
+        let err = anyhow::Error::new(ClientError::new(crate::ClientErrorDetail::ApiTransient(
+            "timeout".into(),
+        )))
+        .context("同步上传失败");
         assert!(is_transient(&err));
     }
 
@@ -347,15 +358,16 @@ mod tests {
         let mut calls = 0;
         let result: Result<(), ClientError> = with_client_retries(2, 0, || {
             calls += 1;
-            async { Err(ClientError::ApiTransient("云侧超时".into())) }
+            async {
+                Err(ClientError::new(crate::ClientErrorDetail::ApiTransient(
+                    "云侧超时".into(),
+                )))
+            }
         })
         .await;
         let err = result.unwrap_err();
         assert_eq!(calls, 3, "1 次首次 + 2 次重试");
-        match err {
-            ClientError::Retried { attempts, .. } => assert_eq!(attempts, 2),
-            other => panic!("应当是 Retried: {other}"),
-        }
+        assert_eq!(err.retries(), 2);
     }
 
     /// 业务错误不经过重试，直接原样返回。
@@ -364,10 +376,20 @@ mod tests {
         let mut calls = 0;
         let result: Result<(), ClientError> = with_client_retries(4, 0, || {
             calls += 1;
-            async { Err(ClientError::Api("权益不足".into())) }
+            async {
+                Err(ClientError::new(crate::ClientErrorDetail::Api(
+                    "权益不足".into(),
+                )))
+            }
         })
         .await;
         assert_eq!(calls, 1);
-        assert!(matches!(result, Err(ClientError::Api(_))));
+        assert!(matches!(
+            result,
+            Err(ClientError {
+                detail: crate::ClientErrorDetail::Api(_),
+                ..
+            })
+        ));
     }
 }

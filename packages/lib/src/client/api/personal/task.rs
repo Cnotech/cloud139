@@ -32,7 +32,10 @@ impl PersonalClient<'_> {
             target: target.map(str::to_owned),
         }))?;
         let operation = operation.label();
-        let response: Value = self.request(endpoint, &body).await?;
+        let response: Value = self
+            .request(endpoint, &body)
+            .await
+            .map_err(ClientError::uncertain)?;
         if !is_response_successful(&response) {
             return Err(json_api_error(
                 &format!("{operation}失败"),
@@ -49,16 +52,19 @@ impl PersonalClient<'_> {
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .ok_or_else(|| {
-                ClientError::api(format!(
+                ClientError::new(crate::ClientErrorDetail::OutcomeUnknown(format!(
                     "{operation}响应缺少任务 ID，无法确认结果，请检查云端状态"
-                ))
+                )))
             })?;
 
         self.http_client
             .execution
             .emit(Event::Receipt(Receipt::Batch(task_id.into())))?;
         let managed = self.http_client.execution.managed();
-        let results = self.poll_batch(task_id, ids, operation, managed).await?;
+        let results = self
+            .poll_batch(task_id, ids, operation, managed)
+            .await
+            .map_err(ClientError::uncertain)?;
         if managed {
             let success = results.iter().all(|item| *item == BatchItem::Done);
             self.http_client
@@ -84,7 +90,11 @@ impl PersonalClient<'_> {
         )
         .await
         .map_err(|error| {
-            ClientError::Io(io::Error::new(io::ErrorKind::TimedOut, error)).context(format!(
+            ClientError::new(crate::ClientErrorDetail::Io(io::Error::new(
+                io::ErrorKind::TimedOut,
+                error,
+            )))
+            .context(format!(
                 "等待{operation}任务超时，请检查云端状态，避免重复提交"
             ))
         })?
@@ -229,7 +239,9 @@ fn batch_finished(
         if info["status"] == "PartialSucceed" {
             detail.push_str("。请核对已完成的条目，避免重复提交");
         }
-        return Err(ClientError::Api(ApiError::new(detail, code)));
+        return Err(ClientError::new(crate::ClientErrorDetail::Api(
+            ApiError::new(detail, code),
+        )));
     }
 
     // 移动和回收等操作没有 rstFile，按源 ID 核对，不能依赖返回顺序。

@@ -73,7 +73,7 @@ fn plan_directory_download(
         let rel = node
             .path
             .strip_prefix(remote.trim_end_matches('/'))
-            .ok_or(ClientError::InvalidFilePath)?
+            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?
             .trim_start_matches('/');
         let relative = PathBuf::from(rel);
         let dest = root.join(&relative);

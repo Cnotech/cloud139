@@ -30,7 +30,10 @@ fn test_sync_direction_rejects_same_kind() {
     .unwrap_err();
     assert!(matches!(
         local_err,
-        crate::ClientError::InvalidSyncEndpoints { both_remote: false }
+        crate::ClientError {
+            detail: crate::ClientErrorDetail::InvalidSyncEndpoints { both_remote: false },
+            ..
+        }
     ));
 
     let cloud_err = sync_direction(
@@ -40,6 +43,9 @@ fn test_sync_direction_rejects_same_kind() {
     .unwrap_err();
     assert!(matches!(
         cloud_err,
-        crate::ClientError::InvalidSyncEndpoints { both_remote: true }
+        crate::ClientError {
+            detail: crate::ClientErrorDetail::InvalidSyncEndpoints { both_remote: true },
+            ..
+        }
     ));
 }

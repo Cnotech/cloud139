@@ -109,7 +109,9 @@ impl FileVersion {
             Err(error) => return Err(error.into()),
         };
         if FileIdentity::from_metadata(&file.metadata()?)? != before {
-            return Err(invalid("下载目标身份已变化"));
+            return Err(ClientError::new(crate::ClientErrorDetail::EntryChanged(
+                "下载目标身份已变化".into(),
+            )));
         }
         let stamp = cache.and_then(|_| cache::stamp(&file));
         if let (Some(cache), Some(stamp)) = (cache, &stamp)
@@ -133,7 +135,9 @@ impl FileVersion {
             || FileIdentity::from_metadata(&file.metadata()?)? != before
             || stamp.is_some() && stamp != cache::stamp(&file)
         {
-            return Err(invalid("本地文件在校验期间已变化"));
+            return Err(ClientError::new(crate::ClientErrorDetail::EntryChanged(
+                "本地文件在校验期间已变化".into(),
+            )));
         }
         let version = Self::new(before, hash.finalize().into());
         if let (Some(cache), Some(stamp)) = (cache, stamp) {
@@ -144,7 +148,9 @@ impl FileVersion {
 
     pub(crate) fn verify(&self, path: &Path) -> Result<(), ClientError> {
         if &Self::capture(path)? != self {
-            return Err(invalid("下载目标身份或内容已变化"));
+            return Err(ClientError::new(crate::ClientErrorDetail::EntryChanged(
+                "下载目标身份或内容已变化".into(),
+            )));
         }
         Ok(())
     }

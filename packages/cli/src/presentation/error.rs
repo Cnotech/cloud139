@@ -11,7 +11,7 @@ pub(crate) fn report(error: &anyhow::Error, config: Option<&Path>) {
         config,
     };
     if let Some(cause) = error.downcast_ref::<ClientError>() {
-        if let ClientError::UploadIncomplete(result) = cause {
+        if let cloud139::ClientErrorDetail::UploadIncomplete(result) = cause.detail() {
             return upload::report_failures(result, &diagnostics);
         }
         crate::error!("{}", diagnostics.message(cause, diagnostics.subject()));
@@ -54,50 +54,56 @@ impl Diagnostics<'_> {
 
     pub(super) fn message(&self, error: &ClientError, subject: Option<&str>) -> String {
         // 自带路径或上下文的错误直接展示，避免把命令的源路径误标为失败对象。
-        let reason = match error {
-            ClientError::Config(ConfigError::NotFound) => {
+        let context = error.contexts().collect::<Vec<_>>().join("  ·  ");
+        if !context.is_empty() && error.is_not_found() {
+            return format!("{context} 不存在");
+        }
+        let subject = if context.is_empty() {
+            subject
+        } else {
+            Some(context.as_str())
+        };
+        let reason = match error.detail() {
+            cloud139::ClientErrorDetail::Config(ConfigError::NotFound) => {
                 return format!("未找到登录配置{}", self.config_path());
             }
-            ClientError::Config(cause) => {
+            cloud139::ClientErrorDetail::Config(cause) => {
                 return format!(
                     "无法读取登录配置{}  ·  {}",
                     self.config_path(),
                     config_reason(cause)
                 );
             }
-            ClientError::NotLoggedIn
-            | ClientError::TokenExpired
-            | ClientError::RemoteNotDirectory { .. }
-            | ClientError::DirectoryConflict { .. }
-            | ClientError::DirectoryExists { .. } => return error.to_string(),
-            ClientError::UnsupportedStorage => {
+            cloud139::ClientErrorDetail::NotLoggedIn
+            | cloud139::ClientErrorDetail::TokenExpired
+            | cloud139::ClientErrorDetail::RemoteNotDirectory { .. }
+            | cloud139::ClientErrorDetail::DirectoryConflict { .. }
+            | cloud139::ClientErrorDetail::DirectoryExists { .. } => {
+                return error.to_string();
+            }
+            cloud139::ClientErrorDetail::UnsupportedStorage => {
                 return "当前仅支持个人云，请检查配置中的 storage_type".to_owned();
             }
-            ClientError::Other(message) => return message.clone(),
-            ClientError::UploadDirectoryNotFound { path, .. } => {
+            cloud139::ClientErrorDetail::Other(message)
+            | cloud139::ClientErrorDetail::InvalidInput(message) => {
+                return with_subject(subject, message.clone());
+            }
+            cloud139::ClientErrorDetail::UploadDirectoryNotFound { path, .. } => {
                 return format!("远程目标目录 {path} 不存在");
             }
-            ClientError::Context {
-                message, source, ..
-            } => {
-                return match source.as_ref() {
-                    ClientError::FileNotFound => format!("{message} 不存在"),
-                    ClientError::Io(error) if error.kind() == io::ErrorKind::NotFound => {
-                        format!("{message} 不存在")
-                    }
-                    ClientError::ForceRequired => format!("{message} 已存在"),
-                    _ => format!("{message}  ·  {}", self.message(source, None)),
-                };
+            cloud139::ClientErrorDetail::FileConflict { path, .. } => {
+                return format!("远程目标文件 {path} 已存在");
             }
-            ClientError::FileNotFound => {
+            cloud139::ClientErrorDetail::FileNotFound => {
                 return match subject {
                     Some(path) => format!("{path} 不存在"),
                     None => error.to_string(),
                 };
             }
-            ClientError::Io(error) => io_reason(error),
-            ClientError::Api(error) | ClientError::ApiTransient(error) => error.to_string(),
-            ClientError::Operation(source) => source
+            cloud139::ClientErrorDetail::Io(error) => io_reason(error),
+            cloud139::ClientErrorDetail::Api(error)
+            | cloud139::ClientErrorDetail::ApiTransient(error) => error.to_string(),
+            cloud139::ClientErrorDetail::Operation(source) => source
                 .downcast_ref::<io::Error>()
                 .map_or_else(|| source.to_string(), io_reason),
             _ => error.to_string(),
@@ -106,28 +112,26 @@ impl Diagnostics<'_> {
     }
 
     pub(super) fn hint(&self, error: &ClientError) -> Option<&'static str> {
-        let mut cause = error;
-        while let ClientError::Context { source, .. } | ClientError::Retried { source, .. } = cause
-        {
-            cause = source;
-        }
+        let cause = error;
         if let Some(hint) = self.context.and_then(|context| context.hint(cause)) {
             return Some(hint);
         }
-        Some(match cause {
-            ClientError::Config(ConfigError::NotFound)
-            | ClientError::NotLoggedIn
-            | ClientError::TokenExpired => {
+        Some(match cause.detail() {
+            cloud139::ClientErrorDetail::Config(ConfigError::NotFound)
+            | cloud139::ClientErrorDetail::NotLoggedIn
+            | cloud139::ClientErrorDetail::TokenExpired => {
                 if self.config.is_some() {
                     "请检查 --config 路径，或使用相同的 --config 参数运行 cloud139 login qrcode"
                 } else {
                     "运行 cloud139 login qrcode 登录"
                 }
             }
-            ClientError::DirectoryConflict { .. } => {
+            cloud139::ClientErrorDetail::DirectoryConflict { .. } => {
                 "涉及目录的同名冲突不能强制处理，请更换目标目录或重命名源条目"
             }
-            ClientError::ForceRequired => "如要允许同名文件冲突，请使用 --force 参数确认继续",
+            cloud139::ClientErrorDetail::FileConflict { .. } => {
+                "如要允许同名文件冲突，请使用 --force 参数确认继续"
+            }
             _ => return None,
         })
     }

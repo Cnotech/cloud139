@@ -189,13 +189,19 @@ impl SyncRequest {
         }
         if options.verify {
             if direction != SyncDirection::LocalToCloud {
-                return Err(ClientError::VerifyRequiresUpload);
+                return Err(ClientError::new(
+                    crate::ClientErrorDetail::VerifyRequiresUpload,
+                ));
             }
             if options.jobs != 1 {
-                return Err(ClientError::VerifyRequiresSerial);
+                return Err(ClientError::new(
+                    crate::ClientErrorDetail::VerifyRequiresSerial,
+                ));
             }
         } else if !(1..=MAX_JOBS).contains(&options.jobs) {
-            return Err(ClientError::InvalidSyncJobs { max: MAX_JOBS });
+            return Err(ClientError::new(
+                crate::ClientErrorDetail::InvalidSyncJobs { max: MAX_JOBS },
+            ));
         }
         Ok(Self {
             source: normalize_sync_endpoint(source)?,
@@ -242,7 +248,9 @@ impl SyncRequest {
                     && self.delete
                     && !source.iter().any(|entry| entry.kind == SyncEntryKind::File)
                 {
-                    return Err(ClientError::VerifyDeleteRequiresSourceFile);
+                    return Err(ClientError::new(
+                        crate::ClientErrorDetail::VerifyDeleteRequiresSourceFile,
+                    ));
                 }
                 let cloud = scan_personal_cloud(
                     config.as_ref(),

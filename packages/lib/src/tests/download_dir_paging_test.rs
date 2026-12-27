@@ -57,7 +57,13 @@ async fn download_dir_check_stops_at_first_page() {
         .await;
 
     let err = result.expect_err("目录不应被下载");
-    assert!(matches!(err, ClientError::UnsupportedDownloadDirectory));
+    assert!(matches!(
+        err,
+        ClientError {
+            detail: crate::ClientErrorDetail::UnsupportedDownloadDirectory,
+            ..
+        }
+    ));
     first.assert_calls(1);
     second.assert_calls(0);
 }
@@ -132,7 +138,9 @@ async fn public_download_link_rejects_missing_url_and_missing_data() {
             .download_url(EntryRef::Id(id))
             .await
             .unwrap_err();
-        assert!(matches!(error, ClientError::Api(message) if message.message.contains(expected)));
+        assert!(
+            matches!(error, ClientError {detail:crate::ClientErrorDetail::Api(message), ..} if message.message.contains(expected))
+        );
         request.assert_calls(1);
     }
 }
@@ -150,6 +158,8 @@ async fn public_download_link_preserves_business_error_without_data() {
         .download_url(EntryRef::Id("file"))
         .await
         .unwrap_err();
-    assert!(matches!(error, ClientError::Api(message) if message.message.contains("link denied")));
+    assert!(
+        matches!(error, ClientError {detail:crate::ClientErrorDetail::Api(message), ..} if message.message.contains("link denied"))
+    );
     request.assert_calls(1);
 }

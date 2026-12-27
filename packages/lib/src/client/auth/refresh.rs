@@ -72,7 +72,7 @@ async fn refresh_personal_token(
     let refresh_token = config
         .refresh_token
         .as_deref()
-        .ok_or(ClientError::TokenExpired)?;
+        .ok_or(ClientError::new(crate::ClientErrorDetail::TokenExpired))?;
 
     let RefreshedToken {
         token: new_token,
@@ -93,7 +93,11 @@ async fn refresh_personal_token(
         .checked_mul(1000)
         .filter(|ms| *ms > 0)
         .and_then(|ms| chrono::Utc::now().timestamp_millis().checked_add(ms))
-        .ok_or_else(|| ClientError::Other("续期 Token 失败，有效期无效".into()))?;
+        .ok_or_else(|| {
+            ClientError::new(crate::ClientErrorDetail::Other(
+                "续期 Token 失败，有效期无效".into(),
+            ))
+        })?;
     debug!("已续期 Token valid_days={}", expire_seconds / 86400);
 
     let mut new_config = (*config).clone();
@@ -181,9 +185,8 @@ async fn request_refresh(
     }
     let text = result.map_err(ClientError::http)?;
     if let Some(status) = status.filter(|s| !s.is_success()) {
-        return Err(ClientError::Api(crate::error::ApiError::status(
-            "续期服务响应状态异常".into(),
-            status.as_u16(),
+        return Err(ClientError::new(crate::ClientErrorDetail::Api(
+            crate::error::ApiError::status("续期服务响应状态异常".into(), status.as_u16()),
         )));
     }
     parse_refresh_response(&text, token)
@@ -206,8 +209,11 @@ fn parse_refresh_response(
         expire_time: Option<i64>,
     }
 
-    let refresh_resp: RefreshResp = serde_xml_rs::from_str(text)
-        .map_err(|_| ClientError::Other("无法解析 Token 续期响应".into()))?;
+    let refresh_resp: RefreshResp = serde_xml_rs::from_str(text).map_err(|_| {
+        ClientError::new(crate::ClientErrorDetail::Other(
+            "无法解析 Token 续期响应".into(),
+        ))
+    })?;
 
     if refresh_resp.return_code != protocol::TOKEN_REFRESH_SUCCESS_CODE {
         let code = refresh_resp.return_code.as_str();
@@ -223,24 +229,28 @@ fn parse_refresh_response(
                 description = description.replace(credential, "[凭据已隐藏]");
             }
         }
-        return Err(ClientError::Api(crate::error::ApiError::new(
-            format!(
-                "续期 Token 失败 code={} desc={description}",
-                code.unwrap_or("unknown")
+        return Err(ClientError::new(crate::ClientErrorDetail::Api(
+            crate::error::ApiError::new(
+                format!(
+                    "续期 Token 失败 code={} desc={description}",
+                    code.unwrap_or("unknown")
+                ),
+                code,
             ),
-            code,
         )));
     }
 
     if refresh_resp.token.trim().is_empty() {
-        return Err(ClientError::Other(
+        return Err(ClientError::new(crate::ClientErrorDetail::Other(
             "续期 Token 失败，响应未返回有效 Token".into(),
-        ));
+        )));
     }
 
-    let expire_seconds = refresh_resp
-        .expire_time
-        .ok_or_else(|| ClientError::Other("续期 Token 失败，响应未返回有效期".into()))?;
+    let expire_seconds = refresh_resp.expire_time.ok_or_else(|| {
+        ClientError::new(crate::ClientErrorDetail::Other(
+            "续期 Token 失败，响应未返回有效期".into(),
+        ))
+    })?;
     Ok(RefreshedToken {
         token: refresh_resp.token,
         expire_seconds,

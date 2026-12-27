@@ -36,35 +36,41 @@ mod client_test_extended {
 
     #[test]
     fn test_client_error_display() {
-        let err = ClientError::NotLoggedIn;
+        let err = ClientError::new(crate::ClientErrorDetail::NotLoggedIn);
         assert_eq!(err.to_string(), "未登录");
 
-        let err = ClientError::TokenExpired;
+        let err = ClientError::new(crate::ClientErrorDetail::TokenExpired);
         assert_eq!(err.to_string(), "Token 已过期");
     }
 
     #[test]
     fn test_client_error_from_json() {
-        let err = ClientError::Json(Box::new(
+        let err = ClientError::new(crate::ClientErrorDetail::Json(Box::new(
             serde_json::from_str::<serde_json::Value>("invalid").unwrap_err(),
-        ));
+        )));
         assert!(
             std::error::Error::source(&err)
                 .unwrap()
                 .is::<serde_json::Error>()
         );
-        assert!(matches!(err, ClientError::Json(_)));
+        assert!(matches!(
+            err,
+            ClientError {
+                detail: crate::ClientErrorDetail::Json(_),
+                ..
+            }
+        ));
     }
 
     #[test]
     fn test_client_error_other() {
-        let err = ClientError::Other("custom error".to_string());
+        let err = ClientError::new(crate::ClientErrorDetail::Other("custom error".to_string()));
         assert!(err.to_string().contains("custom error"));
     }
 
     #[test]
     fn test_client_error_debug() {
-        let err = ClientError::NotLoggedIn;
+        let err = ClientError::new(crate::ClientErrorDetail::NotLoggedIn);
         let debug_str = format!("{:?}", err);
         assert!(!debug_str.is_empty());
     }

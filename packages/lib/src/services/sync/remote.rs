@@ -46,16 +46,16 @@ async fn personal_content_sha256(
         let chunk = chunk.as_ref();
         bytes += chunk.len() as u64;
         if expected_size.is_some_and(|size| bytes > size) {
-            return Err(ClientError::Api(
+            return Err(ClientError::new(crate::ClientErrorDetail::Api(
                 "读取校验内容时，远端文件大于预期大小".into(),
-            ));
+            )));
         }
         hasher.update(chunk);
     }
     if expected_size.is_some_and(|size| bytes != size) {
-        return Err(ClientError::Api(
+        return Err(ClientError::new(crate::ClientErrorDetail::Api(
             "读取校验内容时，远端文件大小与列表不一致".into(),
-        ));
+        )));
     }
     Ok(hex::encode(hasher.finalize()))
 }

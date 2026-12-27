@@ -48,7 +48,13 @@ async fn test_cp_family_rejects_multiple_sources() {
     };
     let result = Cloud139::new(config);
 
-    assert!(matches!(result, Err(ClientError::UnsupportedStorage)));
+    assert!(matches!(
+        result,
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::UnsupportedStorage,
+            ..
+        })
+    ));
 }
 
 #[tokio::test]
@@ -60,5 +66,11 @@ async fn test_cp_group_rejects_multiple_sources() {
     };
     let result = Cloud139::new(config);
 
-    assert!(matches!(result, Err(ClientError::UnsupportedStorage)));
+    assert!(matches!(
+        result,
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::UnsupportedStorage,
+            ..
+        })
+    ));
 }

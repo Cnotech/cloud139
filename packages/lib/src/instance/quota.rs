@@ -167,7 +167,10 @@ mod tests {
             });
             assert!(matches!(
                 client.quota_at(&server.base_url()).await,
-                Err(ClientError::Api(_))
+                Err(ClientError {
+                    detail: crate::ClientErrorDetail::Api(_),
+                    ..
+                })
             ));
             detail.delete();
         }

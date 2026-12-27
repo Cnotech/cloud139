@@ -64,7 +64,7 @@ pub(crate) fn login_headers(device: &str) -> Result<HeaderMap, ClientError> {
 }
 
 fn invalid_header(error: reqwest::header::InvalidHeaderValue) -> ClientError {
-    ClientError::InvalidHeader(error.to_string())
+    ClientError::new(crate::ClientErrorDetail::InvalidHeader(error.to_string()))
 }
 
 pub(crate) fn build_route_headers(

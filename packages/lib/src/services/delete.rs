@@ -56,7 +56,9 @@ pub(crate) async fn prepare<'a>(
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
     let ResolvedEntry { path, entry } = resolve_entry(&personal, target).await?;
     if entry.is_folder() && !recursive {
-        return Err(ClientError::RecursiveRemoveRequired);
+        return Err(ClientError::new(
+            crate::ClientErrorDetail::RecursiveRemoveRequired,
+        ));
     }
     Ok(PendingRemoval {
         personal,

@@ -6,18 +6,23 @@ use std::time::Duration;
 
 // 消息和诊断分类均来自固定文本，不能将云端原始响应或目录信息写入日志。
 pub(super) fn failure(error: &ClientError) -> (&'static str, &'static str) {
-    match error {
-        ClientError::NotLoggedIn | ClientError::TokenExpired => ("auth", "登录已失效，请重新登录"),
+    match error.detail() {
+        cloud139::ClientErrorDetail::NotLoggedIn | cloud139::ClientErrorDetail::TokenExpired => {
+            ("auth", "登录已失效，请重新登录")
+        }
         _ if error.http_status() == Some(401) => ("auth", "登录已失效，请重新登录"),
         _ if error.http_status() == Some(403) => ("forbidden", "没有访问权限"),
         _ if error.is_not_found() => ("not_found", "目录不存在或已移动，请刷新上一级"),
-        ClientError::RemoteNotDirectory { .. } | ClientError::InvalidFilePath => {
+        cloud139::ClientErrorDetail::RemoteNotDirectory { .. }
+        | cloud139::ClientErrorDetail::InvalidFilePath => {
             ("invalid_path", "目录路径无效，请检查路径")
         }
         _ if error.is_timeout() => ("timeout", "网络请求超时，请重试"),
-        ClientError::ApiTransient(_) => ("service", "云端服务暂时不可用，请稍后重试"),
+        cloud139::ClientErrorDetail::ApiTransient(_) => {
+            ("service", "云端服务暂时不可用，请稍后重试")
+        }
         _ if error.is_transient() => ("network", "网络连接中断，请检查网络后重试"),
-        ClientError::Json(_) => ("decode", "云端返回的数据异常，请刷新"),
+        cloud139::ClientErrorDetail::Json(_) => ("decode", "云端返回的数据异常，请刷新"),
         _ => ("other", "加载失败，请刷新后重试"),
     }
 }
@@ -51,7 +56,10 @@ pub(super) async fn metadata(
     loop {
         match drive.metadata(path).await {
             Ok(entry) => return Ok(Some(entry)),
-            Err(ClientError::FileNotFound) => return Ok(None),
+            Err(ClientError {
+                detail: cloud139::ClientErrorDetail::FileNotFound,
+                ..
+            }) => return Ok(None),
             Err(error) => {
                 let Some(delay) =
                     retry_delay(&error, retries, format_args!("event=metadata_read_failed"))
@@ -115,18 +123,34 @@ mod tests {
     #[test]
     fn classifies_failures_without_showing_raw_details() {
         for (error, kind) in [
-            (ClientError::TokenExpired, "auth"),
-            (ClientError::FileNotFound, "not_found"),
             (
-                ClientError::Io(std::io::ErrorKind::TimedOut.into()),
+                ClientError::new(cloud139::ClientErrorDetail::TokenExpired),
+                "auth",
+            ),
+            (
+                ClientError::new(cloud139::ClientErrorDetail::FileNotFound),
+                "not_found",
+            ),
+            (
+                ClientError::new(cloud139::ClientErrorDetail::Io(
+                    std::io::ErrorKind::TimedOut.into(),
+                )),
                 "timeout",
             ),
             (
-                ClientError::Io(std::io::ErrorKind::ConnectionReset.into()),
+                ClientError::new(cloud139::ClientErrorDetail::Io(
+                    std::io::ErrorKind::ConnectionReset.into(),
+                )),
                 "network",
             ),
-            (ClientError::ApiTransient("私密内容".into()), "service"),
-            (ClientError::Api("私密内容".into()), "other"),
+            (
+                ClientError::new(cloud139::ClientErrorDetail::ApiTransient("私密内容".into())),
+                "service",
+            ),
+            (
+                ClientError::new(cloud139::ClientErrorDetail::Api("私密内容".into())),
+                "other",
+            ),
         ] {
             let (actual, message) = failure(&error);
             assert_eq!(actual, kind);

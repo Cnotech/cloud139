@@ -138,7 +138,11 @@ impl From<sdk::BatchItem> for BatchItem {
 impl TryFrom<sdk::Event> for Event {
     type Error = ClientError;
     fn try_from(event: sdk::Event) -> Result<Self, Self::Error> {
-        let unsupported = || ClientError::Other("无法记录未知执行事件，停止执行".into());
+        let unsupported = || {
+            ClientError::new(cloud139::ClientErrorDetail::Other(
+                "无法记录未知执行事件，停止执行".into(),
+            ))
+        };
         Ok(match event {
             sdk::Event::Check => Self::Check,
             sdk::Event::Intent(step) => Self::Intent(match step {

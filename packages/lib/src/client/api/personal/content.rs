@@ -78,7 +78,9 @@ pub(super) fn open_response(
     if response.status() == StatusCode::RANGE_NOT_SATISFIABLE && request.is_some() {
         let total_size = content_range(&response)
             .and_then(|(span, size)| if span == "*" { decimal(size) } else { None });
-        return Err(ClientError::RangeNotSatisfiable { total_size });
+        return Err(ClientError::new(
+            crate::ClientErrorDetail::RangeNotSatisfiable { total_size },
+        ));
     }
     let response = response.error_for_status().map_err(ClientError::http)?;
     let (range, length) = match response.status() {
@@ -95,20 +97,26 @@ pub(super) fn open_response(
                     .get(CONTENT_ENCODING)
                     .is_some_and(|v| !v.as_bytes().eq_ignore_ascii_case(b"identity"))
             {
-                return Err(ClientError::Api("不支持多段或编码后的分段响应".into()));
+                return Err(ClientError::new(crate::ClientErrorDetail::Api(
+                    "不支持多段或编码后的分段响应".into(),
+                )));
             }
             let (range, length) =
                 request
                     .and_then(|r| parse_range(&response, r))
                     .ok_or_else(|| {
-                        ClientError::Api("下载响应的 Content-Range 缺失、无效或与请求不符".into())
+                        ClientError::new(crate::ClientErrorDetail::Api(
+                            "下载响应的 Content-Range 缺失、无效或与请求不符".into(),
+                        ))
                     })?;
             (Some(range), Some(length))
         }
         status => {
-            return Err(ClientError::Api(crate::error::ApiError::status(
-                format!("下载内容响应状态异常: HTTP {}", status.as_u16()),
-                status.as_u16(),
+            return Err(ClientError::new(crate::ClientErrorDetail::Api(
+                crate::error::ApiError::status(
+                    format!("下载内容响应状态异常: HTTP {}", status.as_u16()),
+                    status.as_u16(),
+                ),
             )));
         }
     };

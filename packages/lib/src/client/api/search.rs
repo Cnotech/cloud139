@@ -52,24 +52,26 @@ pub(crate) async fn search_page(
         let folder = client
             .resolve_path(&path)
             .await?
-            .ok_or(ClientError::FileNotFound)?;
+            .ok_or(ClientError::new(crate::ClientErrorDetail::FileNotFound))?;
         check_id(
             expected.as_deref(),
             folder
                 .file_id
                 .as_deref()
-                .ok_or(ClientError::InvalidFilePath)?,
+                .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?,
         )?;
         if !folder.is_folder() {
-            return Err(ClientError::RemoteNotDirectory {
-                path: path.to_owned(),
-            });
+            return Err(ClientError::new(
+                crate::ClientErrorDetail::RemoteNotDirectory {
+                    path: path.to_owned(),
+                },
+            ));
         }
         // 网页在多级目录中也只传递目标目录的单个 ID。
         let id = folder
             .file_id
             .filter(|id| protocol::is_non_root_file_id(id))
-            .ok_or(ClientError::InvalidFilePath)?;
+            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
         conditions["fullFileIdPath"] = json!(id);
         path
     };

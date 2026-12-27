@@ -198,7 +198,13 @@ async fn refresh_without_refresh_token_fails_without_request() {
     let error = refresh::refresh_token(&config, refresh_options(&server.url(REFRESH_PATH)))
         .await
         .unwrap_err();
-    assert!(matches!(error, cloud139::ClientError::TokenExpired));
+    assert!(matches!(
+        error,
+        cloud139::ClientError {
+            detail: cloud139::ClientErrorDetail::TokenExpired,
+            ..
+        }
+    ));
     mock.assert_calls(0);
 }
 

@@ -42,7 +42,7 @@ pub(crate) async fn upload_stream(
     let remote = remote_path::non_root(request.remote)?;
     let (dir, name) = remote
         .rsplit_once('/')
-        .ok_or(ClientError::InvalidFilePath)?;
+        .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
     let size = i64::try_from(request.size).map_err(|_| invalid("文件过大"))?;
     let hash = request.sha256.to_ascii_lowercase();
     let part_size = match config.custom_upload_part_size {

@@ -181,7 +181,12 @@ fn check_destination(
         }
         _ => false,
     };
-    anyhow::ensure!(unchanged, "目标 {name} 在扫描后发生变化");
+    anyhow::ensure!(
+        unchanged,
+        ClientError::new(crate::ClientErrorDetail::EntryChanged(format!(
+            "目标 {name} 在扫描后发生变化"
+        )))
+    );
     Ok(())
 }
 
@@ -199,7 +204,11 @@ async fn install_uploaded_file(
         .find(|item| item.file_id.as_deref() == Some(file_id) && !item.is_folder())
         .and_then(|item| item.name.as_deref())
         .filter(|name| !name.is_empty())
-        .ok_or_else(|| ClientError::Api("分片上传已提交，但无法确认新文件名称".into()))?;
+        .ok_or_else(|| {
+            ClientError::new(crate::ClientErrorDetail::Api(
+                "分片上传已提交，但无法确认新文件名称".into(),
+            ))
+        })?;
     if saved_name == file_name {
         *file_changed = true;
         return Ok(saved_name.to_owned());
@@ -214,7 +223,7 @@ async fn install_uploaded_file(
             .file_id
             .as_deref()
             .filter(|id| is_non_root_file_id(id) && *id != file_id)
-            .ok_or(ClientError::InvalidFilePath)?;
+            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
         if conflicts.next().is_some() || item.is_folder().then_some(old_id) != replace_directory_id
         {
             return Err(ClientError::api(format!(
@@ -305,7 +314,7 @@ pub(in crate::services) async fn replace_confirmed_file(
     let target = remote_path::normalize(target)?;
     let (directory, name) = target
         .rsplit_once('/')
-        .ok_or(ClientError::InvalidFilePath)?;
+        .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
     let directory = if directory.is_empty() { "/" } else { directory };
     remote_path::validate_name(name)?;
     let personal = PersonalClient::connect(config, client, SYNC_LIST_RETRY).await?;
@@ -330,7 +339,9 @@ pub(in crate::services) async fn replace_confirmed_file(
             .iter()
             .any(|item| item.name.as_deref() == Some(&temporary))
     {
-        return Err(ClientError::Other("云端替换目标身份或内容已变化".into()));
+        return Err(ClientError::new(crate::ClientErrorDetail::EntryChanged(
+            "云端替换目标身份或内容已变化".into(),
+        )));
     }
     let size = upload_size(source.path).await?;
     let uploaded = transfer_to_parent(&personal, source, &parent, &temporary, size, pb).await?;
@@ -341,9 +352,9 @@ pub(in crate::services) async fn replace_confirmed_file(
             .iter()
             .any(|item| item.file_id.as_ref() == Some(&uploaded.id))
     {
-        return Err(ClientError::Other(
+        return Err(ClientError::new(crate::ClientErrorDetail::EntryChanged(
             "云端替换目标已变化，临时文件已保留".into(),
-        ));
+        )));
     }
     dirs::confirm_directory(&personal, directory, &parent)
         .await

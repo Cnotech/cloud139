@@ -1495,7 +1495,10 @@ async fn root_mutations_are_rejected_for_personal_storage_without_network() {
                     .personal()
                     .rename_with_options(root, "safe", ConflictPolicy::Reject)
                     .await,
-                Err(ClientError::CannotOperateOnRoot)
+                Err(ClientError {
+                    detail: cloud139::ClientErrorDetail::CannotOperateOnRoot,
+                    ..
+                })
             ));
             assert!(matches!(
                 Cloud139::new(config.clone())
@@ -1503,7 +1506,10 @@ async fn root_mutations_are_rejected_for_personal_storage_without_network() {
                     .personal()
                     .cp_with_options(&[root.into()], "/dst", ConflictPolicy::AllowFileConflict)
                     .await,
-                Err(ClientError::CannotOperateOnRoot)
+                Err(ClientError {
+                    detail: cloud139::ClientErrorDetail::CannotOperateOnRoot,
+                    ..
+                })
             ));
             assert!(matches!(
                 Cloud139::new(config.clone())
@@ -1511,7 +1517,10 @@ async fn root_mutations_are_rejected_for_personal_storage_without_network() {
                     .personal()
                     .mv_with_options(&[root.into()], "/dst", ConflictPolicy::AllowFileConflict)
                     .await,
-                Err(ClientError::CannotOperateOnRoot)
+                Err(ClientError {
+                    detail: cloud139::ClientErrorDetail::CannotOperateOnRoot,
+                    ..
+                })
             ));
         }
     }
@@ -2339,7 +2348,11 @@ async fn recursive_upload_checks_names_assigned_by_the_server() {
     let message = error.to_string();
     assert!(message.contains("上传 b.txt 失败"), "{message}");
     assert!(message.contains("云端同名条目冲突"), "{message}");
-    let ClientError::UploadIncomplete(result) = error else {
+    let ClientError {
+        detail: cloud139::ClientErrorDetail::UploadIncomplete(result),
+        ..
+    } = error
+    else {
         panic!("目录上传应返回逐文件失败");
     };
     assert_eq!(result.uploaded, 1);
@@ -2348,8 +2361,7 @@ async fn recursive_upload_checks_names_assigned_by_the_server() {
     };
     assert_eq!(failure.path, "b.txt");
     assert!(
-        matches!(&failure.error, ClientError::Context { message, source, .. }
-        if message == "远程目标文件 /b.txt" && matches!(**source, ClientError::ForceRequired))
+        matches!(failure.error.detail(),cloud139::ClientErrorDetail::FileConflict{path,..} if path=="/b.txt")
     );
     let state = server.state.lock().unwrap();
     assert_eq!(state.children["/"].len(), 1);
@@ -2590,7 +2602,7 @@ async fn rename_reads_each_parent_page_once_and_checks_later_conflicts() {
         .await
         .unwrap_err();
     assert!(
-        matches!(error, ClientError::DirectoryConflict { path, existing_is_dir: true, .. }
+        matches!(error, ClientError {detail:cloud139::ClientErrorDetail::DirectoryConflict { path, existing_is_dir: true, .. }, ..}
         if path == "/a/b/c/taken")
     );
     assert!(server.mutations().is_empty());
@@ -2714,7 +2726,10 @@ async fn directory_delete_needs_recursive_and_permanent_never_trashes() {
     let cloud = account.personal();
     assert!(matches!(
         cloud.remove("/dir").await,
-        Err(ClientError::RecursiveRemoveRequired)
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::RecursiveRemoveRequired,
+            ..
+        })
     ));
     assert!(server.mutations().is_empty());
     Cloud139::new(server.config())

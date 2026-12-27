@@ -166,7 +166,9 @@ pub(crate) async fn download(
     let local = match &remote {
         Target::Path(path) => {
             if path == "/" && !options.recursive {
-                return Err(ClientError::UnsupportedDownloadDirectory);
+                return Err(ClientError::new(
+                    crate::ClientErrorDetail::UnsupportedDownloadDirectory,
+                ));
             }
             Some(options.checked_destination(path).await?)
         }
@@ -196,7 +198,9 @@ pub(crate) async fn download(
     let entry = target.entry;
     if entry.is_folder() {
         if !options.recursive {
-            return Err(ClientError::UnsupportedDownloadDirectory);
+            return Err(ClientError::new(
+                crate::ClientErrorDetail::UnsupportedDownloadDirectory,
+            ));
         }
         return download_directory(
             &personal,

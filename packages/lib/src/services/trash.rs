@@ -106,7 +106,9 @@ pub(crate) async fn list(
     options: TrashListOptions,
 ) -> Result<TrashPage, ClientError> {
     if options.page_size < 1 {
-        return Err(ClientError::InvalidPagination);
+        return Err(ClientError::new(
+            crate::ClientErrorDetail::InvalidPagination,
+        ));
     }
     if options.cursor.as_deref() == Some("") {
         return Err(invalid("回收站首页请使用 None 作为游标"));
@@ -127,7 +129,7 @@ pub(crate) async fn list(
 
 fn validate_ids(ids: &[String]) -> Result<HashSet<&str>, ClientError> {
     if ids.is_empty() {
-        return Err(ClientError::NoSourceFiles);
+        return Err(ClientError::new(crate::ClientErrorDetail::NoSourceFiles));
     }
     if ids.len() > MAX_BATCH_SIZE {
         return Err(invalid(format!(
@@ -137,7 +139,7 @@ fn validate_ids(ids: &[String]) -> Result<HashSet<&str>, ClientError> {
     let mut unique = HashSet::with_capacity(ids.len());
     for id in ids {
         if !valid_id(id) {
-            return Err(ClientError::InvalidFilePath);
+            return Err(ClientError::new(crate::ClientErrorDetail::InvalidFilePath));
         }
         if !unique.insert(id.as_str()) {
             return Err(invalid("回收站条目标识重复"));
@@ -177,7 +179,7 @@ pub(crate) async fn purge(
             return client.purge_from_trash(ids).await;
         }
         let Some(next) = page.next_page_cursor else {
-            return Err(ClientError::FileNotFound);
+            return Err(ClientError::new(crate::ClientErrorDetail::FileNotFound));
         };
         if !seen.insert(next.clone()) {
             return Err(ClientError::api("回收站分页游标重复".into()));

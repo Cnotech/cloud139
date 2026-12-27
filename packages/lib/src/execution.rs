@@ -224,9 +224,12 @@ impl Execution {
         let mut stopped = state.stopped.lock().unwrap();
         // 已放行的在途请求仍要交付回执，拒绝一切后续授权。
         if *stopped && !matches!(event, Event::Receipt(_)) {
-            return Err(ClientError::OperationCancelled);
+            return Err(ClientError::new(
+                crate::ClientErrorDetail::OperationCancelled,
+            ));
         }
-        let result = (state.callback)(event);
+        let receipt = matches!(event, Event::Receipt(_));
+        let result = (state.callback)(event).map_err(|e| if receipt { e.uncertain() } else { e });
         *stopped |= result.is_err();
         result
     }

@@ -53,9 +53,9 @@ impl UploadActivity {
         crate::debug!(
             "分片传输停滞 event=upload_part_idle_timeout part_number={part_number} phase={phase} idle_seconds={idle_seconds} body_bytes={body_bytes} part_bytes={size}"
         );
-        ClientError::TransferStalled(format!(
+        ClientError::new(crate::ClientErrorDetail::TransferStalled(format!(
             "分片 {part_number} 上传超时：{detail} phase={phase} idle_seconds={idle_seconds} body_bytes={body_bytes} part_bytes={size}"
-        ))
+        )))
     }
 }
 
@@ -126,23 +126,31 @@ impl PersonalClient<'_> {
             )
             .await?;
         if !response.base.success {
-            return Err(ClientError::Api(crate::error::ApiError::new(
-                format_api_error(
-                    "获取下载链接失败",
-                    response.base.message.as_deref().unwrap_or("未知错误"),
+            return Err(ClientError::new(crate::ClientErrorDetail::Api(
+                crate::error::ApiError::new(
+                    format_api_error(
+                        "获取下载链接失败",
+                        response.base.message.as_deref().unwrap_or("未知错误"),
+                        response.base.code.as_deref(),
+                    ),
                     response.base.code.as_deref(),
                 ),
-                response.base.code.as_deref(),
             )));
         }
-        let data = response
-            .data
-            .ok_or_else(|| ClientError::Api("获取下载链接失败: 无数据".into()))?;
+        let data = response.data.ok_or_else(|| {
+            ClientError::new(crate::ClientErrorDetail::Api(
+                "获取下载链接失败: 无数据".into(),
+            ))
+        })?;
         let url = data
             .cdn_url
             .filter(|url| !url.is_empty())
             .or_else(|| data.url.filter(|url| !url.is_empty()))
-            .ok_or_else(|| ClientError::Api("获取下载链接失败: URL为空".into()))?;
+            .ok_or_else(|| {
+                ClientError::new(crate::ClientErrorDetail::Api(
+                    "获取下载链接失败: URL为空".into(),
+                ))
+            })?;
         Ok(DownloadLink {
             client: self.http_client,
             url,
@@ -202,9 +210,11 @@ pub(crate) async fn put_upload_part(
     let status = response.as_ref().ok().map(Response::status);
     if let Some(status) = status.filter(|status| *status != StatusCode::OK) {
         trace.record(Some(status), "http_error");
-        return Err(ClientError::Api(crate::error::ApiError::status(
-            format!("分片 {part_number} 上传失败: HTTP {}", status.as_u16()),
-            status.as_u16(),
+        return Err(ClientError::new(crate::ClientErrorDetail::Api(
+            crate::error::ApiError::status(
+                format!("分片 {part_number} 上传失败: HTTP {}", status.as_u16()),
+                status.as_u16(),
+            ),
         )));
     }
     trace.finish(status, &response);
@@ -282,7 +292,13 @@ mod tests {
             assert_eq!(start.elapsed(), Duration::from_secs(130));
 
             let error = activity.timeout_error(2, 10);
-            assert!(matches!(error, ClientError::TransferStalled(_)));
+            assert!(matches!(
+                error,
+                ClientError {
+                    detail: crate::ClientErrorDetail::TransferStalled(_),
+                    ..
+                }
+            ));
             let message = error.to_string();
             assert!(message.contains("分片 2 上传超时"));
             assert!(message.contains(&format!(

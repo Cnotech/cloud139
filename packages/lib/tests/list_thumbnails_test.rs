@@ -256,7 +256,10 @@ async fn list_pages_rejects_invalid_size_before_directory_lookup() {
                 .personal()
                 .list_pages_with_options("/docs", options)
                 .await,
-            Err(ClientError::InvalidPagination)
+            Err(ClientError {
+                detail: cloud139::ClientErrorDetail::InvalidPagination,
+                ..
+            })
         ));
     }
     lookup.assert_calls(0);

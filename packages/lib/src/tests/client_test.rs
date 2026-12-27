@@ -22,13 +22,13 @@ fn test_generate_rand_str_charset() {
 
 #[test]
 fn test_client_error_display() {
-    let err = ClientError::NotLoggedIn;
+    let err = ClientError::new(crate::ClientErrorDetail::NotLoggedIn);
     assert_eq!(err.to_string(), "未登录");
 
-    let err = ClientError::TokenExpired;
+    let err = ClientError::new(crate::ClientErrorDetail::TokenExpired);
     assert_eq!(err.to_string(), "Token 已过期");
 
-    let err = ClientError::Other("test error".to_string());
+    let err = ClientError::new(crate::ClientErrorDetail::Other("test error".to_string()));
     assert_eq!(err.to_string(), "其他错误: test error");
 }
 
@@ -43,43 +43,59 @@ fn test_login_invalid_format() {
 #[test]
 fn test_client_error_from_reqwest() {
     let err: ClientError = std::io::Error::new(std::io::ErrorKind::NotFound, "test").into();
-    assert!(matches!(err, ClientError::Io(_)));
+    assert!(matches!(
+        err,
+        ClientError {
+            detail: crate::ClientErrorDetail::Io(_),
+            ..
+        }
+    ));
 }
 
 #[test]
 fn test_client_error_from_config() {
     use crate::error::ConfigError;
     let err: ClientError = ConfigError::NotFound.into();
-    assert!(matches!(err, ClientError::Config(ConfigError::NotFound)));
+    assert!(matches!(
+        err,
+        ClientError {
+            detail: crate::ClientErrorDetail::Config(ConfigError::NotFound),
+            ..
+        }
+    ));
 }
 
 #[test]
 fn test_client_error_from_json() {
-    let err = ClientError::Json(Box::new(
+    let err = ClientError::new(crate::ClientErrorDetail::Json(Box::new(
         serde_json::from_str::<serde_json::Value>("invalid").unwrap_err(),
-    ));
+    )));
     assert!(
         std::error::Error::source(&err)
             .unwrap()
             .is::<serde_json::Error>()
     );
-    assert!(matches!(err, ClientError::Json(_)));
+    assert!(matches!(
+        err,
+        ClientError {
+            detail: crate::ClientErrorDetail::Json(_),
+            ..
+        }
+    ));
 }
 
 #[test]
 fn test_client_error_other_new() {
-    let err = ClientError::Other("custom error".to_string());
+    let err = ClientError::new(crate::ClientErrorDetail::Other("custom error".to_string()));
     assert_eq!(err.to_string(), "其他错误: custom error");
 }
 
 #[test]
 fn timeout_errors_survive_context_and_retry() {
-    let error = ClientError::Retried {
-        attempts: 1,
-        source: Box::new(ClientError::Context {
-            message: "失败".into(),
-            source: Box::new(std::io::Error::from(std::io::ErrorKind::TimedOut).into()),
-        }),
-    };
+    let error = ClientError::from(std::io::Error::from(std::io::ErrorKind::TimedOut))
+        .context("失败")
+        .retried(1);
+    assert_eq!(error.kind(), crate::ClientErrorKind::Timeout);
+    assert_eq!(error.retries(), 1);
     assert!(error.is_transient() && error.is_timeout());
 }

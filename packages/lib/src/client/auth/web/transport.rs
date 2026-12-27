@@ -152,5 +152,8 @@ fn login_error(code: &str) -> ClientError {
         "429999006" => "当前网络访问异常，无法登录",
         _ => "登录请求被拒绝",
     };
-    ClientError::Api(ApiError::new(message.into(), Some(code)))
+    ClientError::new(crate::ClientErrorDetail::Api(ApiError::new(
+        message.into(),
+        Some(code),
+    )))
 }

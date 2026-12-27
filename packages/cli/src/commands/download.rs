@@ -16,7 +16,10 @@ impl DownloadArgs {
 
 fn context(args: &DownloadArgs) -> CommandContext {
     CommandContext::new(format!("远程源路径 {}", args.remote_path)).with_hint(|error| match error {
-        ClientError::UnsupportedDownloadDirectory => Some("下载目录需要显式指定 -r / --recursive"),
+        ClientError {
+            detail: cloud139::ClientErrorDetail::UnsupportedDownloadDirectory,
+            ..
+        } => Some("下载目录需要显式指定 -r / --recursive"),
         _ => None,
     })
 }

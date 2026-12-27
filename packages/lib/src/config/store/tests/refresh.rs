@@ -210,7 +210,10 @@ async fn concurrent_startup_skips_busy_refresh_without_waiting() {
         )
         .await
         .unwrap(),
-        Err(ClientError::Config(ConfigError::Busy))
+        Err(ClientError {
+            detail: crate::ClientErrorDetail::Config(ConfigError::Busy),
+            ..
+        })
     ));
     // 其他正常写入路径也遵守同一把锁。
     assert!(matches!(
@@ -419,7 +422,13 @@ async fn startup_reports_save_error_if_config_is_removed_during_refresh() {
     fs::remove_file(&path).unwrap();
     release.send(()).unwrap();
     let error = operation.await.unwrap().unwrap_err();
-    assert!(matches!(error, ClientError::Config(ConfigError::Changed)));
+    assert!(matches!(
+        error,
+        ClientError {
+            detail: crate::ClientErrorDetail::Config(ConfigError::Changed),
+            ..
+        }
+    ));
     assert!(!path.exists());
     ConfigStore::new(&path)
         .overwrite(&expiring_config("account-b"))

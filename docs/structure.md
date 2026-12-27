@@ -48,7 +48,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 
 ### 公开 API 与迁移
 
-[`lib.rs`](../packages/lib/src/lib.rs) 定义公开导入路径。客户端、账号配置、常用错误、条目和冲突策略从 `cloud139` 根导入。业务类型从下表的模块导入。文件操作仍由 `PersonalDrive` 提供。
+[`lib.rs`](../packages/lib/src/lib.rs) 定义公开导入路径。客户端、账号配置、常用错误、条目和冲突策略从 `cloud139` 根导入。业务失败按 `ClientError::kind()` 分类，使用 `detail()` 读取路径等详情，`retries()` 记录重试次数。结果未确认时须先核实已提交的写入，不能仅凭 `is_transient()` 重发。业务类型从下表的模块导入。文件操作仍由 `PersonalDrive` 提供。
 
 | 导入路径 | 类型 |
 | --- | --- |

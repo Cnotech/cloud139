@@ -202,7 +202,13 @@ async fn malformed_credentials_are_rejected_before_sending_request() {
 
     let error = cloud.list("/").await.unwrap_err();
 
-    assert!(matches!(error, ClientError::InvalidHeader(_)));
+    assert!(matches!(
+        error,
+        ClientError {
+            detail: cloud139::ClientErrorDetail::InvalidHeader(_),
+            ..
+        }
+    ));
     assert!(!error.to_string().contains("fixture-token"));
     requests.assert_calls(0);
 }
@@ -295,12 +301,14 @@ async fn default_move_rejects_a_conflict_and_recursive_remove_requires_opt_in() 
 
     assert!(matches!(
         cloud.mv(&["/note.txt".into()], "/docs").await,
-        Err(ClientError::Context { message, source, .. })
-            if message == "远程目标文件 /docs/note.txt" && matches!(*source, ClientError::ForceRequired)
+        Err(err) if err.kind()==cloud139::ClientErrorKind::FileConflict && matches!(err.detail(),cloud139::ClientErrorDetail::FileConflict{path,..} if path=="/docs/note.txt")
     ));
     assert!(matches!(
         cloud.remove("/docs").await,
-        Err(ClientError::RecursiveRemoveRequired)
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::RecursiveRemoveRequired,
+            ..
+        })
     ));
     move_request.assert_calls(0);
     trash.assert_calls(0);
@@ -329,8 +337,8 @@ async fn sync_reports_missing_remote_directory_and_preserves_source() {
     let err = client(&server).personal().sync(request).await.unwrap_err();
     assert!(err.is_not_found(), "{err:?}");
     assert!(
-        matches!(err, ClientError::SyncDirectoryNotFound { path, source, .. }
-        if path == "/lab" && matches!(*source, ClientError::FileNotFound))
+        matches!(err, ClientError {detail:cloud139::ClientErrorDetail::SyncDirectoryNotFound { path, source, .. }, ..}
+        if path == "/lab" && matches!(*source, ClientError {detail:cloud139::ClientErrorDetail::FileNotFound, ..}))
     );
     root.assert_calls(1);
 }
@@ -347,8 +355,8 @@ async fn upload_reports_missing_remote_directory_and_preserves_source() {
         .unwrap_err();
     assert!(err.is_not_found(), "{err:?}");
     assert!(
-        matches!(err, ClientError::UploadDirectoryNotFound { path, source, .. }
-        if path == "/missing" && matches!(*source, ClientError::FileNotFound))
+        matches!(err, ClientError {detail:cloud139::ClientErrorDetail::UploadDirectoryNotFound { path, source, .. }, ..}
+        if path == "/missing" && matches!(*source, ClientError {detail:cloud139::ClientErrorDetail::FileNotFound, ..}))
     );
     root.assert_calls(1);
 }
@@ -367,11 +375,17 @@ async fn local_preflight_and_empty_upload_finish_before_sending_requests() {
 
     assert!(matches!(
         cloud.upload(&missing, "/").await,
-        Err(ClientError::FileNotFound)
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::FileNotFound,
+            ..
+        })
     ));
     assert!(matches!(
         cloud.download("/", &missing).await,
-        Err(ClientError::UnsupportedDownloadDirectory)
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::UnsupportedDownloadDirectory,
+            ..
+        })
     ));
     assert!(!missing.exists());
     let mut options = UploadOptions::default();

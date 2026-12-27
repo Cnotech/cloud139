@@ -49,7 +49,9 @@ impl SearchOptions {
             return Err(invalid("搜索关键词不能为空"));
         }
         if self.page < 1 || self.page_size < 1 {
-            return Err(ClientError::InvalidPagination);
+            return Err(ClientError::new(
+                crate::ClientErrorDetail::InvalidPagination,
+            ));
         }
         if self.page_size > 100 {
             return Err(invalid("搜索每页数量不能超过 100"));

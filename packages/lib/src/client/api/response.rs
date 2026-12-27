@@ -30,14 +30,14 @@ pub(super) fn format_api_error(operation: &str, message: &str, code: Option<&str
 
 /// 按业务码构造 API 错误：只有登记过的云侧临时故障才带可重试标记。
 ///
-/// 显示文案与 `ClientError::Api` 完全一致；是否真的重试由调用点决定
+/// 显示文案与 `ClientErrorDetail::Api` 完全一致；是否真的重试由调用点决定
 /// （例如创建上传即使返回临时故障也不能就地重试）。
 fn api_error(message: String, code: Option<&str>) -> ClientError {
     let message = crate::error::ApiError::new(message, code);
     if code.is_some_and(is_retryable_code) {
-        ClientError::ApiTransient(message)
+        ClientError::new(crate::ClientErrorDetail::ApiTransient(message))
     } else {
-        ClientError::Api(message)
+        ClientError::new(crate::ClientErrorDetail::Api(message))
     }
 }
 

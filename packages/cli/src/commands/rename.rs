@@ -20,9 +20,10 @@ pub(super) async fn execute(
 
 fn hint(error: &ClientError) -> Option<&'static str> {
     match error {
-        ClientError::DirectoryConflict { .. } => {
-            Some("涉及目录的同名冲突不能强制处理，请使用其他名称")
-        }
+        ClientError {
+            detail: cloud139::ClientErrorDetail::DirectoryConflict { .. },
+            ..
+        } => Some("涉及目录的同名冲突不能强制处理，请使用其他名称"),
         _ => None,
     }
 }

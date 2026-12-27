@@ -38,8 +38,10 @@ mod tests {
     #[test]
     fn search_reports_only_the_remote_directory() {
         let args = SearchArgs::parse_from(["search", "private-keyword", "/docs"]);
-        let error =
-            anyhow::Error::new(cloud139::ClientError::FileNotFound).context(search_context(&args));
+        let error = anyhow::Error::new(cloud139::ClientError::new(
+            cloud139::ClientErrorDetail::FileNotFound,
+        ))
+        .context(search_context(&args));
         assert_eq!(error.to_string(), "远程搜索目录 /docs");
         assert!(!format!("{error:#}").contains("private-keyword"));
     }

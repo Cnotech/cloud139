@@ -123,7 +123,9 @@ impl CloudSyncScan {
             .take_while(|path| path.starts_with(&prefix));
         let mut children = BTreeMap::<&str, BTreeSet<&str>>::new();
         for path in files.chain(directories) {
-            let (parent, _) = path.rsplit_once('/').ok_or(ClientError::InvalidFilePath)?;
+            let (parent, _) = path
+                .rsplit_once('/')
+                .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
             children.entry(parent).or_default().insert(path);
         }
         let mut pending = vec![(root_path.to_owned(), root_id.to_owned())];
@@ -185,10 +187,13 @@ pub(super) async fn scan_personal_cloud(
         directory_with_listing(&listing, cloud_root)
             .await
             .map_err(|error| match error {
-                ClientError::FileNotFound => ClientError::SyncDirectoryNotFound {
+                ClientError {
+                    detail: crate::ClientErrorDetail::FileNotFound,
+                    ..
+                } => ClientError::new(crate::ClientErrorDetail::SyncDirectoryNotFound {
                     path: cloud_root.to_owned(),
                     source: Box::new(error),
-                },
+                }),
                 _ => error,
             })?;
     let mut scanner = CloudScanner {

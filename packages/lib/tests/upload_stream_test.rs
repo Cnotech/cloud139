@@ -156,11 +156,14 @@ async fn stream_conflict_policy_only_allows_same_name_files() {
 
     assert!(matches!(
         upload("/x", ConflictPolicy::default()).await,
-        Err(ClientError::Context { source, .. }) if matches!(*source, ClientError::ForceRequired)
+        Err(err) if err.kind()==cloud139::ClientErrorKind::FileConflict
     ));
     assert!(matches!(
         upload("/docs", ConflictPolicy::AllowFileConflict).await,
-        Err(ClientError::DirectoryConflict { .. })
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::DirectoryConflict { .. },
+            ..
+        })
     ));
     create.assert_calls(0);
     upload("/x", ConflictPolicy::AllowFileConflict)

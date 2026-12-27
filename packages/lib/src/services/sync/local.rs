@@ -23,7 +23,9 @@ pub(super) fn scan_local_source(
 ) -> Result<(PathBuf, Vec<FileEntry>), ClientError> {
     let scan = scan_source(&path, recursive, patterns).map_err(ClientError::from_anyhow)?;
     if scan.single_file && delete {
-        return Err(ClientError::DeleteRequiresDirectory);
+        return Err(ClientError::new(
+            crate::ClientErrorDetail::DeleteRequiresDirectory,
+        ));
     }
     let root = if scan.single_file {
         local_parent_directory(&path).to_owned()

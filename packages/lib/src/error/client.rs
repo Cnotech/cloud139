@@ -46,7 +46,7 @@ impl From<String> for ApiError {
 /// 认证、云端请求和文件操作可能返回的错误。
 #[non_exhaustive]
 #[derive(Error, Debug)]
-pub enum ClientError {
+pub enum ClientErrorDetail {
     /// 网络传输或 HTTP 状态错误。
     #[error("HTTP 错误: {0}")]
     Http(#[source] Box<dyn error::Error + Send + Sync>),
@@ -55,7 +55,7 @@ pub enum ClientError {
     Api(ApiError),
     /// 云侧临时故障（例如系统服务调用超时）：同一请求重试有恢复可能。
     ///
-    /// 与 [`ClientError::Api`] 显示相同，只有重试判定认这个标记。
+    /// 与 [`ClientErrorDetail::Api`] 显示相同，只有重试判定认这个标记。
     #[error("API 错误: {0}")]
     ApiTransient(ApiError),
     /// 当前没有可用的登录凭据。
@@ -80,8 +80,30 @@ pub enum ClientError {
     #[error("其他错误: {0}")]
     Other(String),
     /// 存在同名文件，需显式允许冲突。
-    #[error("云端同名条目冲突")]
-    ForceRequired,
+    #[error("远程目标文件 {path}: 云端同名条目冲突")]
+    #[non_exhaustive]
+    FileConflict {
+        /// 完整目标路径。
+        path: String,
+    },
+    /// 只提供了标识，操作需要路径。
+    #[error("此操作需要云端路径，请传入路径或同时提供路径和标识")]
+    PathRequired,
+    /// 条目标识格式无效。
+    #[error("云端条目标识无效")]
+    InvalidEntryId,
+    /// 路径、对象身份或版本与预期不符。
+    #[error("{0}")]
+    EntryChanged(String),
+    /// 遍历超过保护上限。
+    #[error("{0}")]
+    LookupLimitExceeded(String),
+    /// 参数校验失败。
+    #[error("{0}")]
+    InvalidInput(String),
+    /// 写入可能已经发生，需要核实服务端结果。
+    #[error("{0}")]
+    OutcomeUnknown(String),
     /// 远程目录路径被普通文件占用。
     #[error("远程路径 {path} 是文件，需要指定目录")]
     #[non_exhaustive]
@@ -158,32 +180,12 @@ pub enum ClientError {
     /// 无法构造请求头。
     #[error("无效的请求头: {0}")]
     InvalidHeader(String),
-    /// 带操作上下文的客户端错误。
-    #[error("{message}: {source}")]
-    #[non_exhaustive]
-    Context {
-        /// 失败操作的上下文。
-        message: String,
-        /// 原始错误。
-        #[source]
-        source: Box<ClientError>,
-    },
     /// 保留原始错误链的操作失败。
     #[error("{0}")]
     Operation(#[source] Box<dyn error::Error + Send + Sync>),
     /// 分片上传连续 90 秒没有进展：本地判定为停滞，不在原地重试——重试要再等满一个窗口。
     #[error("{0}")]
     TransferStalled(String),
-    /// 请求级重试用尽后仍失败；保留实际尝试次数供同步报告统计。
-    #[error("重试 {attempts} 次后仍失败: {source}")]
-    #[non_exhaustive]
-    Retried {
-        /// 不含首次请求的实际重试次数。
-        attempts: u32,
-        /// 原始错误。
-        #[source]
-        source: Box<ClientError>,
-    },
     /// 上传目录时有文件失败。
     #[error(transparent)]
     UploadIncomplete(#[from] UploadIncomplete),
@@ -225,117 +227,271 @@ pub enum ClientError {
     },
 }
 
-impl ClientError {
-    fn causes(&self) -> impl Iterator<Item = &(dyn error::Error + 'static)> {
-        std::iter::successors(Some(self as &(dyn error::Error + 'static)), |err| {
-            // 展开上下文中的装箱错误，保留对具体客户端错误类型的判断。
-            match err.downcast_ref::<Self>() {
-                Some(Self::Context { source, .. }) => Some(source.as_ref()),
-                _ => err.source(),
-            }
-        })
-    }
+/// 面向调用方的业务分类。操作上下文和重试次数不改变分类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ClientErrorKind {
+    /// 条目、路径或配置缺失。
+    NotFound,
+    /// 普通文件同名。
+    FileConflict,
+    /// 冲突涉及目录。
+    DirectoryConflict,
+    /// 操作需要已知路径或显式允许反查。
+    PathRequired,
+    /// 标识无效。
+    InvalidEntryId,
+    /// 身份或内容发生变化。
+    EntryChanged,
+    /// 反查超过保护上限。
+    LookupLimitExceeded,
+    /// 未登录或凭据失效。
+    Authentication,
+    /// 配置读取或持久化失败。
+    Config,
+    /// 操作被取消。
+    Cancelled,
+    /// 网络、传输或本地操作超时。
+    Timeout,
+    /// 参数无效。
+    InvalidInput,
+    /// 请求区间不可满足。
+    RangeNotSatisfiable,
+    /// 本地文件系统错误。
+    Io,
+    /// HTTP 通信失败。
+    Http,
+    /// 云端拒绝请求或返回异常响应。
+    Api,
+    /// 部分文件上传失败。
+    UploadIncomplete,
+    /// 写入结果未确认，重试前需核实状态。
+    OutcomeUnknown,
+    /// 其他执行错误。
+    Other,
+}
 
-    /// 整个错误链中是否有网络超时、IO 超时或传输停滞。
+/// 客户端错误。通过 [Self::kind] 判断业务类别，通过 [Self::detail] 读取路径等详情。
+/// [Self::is_transient] 只表示故障可能恢复，不能据此重放写操作。
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct ClientError {
+    /// 结构化详情，包含原始错误来源。
+    pub detail: ClientErrorDetail,
+    contexts: Vec<String>,
+    retries: u32,
+    uncertain: bool,
+}
+
+impl std::fmt::Display for ClientError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for text in self.contexts.iter().rev() {
+            write!(f, "{text}: ")?;
+        }
+        if self.retries > 0 {
+            write!(f, "重试 {} 次后仍失败: ", self.retries)?;
+        }
+        self.detail.fmt(f)
+    }
+}
+
+impl error::Error for ClientError {
+    fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+        self.detail.source()
+    }
+}
+
+impl From<std::io::Error> for ClientError {
+    fn from(e: std::io::Error) -> Self {
+        Self::new(ClientErrorDetail::Io(e))
+    }
+}
+impl From<ConfigError> for ClientError {
+    fn from(e: ConfigError) -> Self {
+        Self::new(ClientErrorDetail::Config(e))
+    }
+}
+impl From<UploadIncomplete> for ClientError {
+    fn from(e: UploadIncomplete) -> Self {
+        Self::new(ClientErrorDetail::UploadIncomplete(e))
+    }
+}
+
+impl ClientError {
+    /// 构造错误，也可由受管执行回调返回。
+    pub fn new(detail: ClientErrorDetail) -> Self {
+        Self {
+            detail,
+            contexts: Vec::new(),
+            retries: 0,
+            uncertain: false,
+        }
+    }
+    /// 取得最具体的客户端错误详情，穿透内部操作包装。
+    pub fn detail(&self) -> &ClientErrorDetail {
+        self.causes()
+            .filter_map(|c| c.downcast_ref::<Self>())
+            .find(|e| !matches!(e.detail, ClientErrorDetail::Operation(_)))
+            .map_or(&self.detail, |e| &e.detail)
+    }
+    /// 由外向内的操作上下文。
+    pub fn contexts(&self) -> impl Iterator<Item = &str> {
+        self.contexts.iter().rev().map(String::as_str)
+    }
+    /// 实际重试次数，不含首次请求。
+    pub fn retries(&self) -> u32 {
+        self.causes()
+            .filter_map(|e| e.downcast_ref::<Self>().map(|e| e.retries))
+            .fold(0, u32::saturating_add)
+    }
+    pub(crate) fn retried(mut self, attempts: u32) -> Self {
+        self.retries = self.retries.saturating_add(attempts);
+        self
+    }
+    pub(crate) fn uncertain(mut self) -> Self {
+        self.uncertain = true;
+        self
+    }
+    /// 写入可能已提交，例如在回执持久化失败时。
+    pub fn outcome_unknown(&self) -> bool {
+        self.causes()
+            .filter_map(|e| e.downcast_ref::<Self>())
+            .any(|e| e.uncertain || matches!(e.detail, ClientErrorDetail::OutcomeUnknown(_)))
+    }
+    /// 稳定的业务类别。单个文件失败请查看目录上传或同步的逐项结果。
+    pub fn kind(&self) -> ClientErrorKind {
+        use ClientErrorDetail::*;
+        use ClientErrorKind as K;
+        match self.detail() {
+            UploadIncomplete(_) => K::UploadIncomplete,
+            _ if self.outcome_unknown() => K::OutcomeUnknown,
+            NotLoggedIn | TokenExpired => K::Authentication,
+            _ if self.http_status() == Some(401) => K::Authentication,
+            _ if self.is_timeout() => K::Timeout,
+            _ if self.is_not_found() => K::NotFound,
+            Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists => K::FileConflict,
+            Io(_) => K::Io,
+            Http(_) => K::Http,
+            Config(_) => K::Config,
+            Api(_) | ApiTransient(_) | Json(_) => K::Api,
+            FileConflict { .. } => K::FileConflict,
+            DirectoryConflict { .. } | DirectoryExists { .. } | RemoteNotDirectory { .. } => {
+                K::DirectoryConflict
+            }
+            InvalidEntryId => K::InvalidEntryId,
+            PathRequired => K::PathRequired,
+            LookupLimitExceeded(_) => K::LookupLimitExceeded,
+            EntryChanged(_) => K::EntryChanged,
+            OperationCancelled => K::Cancelled,
+            RangeNotSatisfiable { .. } => K::RangeNotSatisfiable,
+            Operation(_) | Other(_) | BackgroundTask(_) => K::Other,
+            _ => K::InvalidInput,
+        }
+    }
+    fn causes(&self) -> impl Iterator<Item = &(dyn error::Error + 'static)> {
+        std::iter::successors(Some(self as &(dyn error::Error + 'static)), |e| e.source())
+    }
+    /// 检查超时，包括传输停滞。
     pub fn is_timeout(&self) -> bool {
-        self.causes().any(|cause| {
-            matches!(cause.downcast_ref::<Self>(), Some(Self::TransferStalled(_)))
-                || cause
-                    .downcast_ref::<reqwest::Error>()
+        self.causes().any(|c| {
+            c.downcast_ref::<Self>()
+                .is_some_and(|e| matches!(e.detail, ClientErrorDetail::TransferStalled(_)))
+                || c.downcast_ref::<reqwest::Error>()
                     .is_some_and(|e| e.is_timeout())
-                || cause
-                    .downcast_ref::<std::io::Error>()
+                || c.downcast_ref::<std::io::Error>()
                     .is_some_and(|e| e.kind() == std::io::ErrorKind::TimedOut)
         })
     }
-
-    /// 故障是否可能自行恢复。重试前还需判断本次操作是否可安全重放。
+    /// 故障是否可能自行恢复。调用方仍需判断能否安全重放。
     pub fn is_transient(&self) -> bool {
         crate::utils::retry::transient_causes(self.causes())
     }
-
-    /// 是否缺少目标文件、目录或配置。
+    /// 文件、目录或配置不存在。
     pub fn is_not_found(&self) -> bool {
-        self.causes().any(|cause| {
-            matches!(
-                cause.downcast_ref::<Self>(),
-                Some(
-                    Self::FileNotFound
-                        | Self::UploadDirectoryNotFound { .. }
-                        | Self::SyncDirectoryNotFound { .. }
+        self.causes().any(|c| {
+            c.downcast_ref::<Self>().is_some_and(|e| {
+                matches!(
+                    e.detail,
+                    ClientErrorDetail::FileNotFound
+                        | ClientErrorDetail::UploadDirectoryNotFound { .. }
+                        | ClientErrorDetail::SyncDirectoryNotFound { .. }
                 )
-            ) || matches!(
-                cause.downcast_ref::<ConfigError>(),
-                Some(ConfigError::NotFound)
-            ) || cause
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            }) || matches!(c.downcast_ref::<ConfigError>(), Some(ConfigError::NotFound))
+                || c.downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
         }) || self.http_status() == Some(404)
     }
-
-    /// 返回错误链中的 HTTP 状态码，未收到响应时通常为 None。
+    /// HTTP 状态码。
     pub fn http_status(&self) -> Option<u16> {
-        self.causes().find_map(|e| match e.downcast_ref::<Self>() {
-            Some(Self::RangeNotSatisfiable { .. }) => Some(416),
-            Some(Self::Api(api) | Self::ApiTransient(api)) => api.status,
-            _ => e
-                .downcast_ref::<reqwest::Error>()?
-                .status()
-                .map(|s| s.as_u16()),
-        })
+        self.causes()
+            .find_map(|e| match e.downcast_ref::<Self>().map(|c| &c.detail) {
+                Some(ClientErrorDetail::RangeNotSatisfiable { .. }) => Some(416),
+                Some(ClientErrorDetail::Api(api) | ClientErrorDetail::ApiTransient(api)) => {
+                    api.status
+                }
+                _ => e
+                    .downcast_ref::<reqwest::Error>()?
+                    .status()
+                    .map(|s| s.as_u16()),
+            })
     }
-
-    /// 从带上下文或重试信息的错误中提取云端业务码。
+    /// 云端业务码，保留前导零。
     pub fn api_code(&self) -> Option<&str> {
-        self.causes().find_map(|e| match e.downcast_ref::<Self>() {
-            Some(Self::Api(api) | Self::ApiTransient(api)) => api.code.as_deref(),
-            _ => None,
-        })
+        self.causes()
+            .find_map(|e| match &e.downcast_ref::<Self>()?.detail {
+                ClientErrorDetail::Api(api) | ClientErrorDetail::ApiTransient(api) => {
+                    api.code.as_deref()
+                }
+                _ => None,
+            })
     }
-
     pub(crate) fn api(message: String) -> Self {
-        Self::Api(message.into())
+        Self::new(ClientErrorDetail::Api(message.into()))
     }
-
     pub(crate) fn local_io(label: &str, path: &std::path::Path, error: std::io::Error) -> Self {
-        Self::Io(error).context(format!("{label} {}", crate::display_native_path(path)))
+        Self::from(error).context(format!("{label} {}", crate::display_native_path(path)))
     }
-
     pub(crate) fn with_remote_path(self, label: &str, path: &str) -> Self {
-        match self {
-            Self::RemoteNotDirectory { .. } => self,
+        match self.detail {
+            ClientErrorDetail::RemoteNotDirectory { .. } => self,
             _ => self.context(format!("{label} {path}")),
         }
     }
-
-    pub(crate) fn context(self, message: impl Into<String>) -> Self {
-        Self::Context {
-            message: message.into(),
-            source: Box::new(self),
-        }
+    pub(crate) fn context(mut self, message: impl Into<String>) -> Self {
+        self.contexts.push(message.into());
+        self
     }
-
     pub(crate) fn from_anyhow(error: anyhow::Error) -> Self {
-        if error.chain().next().is_some_and(|cause| cause.is::<Self>()) {
-            match error.downcast() {
-                Ok(error) => error,
-                Err(error) => Self::Operation(error.into_boxed_dyn_error()),
-            }
-        } else {
-            Self::Operation(error.into_boxed_dyn_error())
+        if error.chain().next().is_some_and(|e| e.is::<Self>()) {
+            return error.downcast().unwrap_or_else(|e| {
+                Self::new(ClientErrorDetail::Operation(e.into_boxed_dyn_error()))
+            });
         }
+        Self::new(ClientErrorDetail::Operation(error.into_boxed_dyn_error()))
     }
-}
-
-pub(crate) fn invalid(message: impl Into<String>) -> ClientError {
-    ClientError::Other(message.into())
-}
-
-impl ClientError {
     pub(crate) fn http(error: reqwest::Error) -> Self {
-        Self::Http(Box::new(error.without_url()))
+        Self::new(ClientErrorDetail::Http(Box::new(error.without_url())))
     }
     pub(crate) fn background(error: tokio::task::JoinError) -> Self {
-        Self::BackgroundTask(Box::new(error))
+        Self::new(ClientErrorDetail::BackgroundTask(Box::new(error)))
+    }
+}
+pub(crate) fn invalid(message: impl Into<String>) -> ClientError {
+    ClientError::new(ClientErrorDetail::InvalidInput(message.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn context_and_retries_preserve_conflict() {
+        let error = ClientError::new(ClientErrorDetail::FileConflict { path: "/a".into() });
+        assert_eq!(error.kind(), ClientErrorKind::FileConflict);
+        let error = error.context("上传").retried(2);
+        assert_eq!(error.kind(), ClientErrorKind::FileConflict);
+        assert_eq!(error.retries(), 2);
+        assert!(matches!(error.detail(), ClientErrorDetail::FileConflict {path} if path == "/a"));
     }
 }

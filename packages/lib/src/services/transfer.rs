@@ -40,7 +40,7 @@ pub(crate) async fn transfer(
     kind: TransferKind,
 ) -> Result<(), ClientError> {
     if sources.is_empty() {
-        return Err(ClientError::NoSourceFiles);
+        return Err(ClientError::new(crate::ClientErrorDetail::NoSourceFiles));
     }
     let (target, expected_target) = Target::new(target)?.into_path()?;
     let sources = sources
@@ -69,9 +69,9 @@ pub(crate) async fn transfer(
             .map_err(|err| err.with_remote_path("远程源路径", source))?;
         let entry = entry::resolved(item)?;
         check_id(expected.as_deref(), &entry.id)?;
-        let (parent, name) = source
-            .rsplit_once('/')
-            .ok_or(ClientError::InvalidSourcePath)?;
+        let (parent, name) = source.rsplit_once('/').ok_or(ClientError::new(
+            crate::ClientErrorDetail::InvalidSourcePath,
+        ))?;
         if let Some(first) = names.insert(name, source) {
             return Err(crate::error::invalid(format!(
                 "多个源条目同名  ·  {first} 和 {source}"

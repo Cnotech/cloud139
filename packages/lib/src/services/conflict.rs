@@ -22,15 +22,19 @@ pub(super) fn check_conflict(
     policy: ConflictPolicy,
 ) -> Result<(), ClientError> {
     if source_is_dir || existing_is_dir {
-        return Err(ClientError::DirectoryConflict {
-            path: remote_path::cloud_child_path(parent, name),
-            existing_is_dir,
-        });
+        return Err(ClientError::new(
+            crate::ClientErrorDetail::DirectoryConflict {
+                path: remote_path::cloud_child_path(parent, name),
+                existing_is_dir,
+            },
+        ));
     }
     match policy {
         ConflictPolicy::Reject => {
             let path = remote_path::cloud_child_path(parent, name);
-            Err(ClientError::ForceRequired.context(format!("远程目标文件 {path}")))
+            Err(ClientError::new(crate::ClientErrorDetail::FileConflict {
+                path,
+            }))
         }
         ConflictPolicy::AllowFileConflict => Ok(()),
     }

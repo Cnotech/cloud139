@@ -27,7 +27,10 @@ fn normalizes_root_aliases_and_checks_names() {
         assert_eq!(remote_path::normalize(path).unwrap(), "/");
         assert!(matches!(
             remote_path::non_root(path),
-            Err(ClientError::CannotOperateOnRoot)
+            Err(ClientError {
+                detail: crate::ClientErrorDetail::CannotOperateOnRoot,
+                ..
+            })
         ));
     }
     assert_eq!(remote_path::normalize("//a/./b/../c/").unwrap(), "/a/c");

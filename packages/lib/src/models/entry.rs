@@ -153,7 +153,9 @@ impl Entry {
             .file_id
             .filter(|id| protocol::is_non_root_file_id(id))
             .ok_or_else(|| ClientError::api("云端条目标识缺失或无效".into()))?;
-        let name = item.name.ok_or(ClientError::InvalidFilePath)?;
+        let name = item
+            .name
+            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
         let path = if let Some(parent) = parent {
             remote_path::validate_name(&name)?;
             Some(remote_path::cloud_child_path(parent, &name))
@@ -272,7 +274,9 @@ impl fmt::Debug for Thumbnails {
 /// 解析路径后复核调用方提供的条目标识，避免误操作同名替代项。
 pub(crate) fn check_id(expected: Option<&str>, actual: &str) -> Result<(), ClientError> {
     if expected.is_some_and(|id| id != actual) {
-        return Err(crate::error::invalid("云端条目标识已变更"));
+        return Err(crate::ClientError::new(
+            crate::ClientErrorDetail::EntryChanged("云端条目标识已变更".into()),
+        ));
     }
     Ok(())
 }
@@ -293,7 +297,7 @@ impl Target {
                     return Ok(Self::Path(path));
                 }
                 if path == "/" || !protocol::is_non_root_file_id(id) {
-                    return Err(crate::error::invalid("云端路径与条目标识不匹配"));
+                    return Err(ClientError::new(crate::ClientErrorDetail::InvalidEntryId));
                 }
                 Ok(Self::Located {
                     path,
@@ -303,14 +307,16 @@ impl Target {
             EntryRef::Path(path) => remote_path::normalize(path).map(Self::Path),
             EntryRef::Id(protocol::ROOT_FILE_ID) => Ok(Self::Path("/".into())),
             EntryRef::Id(id) if protocol::is_non_root_file_id(id) => Ok(Self::Id(id.into())),
-            EntryRef::Id(_) => Err(crate::error::invalid("云端条目标识无效")),
+            EntryRef::Id(_) => Err(crate::ClientError::new(
+                crate::ClientErrorDetail::InvalidEntryId,
+            )),
         }
     }
 
     pub(crate) fn require_path(self) -> Result<Self, ClientError> {
         if matches!(self, Self::Id(_)) {
-            return Err(crate::error::invalid(
-                "此操作需要云端路径，请传入路径或同时提供路径和标识",
+            return Err(crate::ClientError::new(
+                crate::ClientErrorDetail::PathRequired,
             ));
         }
         Ok(self)
@@ -326,7 +332,9 @@ impl Target {
 
     pub(crate) fn non_root(entry: EntryRef<'_>) -> Result<Self, ClientError> {
         match Self::new(entry)? {
-            Self::Path(path) if path == "/" => Err(ClientError::CannotOperateOnRoot),
+            Self::Path(path) if path == "/" => Err(ClientError::new(
+                crate::ClientErrorDetail::CannotOperateOnRoot,
+            )),
             target => Ok(target),
         }
     }

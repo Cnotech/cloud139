@@ -337,7 +337,9 @@ async fn managed_local_changes_require_permission_and_stop_on_receipt_failure() 
             if refuse_receipt && matches!(event, Event::Intent(Step::RemoveLocal { .. })) {
                 Ok(())
             } else {
-                Err(ClientError::OperationCancelled)
+                Err(ClientError::new(
+                    cloud139::ClientErrorDetail::OperationCancelled,
+                ))
             }
         });
         let req = SyncRequest::new(
@@ -358,7 +360,11 @@ async fn managed_local_changes_require_permission_and_stop_on_receipt_failure() 
     }
     let dir = tempdir().unwrap();
     let dst = dir.path().join("parent/child");
-    let managed = client(&server).with_managed_execution(|_| Err(ClientError::OperationCancelled));
+    let managed = client(&server).with_managed_execution(|_| {
+        Err(ClientError::new(
+            cloud139::ClientErrorDetail::OperationCancelled,
+        ))
+    });
     let opts = cloud139::download::DownloadOptions::to_path(&dst).with_recursive();
     assert!(
         managed

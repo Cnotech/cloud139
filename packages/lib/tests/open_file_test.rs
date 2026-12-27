@@ -58,11 +58,17 @@ async fn download_url_resolves_only_files_without_opening_the_link() {
     );
     assert!(matches!(
         cloud.download_url("/").await,
-        Err(ClientError::CannotOperateOnRoot)
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::CannotOperateOnRoot,
+            ..
+        })
     ));
     assert!(matches!(
         cloud.download_url("/missing").await,
-        Err(ClientError::FileNotFound)
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::FileNotFound,
+            ..
+        })
     ));
     assert!(
         cloud
@@ -122,7 +128,10 @@ async fn validates_paths_and_ranges_before_downloading() {
     let cloud = account.personal();
     assert!(matches!(
         cloud.open_file("/").await,
-        Err(ClientError::CannotOperateOnRoot)
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::CannotOperateOnRoot,
+            ..
+        })
     ));
     for options in [
         OpenFileOptions::range(std::ops::RangeInclusive::new(2, 1)),
@@ -130,7 +139,10 @@ async fn validates_paths_and_ranges_before_downloading() {
     ] {
         assert!(matches!(
             cloud.open_file_with_options("/a", options).await,
-            Err(ClientError::InvalidRange)
+            Err(ClientError {
+                detail: cloud139::ClientErrorDetail::InvalidRange,
+                ..
+            })
         ));
     }
     requests.assert_calls(0);
@@ -139,7 +151,10 @@ async fn validates_paths_and_ranges_before_downloading() {
     let cloud = account.personal();
     assert!(matches!(
         cloud.open_file("/missing").await,
-        Err(ClientError::FileNotFound)
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::FileNotFound,
+            ..
+        })
     ));
     assert!(
         cloud
@@ -182,15 +197,24 @@ async fn rejects_invalid_partial_responses_and_redacts_errors() {
         if status == 416 {
             assert!(matches!(
                 err,
-                ClientError::RangeNotSatisfiable {
-                    total_size: Some(10),
+                ClientError {
+                    detail: cloud139::ClientErrorDetail::RangeNotSatisfiable {
+                        total_size: Some(10),
+                        ..
+                    },
                     ..
                 }
             ));
         } else if status == 403 {
             assert_eq!(err.http_status(), Some(403));
         } else {
-            assert!(matches!(err, ClientError::Api(_)));
+            assert!(matches!(
+                err,
+                ClientError {
+                    detail: cloud139::ClientErrorDetail::Api(_),
+                    ..
+                }
+            ));
         }
     }
 }

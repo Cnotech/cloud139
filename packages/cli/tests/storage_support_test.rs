@@ -13,7 +13,10 @@ fn non_personal_configs_are_rejected_at_client_construction() {
         };
         assert!(matches!(
             Cloud139::new(profile),
-            Err(ClientError::UnsupportedStorage)
+            Err(ClientError {
+                detail: cloud139::ClientErrorDetail::UnsupportedStorage,
+                ..
+            })
         ));
     }
 }

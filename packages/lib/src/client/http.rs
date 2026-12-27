@@ -60,7 +60,9 @@ impl HttpClientWrapper {
             if error.is_decode()
                 && std::error::Error::source(&error).is_some_and(|e| e.is::<serde_json::Error>())
             {
-                ClientError::Json(Box::new(error.without_url()))
+                ClientError::new(crate::ClientErrorDetail::Json(Box::new(
+                    error.without_url(),
+                )))
             } else {
                 ClientError::http(error)
             }

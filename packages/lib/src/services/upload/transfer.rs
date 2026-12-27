@@ -42,7 +42,7 @@ pub(in crate::services) async fn transfer_to_parent(
     pb: Option<Progress>,
 ) -> Result<UploadReceipt, ClientError> {
     if file_size < 0 {
-        return Err(ClientError::InvalidFilePath);
+        return Err(ClientError::new(crate::ClientErrorDetail::InvalidFilePath));
     }
     let local_path = source.path;
     let file_size = upload_size(local_path).await?;
@@ -53,7 +53,9 @@ pub(in crate::services) async fn transfer_to_parent(
     let content_hash = if let Some(cache) = source.versions {
         let version = cache.read(local_path).await?;
         if upload_size(local_path).await? != file_size {
-            return Err(crate::error::invalid("上传来源大小已变化"));
+            return Err(ClientError::new(crate::ClientErrorDetail::EntryChanged(
+                "上传来源大小已变化".into(),
+            )));
         }
         hex::encode(version.sha256())
     } else {
@@ -283,7 +285,9 @@ pub(super) async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), Cl
         Err(error) => {
             // 业务码明确拒绝说明服务端没有提交，不需要复核；其它失败（网络、超时、
             // 重放后的会话不存在等）结果不确定，先只读复核再决定。
-            let confirmed = !matches!(error, ClientError::Api(_))
+            let rejected =
+                error.retries() == 0 && matches!(error.detail(), crate::ClientErrorDetail::Api(_));
+            let confirmed = !rejected
                 && confirm_completed_upload(
                     personal,
                     parent_file_id,
@@ -299,7 +303,7 @@ pub(super) async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), Cl
                     .execution
                     .emit(Event::Receipt(Receipt::Done))
             } else {
-                Err(error)
+                Err(if rejected { error } else { error.uncertain() })
             }
         }
     }

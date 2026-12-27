@@ -79,7 +79,10 @@ async fn invalid_arguments_never_send_a_request() {
             drive
                 .list_trash_with_options(TrashListOptions::default().with_page_size(size))
                 .await,
-            Err(ClientError::InvalidPagination)
+            Err(ClientError {
+                detail: cloud139::ClientErrorDetail::InvalidPagination,
+                ..
+            })
         ));
     }
     assert!(
@@ -215,7 +218,13 @@ async fn purge_stops_on_cursor_cycles() {
         .purge_from_trash(&["missing".into()])
         .await
         .unwrap_err();
-    assert!(matches!(err, ClientError::Api(_)));
+    assert!(matches!(
+        err,
+        ClientError {
+            detail: cloud139::ClientErrorDetail::Api(_),
+            ..
+        }
+    ));
     delete.assert_calls(0);
 }
 
@@ -246,7 +255,10 @@ async fn partial_failure_and_business_errors_are_not_success() {
     );
     assert!(matches!(
         drive.purge_from_trash(&ids).await,
-        Err(ClientError::Api(_))
+        Err(ClientError {
+            detail: cloud139::ClientErrorDetail::Api(_),
+            ..
+        })
     ));
 }
 

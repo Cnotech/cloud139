@@ -83,12 +83,14 @@ mod tests {
 
         let rejection = "模拟服务端拒绝凭据";
         for path in [&missing, &existing] {
-            let verification = future::ready(Err(ClientError::Api(rejection.into())));
+            let verification = future::ready(Err(ClientError::new(
+                cloud139::ClientErrorDetail::Api(rejection.into()),
+            )));
             let error = save_after_verification(Some(path), verification)
                 .await
                 .unwrap_err();
             assert!(matches!(error.downcast_ref::<ClientError>(),
-                Some(ClientError::Api(message)) if message.message == rejection));
+                Some(ClientError {detail:cloud139::ClientErrorDetail::Api(message), ..}) if message.message == rejection));
         }
 
         assert!(!missing.exists());

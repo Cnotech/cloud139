@@ -27,21 +27,21 @@ pub(crate) async fn rename(
         return Ok(false);
     }
     let (entry, siblings) = personal.resolve_path_with_siblings(&source).await?;
-    let entry = entry.ok_or(ClientError::FileNotFound)?;
+    let entry = entry.ok_or(ClientError::new(crate::ClientErrorDetail::FileNotFound))?;
     check_id(
         expected.as_deref(),
         entry
             .file_id
             .as_deref()
-            .ok_or(ClientError::InvalidFilePath)?,
+            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?,
     )?;
     if let Some(conflict) = siblings
         .iter()
         .find(|item| item.name.as_deref() == Some(target))
     {
-        let (parent, _) = source
-            .rsplit_once('/')
-            .ok_or(ClientError::InvalidSourcePath)?;
+        let (parent, _) = source.rsplit_once('/').ok_or(ClientError::new(
+            crate::ClientErrorDetail::InvalidSourcePath,
+        ))?;
         check_conflict(
             parent,
             target,
@@ -50,7 +50,9 @@ pub(crate) async fn rename(
             policy,
         )?;
     }
-    let id = entry.file_id.ok_or(ClientError::InvalidFilePath)?;
+    let id = entry
+        .file_id
+        .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
     personal.rename(&id, target).await?;
     Ok(true)
 }

@@ -273,7 +273,10 @@ async fn execute_one_action(
             };
             crate::utils::retry::with_retries(SYNC_RETRIES, SYNC_BACKOFF_SECS, || async {
                 if execution.stopped() {
-                    return Err(crate::ClientError::OperationCancelled.into());
+                    return Err(crate::ClientError::new(
+                        crate::ClientErrorDetail::OperationCancelled,
+                    )
+                    .into());
                 }
                 download_scanned_personal(
                     remote.config,

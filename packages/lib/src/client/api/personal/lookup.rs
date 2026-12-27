@@ -13,7 +13,9 @@ impl PersonalClient<'_> {
         let mut count = 0;
         while let Some((path, parent_id, depth)) = queue.pop_front() {
             if depth > 256 {
-                return Err(invalid("目录层级过深"));
+                return Err(ClientError::new(
+                    crate::ClientErrorDetail::LookupLimitExceeded("目录层级过深".into()),
+                ));
             }
             let mut cursor = DirectoryCursor::default();
             while let Some(page) = cursor
@@ -23,18 +25,25 @@ impl PersonalClient<'_> {
                 for item in page {
                     count += 1;
                     if count > 100_000 {
-                        return Err(invalid("目录条目超过安全上限 100000"));
+                        return Err(ClientError::new(
+                            crate::ClientErrorDetail::LookupLimitExceeded(
+                                "目录条目超过安全上限 100000".into(),
+                            ),
+                        ));
                     }
                     let id = item
                         .file_id
                         .as_deref()
                         .filter(|id| protocol::is_non_root_file_id(id))
-                        .ok_or(ClientError::InvalidFilePath)?;
+                        .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
                     let hit = wanted == id;
                     if !hit && !item.is_folder() {
                         continue;
                     }
-                    let name = item.name.as_deref().ok_or(ClientError::InvalidFilePath)?;
+                    let name = item
+                        .name
+                        .as_deref()
+                        .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
                     remote_path::validate_name(name)?;
                     let child = remote_path::cloud_child_path(&path, name);
                     if item.is_folder() {
@@ -52,6 +61,6 @@ impl PersonalClient<'_> {
                 }
             }
         }
-        Err(ClientError::FileNotFound)
+        Err(ClientError::new(crate::ClientErrorDetail::FileNotFound))
     }
 }

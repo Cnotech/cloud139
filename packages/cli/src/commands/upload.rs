@@ -26,12 +26,14 @@ pub(super) async fn execute(
 
 fn hint(error: &ClientError) -> Option<&'static str> {
     match error {
-        ClientError::ForceRequired => {
-            Some("如需由云端为同名新文件分配名称，请使用 --force 参数确认继续")
-        }
-        ClientError::UploadDirectoryNotFound { .. } => {
-            Some("请先用 cloud139 mkdir -p 创建远程目录，或指定已有目录下的文件名")
-        }
+        ClientError {
+            detail: cloud139::ClientErrorDetail::FileConflict { .. },
+            ..
+        } => Some("如需由云端为同名新文件分配名称，请使用 --force 参数确认继续"),
+        ClientError {
+            detail: cloud139::ClientErrorDetail::UploadDirectoryNotFound { .. },
+            ..
+        } => Some("请先用 cloud139 mkdir -p 创建远程目录，或指定已有目录下的文件名"),
         _ => None,
     }
 }

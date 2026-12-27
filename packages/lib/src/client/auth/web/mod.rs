@@ -134,11 +134,7 @@ impl QrLogin {
                 } else {
                     "查询扫码状态时网络连接失败"
                 };
-                return Err(ClientError::Retried {
-                    attempts: retries,
-                    source: Box::new(error),
-                }
-                .context(message));
+                return Err(error.retried(retries).context(message));
             }
             retries += 1;
             crate::debug!(

@@ -14,14 +14,16 @@ pub(crate) struct UploadLayout {
 impl UploadLayout {
     pub(crate) fn new(file_size: i64, part_size: i64) -> Result<Self, ClientError> {
         if file_size < 0 || part_size <= 0 {
-            return Err(ClientError::Api(
+            return Err(ClientError::new(crate::ClientErrorDetail::Api(
                 "文件大小必须非负，上传分片大小必须大于 0".into(),
-            ));
+            )));
         }
         // 个人云创建空文件时也要求声明一个零长度分片。
         let part_count = (file_size / part_size + i64::from(file_size % part_size != 0)).max(1);
         if part_count > i32::MAX as i64 {
-            return Err(ClientError::Api("上传分片数量超出协议范围".into()));
+            return Err(ClientError::new(crate::ClientErrorDetail::Api(
+                "上传分片数量超出协议范围".into(),
+            )));
         }
         Ok(Self {
             file_size,

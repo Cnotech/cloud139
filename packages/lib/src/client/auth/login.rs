@@ -89,7 +89,7 @@ mod tests {
         let error = login("!").await.unwrap_err();
         assert!(matches!(
             error,
-            ClientError::Other(message) if message == "Token 格式错误，无法解析"
+            ClientError {detail:crate::ClientErrorDetail::Other(message), ..} if message == "Token 格式错误，无法解析"
         ));
     }
 

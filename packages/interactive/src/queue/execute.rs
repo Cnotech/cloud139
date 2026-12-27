@@ -71,7 +71,11 @@ pub(super) async fn run(
                 &callback_work,
                 event.try_into()?,
             )
-            .map_err(|_| ClientError::Other("写入未获许可或结果持久化失败".into()))
+            .map_err(|_| {
+                ClientError::new(cloud139::ClientErrorDetail::Other(
+                    "写入未获许可或结果持久化失败".into(),
+                ))
+            })
         });
         let operation = execute(queue, account, managed.personal(), work);
         let result = if work.rule.is_some() {

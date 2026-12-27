@@ -250,7 +250,7 @@ async fn search_distinguishes_empty_results_and_failures() {
         assert_eq!(result.is_ok(), ok, "{body}");
         if body["success"] == false {
             assert!(
-                matches!(result, Err(ClientError::ApiTransient(e)) if e.code.as_deref()==Some("04000015"))
+                matches!(result, Err(ClientError {detail:crate::ClientErrorDetail::ApiTransient(e), ..}) if e.code.as_deref()==Some("04000015"))
             );
         }
         page.delete();
