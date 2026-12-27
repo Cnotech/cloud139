@@ -217,6 +217,10 @@ async fn sync_transfer_and_completion_failures_never_delete_existing_file() {
             when.method(POST).path("/file/list");
             then.json_body(json!({"success":true,"data":{"items":[{"fileId":"old","name":"old.bin","type":"file","size":4}]}}));
         });
+        let detail = server.mock(|when, then| {
+            when.method(POST).path("/file/get").json_body(json!({"fileId":"old"}));
+            then.json_body(json!({"success":true,"data":{"fileId":"old","parentFileId":"/","name":"old.bin","type":"file","size":4}}));
+        });
         let create = server.mock(|when, then| {
             when.method(POST).path("/file/create");
             then.json_body(json!({"success":true,"data":{"fileId":"new","uploadId":"upload","partInfos":[{"partNumber":1,"uploadUrl":server.url("/part")}]}}));
@@ -251,6 +255,7 @@ async fn sync_transfer_and_completion_failures_never_delete_existing_file() {
         assert_eq!(summary.failed(), 1);
         assert_eq!(summary.transferred(), 0);
         list.assert_calls(2);
+        detail.assert_calls(1);
         create.assert_calls(1);
         urls.assert_calls(0);
         part.assert_calls(1);
@@ -471,5 +476,57 @@ async fn replacement_counts_are_independent_of_path_tracking() {
             assert_eq!(result.plan.len(), if result.track_paths { 4 } else { 0 });
         }
         assert_eq!(outcome.track_paths, track);
+    }
+}
+
+#[tokio::test]
+async fn sync_refuses_partial_duplicate_or_moved_batch_details_before_rename() {
+    let old = json!({"fileId":"old","parentFileId":"/","name":"old.bin","type":"file","size":4});
+    let staged =
+        json!({"fileId":"new","parentFileId":"/","name":"temporary","type":"file","size":3});
+    let row =
+        |item: &serde_json::Value| json!({"fileId":item["fileId"],"errCode":"0000","srcFile":item});
+    let mut moved = old.clone();
+    moved["parentFileId"] = json!("elsewhere");
+    for rows in [
+        vec![row(&staged)],
+        vec![row(&staged), row(&staged)],
+        vec![row(&staged), row(&moved)],
+    ] {
+        let server = MockServer::start();
+        let local = tempdir().unwrap();
+        let source = local.path().join("old.bin");
+        std::fs::write(&source, b"new").unwrap();
+        server.mock(|when, then| {
+            when.path("/file/list");
+            then.json_body(json!({"success":true,"data":{"items":[old]}}));
+        });
+        server.mock(|when, then| {
+            when.path("/file/get").json_body(json!({"fileId":"old"}));
+            then.json_body(json!({"success":true,"data":old}));
+        });
+        server.mock(|when, then| {
+            when.path("/file/create");
+            then.json_body(json!({"success":true,"data":{"fileId":"new","fileName":"temporary","exist":true,"partInfos":[]}}));
+        });
+        let batch = server.mock(|when, then| {
+            when.path("/file/batchGet")
+                .json_body(json!({"fileIds":["new","old"]}));
+            then.json_body(json!({"success":true,"data":{"batchFileResults":rows}}));
+        });
+        let rename = server.mock(|when, then| {
+            when.path("/file/update");
+            then.status(500);
+        });
+        let request = SyncRequest::new(
+            SyncEndpoint::Local(source),
+            SyncEndpoint::Cloud("/".into()),
+            SyncOptions::default(),
+        )
+        .unwrap();
+        let summary = client(&server).personal().sync(request).await.unwrap();
+        assert_eq!(summary.failed(), 1);
+        batch.assert_calls(1);
+        rename.assert_calls(0);
     }
 }

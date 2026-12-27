@@ -12,7 +12,10 @@ use crate::utils::{
 use anyhow::{Context, Result, ensure};
 use futures_util::TryStreamExt;
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 use tokio::sync::{Mutex, OnceCell};
 
 /// 同步读请求最多重试 4 次，退避 2/4/8/16 秒。
@@ -85,12 +88,32 @@ pub(super) async fn remote_sha256(
     .context("远端未提供可比的 SHA-256，读取内容校验失败")
 }
 
+/// 每轮执行中按父目录共享名称预检，旧目标和上传结果另按 ID 实时复核。
+#[derive(Default)]
+pub(super) struct UploadIndex {
+    names: HashMap<String, Option<String>>,
+    pub(super) ids: HashSet<String>,
+}
+
+impl UploadIndex {
+    pub(super) fn check(&self, name: &str, expected: Option<&str>) -> Result<()> {
+        ensure!(
+            self.names.get(name).map(Option::as_deref) == expected.map(Some),
+            ClientError::entry_changed(format!("目标 {name} 在扫描后发生变化"))
+        );
+        Ok(())
+    }
+}
+
+type DirectoryCells<T> = Mutex<HashMap<String, Arc<OnceCell<T>>>>;
+
 pub(super) struct SyncCloud<'a> {
     pub(super) config: PersonalConfig<&'a Config>,
     pub(super) scan: &'a CloudSyncScan,
     pub(super) client: &'a HttpClientWrapper,
-    directories: Mutex<HashMap<String, Arc<OnceCell<String>>>>,
-    confirmations: Mutex<HashMap<String, Arc<OnceCell<()>>>>,
+    directories: DirectoryCells<String>,
+    confirmations: DirectoryCells<()>,
+    upload_indexes: DirectoryCells<Arc<UploadIndex>>,
     listings: Mutex<PathLookupCache>,
     root_confirmed: OnceCell<()>,
 }
@@ -107,6 +130,7 @@ impl<'a> SyncCloud<'a> {
             client,
             directories: Mutex::default(),
             confirmations: Mutex::default(),
+            upload_indexes: Mutex::default(),
             listings: Mutex::default(),
             root_confirmed: OnceCell::new(),
         }
@@ -119,6 +143,44 @@ impl<'a> SyncCloud<'a> {
             self.client,
             ListingRetry::DIRECTORY,
         )
+    }
+
+    pub(super) async fn upload_index(
+        &self,
+        personal: &PersonalClient<'_>,
+        parent: &str,
+    ) -> Result<Arc<UploadIndex>> {
+        let cell = self
+            .upload_indexes
+            .lock()
+            .await
+            .entry(parent.to_owned())
+            .or_default()
+            .clone();
+        let index = cell
+            .get_or_try_init(|| async {
+                let mut index = UploadIndex::default();
+                let pages = personal.pages(parent, Default::default());
+                tokio::pin!(pages);
+                while let Some(items) = pages.try_next().await? {
+                    for item in items {
+                        if let Some(id) = &item.file_id {
+                            index.ids.insert(id.clone());
+                        }
+                        if let Some(name) = item.name {
+                            // 重名或缺少 ID 都不能作为可替换的目标。
+                            index
+                                .names
+                                .entry(name)
+                                .and_modify(|id| *id = None)
+                                .or_insert(item.file_id);
+                        }
+                    }
+                }
+                Ok::<_, ClientError>(Arc::new(index))
+            })
+            .await?;
+        Ok(index.clone())
     }
 
     pub(super) async fn ensure_directory(&self, absolute: &str) -> Result<String> {

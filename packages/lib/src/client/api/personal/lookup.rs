@@ -95,7 +95,10 @@ fn limit(message: &str) -> ClientError {
 }
 
 impl PersonalClient<'_> {
-    async fn fetch_nodes(&self, ids: &[String]) -> Result<Vec<PersonalEntry>, ClientError> {
+    async fn fetch_nodes(
+        &self,
+        ids: &[impl serde::Serialize + Sync],
+    ) -> Result<Vec<PersonalEntry>, ClientError> {
         if let [id] = ids {
             let response: LookupResponse<PersonalEntry> = self
                 .request(protocol::GET_FILE, &json!({"fileId":id}))
@@ -119,14 +122,32 @@ impl PersonalClient<'_> {
         parent: &str,
         id: &str,
     ) -> Result<PersonalEntry, ClientError> {
-        let response: LookupResponse<PersonalEntry> = self
-            .request(protocol::GET_FILE, &json!({"fileId":id}))
-            .await?;
-        let item = response.checked()?;
-        if item.validate(false)? != id || item.parent()? != parent {
-            return Err(ClientError::entry_changed("云端条目标识或父目录已变化"));
+        self.details_in(parent, &[id])
+            .await?
+            .pop()
+            .ok_or_else(|| ClientError::api("云端未返回条目详情".into()))
+    }
+
+    /// 按 ID 集合校验响应，拒绝缺项、重复、错配和移出父目录的条目。
+    pub(crate) async fn details_in(
+        &self,
+        parent: &str,
+        ids: &[&str],
+    ) -> Result<Vec<PersonalEntry>, ClientError> {
+        let mut missing: HashSet<_> = ids.iter().copied().collect();
+        if missing.len() != ids.len() || ids.is_empty() || ids.len() > BATCH_SIZE {
+            return Err(ClientError::entry_changed("待复核的条目标识重复或数量无效"));
         }
-        Ok(item)
+        let items = self.fetch_nodes(ids).await?;
+        for item in &items {
+            if !missing.remove(item.validate(false)?) || item.parent()? != parent {
+                return Err(ClientError::entry_changed("云端条目标识或父目录已变化"));
+            }
+        }
+        if !missing.is_empty() {
+            return Err(ClientError::api("云端未返回全部请求条目".into()));
+        }
+        Ok(items)
     }
 
     pub(crate) async fn locate(&self, id: &str) -> Result<(String, PersonalEntry), ClientError> {

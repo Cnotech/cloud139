@@ -1,6 +1,6 @@
 use super::paths::{SYNC_UPLOAD_PREFIX, SYNC_UPLOAD_RANDOM_LEN, UPLOAD_BACKUP_PREFIX};
-use super::remote::{SYNC_LIST_RETRY, remote_sha256};
-use super::scan::{CloudSyncFile, CloudSyncScan};
+use super::remote::{SYNC_BACKOFF_SECS, SYNC_LIST_RETRY, SYNC_RETRIES, SyncCloud, remote_sha256};
+use super::scan::CloudSyncFile;
 use crate::client::api::personal::client::PersonalClient;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
@@ -11,6 +11,7 @@ use crate::protocol::is_non_root_file_id;
 use crate::services::directory as dirs;
 use crate::services::upload::transfer::transfer_to_parent;
 use crate::services::upload::{LocalUpload, log_uploaded, upload_size};
+use crate::utils::retry::with_client_retries;
 use crate::utils::{
     crypto::{generate_rand_str, is_sha256_hex},
     remote_path,
@@ -19,7 +20,6 @@ use anyhow::Context;
 use std::path::Path;
 
 pub(super) struct SyncUploadPlan<'a> {
-    pub(super) scan: &'a CloudSyncScan,
     pub(super) rel_path: &'a str,
     pub(super) parent_id: &'a str,
     pub(super) remote_parent: &'a str,
@@ -31,8 +31,7 @@ pub(super) struct SyncUploadPlan<'a> {
 
 /// 先在同级目录上传一个名称唯一的临时文件，再替换目标。
 pub(super) async fn upload_sync_to_parent(
-    config: PersonalConfig<&Config>,
-    client: &HttpClientWrapper,
+    remote: &SyncCloud<'_>,
     local_path: &Path,
     plan: SyncUploadPlan<'_>,
     pb: Option<Progress>,
@@ -43,7 +42,6 @@ pub(super) async fn upload_sync_to_parent(
         file_name,
         replace_directory_id,
         hash_missing,
-        scan,
         rel_path,
         file_changed,
     } = plan;
@@ -54,19 +52,23 @@ pub(super) async fn upload_sync_to_parent(
         "{SYNC_UPLOAD_PREFIX}{}",
         generate_rand_str(SYNC_UPLOAD_RANDOM_LEN)
     );
-    // 预检/复核的列目录是只读操作：与同步其它读请求一样按瞬时错误重试。
+    let scan = remote.scan;
+    let config = remote.config;
+    let client = remote.client;
     let host = scan.host.as_str();
     let personal = PersonalClient::with_host(config, host, client, SYNC_LIST_RETRY);
-    let before = personal.list_files(parent_id).await?;
-    if before
-        .iter()
-        .any(|item| item.name.as_deref() == Some(&temporary_name))
-    {
-        anyhow::bail!("临时上传名称冲突，旧条目未替换");
-    }
     let expected_id = scan.expected_id(rel_path)?;
     let expected_file = scan.file(rel_path);
-    check_destination(&before, file_name, expected_id, expected_file)?;
+    let before = remote.upload_index(&personal, parent_id).await?;
+    before.check(&temporary_name, None)?;
+    before.check(file_name, expected_id)?;
+    if let Some(id) = expected_id {
+        let item = with_client_retries(SYNC_RETRIES, SYNC_BACKOFF_SECS, || {
+            personal.detail_in(parent_id, id)
+        })
+        .await?;
+        check_destination(&[item], file_name, expected_id, expected_file)?;
+    }
     if hash_missing.is_some() {
         // 写临时文件是不可逆操作：紧贴传输做一次 fresh 的绝对路径 → 目录 ID 确认。
         // 缓存只能证明子项未变，不能证明父目录仍在原路径（包括本轮新建的目录）。
@@ -101,13 +103,11 @@ pub(super) async fn upload_sync_to_parent(
     }
     let promote = async {
         let id = uploaded.id.as_str();
-        if before
-            .iter()
-            .any(|item| item.file_id.as_deref() == Some(id))
-        {
+        if before.ids.contains(id) {
             anyhow::bail!("临时文件 ID 已存在，旧条目未替换");
         }
-        let mut files = confirm_uploaded_name(&personal, parent_id, id, saved_name).await?;
+        let mut files =
+            confirm_uploaded_name(&personal, parent_id, id, saved_name, expected_id).await?;
         check_destination(&files, file_name, expected_id, expected_file)?;
         if let Some(hash_missing) = hash_missing {
             let item = files
@@ -133,14 +133,16 @@ pub(super) async fn upload_sync_to_parent(
                 anyhow::bail!("上传后校验失败：临时文件 SHA-256 不一致");
             }
             if remote.sha256.is_none() {
-                files = confirm_uploaded_name(&personal, parent_id, id, saved_name).await?;
+                files = confirm_uploaded_name(&personal, parent_id, id, saved_name, expected_id)
+                    .await?;
                 check_destination(&files, file_name, expected_id, expected_file)?;
             }
         }
         let listing = personal.with_listing_retry(SYNC_LIST_RETRY);
         if let Some(dir_id) = replace_directory_id {
             scan.confirm_subtree(&listing, rel_path, dir_id).await?;
-            files = confirm_uploaded_name(&personal, parent_id, id, saved_name).await?;
+            files =
+                confirm_uploaded_name(&personal, parent_id, id, saved_name, expected_id).await?;
             check_destination(&files, file_name, expected_id, expected_file)?;
         }
         dirs::confirm_directory(&listing, remote_parent, parent_id).await?;
@@ -176,8 +178,10 @@ fn check_destination(
         (Some(item), Some(id)) => {
             item.file_id.as_deref() == Some(id)
                 && matches.next().is_none()
-                && expected_file
-                    .is_none_or(|file| !item.is_folder() && CloudSyncFile::from(item) == *file)
+                && expected_file.map_or_else(
+                    || item.is_folder(),
+                    |file| !item.is_folder() && CloudSyncFile::from(item) == *file,
+                )
         }
         _ => false,
     };
@@ -242,16 +246,19 @@ async fn install_uploaded_file(
                 "无法重命名新文件；旧文件保留为 {backup_name}，请检查新文件 {saved_name}"
             ))
         })?;
-        let published = confirm_uploaded_name(personal, parent_file_id, file_id, file_name)
-            .await
-            .map_err(|error| {
-                error.context(format!(
-                    "无法确认新文件名称；旧文件备份 {backup_name} 未删除"
-                ))
-            })?;
+        let published =
+            confirm_uploaded_name(personal, parent_file_id, file_id, file_name, Some(old_id))
+                .await
+                .map_err(|error| {
+                    error.context(format!(
+                        "无法确认新文件名称；旧文件备份 {backup_name} 未删除"
+                    ))
+                })?;
         *file_changed = true;
         if !published.iter().any(|entry| {
-            entry.name.as_deref() == Some(&backup_name) && entry.file_id.as_deref() == Some(old_id)
+            entry.name.as_deref() == Some(&backup_name)
+                && entry.file_id.as_deref() == Some(old_id)
+                && entry.is_folder() == item.is_folder()
         }) {
             return Err(ClientError::entry_changed(format!(
                 "旧文件备份 {backup_name} 已变更，停止回收"
@@ -264,7 +271,7 @@ async fn install_uploaded_file(
         })?;
     } else {
         personal.rename(file_id, file_name).await?;
-        confirm_uploaded_name(personal, parent_file_id, file_id, file_name).await?;
+        confirm_uploaded_name(personal, parent_file_id, file_id, file_name, None).await?;
         *file_changed = true;
     }
     Ok(file_name.to_owned())
@@ -275,31 +282,34 @@ async fn confirm_uploaded_name(
     parent_id: &str,
     file_id: &str,
     name: &str,
+    previous: Option<&str>,
 ) -> Result<Vec<PersonalEntry>, ClientError> {
+    let ids = [file_id, previous.unwrap_or_default()];
+    let ids = &ids[..1 + usize::from(previous.is_some())];
     for attempt in 0..5 {
-        let files = personal.list_files(parent_id).await?;
-        let mut matches = files
-            .iter()
-            .filter(|item| item.name.as_deref() == Some(name));
-        if matches
-            .next()
-            .is_some_and(|item| item.file_id.as_deref() == Some(file_id) && !item.is_folder())
-            && matches.next().is_none()
-            && files
-                .iter()
-                .filter(|item| item.file_id.as_deref() == Some(file_id))
-                .count()
-                == 1
-        {
-            return Ok(files);
+        // 新文件和旧目标可能乱序返回。刚上传时详情可能暂时不可见，只重试读取。
+        let result = with_client_retries(SYNC_RETRIES, SYNC_BACKOFF_SECS, || {
+            personal.details_in(parent_id, ids)
+        })
+        .await;
+        match result {
+            Ok(files) => {
+                if files.iter().any(|item| {
+                    item.file_id.as_deref() == Some(file_id)
+                        && item.name.as_deref() == Some(name)
+                        && !item.is_folder()
+                }) {
+                    return Ok(files);
+                }
+            }
+            Err(error) if attempt < 4 && error.api_code() == Some("04000010") => {}
+            Err(error) => return Err(error.context(format!("无法确认新文件 {name} 的身份"))),
         }
         if attempt < 4 {
             tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
         }
     }
-    Err(ClientError::api(format!(
-        "无法在云端列表确认新文件 {name} 的身份"
-    )))
+    Err(ClientError::api(format!("无法确认新文件 {name} 的身份")))
 }
 
 pub(in crate::services) async fn replace_confirmed_file(
@@ -346,7 +356,8 @@ pub(in crate::services) async fn replace_confirmed_file(
     let size = upload_size(source.path).await?;
     let uploaded = transfer_to_parent(&personal, source, &parent, &temporary, size, pb).await?;
     let staged = uploaded.name.as_deref().unwrap_or(&temporary);
-    let files = confirm_uploaded_name(&personal, &parent, &uploaded.id, staged).await?;
+    let files =
+        confirm_uploaded_name(&personal, &parent, &uploaded.id, staged, Some(expected_id)).await?;
     if !old_matches(&files)
         || before
             .iter()
@@ -396,6 +407,13 @@ mod tests {
                 {"fileId":"new","name":"temporary.txt","type":"file"}
             ]}}));
         });
+        let details = server.mock(|when, then| {
+            when.method(POST).path("/file/batchGet").json_body(json!({"fileIds":["new","old"]}));
+            then.json_body(json!({"success":true,"data":{"batchFileResults":[
+                {"fileId":"old","errCode":"0000","srcFile":{"fileId":"old","parentFileId":"/","name":"report.txt","type":"file"}},
+                {"fileId":"new","errCode":"0000","srcFile":{"fileId":"new","parentFileId":"/","name":"temporary.txt","type":"file"}}
+            ]}}));
+        });
         let rename = server.mock(|when, then| {
             when.path("/file/update");
             then.json_body(json!({"success":true}));
@@ -427,7 +445,8 @@ mod tests {
         assert!(!file_changed);
         assert!(error.to_string().contains("未删除"));
         assert!(error.to_string().contains(".cloud139-backup-"));
-        list.assert_calls(6);
+        list.assert_calls(1);
+        details.assert_calls(5);
         rename.assert_calls(2);
         trash.assert_calls(0);
     }

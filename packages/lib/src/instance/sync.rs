@@ -5,6 +5,9 @@ use crate::services::sync::{SyncOutcome, SyncPlan, SyncPlanOptions, SyncRequest}
 impl PersonalDrive<'_> {
     /// 扫描并按请求执行同步。部分操作失败时，结果中的失败数可能大于零。
     ///
+    /// 本地上传时，同一轮执行在同一父目录共享名称预检，按 ID 复核旧目标、临时文件和备份。
+    /// 目录位置、整目录替换和清理范围仍需单独检查。同步期间并发修改云端可能导致部分操作失败。
+    ///
     /// 等价于 `self.plan_sync(request).await?.execute().await`。一站式和分阶段调用示例见 [`crate::sync`]。
     pub async fn sync(self, request: SyncRequest) -> Result<SyncOutcome, ClientError> {
         self.plan_sync(request).await?.execute().await

@@ -155,11 +155,9 @@ async fn execute_one_action(
                 })?;
             let parent_id = remote.ensure_directory(remote_dir).await?;
             upload_sync_to_parent(
-                remote.config,
-                remote.client,
+                remote,
                 local_abs,
                 SyncUploadPlan {
-                    scan: cloud,
                     rel_path,
                     parent_id: &parent_id,
                     remote_parent: remote_dir,

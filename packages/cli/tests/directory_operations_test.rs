@@ -110,6 +110,42 @@ impl Server {
                             }
                         }
                         let response = match path.as_str() {
+                            "/file/get" | "/file/batchGet" => {
+                                let ids = body["fileIds"]
+                                    .as_array()
+                                    .map(Vec::as_slice)
+                                    .unwrap_or_else(|| std::slice::from_ref(&body["fileId"]));
+                                let mut rows = Vec::new();
+                                for id in ids.iter().rev() {
+                                    let mut entry =
+                                        state.children.iter().find_map(|(parent, items)| {
+                                            let mut item = items
+                                                .iter()
+                                                .find(|item| item["fileId"] == *id)?
+                                                .clone();
+                                            item["parentFileId"] = json!(parent);
+                                            Some(item)
+                                        });
+                                    if state.staged_visibility_delay > 0
+                                        && entry.as_ref().is_some_and(|item| {
+                                            item["name"].as_str().is_some_and(|name| {
+                                                name.starts_with(".cloud139-upload-")
+                                            })
+                                        })
+                                    {
+                                        state.staged_visibility_delay -= 1;
+                                        entry = None;
+                                    }
+                                    rows.push(json!({"fileId":id,"errCode":if entry.is_some() {"0000"} else {"04000010"},"srcFile":entry}));
+                                }
+                                if path == "/file/batchGet" {
+                                    json!({"success":true,"data":{"batchFileResults":rows}})
+                                } else if rows[0]["srcFile"].is_null() {
+                                    json!({"success":false,"code":"04000010","message":"资源不存在"})
+                                } else {
+                                    json!({"success":true,"data":rows[0]["srcFile"]})
+                                }
+                            }
                             "/file/list" | "/file/search" => {
                                 if let Some((request, _, _)) = &state.mutate_source_on_list {
                                     let count = state
@@ -156,20 +192,6 @@ impl Server {
                                             items.push(item);
                                         }
                                     }
-                                }
-                                if state.staged_visibility_delay > 0
-                                    && items.iter().any(|item| {
-                                        item["name"].as_str().is_some_and(|name| {
-                                            name.starts_with(".cloud139-upload-")
-                                        })
-                                    })
-                                {
-                                    state.staged_visibility_delay -= 1;
-                                    items.retain(|item| {
-                                        !item["name"].as_str().is_some_and(|name| {
-                                            name.starts_with(".cloud139-upload-")
-                                        })
-                                    });
                                 }
                                 if let Some((previous, replacement)) =
                                     state.replace_after_scan.take()
@@ -465,7 +487,12 @@ impl Server {
             .filter(|(path, _)| {
                 !matches!(
                     path.as_str(),
-                    "/file/list" | "/file/getDownloadUrl" | "/payload" | "/task/get"
+                    "/file/list"
+                        | "/file/get"
+                        | "/file/batchGet"
+                        | "/file/getDownloadUrl"
+                        | "/payload"
+                        | "/task/get"
                 ) && !path.starts_with("/payload/")
             })
             .cloned()
@@ -519,6 +546,46 @@ fn verified_file(id: &str, name: &str, bytes: &[u8], publish_hash: bool) -> Valu
         item["contentHashAlgorithm"] = json!("SHA256");
     }
     item
+}
+
+#[test]
+fn sync_upload_shares_name_preflight_and_checks_known_ids() {
+    let server = Server::new();
+    let root = tempfile::tempdir().unwrap();
+    server.set(
+        "/",
+        vec![file("old", "movie.bin"), file("unused", "other.txt")],
+    );
+    let mut command = server.sync_command(root.path());
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        std::fs::write(root.path().join("source").join(name), b"new content").unwrap();
+    }
+    {
+        let mut state = server.state.lock().unwrap();
+        state.sync_mutations = true;
+        state.page_size = 1;
+    }
+    let report = sync_report(
+        command
+            .args(["--jobs", "4", "--format", "json"])
+            .output()
+            .unwrap(),
+        0,
+    );
+    assert_eq!(report["uploaded"], 4);
+    let state = server.state.lock().unwrap();
+    let count = |endpoint: &str| {
+        state
+            .requests
+            .iter()
+            .filter(|(path, _)| path == endpoint)
+            .count()
+    };
+    // 扫描和执行预检各两页。三个新增文件各查两次，旧文件写前单查，随后与新文件成对复核。
+    assert_eq!(count("/file/list"), 4);
+    assert_eq!(count("/file/get"), 7);
+    assert_eq!(count("/file/batchGet"), 2);
+    assert_eq!(count("/recyclebin/batchTrash"), 1);
 }
 
 #[test]
@@ -1874,7 +1941,12 @@ async fn pc_sync_preserves_old_directory_on_rejection_and_replaces_after_upload(
             let writes: Vec<_> = state
                 .requests
                 .iter()
-                .filter(|(p, _)| p != "/file/list" && p != "/task/get")
+                .filter(|(p, _)| {
+                    !matches!(
+                        p.as_str(),
+                        "/file/list" | "/file/get" | "/file/batchGet" | "/task/get"
+                    )
+                })
                 .collect();
             assert_eq!(writes.len(), 4);
             assert_eq!(writes[0].0, "/file/create");
@@ -3284,8 +3356,8 @@ fn verified_sync_upload_confirms_parent_without_resolving_from_root() {
     assert_eq!(count("archive-id"), 3);
     assert_eq!(count("repo-id"), 3);
     assert_eq!(count("data-id"), 3);
-    // target 在扫描、祖先链确认、上传前列目录、两次上传后确认、改名后确认时各列一次。
-    assert_eq!(count("target-id"), 5);
+    // 目标目录仅在扫描和上传前名称预检各列一次，上传和改名后按 ID 复核。
+    assert_eq!(count("target-id"), 2);
 }
 
 #[test]

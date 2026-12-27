@@ -163,15 +163,13 @@ impl VerifiedSync<'_> {
         };
         let pb = progress.and_then(|make| make(rel_path, size));
         let result = upload_sync_to_parent(
-            self.config,
-            self.remote.client,
+            &self.remote,
             local_abs,
             SyncUploadPlan {
                 parent_id: &parent_id,
                 remote_parent: &remote_parent,
                 file_name: name,
                 replace_directory_id: replace_directory_id.as_deref(),
-                scan: self.cloud,
                 rel_path,
                 hash_missing: Some(hash_missing),
                 file_changed,
