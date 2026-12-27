@@ -43,12 +43,14 @@ impl PersonalDrive<'_> {
     /// 将直接采用该摘要对应的内容，可能不读取输入。普通上传在最后一片提交前检查
     /// 长度、流结束和摘要。分片失败时重放内存中的当前片，无需落盘或回退输入。
     /// 默认每片 8 MiB，可通过配置调整，流式上传上限为每片 100 MiB。
+    /// 返回文件 ID 和可选的实际路径。进度按文件报告，秒传可能没有正文传输进度。
     ///
     /// ```no_run
     /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
     /// let data = b"abc";
     /// let sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-    /// cloud.upload_stream("/example.txt", data.as_slice(), 3, sha256, Default::default()).await?;
+    /// let uploaded = cloud.upload_stream("/example.txt", data.as_slice(), 3, sha256, Default::default()).await?;
+    /// let url = cloud.download_url(cloud139::EntryRef::Id(&uploaded.id)).await?;
     /// # Ok(()) }
     /// ```
     pub async fn upload_stream(
@@ -58,7 +60,7 @@ impl PersonalDrive<'_> {
         size: u64,
         sha256: &str,
         conflict: ConflictPolicy,
-    ) -> Result<(), ClientError> {
+    ) -> Result<upload::UploadedFile, ClientError> {
         upload::upload_stream(
             self.client.config(),
             &self.client.http,

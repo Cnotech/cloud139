@@ -2,6 +2,7 @@
 
 mod directory;
 mod stream;
+pub use stream::UploadedFile;
 pub(crate) use stream::{StreamUpload, upload_stream};
 pub(super) mod transfer;
 

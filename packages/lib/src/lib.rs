@@ -107,7 +107,9 @@ pub mod search {
 /// 上传选项和目录上传的失败明细。
 pub mod upload {
     pub use crate::error::upload::{UploadFailure, UploadIncomplete};
-    pub use crate::services::upload::{RemoteFileVersion, UploadConflict, UploadOptions};
+    pub use crate::services::upload::{
+        RemoteFileVersion, UploadConflict, UploadOptions, UploadedFile,
+    };
 }
 
 /// 下载到本地、打开文件流和读取字节区间。

@@ -22,6 +22,16 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
+/// 流式上传完成后的云端回执。保留 ID 可直接读取文件，无需反查路径。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UploadedFile {
+    /// 服务端分配的文件标识。
+    pub id: String,
+    /// 服务端回传有效名称时的完整路径。未确认名称时为 None，不能假定采用了请求名。
+    pub path: Option<String>,
+}
+
 pub(crate) struct StreamUpload<'a> {
     pub remote: &'a str,
     pub size: u64,
@@ -35,7 +45,7 @@ pub(crate) async fn upload_stream(
     mut reader: impl AsyncRead + Unpin + Send,
     request: StreamUpload<'_>,
     progress: Option<&ProgressFactory<'_>>,
-) -> Result<(), ClientError> {
+) -> Result<UploadedFile, ClientError> {
     if request.remote.ends_with('/') || !is_sha256_hex(request.sha256) {
         return Err(invalid("流式上传需要完整文件路径和十六进制 SHA-256"));
     }
@@ -105,7 +115,14 @@ pub(crate) async fn upload_stream(
             })
             .await?;
         }
-        Ok(())
+        let path = created
+            .name
+            .filter(|name| remote_path::validate_name(name).is_ok())
+            .map(|name| remote_path::cloud_child_path(dir, &name));
+        Ok(UploadedFile {
+            id: created.file_id,
+            path,
+        })
     }
     .await;
     complete_progress(pb.as_ref(), result.is_ok());

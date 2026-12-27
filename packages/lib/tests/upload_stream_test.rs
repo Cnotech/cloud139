@@ -123,7 +123,9 @@ async fn rapid_upload_needs_no_input_and_creation_is_never_retried() {
             .upload_stream("/x", tokio::io::empty(), 3, &hash, Default::default())
             .await;
         if success {
-            result.unwrap();
+            let receipt = result.unwrap();
+            assert_eq!(receipt.id, "new");
+            assert_eq!(receipt.path, None);
         } else {
             let err = result.unwrap_err();
             assert_eq!(err.api_code(), Some("04000015"));
@@ -145,7 +147,9 @@ async fn stream_conflict_policy_only_allows_same_name_files() {
     });
     let create = server.mock(|when, then| {
         when.method(POST).path("/file/create");
-        then.json_body(json!({"success":true,"data":{"fileId":"new","rapidUpload":true}}));
+        then.json_body(
+            json!({"success":true,"data":{"fileId":"new","fileName":"x (1)","rapidUpload":true}}),
+        );
     });
     let mut config = Config::default();
     config.personal_cloud_host = Some(server.base_url());
@@ -166,9 +170,11 @@ async fn stream_conflict_policy_only_allows_same_name_files() {
         })
     ));
     create.assert_calls(0);
-    upload("/x", ConflictPolicy::AllowFileConflict)
+    let uploaded = upload("/x", ConflictPolicy::AllowFileConflict)
         .await
         .unwrap();
+    assert_eq!(uploaded.id, "new");
+    assert_eq!(uploaded.path.as_deref(), Some("/x (1)"));
     create.assert_calls(1);
 }
 
