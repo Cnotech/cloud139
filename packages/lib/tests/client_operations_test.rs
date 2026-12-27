@@ -663,7 +663,10 @@ async fn sync_keeps_local_file_replaced_after_delete_plan_was_created() {
     assert!(report.changes.is_empty());
     assert_eq!(report.failures.len(), 1);
     assert_eq!(report.failures[0].path, "extra.txt");
-    assert!(report.failures[0].error.contains("本地条目在扫描后已变更"));
+    assert_eq!(
+        report.failures[0].kind,
+        cloud139::ClientErrorKind::EntryChanged
+    );
     assert_eq!(fs::read(target).unwrap(), b"new content");
     assert_eq!(fs::read(original).unwrap(), b"old");
     root.assert_calls(1);

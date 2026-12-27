@@ -60,8 +60,10 @@ impl LocalSyncScan {
                 let version = crate::download::FileVersion::capture(local_abs)?;
                 anyhow::ensure!(
                     same_local_object(original, &local_abs.symlink_metadata()?),
-                    "本地目标在扫描期间已变化: {}",
-                    crate::display_native_path(local_abs)
+                    crate::ClientError::entry_changed(format!(
+                        "本地目标在扫描期间已变化: {}",
+                        crate::display_native_path(local_abs)
+                    ))
                 );
                 self.versions.insert(rel_path.clone(), version);
             }
@@ -90,8 +92,10 @@ impl LocalSyncScan {
         let current = tokio::fs::symlink_metadata(path).await?;
         anyhow::ensure!(
             same_local_object(original, &current),
-            "本地条目在扫描后已变更: {}",
-            crate::display_native_path(path)
+            crate::ClientError::entry_changed(format!(
+                "本地条目在扫描后已变更: {}",
+                crate::display_native_path(path)
+            ))
         );
         Ok(current)
     }

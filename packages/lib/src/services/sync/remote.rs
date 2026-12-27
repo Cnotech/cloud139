@@ -140,7 +140,7 @@ impl<'a> SyncCloud<'a> {
                 let id = dirs::directory_with_listing(&listing, root).await?;
                 ensure!(
                     self.scan.directory_id("") == Some(id.as_str()),
-                    "云端根目录 ID 已变更"
+                    crate::ClientError::entry_changed("云端根目录 ID 已变更")
                 );
                 Ok::<_, anyhow::Error>(id)
             })
@@ -164,7 +164,9 @@ impl<'a> SyncCloud<'a> {
                         ensure!(
                             current.is_some_and(|item| item.is_folder()
                                 && item.file_id.as_deref() == Some(expected)),
-                            "云端目录 {path} 在扫描后发生变化"
+                            crate::ClientError::entry_changed(format!(
+                                "云端目录 {path} 在扫描后发生变化"
+                            ))
                         );
                         return Ok(expected.to_owned());
                     }
@@ -250,7 +252,7 @@ impl<'a> SyncCloud<'a> {
         let Some(chain) = chain else {
             ensure!(
                 scan.directory_id("") == Some(id),
-                "云端根目录 {path} 的 ID 已变更"
+                crate::ClientError::entry_changed(format!("云端根目录 {path} 的 ID 已变更"))
             );
             return Ok(());
         };
@@ -261,11 +263,14 @@ impl<'a> SyncCloud<'a> {
                 current.is_some_and(
                     |item| item.is_folder() && item.file_id.as_deref() == Some(child_id)
                 ),
-                "云端目录 {path} 在扫描后发生变化"
+                crate::ClientError::entry_changed(format!("云端目录 {path} 在扫描后发生变化"))
             );
             parent_id = child_id;
         }
-        ensure!(parent_id == id, "云端目录 {path} 的 ID 已变更");
+        ensure!(
+            parent_id == id,
+            crate::ClientError::entry_changed(format!("云端目录 {path} 的 ID 已变更"))
+        );
         Ok(())
     }
 
@@ -322,7 +327,7 @@ impl<'a> SyncCloud<'a> {
             current.is_some()
                 && matching.next().is_none()
                 && (folder || current.map(CloudSyncFile::from).as_ref() == scan.file(rel_path)),
-            "提交删除前发现云端条目 {path} 已变更"
+            crate::ClientError::entry_changed(format!("提交删除前发现云端条目 {path} 已变更"))
         );
         listing.trash(expected_id).await?;
         Ok(())

@@ -255,7 +255,10 @@ impl VerifiedSync<'_> {
                         && item.file_id.as_deref() == Some(expected_id)
                         && scanned_file.is_none_or(|file| CloudSyncFile::from(*item) == *file)
                 }) {
-                    return Err((path, anyhow!("删除前复核发现云端文件已变更")));
+                    return Err((
+                        path,
+                        crate::ClientError::entry_changed("删除前复核发现云端文件已变更").into(),
+                    ));
                 }
             }
         }

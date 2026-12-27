@@ -183,8 +183,10 @@ async fn execute_one_action(
                 !tokio::fs::metadata(local_abs)
                     .await
                     .is_ok_and(|m| m.is_dir()),
-                "本地同名目录阻止下载: {}",
-                crate::display_native_path(local_abs)
+                crate::ClientError::entry_changed(format!(
+                    "本地同名目录阻止下载: {}",
+                    crate::display_native_path(local_abs)
+                ))
             );
             let execution = &remote.client.execution;
             if execution.managed() {

@@ -143,7 +143,7 @@ impl CloudSyncScan {
             let current = listing.list_files(&parent_id).await?;
             anyhow::ensure!(
                 current.len() == expected_paths.len(),
-                "云端目录 {parent} 的内容已变更"
+                crate::ClientError::entry_changed(format!("云端目录 {parent} 的内容已变更"))
             );
             let mut seen = BTreeSet::new();
             for item in &current {
@@ -154,22 +154,22 @@ impl CloudSyncScan {
                 let path = format!("{parent}/{name}");
                 anyhow::ensure!(
                     expected_paths.contains(path.as_str()) && seen.insert(path.clone()),
-                    "云端目录 {parent} 的内容已变更"
+                    crate::ClientError::entry_changed(format!("云端目录 {parent} 的内容已变更"))
                 );
                 if item.is_folder() {
-                    let id = self
-                        .directory_id(&path)
-                        .ok_or_else(|| anyhow!("云端目录 {path} 已变更"))?;
+                    let id = self.directory_id(&path).ok_or_else(|| {
+                        crate::ClientError::entry_changed(format!("云端目录 {path} 已变更"))
+                    })?;
                     anyhow::ensure!(
                         item.file_id.as_deref() == Some(id),
-                        "云端目录 {path} 已变更"
+                        crate::ClientError::entry_changed(format!("云端目录 {path} 已变更"))
                     );
                     pending.push((path, id.to_owned()));
                 } else {
                     anyhow::ensure!(
                         self.files.get(&path) == Some(&CloudSyncFile::from(item))
                             && self.expected_id(&path)?.is_some(),
-                        "云端文件 {path} 已变更"
+                        crate::ClientError::entry_changed(format!("云端文件 {path} 已变更"))
                     );
                 }
             }

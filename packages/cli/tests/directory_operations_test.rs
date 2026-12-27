@@ -1936,6 +1936,7 @@ fn sync_rechecks_nested_directory_ids_before_replacing_cloud_tree() {
                     .contains("云端目录 movie.bin/nested 已变更")
             );
             assert_eq!(report["changes"], json!([]));
+            assert_eq!(report["failures"][0]["kind"], "entry_changed");
             assert_eq!(nested_requests, 1);
             assert!(!state.requests.iter().any(|(path, _)| {
                 matches!(path.as_str(), "/file/update" | "/recyclebin/batchTrash")

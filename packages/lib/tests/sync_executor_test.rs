@@ -293,7 +293,16 @@ async fn planned_download_preserves_new_and_edited_files_and_stops_cleanup() {
         .unwrap();
         let plan = client(&server).personal().plan_sync(req).await.unwrap();
         std::fs::write(&target, "modified").unwrap();
-        assert_eq!(plan.execute().await.unwrap().failed(), 1);
+        let outcome = plan.execute().await.unwrap();
+        assert_eq!(outcome.failed(), 1);
+        assert_eq!(
+            outcome.failures[0].kind,
+            if initial.is_some() {
+                cloud139::ClientErrorKind::EntryChanged
+            } else {
+                cloud139::ClientErrorKind::FileConflict
+            }
+        );
         assert_eq!(std::fs::read(&target).unwrap(), b"modified");
         assert!(extra.exists());
     }

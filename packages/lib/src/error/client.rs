@@ -446,6 +446,9 @@ impl ClientError {
                 _ => None,
             })
     }
+    pub(crate) fn entry_changed(message: impl Into<String>) -> Self {
+        Self::new(ClientErrorDetail::EntryChanged(message.into()))
+    }
     pub(crate) fn api(message: String) -> Self {
         Self::new(ClientErrorDetail::Api(message.into()))
     }

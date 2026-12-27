@@ -253,7 +253,7 @@ async fn install_uploaded_file(
         if !published.iter().any(|entry| {
             entry.name.as_deref() == Some(&backup_name) && entry.file_id.as_deref() == Some(old_id)
         }) {
-            return Err(ClientError::api(format!(
+            return Err(ClientError::entry_changed(format!(
                 "旧文件备份 {backup_name} 已变更，停止回收"
             )));
         }
