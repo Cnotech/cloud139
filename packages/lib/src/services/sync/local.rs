@@ -2,9 +2,9 @@
 use crate::error::ClientError;
 use crate::models::sync_item::{FileEntry, SyncEntryKind};
 use crate::services::local_scan::{scan_directory, scan_source};
-use crate::services::path_filter::path_and_ancestors;
 use crate::utils::{
     path::{check_destination_collisions, safe_local},
+    path_filter::path_and_ancestors,
     remote_path,
 };
 use anyhow::{Result, anyhow};

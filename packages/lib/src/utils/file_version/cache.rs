@@ -1,3 +1,4 @@
+//! 本地文件版本缓存和各平台的文件变更标识。
 use super::FileVersion;
 use crate::ClientError;
 use std::{

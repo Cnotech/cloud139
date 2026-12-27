@@ -3,7 +3,7 @@
 use anyhow::{Result, anyhow};
 use glob::Pattern;
 
-pub(super) fn compile_exclude_patterns(exclude: &[String]) -> Result<Vec<Pattern>> {
+pub(crate) fn compile_exclude_patterns(exclude: &[String]) -> Result<Vec<Pattern>> {
     exclude
         .iter()
         .map(|pattern| {
@@ -12,7 +12,7 @@ pub(super) fn compile_exclude_patterns(exclude: &[String]) -> Result<Vec<Pattern
         .collect()
 }
 
-pub(super) fn is_excluded(rel_path: &str, patterns: &[Pattern]) -> bool {
+pub(crate) fn is_excluded(rel_path: &str, patterns: &[Pattern]) -> bool {
     let options = glob::MatchOptions {
         case_sensitive: true,
         require_literal_separator: true,
@@ -35,7 +35,7 @@ pub(super) fn is_excluded(rel_path: &str, patterns: &[Pattern]) -> bool {
     })
 }
 
-pub(super) fn path_and_ancestors(path: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn path_and_ancestors(path: &str) -> impl Iterator<Item = &str> {
     std::iter::successors(Some(path), |path| {
         path.rsplit_once('/').map(|(parent, _)| parent)
     })

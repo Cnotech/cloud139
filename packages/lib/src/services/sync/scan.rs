@@ -9,7 +9,7 @@ use crate::models::list::parse_personal_time;
 use crate::models::sync_item::{FileEntry, SyncDirection, SyncEntryKind};
 use crate::protocol::is_non_root_file_id;
 use crate::services::directory::directory_with_listing;
-use crate::services::path_filter::{is_excluded, path_and_ancestors};
+use crate::utils::path_filter::{is_excluded, path_and_ancestors};
 use crate::utils::remote_path;
 use anyhow::{Result, anyhow};
 use futures_util::TryStreamExt;
@@ -322,7 +322,7 @@ impl CloudScanner<'_> {
 #[cfg(test)]
 use crate::services::local_scan::scan_source;
 #[cfg(test)]
-use crate::services::path_filter::compile_exclude_patterns;
+use crate::utils::path_filter::compile_exclude_patterns;
 #[cfg(test)]
 use std::path::Path;
 

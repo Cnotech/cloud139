@@ -13,7 +13,7 @@ use crate::models::sync_item::{
     SyncAction, SyncDirection, SyncEndpoint, SyncEntryKind, SyncSummary, SyncTarget,
 };
 use crate::progress::{ProgressFactory, SharedProgressFactory};
-use crate::services::path_filter::compile_exclude_patterns;
+use crate::utils::path_filter::compile_exclude_patterns;
 use glob::Pattern;
 use std::time::Instant;
 

@@ -42,6 +42,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 | [`src/instance/`](../packages/lib/src/instance/) | 公开客户端，复用配置及传输进度工厂 |
 | [`src/client/`](../packages/lib/src/client/) 和 [`src/protocol.rs`](../packages/lib/src/protocol.rs) | 认证、HTTP 与签名、个人云请求和协议常量 |
 | [`src/services/`](../packages/lib/src/services/) | 文件和目录操作、传输与同步 |
+| [`src/utils/`](../packages/lib/src/utils/) | 本地和云端路径处理、[路径过滤](../packages/lib/src/utils/path_filter.rs)、[本地文件版本与缓存](../packages/lib/src/utils/file_version/)、摘要计算、重试和日志 |
 | [`src/models/`](../packages/lib/src/models/) | 请求响应模型、文件条目、同步计划和结果所用类型 |
 | [`src/progress.rs`](../packages/lib/src/progress.rs) | 库与宿主之间的传输进度接口 |
 

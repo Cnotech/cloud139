@@ -1,3 +1,7 @@
+//! 本地文件身份、内容摘要及版本校验。
+pub(crate) mod cache;
+
+use self::cache::FileVersionCache;
 use crate::error::{ClientError, invalid};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -88,10 +92,7 @@ impl FileVersion {
         Self::capture_cached(path, None)
     }
 
-    pub(super) fn capture_cached(
-        path: &Path,
-        cache: Option<&super::FileVersionCache>,
-    ) -> Result<Self, ClientError> {
+    fn capture_cached(path: &Path, cache: Option<&FileVersionCache>) -> Result<Self, ClientError> {
         use std::io::Read;
         crate::utils::path::safe_local(path)?;
         let before = FileIdentity::from_metadata(&path.symlink_metadata()?)?;
@@ -110,11 +111,11 @@ impl FileVersion {
         if FileIdentity::from_metadata(&file.metadata()?)? != before {
             return Err(invalid("下载目标身份已变化"));
         }
-        let stamp = cache.and_then(|_| super::cache::stamp(&file));
+        let stamp = cache.and_then(|_| cache::stamp(&file));
         if let (Some(cache), Some(stamp)) = (cache, &stamp)
             && let Some(version) = cache.get(stamp)
             && version.identity == before
-            && super::cache::stamp(&file).as_ref() == Some(stamp)
+            && cache::stamp(&file).as_ref() == Some(stamp)
             && FileIdentity::from_metadata(&path.symlink_metadata()?)? == before
         {
             return Ok(version);
@@ -130,7 +131,7 @@ impl FileVersion {
         }
         if FileIdentity::from_metadata(&path.symlink_metadata()?)? != before
             || FileIdentity::from_metadata(&file.metadata()?)? != before
-            || stamp.is_some() && stamp != super::cache::stamp(&file)
+            || stamp.is_some() && stamp != cache::stamp(&file)
         {
             return Err(invalid("本地文件在校验期间已变化"));
         }
@@ -141,7 +142,7 @@ impl FileVersion {
         Ok(version)
     }
 
-    pub(super) fn verify(&self, path: &Path) -> Result<(), ClientError> {
+    pub(crate) fn verify(&self, path: &Path) -> Result<(), ClientError> {
         if &Self::capture(path)? != self {
             return Err(invalid("下载目标身份或内容已变化"));
         }

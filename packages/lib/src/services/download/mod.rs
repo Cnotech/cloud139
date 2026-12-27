@@ -12,13 +12,10 @@ use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
 use crate::models::entry::Target;
 use crate::progress::{ProgressFactory, complete_progress};
+use crate::utils::file_version::FileVersion;
 use crate::utils::path::safe_local;
 use crate::utils::remote_path;
 use std::path::{Path, PathBuf};
-mod cache;
-pub use cache::FileVersionCache;
-mod version;
-pub use version::{FileIdentity, FileVersion};
 
 /// 下载同名文件时的发布策略。受管执行不允许无条件替换。
 #[derive(Clone, Copy, Debug, Default)]

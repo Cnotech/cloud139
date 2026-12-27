@@ -11,7 +11,7 @@ use crate::progress::{ProgressFactory, complete_progress};
 use crate::services::conflict::{ConflictPolicy, check_conflict};
 use crate::services::directory as dirs;
 use crate::services::local_scan::scan_source;
-use crate::services::path_filter::path_and_ancestors;
+use crate::utils::path_filter::path_and_ancestors;
 use crate::utils::{path::safe_local, remote_path};
 use std::collections::{HashMap, hash_map::Entry};
 use std::path::Path;

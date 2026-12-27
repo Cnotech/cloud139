@@ -9,7 +9,6 @@ pub(crate) mod list;
 mod local_scan;
 pub(crate) mod login;
 pub(crate) mod mkdir;
-mod path_filter;
 pub(crate) mod rename;
 pub(crate) mod search;
 pub mod sync;

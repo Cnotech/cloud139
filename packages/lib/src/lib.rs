@@ -83,8 +83,8 @@ pub use instance::TestEndpoint;
 pub use instance::{Cloud139, Cloud139Builder, PersonalDrive, StorageQuota};
 pub use models::entry::{Entry, EntryKind, EntryRef, Thumbnails};
 pub use services::conflict::ConflictPolicy;
-pub use services::download::FileVersionCache;
 pub use services::sync;
+pub use utils::file_version::cache::FileVersionCache;
 pub use utils::path::{display_native_path, display_path};
 
 /// 普通列表、游标翻页和缩略图请求。
@@ -109,9 +109,8 @@ pub mod upload {
 /// 下载到本地、打开文件流和读取字节区间。
 pub mod download {
     pub use crate::models::stream::{ByteRange, ContentRange, OpenFileOptions, OpenedFile};
-    pub use crate::services::download::{
-        DownloadConflict, DownloadOptions, FileIdentity, FileVersion,
-    };
+    pub use crate::services::download::{DownloadConflict, DownloadOptions};
+    pub use crate::utils::file_version::{FileIdentity, FileVersion};
 }
 
 /// 移入回收站的选项和待确认的操作。

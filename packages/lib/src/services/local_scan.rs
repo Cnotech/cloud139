@@ -1,8 +1,8 @@
 //! 目录上传和同步共用的本地遍历。
-use super::path_filter::is_excluded;
 use crate::error::ClientError;
 use crate::models::sync_item::{FileEntry, SyncEntryKind};
 use crate::utils::path::safe_local;
+use crate::utils::path_filter::is_excluded;
 use anyhow::{Result, anyhow};
 use glob::Pattern;
 use std::{fs, path::Path, time::UNIX_EPOCH};

@@ -5,7 +5,7 @@ use crate::debug;
 use crate::models::sync_item::{
     ChangeKind, FileEntry, SyncAction, SyncDirection, SyncEntryKind, SyncTarget,
 };
-use crate::services::path_filter::path_and_ancestors;
+use crate::utils::path_filter::path_and_ancestors;
 use crate::utils::remote_path;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
