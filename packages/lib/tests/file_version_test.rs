@@ -92,5 +92,39 @@ async fn cached_version_detects_same_size_edits_and_replacements_with_restored_m
         assert_ne!(current.sha256(), first.sha256());
         assert_eq!(current, FileVersion::read(&path).await.unwrap());
     }
-    let _ = UploadOptions::default().with_version_cache(cache);
+}
+
+#[tokio::test]
+async fn file_and_directory_uploads_submit_current_hash_with_shared_cache() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(POST).path("/file/list");
+        then.json_body(json!({"success":true,"data":{"items":[]}}));
+    });
+    let mut config = Config::default();
+    config.personal_cloud_host = Some(server.base_url());
+    let client = Cloud139::new(config).unwrap();
+    let drive = client.personal();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("input.bin");
+    let cache = cloud139::FileVersionCache::default();
+    for (source, body) in [(file.as_path(), b"abc"), (dir.path(), b"xyz")] {
+        std::fs::write(&file, body).unwrap();
+        let digest = hex::encode(FileVersion::read(&file).await.unwrap().sha256());
+        let create = server.mock(|when, then| {
+            when.method(POST).path("/file/create").json_body_includes(
+                json!({"name":"input.bin","contentHash":digest,"size":3}).to_string(),
+            );
+            then.json_body(json!({"success":true,"data":{
+                "fileId":"new","fileName":"input.bin","rapidUpload":true
+            }}));
+        });
+        let mut options = UploadOptions::default().with_version_cache(cache.clone());
+        options.contents_only = source == dir.path();
+        drive
+            .upload_with_options(source, "/", options)
+            .await
+            .unwrap();
+        create.assert_calls(1);
+    }
 }

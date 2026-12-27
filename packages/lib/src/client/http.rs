@@ -14,7 +14,6 @@ type SignedHeaderBuilder = fn(&str, &str, &str, &str) -> Result<HeaderMap, Clien
 #[derive(Clone)]
 pub(crate) struct HttpClientWrapper {
     pub(crate) execution: crate::execution::Execution,
-    pub(crate) upload_versions: Option<crate::FileVersionCache>,
     pub(crate) client: Client,
     pub(crate) upload_parts: Client,
 }
@@ -28,7 +27,6 @@ impl HttpClientWrapper {
         let builder = || Client::builder().connect_timeout(connect);
         Ok(Self {
             execution: Default::default(),
-            upload_versions: None,
             client: builder()
                 .read_timeout(read)
                 .build()
@@ -206,7 +204,6 @@ impl HttpClientWrapper {
     pub(crate) fn with_client_for_test(client: Client) -> Self {
         Self {
             execution: Default::default(),
-            upload_versions: None,
             upload_parts: client.clone(),
             client,
         }

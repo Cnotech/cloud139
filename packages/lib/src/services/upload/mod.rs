@@ -14,6 +14,7 @@ use crate::config::{Config, personal::PersonalConfig};
 use crate::error::{ClientError, invalid};
 use crate::progress::{Progress, ProgressFactory, complete_progress};
 use crate::services::conflict::{ConflictPolicy, check_conflict};
+use crate::utils::file_version::cache::FileVersionCache;
 use crate::utils::{path::safe_local, remote_path};
 use std::path::Path;
 
@@ -76,14 +77,14 @@ pub struct UploadOptions {
     pub conflict: UploadConflict,
     /// 上传目录时只包含目录下的条目。默认也包含源目录本身。
     pub contents_only: bool,
-    versions: Option<crate::FileVersionCache>,
+    versions: Option<FileVersionCache>,
 }
 
 impl UploadOptions {
     /// 允许上传前复用同一可信本地文件版本的摘要。默认重新计算。
     /// 分片传输仍校验实际字节。条件替换仍独立核对远端旧版本。
     #[must_use]
-    pub fn with_version_cache(mut self, cache: crate::FileVersionCache) -> Self {
+    pub fn with_version_cache(mut self, cache: FileVersionCache) -> Self {
         self.versions = Some(cache);
         self
     }
@@ -96,6 +97,21 @@ impl UploadOptions {
     }
 }
 
+/// 仅在本次路径上传中借用版本缓存，目录内的文件沿用同一缓存。
+pub(super) struct LocalUpload<'a> {
+    pub(super) path: &'a Path,
+    versions: Option<&'a FileVersionCache>,
+}
+
+impl<'a> LocalUpload<'a> {
+    pub(super) fn uncached(path: &'a Path) -> Self {
+        Self {
+            path,
+            versions: None,
+        }
+    }
+}
+
 pub(crate) async fn upload_path(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
@@ -104,14 +120,9 @@ pub(crate) async fn upload_path(
     options: UploadOptions,
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<String, ClientError> {
-    // 只作用于本次调用，连接池和受管执行回调仍由原客户端共享。
-    let mut scoped;
-    let client = if let Some(cache) = options.versions {
-        scoped = client.clone();
-        scoped.upload_versions = Some(cache);
-        &scoped
-    } else {
-        client
+    let source = LocalUpload {
+        path: local,
+        versions: options.versions.as_ref(),
     };
     let metadata = match tokio::fs::metadata(local).await {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -131,7 +142,7 @@ pub(crate) async fn upload_path(
             let result = super::sync::publish::replace_confirmed_file(
                 config,
                 client,
-                local,
+                source,
                 remote,
                 &version.id,
                 &version.sha256,
@@ -146,7 +157,7 @@ pub(crate) async fn upload_path(
         return upload_personal_tree(
             config,
             client,
-            local,
+            source,
             remote,
             options.contents_only,
             policy,
@@ -166,7 +177,7 @@ pub(crate) async fn upload_path(
     crate::debug!("已读取本地文件大小 size_bytes={}", file_size);
 
     let pb = progress.and_then(|make| make(file_name, file_size as u64));
-    upload_personal_file(config, client, local, remote, file_name, policy, pb).await
+    upload_personal_file(config, client, source, remote, file_name, policy, pb).await
 }
 
 pub(crate) async fn upload_size(path: &Path) -> Result<i64, ClientError> {
@@ -189,7 +200,7 @@ pub(crate) fn checked_upload_size(path: &Path) -> Result<i64, ClientError> {
 async fn upload_personal_file(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
-    local_path: &Path,
+    source: LocalUpload<'_>,
     remote_path: &str,
     file_name: &str,
     policy: ConflictPolicy,
@@ -197,7 +208,7 @@ async fn upload_personal_file(
 ) -> Result<String, ClientError> {
     let result = async {
         remote_path::validate_name(file_name)?;
-        let size = upload_size(local_path).await?;
+        let size = upload_size(source.path).await?;
         let directory_only = matches!(remote_path.rsplit('/').next(), Some("" | "." | ".."));
         let remote = remote_path::normalize(remote_path)?;
         let listing = PersonalClient::connect(config, client, ListingRetry::DIRECTORY).await?;
@@ -205,7 +216,7 @@ async fn upload_personal_file(
             resolve_file_target(&listing, &remote, directory_only, file_name, policy).await?;
         let saved = upload_to_parent(
             &listing,
-            local_path,
+            source,
             &target.parent_id,
             target.name,
             size,
@@ -302,21 +313,14 @@ fn check_upload_conflicts(
 
 async fn upload_to_parent(
     personal: &PersonalClient<'_>,
-    local_path: &std::path::Path,
+    source: LocalUpload<'_>,
     parent_file_id: &str,
     file_name: &str,
     file_size: i64,
     pb: Option<Progress>,
 ) -> Result<String, ClientError> {
-    let uploaded = transfer_to_parent(
-        personal,
-        local_path,
-        parent_file_id,
-        file_name,
-        file_size,
-        pb,
-    )
-    .await?;
+    let uploaded =
+        transfer_to_parent(personal, source, parent_file_id, file_name, file_size, pb).await?;
     if let Some(name) = uploaded.name {
         return Ok(name);
     }
@@ -356,7 +360,7 @@ pub(crate) async fn upload_file_for_test(
     upload_personal_file(
         config,
         &HttpClientWrapper::new()?,
-        local_path,
+        LocalUpload::uncached(local_path),
         remote_path,
         file_name,
         policy,

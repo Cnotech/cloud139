@@ -1,4 +1,4 @@
-use super::{log_uploaded, upload_size, upload_to_parent};
+use super::{LocalUpload, log_uploaded, upload_size, upload_to_parent};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
@@ -19,29 +19,30 @@ use std::path::Path;
 pub(super) async fn upload_personal_tree(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
-    local: &Path,
+    source: LocalUpload<'_>,
     remote: &str,
     contents_only: bool,
     policy: ConflictPolicy,
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<String, ClientError> {
     let remote = remote_path::normalize(remote)?;
-    let source = local.to_owned();
-    let entries = tokio::task::spawn_blocking(move || scan_upload_directory(&source))
+    let local = source.path.to_owned();
+    let entries = tokio::task::spawn_blocking(move || scan_upload_directory(&local))
         .await
         .map_err(ClientError::background)?
         .map_err(ClientError::from_anyhow)?;
     let root = if contents_only {
         remote
     } else {
-        let name = local
+        let name = source
+            .path
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or(ClientError::InvalidFilePath)?;
         remote_path::validate_name(name)?;
         format!("{}/{}", remote.trim_end_matches('/'), name)
     };
-    upload_directory_entries(config, client, local, &root, entries, policy, progress).await?;
+    upload_directory_entries(config, client, source, &root, entries, policy, progress).await?;
     Ok(root)
 }
 
@@ -62,7 +63,7 @@ fn scan_upload_directory(local: &Path) -> anyhow::Result<Vec<FileEntry>> {
 async fn upload_directory_entries(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
-    local: &Path,
+    source: LocalUpload<'_>,
     root: &str,
     entries: Vec<FileEntry>,
     policy: ConflictPolicy,
@@ -113,7 +114,7 @@ async fn upload_directory_entries(
             directories.insert(&entry.rel_path, id);
             continue;
         }
-        let path = local.join(&entry.rel_path);
+        let path = source.path.join(&entry.rel_path);
         let size = upload_size(&path).await;
         let pb = size
             .as_ref()
@@ -144,7 +145,11 @@ async fn upload_directory_entries(
                 let remote = remote_path::cloud_child_path(root, parent);
                 check_conflict(&remote, name, false, folder, policy)?;
             }
-            match upload_to_parent(&listing, &path, parent_id, name, size, pb.clone()).await {
+            let file = LocalUpload {
+                path: &path,
+                ..source
+            };
+            match upload_to_parent(&listing, file, parent_id, name, size, pb.clone()).await {
                 Ok(saved_name) => {
                     log_uploaded(&saved_name);
                     names.entry(saved_name).or_insert(false);

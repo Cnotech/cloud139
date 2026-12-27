@@ -1,4 +1,4 @@
-use super::upload_size;
+use super::{LocalUpload, upload_size};
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::api::personal::transfer::put_upload_part;
 use crate::client::api::upload::UploadFile;
@@ -35,7 +35,7 @@ pub(in crate::services) struct UploadReceipt {
 
 pub(in crate::services) async fn transfer_to_parent(
     personal: &PersonalClient<'_>,
-    local_path: &Path,
+    source: LocalUpload<'_>,
     parent_file_id: &str,
     file_name: &str,
     file_size: i64,
@@ -44,12 +44,13 @@ pub(in crate::services) async fn transfer_to_parent(
     if file_size < 0 {
         return Err(ClientError::InvalidFilePath);
     }
+    let local_path = source.path;
     let file_size = upload_size(local_path).await?;
     if let Some(pb) = &pb {
         pb.set_length(file_size as u64);
     }
     let layout = UploadLayout::new(file_size, personal.upload_part_size(file_size))?;
-    let content_hash = if let Some(cache) = &personal.http_client.upload_versions {
+    let content_hash = if let Some(cache) = source.versions {
         let version = cache.read(local_path).await?;
         if upload_size(local_path).await? != file_size {
             return Err(crate::error::invalid("上传来源大小已变化"));

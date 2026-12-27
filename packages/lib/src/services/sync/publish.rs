@@ -10,7 +10,7 @@ use crate::progress::Progress;
 use crate::protocol::is_non_root_file_id;
 use crate::services::directory as dirs;
 use crate::services::upload::transfer::transfer_to_parent;
-use crate::services::upload::{log_uploaded, upload_size};
+use crate::services::upload::{LocalUpload, log_uploaded, upload_size};
 use crate::utils::{
     crypto::{generate_rand_str, is_sha256_hex},
     remote_path,
@@ -79,7 +79,7 @@ pub(super) async fn upload_sync_to_parent(
     }
     let uploaded = transfer_to_parent(
         &personal,
-        local_path,
+        LocalUpload::uncached(local_path),
         parent_id,
         &temporary_name,
         file_size,
@@ -293,10 +293,10 @@ async fn confirm_uploaded_name(
     )))
 }
 
-pub(crate) async fn replace_confirmed_file(
+pub(in crate::services) async fn replace_confirmed_file(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
-    local: &Path,
+    source: LocalUpload<'_>,
     target: &str,
     expected_id: &str,
     expected_sha: &str,
@@ -332,15 +332,8 @@ pub(crate) async fn replace_confirmed_file(
     {
         return Err(ClientError::Other("云端替换目标身份或内容已变化".into()));
     }
-    let uploaded = transfer_to_parent(
-        &personal,
-        local,
-        &parent,
-        &temporary,
-        upload_size(local).await?,
-        pb,
-    )
-    .await?;
+    let size = upload_size(source.path).await?;
+    let uploaded = transfer_to_parent(&personal, source, &parent, &temporary, size, pb).await?;
     let staged = uploaded.name.as_deref().unwrap_or(&temporary);
     let files = confirm_uploaded_name(&personal, &parent, &uploaded.id, staged).await?;
     if !old_matches(&files)

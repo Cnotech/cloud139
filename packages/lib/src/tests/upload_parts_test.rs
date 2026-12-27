@@ -4,6 +4,7 @@ use crate::client::http::HttpClientWrapper;
 use crate::config::personal::PersonalConfig;
 use crate::error::ClientError;
 use crate::models::upload::UploadLayout;
+use crate::services::upload::LocalUpload;
 use httpmock::prelude::*;
 use serde_json::json;
 
@@ -364,6 +365,22 @@ fn retry_personal<'a>(
     )
 }
 
+async fn transfer_pack(
+    personal: &PersonalClient<'_>,
+    path: &std::path::Path,
+    size: i64,
+) -> Result<super::UploadReceipt, ClientError> {
+    super::transfer_to_parent(
+        personal,
+        LocalUpload::uncached(path),
+        "/",
+        "pack.bin",
+        size,
+        None,
+    )
+    .await
+}
+
 /// 完成上传连续两次云侧超时后重试成功；创建上传只调用一次。
 #[tokio::test]
 async fn complete_upload_retries_transient_cloud_timeout() {
@@ -373,7 +390,7 @@ async fn complete_upload_retries_transient_cloud_timeout() {
     let source = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(source.path(), vec![b'x'; 17]).unwrap();
     let personal = retry_personal(&cloud, &client, &config);
-    let receipt = super::transfer_to_parent(&personal, source.path(), "/", "pack.bin", 17, None)
+    let receipt = transfer_pack(&personal, source.path(), 17)
         .await
         .expect("重试后应成功");
     assert_eq!(receipt.id, "new-file");
@@ -390,7 +407,7 @@ async fn complete_upload_does_not_retry_business_error() {
     let source = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(source.path(), vec![b'x'; 17]).unwrap();
     let personal = retry_personal(&cloud, &client, &config);
-    let error = super::transfer_to_parent(&personal, source.path(), "/", "pack.bin", 17, None)
+    let error = transfer_pack(&personal, source.path(), 17)
         .await
         .unwrap_err();
     assert!(
@@ -409,7 +426,7 @@ async fn upload_part_retries_after_connection_drop() {
     let source = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(source.path(), vec![b'x'; 17]).unwrap();
     let personal = retry_personal(&cloud, &client, &config);
-    super::transfer_to_parent(&personal, source.path(), "/", "pack.bin", 17, None)
+    transfer_pack(&personal, source.path(), 17)
         .await
         .expect("分片重试后应成功");
     assert_eq!(cloud.count("/part"), 2, "1 次中断 + 1 次成功");
@@ -428,7 +445,7 @@ async fn upload_urls_retries_transient_cloud_timeout() {
     let source = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(source.path(), vec![b'x'; 101]).unwrap();
     let personal = retry_personal(&cloud, &client, &config);
-    super::transfer_to_parent(&personal, source.path(), "/", "pack.bin", 101, None)
+    transfer_pack(&personal, source.path(), 101)
         .await
         .expect("取地址重试后应成功");
     assert_eq!(cloud.count("/file/getUploadUrl"), 2, "1 次失败 + 1 次成功");
@@ -444,7 +461,7 @@ async fn create_upload_is_never_retried() {
     let source = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(source.path(), vec![b'x'; 17]).unwrap();
     let personal = retry_personal(&cloud, &client, &config);
-    let error = super::transfer_to_parent(&personal, source.path(), "/", "pack.bin", 17, None)
+    let error = transfer_pack(&personal, source.path(), 17)
         .await
         .unwrap_err();
     assert_eq!(cloud.count("/file/create"), 1, "创建上传只调用一次");
@@ -468,7 +485,7 @@ async fn completed_upload_lost_response_is_confirmed_by_listing() {
     let config = crate::config::Config::default();
     let client = HttpClientWrapper::new().unwrap();
     let personal = retry_personal(&cloud, &client, &config);
-    let receipt = super::transfer_to_parent(&personal, source.path(), "/", "pack.bin", 17, None)
+    let receipt = transfer_pack(&personal, source.path(), 17)
         .await
         .expect("只读复核确认已提交后应成功");
     assert_eq!(receipt.id, "new-file");
@@ -489,7 +506,7 @@ async fn unconfirmed_completed_upload_reports_original_failure() {
     let config = crate::config::Config::default();
     let client = HttpClientWrapper::new().unwrap();
     let personal = retry_personal(&cloud, &client, &config);
-    let error = super::transfer_to_parent(&personal, source.path(), "/", "pack.bin", 17, None)
+    let error = transfer_pack(&personal, source.path(), 17)
         .await
         .unwrap_err();
     assert!(
