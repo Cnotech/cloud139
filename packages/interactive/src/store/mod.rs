@@ -7,7 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const VERSION: i64 = 6;
+const VERSION: i64 = 7;
 
 // SQLite 是同步接口。多线程运行时让出执行器线程，单线程测试和普通线程直接执行。
 pub(crate) fn blocking<T>(work: impl FnOnce() -> T) -> T {
@@ -30,7 +30,25 @@ struct Database {
 }
 
 impl Store {
+    pub(crate) fn check_version(path: &Path) -> Result<()> {
+        blocking(|| {
+            if path.try_exists()? {
+                // 拒绝其他版本前不以读写方式打开，避免关闭连接时合并已有的 WAL。
+                let db =
+                    Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+                let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+                ensure!(
+                    version == VERSION,
+                    "不支持任务数据库版本 {version}，仅支持版本 {VERSION}。请停止服务并移走整个实例目录后再启动，原任务和同步规则不会自动导入。数据库位于 {}",
+                    cloud139::display_native_path(path)
+                );
+            }
+            Ok(())
+        })
+    }
+
     pub(crate) fn open(path: &Path) -> Result<Self> {
+        Self::check_version(path)?;
         blocking(|| Self::open_inner(path)).with_context(|| {
             format!(
                 "无法初始化任务数据库 {}",
@@ -40,68 +58,33 @@ impl Store {
     }
 
     fn open_inner(path: &Path) -> Result<Self> {
-        let existed = path.try_exists()?;
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
+        if !path.try_exists()? {
+            let parent = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
             std::fs::create_dir_all(parent)?;
-        }
-        if !existed {
-            let mut options = std::fs::OpenOptions::new();
-            options.create_new(true).write(true);
-            #[cfg(unix)]
+            // 仅在建表和版本号一起提交后发布新库，初始化中断不会留下半成品。
+            let file = tempfile::NamedTempFile::new_in(parent)?;
             {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
+                let mut db = Connection::open(file.path())?;
+                let tx = db.transaction()?;
+                tx.execute_batch(include_str!("schema.sql"))?;
+                tx.pragma_update(None, "user_version", VERSION)?;
+                tx.commit()?;
             }
-            options.open(path)?;
+            file.persist_noclobber(path)?;
         }
-        let mut connection = Connection::open(path)?;
+        let connection =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         connection.busy_timeout(Duration::from_secs(5))?;
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         ensure!(
-            version <= VERSION,
-            "任务数据库版本 {version} 高于支持的 {VERSION}"
+            connection.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?
+                == VERSION,
+            "任务数据库版本已变化"
         );
         let check: String = connection.pragma_query_value(None, "quick_check", |row| row.get(0))?;
         ensure!(check == "ok", "任务数据库完整性检查失败");
-        if version < VERSION {
-            if existed {
-                let backup = path.with_extension(format!("sqlite3.v{version}.backup"));
-                if !backup.try_exists()? {
-                    let temporary = tempfile::NamedTempFile::new_in(
-                        path.parent()
-                            .filter(|parent| !parent.as_os_str().is_empty())
-                            .unwrap_or_else(|| Path::new(".")),
-                    )?;
-                    connection.execute(
-                        "VACUUM INTO ?1",
-                        [temporary.path().to_str().context("无效的备份路径")?],
-                    )?;
-                    temporary.as_file().sync_all()?;
-                    temporary.persist_noclobber(backup)?;
-                }
-            }
-            let migration = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            if version == 0 {
-                migration.execute_batch(include_str!("schema.sql"))?;
-            }
-            if version < 2 {
-                migration.execute_batch(include_str!("v2.sql"))?;
-            }
-            if version < 3 {
-                migration.execute_batch(include_str!("v3.sql"))?;
-            }
-            if version < 4 {
-                migration.execute_batch(include_str!("v4.sql"))?;
-            }
-            if version < 5 {
-                migration.execute_batch(include_str!("v5.sql"))?;
-            }
-            migration.execute_batch(include_str!("v6.sql"))?;
-            migration.commit()?;
-        }
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "FULL")?;

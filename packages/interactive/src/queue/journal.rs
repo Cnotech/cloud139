@@ -1,4 +1,4 @@
-//! 队列独立管理写入证据的存储格式。旧版记录未使用版本封装。
+//! 队列独立管理写入证据的存储格式。
 use cloud139::{ClientError, execution as sdk};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -13,26 +13,17 @@ pub(super) fn encode<T: Serialize>(data: &T) -> anyhow::Result<String> {
 }
 
 pub(super) fn decode<T: DeserializeOwned>(raw: &str) -> anyhow::Result<T> {
-    let value: serde_json::Value = serde_json::from_str(raw)?;
-    if value.get("version").is_none() {
-        return Ok(serde_json::from_value(value)?);
-    }
-    let record: Record<T> = serde_json::from_value(value)?;
+    let record: Record<T> = serde_json::from_str(raw)?;
     anyhow::ensure!(record.version == 1, "不支持的任务证据版本");
     Ok(record.data)
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub(super) enum BatchKind {
-    #[serde(alias = "复制")]
     Copy,
-    #[serde(alias = "移动")]
     Move,
-    #[serde(alias = "移入回收站")]
     Remove,
-    #[serde(alias = "还原回收站条目")]
     Restore,
-    #[serde(alias = "永久删除回收站条目", alias = "永久删除")]
     Purge,
 }
 impl BatchKind {
@@ -226,19 +217,22 @@ impl TryFrom<sdk::Event> for Event {
 mod tests {
     use super::*;
     #[test]
-    fn prior_batch_evidence_is_readable_but_unknown_versions_are_rejected() {
-        let legacy = r#"{"Batch":{"operation":"移动","sources":["a"],"target":"b"}}"#;
-        let step: Step = decode(legacy).unwrap();
+    fn accepts_only_versioned_evidence_with_typed_operations() {
+        let saved = encode(&Step::Batch {
+            operation: BatchKind::Move,
+            sources: vec!["a".into()],
+            target: Some("b".into()),
+        })
+        .unwrap();
         assert!(matches!(
-            step,
+            decode::<Step>(&saved).unwrap(),
             Step::Batch {
                 operation: BatchKind::Move,
                 ..
             }
         ));
-        let saved = encode(&step).unwrap();
-        assert!(decode::<Step>(&saved).is_ok());
         assert!(decode::<Step>(&saved.replace(r#""version":1"#, r#""version":2"#)).is_err());
-        assert!(decode::<Vec<Receipt>>(r#"[{"BatchResults":["Done","Unknown"]}]"#).is_ok());
+        assert!(decode::<Step>(&saved.replace("Move", "移动")).is_err());
+        assert!(decode::<Vec<Receipt>>("[]").is_err());
     }
 }

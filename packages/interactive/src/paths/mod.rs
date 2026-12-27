@@ -8,7 +8,6 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-mod migration;
 #[cfg(windows)]
 mod windows;
 
@@ -45,7 +44,6 @@ impl Paths {
         let instances = root.join("instances");
         private_dir(&instances)?;
         let instance = instances.join(key);
-        migration::migrate(root, key, &instance)?;
         private_dir(&instance)?;
         Ok(Self { config, instance })
     }
@@ -55,10 +53,8 @@ impl Paths {
         let root = instances.parent().unwrap();
         let mut protected = vec![
             self.config.clone(),
-            instances.to_owned(),
-            // 尚未迁移的其他配置也不能通过选择器传输。
-            root.join("run"),
-            root.join("state"),
+            // 保护整个应用状态目录，包括其他实例和未使用的状态文件。
+            root.to_owned(),
             // 对直接可读的文件另做文件身份比较，避免硬链接绕过目录检查。
             self.instance.join("discovery.json"),
             self.instance.join("tasks.sqlite3"),
@@ -214,6 +210,27 @@ impl Guard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_creates_instances_and_protects_the_state_root() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("cloud139");
+        let paths = Paths::prepare(&root, tmp.path().join("config"), "key")?;
+        assert_eq!(paths.instance, root.join("instances/key"));
+        assert!(paths.instance.is_dir());
+        assert_eq!(fs::read_dir(&root)?.count(), 1);
+        let guard = paths.guard(None)?;
+        for path in [
+            "instances/key/discovery.json",
+            "instances/other/tasks.sqlite3",
+            "other",
+        ] {
+            assert!(guard.check(&root.join(path), false).is_err());
+        }
+        assert!(guard.check(tmp.path(), true).is_err());
+        assert!(guard.check(&tmp.path().join("files"), false).is_ok());
+        Ok(())
+    }
+
     #[test]
     fn protects_files_aliases_and_future_targets() -> Result<()> {
         let dir = tempfile::tempdir()?;

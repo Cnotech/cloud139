@@ -60,7 +60,7 @@
 
 正常构建使用 `cargo build --locked -p cloud139-cli`。在终端执行 `cloud139` 或 `cloud139 interactive -c PATH`。非交互环境可用 `cloud139 interactive --server -c PATH`，等服务就绪后在另一个终端使用它输出的连接命令。连接令牌可访问服务主机上的文件和个人云，输出不要写入日志。跨机应保留回环监听，通过 [SSH 端口转发](interactive-prd.md#3-客户端与后台服务) 连接。
 
-客户端按 `q` 离开时只收尾当前会话，有后台工作时先弹窗确认。客户端按 `Ctrl+C` 直接中断，不停止服务。正常停服使用 Unix `SIGTERM` 或 Windows `Ctrl+Break`，服务所在终端的 `Ctrl+C` 用于强制中断。Windows 使用用户本地应用数据目录下的 `cloud139`，Unix 优先使用用户状态目录，按配置路径摘要分区。启动锁、实例锁、发现记录和 SQLite 队列共用 `instances/<配置路径摘要>/`。升级前先停止旧服务，首次使用对应配置时[迁移旧目录](interactive-sdd.md#32-实例发现与进程管理)。不要复制正在运行的服务的发现记录或仅复制未合并 WAL 的数据库主文件。
+客户端按 `q` 离开时只收尾当前会话，有后台工作时先弹窗确认。客户端按 `Ctrl+C` 直接中断，不停止服务。正常停服使用 Unix `SIGTERM` 或 Windows `Ctrl+Break`，服务所在终端的 `Ctrl+C` 用于强制中断。Windows 使用用户本地应用数据目录下的 `cloud139`，Unix 优先使用用户状态目录，按配置路径摘要分区。启动锁、实例锁、发现记录和 SQLite 队列共用 `instances/<配置路径摘要>/`。不要复制正在运行的服务的发现记录或仅复制未合并 WAL 的数据库主文件。
 
 ## 开发检查
 
@@ -111,7 +111,7 @@ Windows 本机运行 `cargo fmt --all -- --check`、`cargo clippy --workspace --
 
 ## 后续修改的离线回归
 
-以下用例覆盖协议与数据库 v2 的变更。上面的 8 小时记录仍对应原提交。
+以下用例覆盖交互协议与任务数据库。上面的 8 小时记录仍对应原提交。
 
 macOS 工作区 742 项测试通过，0 失败，0 忽略。格式、Clippy 和 Rust 源文件长度检查通过。离线终端及夹具测试 18 项通过，跳过 1 项 Windows ConPTY 专属用例。
 
@@ -119,7 +119,7 @@ macOS arm64 上使用 Node.js 24.16.0、100×30 终端和 [`--with-downloads` �
 
 - [队列分页](../../../packages/interactive/src/queue/snapshot.rs)使用 11 万条完成记录和一个等待项，检查首屏大小、跨页去重、筛选及全局计数。本机调试构建单次读取首屏并序列化用时 2.83 ms，128 项快照为 39,889 字节。[预览测试](../../../packages/interactive/src/queue/request.rs)和[终端组件测试](../../../packages/interactive/src/tui/tests/paging.rs)覆盖跨页选择、会话隔离、提交前空间检查和退出确认。
 - [恢复测试](../../../packages/interactive/src/queue/recovery_tests.rs)和[控制测试](../../../packages/interactive/src/queue/control_tests.rs)核对只读核查次数、迟到回执、同名副本、结束跟踪与解除目标占用。未确认写入不能自动重发。
-- [同步测试](../../../packages/interactive/src/queue/tests.rs)和[扫描测试](../../../packages/interactive/src/queue/scan_tests.rs)核对无变化轮次、空目录、失败提示和基线。[目录迁移](../../../packages/interactive/src/paths/migration.rs)和[数据库迁移](../../../packages/interactive/src/store/tests.rs)覆盖旧实例锁、未合并 WAL、残留文件及升级备份。Windows 和 Linux 实机验证仍待执行。
+- [同步测试](../../../packages/interactive/src/queue/tests.rs)和[扫描测试](../../../packages/interactive/src/queue/scan_tests.rs)核对无变化轮次、空目录、失败提示和基线。[路径测试](../../../packages/interactive/src/paths/mod.rs)和[数据库测试](../../../packages/interactive/src/store/tests.rs)覆盖状态目录保护、任务库版本拒绝、重新打开和删除记录索引。Windows 和 Linux 实机验证仍待执行。
 
 ## 实现与验收边界
 

@@ -193,7 +193,7 @@ fn reboot_checks_durable_intents_before_honoring_cancellation() -> Result<()> {
     queue.store.write(|tx| {
         tx.execute("INSERT INTO effects(account,job,item,attempt,sequence,intent)
             SELECT account,job,id,attempt,1,?3 FROM items WHERE account=?1 AND job=?2 AND ordinal=0",
-            params![ACCOUNT,job,r#"{"Mkdir":{"parent":"/","name":"intent"}}"#])?;
+            params![ACCOUNT,job,super::journal::encode(&super::journal::Step::Mkdir { parent: "/".into(), name: "intent".into() })?])?;
         Ok(())
     })?;
     drop(queue);

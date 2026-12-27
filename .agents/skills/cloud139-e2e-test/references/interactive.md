@@ -67,7 +67,7 @@ node --test --test-concurrency=1 .agents/skills/cloud139-e2e-test/scripts/tui/of
 
 - 用 `cargo test --locked -p cloud139-interactive --lib` 校验请求数。混合选择同一目录下两个搜索结果和一个普通文件时，单页父目录只读一次。跨页同名必须拒绝。向同一已有目录预览上传三个文件时，只定位一次目标目录、读取一次单页子列表。执行阶段另行复核。
 - 检查本地选择器只为当前页加载详情，翻页时拒绝路径或类型替换。后台完成连续到达时合并刷新，旧页不得恢复为可操作状态。容量在两秒内且变更计数相同时共享，计数变化后重新请求。
-- `cursor_skips_conflicts_and_stops_decoding_when_full` 验证前 101 个候选冲突时仍能派发后续任务，名额耗尽后停止解析。迁移测试核对删除记录索引、旧库备份与暂停状态。回收站保留逐批全范围检查，重复 ID、循环游标不得通过。
+- `cursor_skips_conflicts_and_stops_decoding_when_full` 验证前 101 个候选冲突时仍能派发后续任务，名额耗尽后停止解析。运行 `cargo test --locked -p cloud139-interactive --lib -- store:: paths:: journal:: reboot_checks`，核对任务库 v7 的删除记录索引和重启恢复、其他版本拒绝且原文件不变、写入证据版本和状态目录保护。回收站保留逐批全范围检查，重复 ID、循环游标不得通过。
 
 - 下载确认页用 `TUI-A07.transfer` 核对单文件的来源、下载位置和预计大小，用 `TUI-A06.done` 核对多文件清单中名称和状态同处一行。无冲突时按 Space 不改变确认按钮焦点或下载范围，提交后分别收到 1 项和 2 项任务。
 - 所有平台的预览和确认清单均不显示「Space 跳过 / 恢复」。运行 `cargo test --locked -p cloud139-interactive --lib -- review_only_changes_actionable_conflicts download_hint_only summary_tracks_merged removal_pages`。核对无冲突、只能跳过、混合清单和跨页提交。仅当前页有可切换的冲突才显示「Space 切换冲突处理」，空格与双击只改变对应冲突项。回收站操作范围始终与原选择一致。
