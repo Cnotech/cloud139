@@ -1,9 +1,10 @@
 use super::*;
 use httpmock::prelude::*;
-use std::{fs, time::Duration};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
+
 async fn run_startup_refresh(
     candidates: &[PathBuf],
     url: &str,
@@ -17,16 +18,6 @@ async fn run_startup_refresh(
         )
         .await
         .map(|_| ())
-}
-
-fn expiring_config(account: &str) -> Config {
-    Config {
-        account: account.into(),
-        authorization: "old-authorization".into(),
-        refresh_token: Some("old-refresh-token".into()),
-        token_expire_time: Some(chrono::Utc::now().timestamp_millis() + 60_000),
-        ..Config::default()
-    }
 }
 
 fn success_response() -> String {
@@ -435,5 +426,3 @@ async fn startup_reports_save_error_if_config_is_removed_during_refresh() {
         .unwrap();
     task.abort();
 }
-
-mod selection;
