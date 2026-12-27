@@ -53,9 +53,7 @@ fn scan_upload_directory(local: &Path) -> anyhow::Result<Vec<FileEntry>> {
     let entries = scan_source(local, true, &[])?.items;
     // 修改云端前，先校验完整的本地上传计划。
     for entry in &entries {
-        for name in entry.rel_path.split('/') {
-            remote_path::validate_name(name)?;
-        }
+        remote_path::validate_relative_path(&entry.rel_path)?;
         safe_local(&local.join(&entry.rel_path))?;
     }
     Ok(entries)
@@ -83,10 +81,7 @@ async fn upload_directory_entries(
     let count = files.clone().count();
     let total = files.map(|e| e.size).try_fold(0u64, u64::checked_add);
     for entry in &entries {
-        let (parent, name) = entry
-            .rel_path
-            .rsplit_once('/')
-            .unwrap_or(("", &entry.rel_path));
+        let (parent, name) = remote_path::split_relative(&entry.rel_path);
         let parent_id = directories
             .get(parent)
             .ok_or_else(|| invalid("上传计划缺少父目录"))?;

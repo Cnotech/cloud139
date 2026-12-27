@@ -292,7 +292,7 @@ impl<'a> SyncCloud<'a> {
     pub(super) async fn delete_extra(&self, rel_path: &str) -> Result<()> {
         let scan = self.scan;
         let path = cloud_child_path(&scan.root, rel_path);
-        let (parent, name) = rel_path.rsplit_once('/').unwrap_or(("", rel_path));
+        let (parent, name) = remote_path::split_relative(rel_path);
         let parent_id = scan
             .directory_id(parent)
             .context("待删除条目的父目录缺少扫描 ID")?;

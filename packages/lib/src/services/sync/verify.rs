@@ -7,7 +7,7 @@ use crate::models::sync_item::{ChangeKind, SyncAction, SyncTarget};
 use crate::progress::{ProgressFactory, complete_progress};
 use crate::services::upload::upload_size;
 use crate::utils::crypto::{calc_file_sha256, is_sha256_hex};
-use crate::utils::remote_path::cloud_child_path;
+use crate::utils::remote_path::{cloud_child_path, split_relative};
 use anyhow::{Context, Result, anyhow, ensure};
 use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
@@ -115,7 +115,7 @@ impl VerifiedSync<'_> {
             unreachable!("only upload actions are verified");
         };
         let size = upload_size(local_abs).await? as u64;
-        let (parent, name) = parent_and_name(rel_path);
+        let (parent, name) = split_relative(rel_path);
         let scanned_file = if *change == ChangeKind::Verify {
             Some(self.cloud.file(rel_path).context("扫描缺少原文件")?)
         } else {
@@ -189,7 +189,7 @@ impl VerifiedSync<'_> {
         let mut retained_by_parent = BTreeMap::<&str, Vec<(&str, &str)>>::new();
         for (&path, id) in retained {
             retained_by_parent
-                .entry(parent_and_name(path).0)
+                .entry(split_relative(path).0)
                 .or_default()
                 .push((path, id));
         }
@@ -204,7 +204,7 @@ impl VerifiedSync<'_> {
                 return Err((path, anyhow!("计划删除的文件 ID 重复或与保留文件相同")));
             }
             deletes_by_parent
-                .entry(parent_and_name(path).0)
+                .entry(split_relative(path).0)
                 .or_default()
                 .push((path, id));
             delete_ids.push((path, id));
@@ -239,7 +239,7 @@ impl VerifiedSync<'_> {
             let mut files = retained_by_parent.get(parent).cloned().unwrap_or_default();
             files.extend(deletes_in_parent);
             for (path, expected_id) in files {
-                let name = parent_and_name(path).1;
+                let name = split_relative(path).1;
                 let scanned_file = self
                     .cloud
                     .file(path)
@@ -263,8 +263,4 @@ impl VerifiedSync<'_> {
         }
         Ok(())
     }
-}
-
-fn parent_and_name(path: &str) -> (&str, &str) {
-    path.rsplit_once('/').unwrap_or(("", path))
 }

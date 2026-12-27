@@ -11,6 +11,7 @@ pub(super) use self::windows::canonicalize;
 use self::windows::open_config;
 use crate::config::Config;
 use crate::error::ConfigError;
+use crate::utils::path::local_parent_directory;
 use std::fs;
 #[cfg(unix)]
 pub(super) use std::fs::canonicalize;
@@ -54,10 +55,7 @@ pub(super) fn prepare_save_path(path: &Path) -> Result<PathBuf, ConfigError> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
         Err(err) => return Err(err.into()),
     }
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let parent = local_parent_directory(path);
     fs::create_dir_all(parent)?;
     let name = path
         .file_name()

@@ -26,6 +26,24 @@ pub(crate) fn validate_name(name: &str) -> Result<(), ClientError> {
     Ok(())
 }
 
+/// 逐段校验扫描得到的相对路径，空段和点目录也必须拒绝。
+pub(crate) fn validate_relative_path(path: &str) -> Result<(), ClientError> {
+    path.split('/').try_for_each(validate_name)
+}
+
+/// 拆分扫描条目的相对路径，顶层条目的父目录用空串表示。
+pub(crate) fn split_relative(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
+}
+
+/// 取云端绝对路径的父目录，根目录的父目录仍为根目录。
+pub(crate) fn parent(path: &str) -> &str {
+    match path.trim_end_matches('/').rsplit_once('/') {
+        Some(("", _)) | None => "/",
+        Some((parent, _)) => parent,
+    }
+}
+
 /// 供跨越异步调用的路径迭代器复用，避免闭包绑定到特定的借用周期。
 pub(crate) fn components(path: &str) -> impl Iterator<Item = &str> {
     fn present(part: &&str) -> bool {

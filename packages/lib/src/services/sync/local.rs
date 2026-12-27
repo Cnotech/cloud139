@@ -3,7 +3,7 @@ use crate::error::ClientError;
 use crate::models::sync_item::{FileEntry, SyncEntryKind};
 use crate::services::local_scan::{scan_directory, scan_source};
 use crate::utils::{
-    path::{check_destination_collisions, safe_local},
+    path::{check_destination_collisions, local_parent_directory, safe_local},
     path_filter::path_and_ancestors,
     remote_path,
 };
@@ -26,17 +26,12 @@ pub(super) fn scan_local_source(
         return Err(ClientError::DeleteRequiresDirectory);
     }
     let root = if scan.single_file {
-        path.parent()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
-            .to_owned()
+        local_parent_directory(&path).to_owned()
     } else {
         path
     };
     for entry in &scan.items {
-        for name in entry.rel_path.split('/') {
-            remote_path::validate_name(name)?;
-        }
+        remote_path::validate_relative_path(&entry.rel_path)?;
     }
     Ok((root, scan.items))
 }

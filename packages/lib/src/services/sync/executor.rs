@@ -7,6 +7,7 @@ use crate::models::sync_item::{SyncAction, SyncSummary, SyncTarget};
 use crate::progress::{Progress, ProgressFactory, complete_progress};
 use crate::services::download::transfer::download_scanned_personal;
 use crate::utils::path::check_local_path;
+use crate::utils::remote_path;
 use anyhow::{Context, Result, ensure};
 use futures_util::StreamExt;
 use std::path::Path;
@@ -204,7 +205,7 @@ async fn execute_one_action(
         } => {
             // 创建缺失的云端父目录前，先校验本地源文件。
             crate::services::upload::upload_size(local_abs).await?;
-            let remote_dir = remote_parent(remote_abs);
+            let remote_dir = remote_path::parent(remote_abs);
             let file_name = local_abs
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -214,7 +215,7 @@ async fn execute_one_action(
                         crate::display_native_path(local_abs)
                     )
                 })?;
-            let parent_id = remote.ensure_directory(&remote_dir).await?;
+            let parent_id = remote.ensure_directory(remote_dir).await?;
             upload_sync_to_parent(
                 remote.config,
                 remote.client,
@@ -223,7 +224,7 @@ async fn execute_one_action(
                     scan: cloud,
                     rel_path,
                     parent_id: &parent_id,
-                    remote_parent: &remote_dir,
+                    remote_parent: remote_dir,
                     file_name,
                     replace_directory_id: replace_directory_id.as_deref(),
                     hash_missing: None,
@@ -312,12 +313,4 @@ async fn execute_one_action(
     }
 
     Ok(())
-}
-
-fn remote_parent(remote_abs: &str) -> String {
-    let trimmed = remote_abs.trim_end_matches('/');
-    match trimmed.rsplit_once('/') {
-        Some(("", _)) | None => "/".to_string(),
-        Some((parent, _)) => parent.to_string(),
-    }
 }
