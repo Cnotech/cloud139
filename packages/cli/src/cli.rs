@@ -296,6 +296,13 @@ pub(crate) struct SyncArgs {
     #[arg(long, help = "删除目标中源没有的文件或空目录")]
     pub(crate) delete: bool,
 
+    #[arg(
+        long,
+        requires = "recursive",
+        help = "递归上传时允许用文件替换同名云端目录，原目录及其内容移入回收站"
+    )]
+    pub(crate) replace_directories: bool,
+
     #[arg(long, value_name = "PAT", help = "排除匹配的路径，可多次指定")]
     pub(crate) exclude: Vec<String>,
 

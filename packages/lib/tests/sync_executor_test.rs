@@ -369,3 +369,32 @@ async fn managed_local_changes_require_permission_and_stop_on_receipt_failure() 
     );
     assert!(!dir.path().join("parent").exists());
 }
+
+#[tokio::test]
+async fn directory_replacement_requires_separate_consent_even_with_delete() {
+    let s = MockServer::start();
+    s.mock(|w, t| {
+        w.path("/file/list")
+            .json_body_includes(r#"{"parentFileId":"/"}"#);
+        t.json_body(
+            json!({"success":true,"data":{"items":[{"name":"d","fileId":"dir","type":"folder"}]}}),
+        );
+    });
+    s.mock(|w,t|{w.path("/file/list");t.json_body(json!({"success":true,"data":{"items":[{"name":"child","fileId":"child","type":"file","size":1}]}}));});
+    let local = tempdir().unwrap();
+    std::fs::write(local.path().join("d"), "x").unwrap();
+    for delete in [false, true] {
+        let request = SyncRequest::new(
+            SyncEndpoint::Local(local.path().into()),
+            SyncEndpoint::Cloud("/".into()),
+            SyncOptions::default()
+                .with_delete(delete)
+                .with_recursive(true),
+        )
+        .unwrap();
+        let plan = client(&s).personal().plan_sync(request).await.unwrap();
+        assert!(plan.has_conflicts());
+        assert!(plan.preview_report().plan.is_empty());
+        assert_eq!(plan.execute().await.unwrap().failed(), 1);
+    }
+}

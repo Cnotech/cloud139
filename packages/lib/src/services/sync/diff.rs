@@ -14,6 +14,7 @@ use std::path::PathBuf;
 pub(crate) struct SyncDiffOptions {
     pub direction: SyncDirection,
     pub delete: bool,
+    pub replace_directories: bool,
     pub local_root: PathBuf,
     pub cloud_root: String,
 }
@@ -96,7 +97,10 @@ fn compute_diff_inner(
         }
         match (source_by_path.get(path), target_by_path.get(path)) {
             (Some(src), Some(dst)) if src.kind != dst.kind => {
-                if src.kind == SyncEntryKind::Directory || local_target.is_some() {
+                if !options.replace_directories
+                    || src.kind == SyncEntryKind::Directory
+                    || local_target.is_some()
+                {
                     actions.push(SyncAction::Conflict {
                         rel_path: path.to_owned(),
                         reason: "存在同名的不同类型条目，无法安全替换",
@@ -170,6 +174,8 @@ fn compute_diff_inner(
         | SyncAction::CreateDir { rel_path, .. } => {
             !path_and_ancestors(rel_path).any(|path| blocked_paths.contains(path))
         }
+        SyncAction::Skip { rel_path } => !path_and_ancestors(rel_path)
+            .any(|path| blocked_paths.contains(path) || replacement_paths.contains(path)),
         SyncAction::Delete { rel_path, .. } => !path_and_ancestors(rel_path)
             .any(|path| blocked_paths.contains(path) || replacement_paths.contains(path)),
         _ => true,

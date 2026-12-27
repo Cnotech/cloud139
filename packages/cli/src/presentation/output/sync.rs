@@ -91,6 +91,10 @@ fn print_plan(plan: &SyncPlan, src: &str, dest: &str) -> io::Result<()> {
         let heading = format!("{mark}{title}  {} → {}", visible(src), visible(dest));
         let rows = plan.preview_actions().filter_map(|action| {
             let (idx, label, color) = match action {
+                SyncAction::Upload {
+                    replace_directory_id: Some(_),
+                    ..
+                } => (1, "~ 替换目录", "31"),
                 SyncAction::Upload { change, .. } | SyncAction::Download { change, .. } => {
                     match change {
                         ChangeKind::New => (0, "+ 新增", "32"),

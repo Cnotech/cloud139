@@ -73,6 +73,7 @@ fn test_command_exit_reports_configured_code() {
 #[test]
 fn test_sync_args_can_be_constructed_for_command_layer() {
     let args = SyncArgs {
+        replace_directories: false,
         src: "./local".to_string(),
         dest: "cloud:/remote".to_string(),
         recursive: true,

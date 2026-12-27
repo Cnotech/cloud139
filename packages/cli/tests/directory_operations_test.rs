@@ -1765,7 +1765,13 @@ async fn pc_sync_preserves_old_directory_on_rejection_and_replaces_after_upload(
             state.staged_visibility_delay = if !dry_run && !fail_upload { 2 } else { 0 };
         }
         let mut command = server.sync_command(tmp.path());
-        command.args(["-r", "--delete", "--format", "json"]);
+        command.args([
+            "-r",
+            "--replace-directories",
+            "--delete",
+            "--format",
+            "json",
+        ]);
         if dry_run {
             command.arg("-n");
         }
@@ -1870,7 +1876,13 @@ fn sync_rechecks_nested_directory_ids_before_replacing_cloud_tree() {
         }
         let output = server
             .sync_command(temp.path())
-            .args(["-r", "--delete", "--format", "json"])
+            .args([
+                "-r",
+                "--replace-directories",
+                "--delete",
+                "--format",
+                "json",
+            ])
             .output()
             .unwrap();
         let report = sync_report(output, i32::from(changed));
@@ -1927,7 +1939,7 @@ fn pc_sync_delete_retry_preserves_recovery_copies_and_their_ancestors() {
     let run_sync = || {
         server
             .sync_command(tmp.path())
-            .args(["-r", "--delete", "-j", "1"])
+            .args(["-r", "--replace-directories", "--delete", "-j", "1"])
             .output()
             .unwrap()
     };

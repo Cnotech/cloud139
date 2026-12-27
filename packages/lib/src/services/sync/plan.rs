@@ -42,6 +42,8 @@ pub struct SyncOptions {
     pub(crate) on_action: Option<ActionCallback>,
     /// 删除目标端多余的条目。
     pub delete: bool,
+    /// 允许递归上传时以本地文件替换已完整扫描的同名云端目录，默认拒绝。
+    pub replace_directories: bool,
     /// 比对并修复目标端的文件内容，仅支持从本地同步到云端。
     pub verify: bool,
 }
@@ -87,6 +89,13 @@ impl SyncOptions {
         self.delete = delete;
         self
     }
+    /// 单独授权将同名云端目录连同内容移入回收站。与清理多余条目的选项相互独立。
+    #[must_use]
+    pub fn with_replace_directories(mut self, allow: bool) -> Self {
+        self.replace_directories = allow;
+        self
+    }
+
     /// 设置是否校验内容，启用时需将并发数设为 1。
     #[must_use]
     pub fn with_verify(mut self, verify: bool) -> Self {
@@ -104,6 +113,7 @@ impl Default for SyncOptions {
             jobs: 4,
             on_action: None,
             delete: false,
+            replace_directories: false,
             verify: false,
         }
     }
@@ -134,6 +144,7 @@ pub struct SyncRequest {
     execution: SyncExecuteOptions,
     dry_run: bool,
     delete: bool,
+    replace_directories: bool,
     verify: bool,
 }
 
@@ -171,6 +182,11 @@ impl SyncRequest {
         options: SyncOptions,
     ) -> Result<Self, ClientError> {
         let direction = sync_direction(&source, &destination)?;
+        if options.replace_directories
+            && (!options.recursive || direction != SyncDirection::LocalToCloud)
+        {
+            return Err(crate::error::invalid("仅递归上传支持替换同名云端目录"));
+        }
         if options.verify {
             if direction != SyncDirection::LocalToCloud {
                 return Err(ClientError::VerifyRequiresUpload);
@@ -194,6 +210,7 @@ impl SyncRequest {
                 on_action: options.on_action,
             },
             delete: options.delete,
+            replace_directories: options.replace_directories,
             verify: options.verify,
         })
     }
@@ -208,6 +225,7 @@ impl SyncRequest {
         let diff_options = |local_root, cloud_root| SyncDiffOptions {
             direction: self.direction,
             delete: self.delete,
+            replace_directories: self.replace_directories,
             local_root,
             cloud_root,
         };
@@ -264,6 +282,7 @@ impl SyncRequest {
                         SyncDiffOptions {
                             direction: self.direction,
                             delete: self.delete,
+                            replace_directories: self.replace_directories,
                             local_root,
                             cloud_root,
                         },

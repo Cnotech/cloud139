@@ -47,6 +47,7 @@ fn large_uploads_keep_cloud_directory_children_until_replacement_succeeds() {
             entry("unchanged", max + 1, 100),
         ],
         SyncDiffOptions {
+            replace_directories: true,
             direction: SyncDirection::LocalToCloud,
             delete: true,
             local_root: "local".into(),
@@ -84,6 +85,7 @@ fn large_uploads_keep_cloud_directory_children_until_replacement_succeeds() {
         &[entry("huge.bin", max + 1, 100)],
         &[],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::CloudToLocal,
             delete: false,
             local_root: "local".into(),
@@ -99,6 +101,7 @@ fn test_compute_diff_uploads_missing_target() {
         &[entry("docs/readme.md", 10, 100)],
         &[],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -123,6 +126,7 @@ fn test_compute_diff_skips_equal_size_and_mtime_with_two_second_tolerance() {
         &[entry("same.txt", 42, 100)],
         &[entry("same.txt", 42, 101)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -141,11 +145,12 @@ fn test_compute_diff_skips_equal_size_and_mtime_with_two_second_tolerance() {
 #[test]
 fn test_local_dir_vs_cloud_file_reports_conflict() {
     // 本地有空目录 `conflict`，云端有同名的零字节文件。
-    // 两者类型冲突，应生成替换操作。
+    // 两者类型冲突，默认保留目录。
     let actions = compute_diff_for_test(
         &[dir_entry("conflict")],
         &[entry("conflict", 0, 100)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -163,13 +168,14 @@ fn test_local_dir_vs_cloud_file_reports_conflict() {
 }
 
 #[test]
-fn test_local_file_vs_cloud_dir_uploads_file_not_skip() {
+fn local_file_vs_cloud_dir_requires_explicit_permission() {
     // 本地有零字节文件 `conflict`，云端有同名的空目录。
-    // 两者类型冲突，应生成替换操作。
+    // 两者类型冲突，默认保留目录。
     let actions = compute_diff_for_test(
         &[entry("conflict", 0, 100)],
         &[dir_entry("conflict")],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -177,14 +183,7 @@ fn test_local_file_vs_cloud_dir_uploads_file_not_skip() {
         },
     );
 
-    // 应上传本地文件。
-    assert!(
-        actions
-            .iter()
-            .any(|a| matches!(a, SyncAction::Upload { rel_path, .. } if rel_path == "conflict")),
-        "Expected Upload action for local file vs cloud dir, got: {:?}",
-        actions
-    );
+    assert!(matches!(actions.as_slice(), [SyncAction::Conflict { .. }]));
 }
 
 #[test]
@@ -193,6 +192,7 @@ fn test_existing_directory_on_both_sides_produces_skip() {
         &[dir_entry("docs")],
         &[dir_entry("docs")],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -214,6 +214,7 @@ fn test_compute_diff_creates_missing_directory_before_files() {
         &[dir_entry("empty"), entry("empty/file.txt", 4, 100)],
         &[],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -235,6 +236,7 @@ fn test_compute_diff_deletes_empty_directory_after_children() {
         &[],
         &[dir_entry("old"), entry("old/file.txt", 4, 100)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::CloudToLocal,
             delete: true,
             local_root: std::path::PathBuf::from("local"),
@@ -254,6 +256,7 @@ fn test_both_mtime_none_equal_size_is_skip() {
         &[entry_no_mtime("file.txt", 42)],
         &[entry_no_mtime("file.txt", 42)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -275,6 +278,7 @@ fn test_one_mtime_none_still_detects_size_change() {
         &[entry_no_mtime("file.txt", 100)],
         &[entry("file.txt", 42, 101)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -296,6 +300,7 @@ fn test_compute_diff_transfers_when_mtime_diff_is_larger_than_two_seconds() {
         &[entry("changed.txt", 42, 100)],
         &[entry("changed.txt", 42, 103)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::CloudToLocal,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -319,6 +324,7 @@ fn test_compute_diff_adds_delete_actions_for_extra_target_files() {
         &[entry("keep.txt", 1, 1)],
         &[entry("keep.txt", 1, 1), entry("old.txt", 1, 1)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: true,
             local_root: std::path::PathBuf::from("local"),
@@ -339,6 +345,7 @@ fn test_local_to_cloud_skips_on_equal_size_ignores_mtime() {
         &[entry("file.txt", 42, 100)],
         &[entry("file.txt", 42, 999)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -360,6 +367,7 @@ fn test_local_to_cloud_detects_size_change() {
         &[entry("file.txt", 100, 100)],
         &[entry("file.txt", 42, 100)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::LocalToCloud,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -381,6 +389,7 @@ fn test_cloud_to_local_detects_mtime_change() {
         &[entry("file.txt", 42, 100)],
         &[entry("file.txt", 42, 105)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::CloudToLocal,
             delete: false,
             local_root: std::path::PathBuf::from("local"),
@@ -402,6 +411,7 @@ fn test_cloud_to_local_skips_on_equal_size_and_mtime() {
         &[entry("file.txt", 42, 100)],
         &[entry("file.txt", 42, 101)],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::CloudToLocal,
             delete: false,
             local_root: std::path::PathBuf::from("local"),

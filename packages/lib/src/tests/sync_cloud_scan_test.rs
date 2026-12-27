@@ -264,6 +264,7 @@ fn cloud_to_local_sync_skips_unchanged_file_with_legacy_beijing_mtime() {
         &[cloud],
         &[local],
         SyncDiffOptions {
+            replace_directories: false,
             direction: SyncDirection::CloudToLocal,
             delete: false,
             local_root: "local".into(),
