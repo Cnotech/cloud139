@@ -169,7 +169,8 @@ impl PersonalClient<'_> {
         file_id: &str,
         upload_id: &str,
         content_hash: &str,
-    ) -> Result<(), ClientError> {
+        parent_id: &str,
+    ) -> Result<Option<String>, ClientError> {
         debug!("所有分片上传完成");
 
         let body = serde_json::json!({
@@ -187,7 +188,19 @@ impl PersonalClient<'_> {
                 "服务端未确认上传完成",
             ));
         }
-        Ok(())
+        let data = &resp_json["data"];
+        if data["fileId"].as_str().is_some_and(|v| v != file_id)
+            || data["parentFileId"]
+                .as_str()
+                .is_some_and(|v| v != parent_id)
+            || data["type"].as_str().is_some_and(|v| v != "file")
+        {
+            return Err(ClientError::entry_changed("完成上传回执与上传目标不一致").uncertain());
+        }
+        Ok(data["name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned))
     }
 }
 

@@ -85,7 +85,7 @@ pub(crate) async fn upload_stream(
             size: request.size,
             sha256: hash.clone(),
         }))?;
-        let created = personal
+        let mut created = personal
             .create_upload(UploadFile {
                 local_path: Path::new(name),
                 file_name: name,
@@ -102,7 +102,7 @@ pub(crate) async fn upload_stream(
             if let Some(pb) = &pb {
                 pb.start();
             }
-            upload_parts(UploadPartsParams {
+            let completed_name = upload_parts(UploadPartsParams {
                 personal: &personal,
                 source: UploadSource::Stream(&mut reader),
                 parent_file_id: &parent,
@@ -114,6 +114,7 @@ pub(crate) async fn upload_stream(
                 pb: pb.clone(),
             })
             .await?;
+            created.name = completed_name.or(created.name);
         }
         let path = created
             .name

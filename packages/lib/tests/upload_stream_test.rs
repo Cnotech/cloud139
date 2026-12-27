@@ -90,9 +90,9 @@ async fn empty_stream_uploads_one_zero_length_part_when_requested() {
         when.method(POST).path("/file/complete").json_body_includes(
             json!({"fileId":"new","uploadId":"upload","contentHash":hash}).to_string(),
         );
-        then.json_body(json!({"success":true}));
+        then.json_body(json!({"success":true,"data":{"name":"actual.bin","fileId":"new","parentFileId":"/","type":"file"}}));
     });
-    account
+    let receipt = account
         .personal()
         .upload_stream(
             "/empty.bin",
@@ -103,6 +103,7 @@ async fn empty_stream_uploads_one_zero_length_part_when_requested() {
         )
         .await
         .unwrap();
+    assert_eq!(receipt.path.as_deref(), Some("/actual.bin"));
     created.assert_calls(1);
     part.assert_calls(1);
     complete.assert_calls(1);

@@ -1,5 +1,5 @@
 use super::{LocalUpload, upload_size};
-use crate::client::api::personal::client::{ListingRetry, PersonalClient};
+use crate::client::api::personal::client::PersonalClient;
 use crate::client::api::personal::transfer::put_upload_part;
 use crate::client::api::upload::UploadFile;
 use crate::client::http::HttpClientWrapper;
@@ -83,7 +83,7 @@ pub(in crate::services) async fn transfer_to_parent(
             content_hash: &content_hash,
         })
         .await?;
-    let receipt = UploadReceipt {
+    let mut receipt = UploadReceipt {
         name: response.name,
         id: response.file_id,
         size: file_size as u64,
@@ -101,7 +101,7 @@ pub(in crate::services) async fn transfer_to_parent(
         if let Some(pb) = &pb {
             pb.start();
         }
-        upload_parts(UploadPartsParams {
+        let completed_name = upload_parts(UploadPartsParams {
             personal,
             source: UploadSource::Path(local_path),
             parent_file_id,
@@ -113,6 +113,7 @@ pub(in crate::services) async fn transfer_to_parent(
             pb,
         })
         .await?;
+        receipt.name = completed_name.or(receipt.name);
     } else {
         crate::debug!("服务端确认秒传或创建空文件");
     }
@@ -161,7 +162,9 @@ pub(super) struct UploadPartsParams<'a> {
     pub(super) pb: Option<Progress>,
 }
 
-pub(super) async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), ClientError> {
+pub(super) async fn upload_parts(
+    params: UploadPartsParams<'_>,
+) -> Result<Option<String>, ClientError> {
     let personal = params.personal;
     let parent_file_id = params.parent_file_id;
     let upload_id = params.upload_id;
@@ -273,66 +276,40 @@ pub(super) async fn upload_parts(params: UploadPartsParams<'_>) -> Result<(), Cl
     };
     let completed = with_client_retries(retries, UPLOAD_BACKOFF_SECS, || async {
         personal
-            .complete_upload(file_id, upload_id, content_hash)
+            .complete_upload(file_id, upload_id, content_hash, parent_file_id)
             .await
     })
     .await;
-    match completed {
-        Ok(()) => personal
-            .http_client
-            .execution
-            .emit(Event::Receipt(Receipt::Done)),
+    let name = match completed {
+        Ok(name) => name,
         Err(error) => {
-            // 业务码明确拒绝说明服务端没有提交，不需要复核；其它失败（网络、超时、
-            // 重放后的会话不存在等）结果不确定，先只读复核再决定。
-            let rejected =
-                error.retries() == 0 && matches!(error.detail(), crate::ClientErrorDetail::Api(_));
-            let confirmed = !rejected
-                && confirm_completed_upload(
-                    personal,
-                    parent_file_id,
-                    file_id,
-                    file_size,
-                    content_hash,
-                )
-                .await;
-            if confirmed {
-                crate::warn!("完成上传结果不确定，只读复核确认已提交 file_id={file_id}");
-                personal
-                    .http_client
-                    .execution
-                    .emit(Event::Receipt(Receipt::Done))
-            } else {
-                Err(if rejected { error } else { error.uncertain() })
+            if error.retries() == 0 && matches!(error.detail(), crate::ClientErrorDetail::Api(_)) {
+                return Err(error);
             }
+            // 完成响应丢失时只查同一 ID，父目录、类型、大小和 SHA-256 都相符才接受。
+            let item = personal
+                .detail_in(parent_file_id, file_id)
+                .await
+                .ok()
+                .filter(|item| {
+                    !item.is_folder()
+                        && item.size == Some(file_size)
+                        && item
+                            .content_sha256()
+                            .is_some_and(|hash| hash.eq_ignore_ascii_case(content_hash))
+                });
+            let Some(item) = item else {
+                return Err(error.uncertain());
+            };
+            crate::warn!("完成上传结果不确定，只读复核确认已提交 file_id={file_id}");
+            item.name
         }
-    }
-}
-
-/// 完成上传结果不确定时，按同一 fileId 只读复核父目录：
-/// 文件 ID、类型、大小和内容哈希都一致才算已提交。
-///
-/// 完成前云端不会列出该条目，完成后才带大小和内容哈希，所以四项都对上足以证明提交成功。
-/// 复核本身失败（网络、列表错误）或服务端没给可比哈希时，一律不确认。
-async fn confirm_completed_upload(
-    personal: &PersonalClient<'_>,
-    parent_file_id: &str,
-    file_id: &str,
-    file_size: i64,
-    content_hash: &str,
-) -> bool {
-    let listing = personal.with_listing_retry(ListingRetry::DIRECTORY);
-    let Ok(items) = listing.list_files(parent_file_id).await else {
-        return false;
     };
-    items.iter().any(|item| {
-        item.file_id.as_deref() == Some(file_id)
-            && !item.is_folder()
-            && item.size == Some(file_size)
-            && item
-                .content_sha256()
-                .is_some_and(|hash| hash.eq_ignore_ascii_case(content_hash))
-    })
+    personal
+        .http_client
+        .execution
+        .emit(Event::Receipt(Receipt::Done))?;
+    Ok(name)
 }
 
 async fn upload_part(

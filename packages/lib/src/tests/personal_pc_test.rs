@@ -143,10 +143,14 @@ async fn rapid_upload_accepts_explicit_confirmation_without_parts() {
 }
 
 #[tokio::test]
-async fn rapid_upload_checks_listed_file_id_when_response_omits_name() {
+async fn rapid_upload_checks_id_and_parent_when_response_omits_name() {
     let local = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(local.path(), b"bytes").unwrap();
-    for (id, expected_success) in [("new-id", true), ("unrelated-id", false)] {
+    for (id, parent, expected_success) in [
+        ("new-id", "/", true),
+        ("unrelated-id", "/", false),
+        ("new-id", "other", false),
+    ] {
         let server = MockServer::start();
         let config = Config {
             personal_cloud_host: Some(server.base_url()),
@@ -154,9 +158,11 @@ async fn rapid_upload_checks_listed_file_id_when_response_omits_name() {
         };
         let listing = server.mock(|when, then| {
             when.method(POST).path("/file/list");
-            then.json_body(json!({"success": true, "data": {"items": [
-                {"fileId": id, "name": "saved.bin", "type": "file"}
-            ]}}));
+            then.json_body(json!({"success": true, "data": {"items": []}}));
+        });
+        let detail=server.mock(|when,then|{
+            when.method(POST).path("/file/get").json_body(json!({"fileId":"new-id"}));
+            then.json_body(json!({"success":true,"data":{"fileId":id,"parentFileId":parent,"name":"saved.bin","type":"file"}}));
         });
         let create = server.mock(|when, then| {
             when.method(POST).path("/file/create");
@@ -180,7 +186,8 @@ async fn rapid_upload_checks_listed_file_id_when_response_omits_name() {
             let error = result.unwrap_err();
             assert!(error.to_string().contains("无法确认云端文件名称"));
         }
-        listing.assert_calls(2);
+        listing.assert_calls(1);
+        detail.assert_calls(1);
         create.assert_calls(1);
     }
 }

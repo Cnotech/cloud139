@@ -148,7 +148,7 @@ impl RetryCloud {
     }
 
     /// 第一次 `/file/complete` 已提交但响应丢失，之后重放返回会话不存在；
-    /// `/file/list` 返回给定条目，用于完成上传后的只读复核。
+    /// `/file/get` 返回给定条目，用于完成上传后的只读复核。
     fn start_committed_complete(listed_items: Vec<serde_json::Value>) -> Self {
         Self::spawn(&[], "", true, listed_items)
     }
@@ -248,9 +248,9 @@ fn serve_one(
         return;
     }
     let response = match path.as_str() {
-        "/file/list" => {
-            let items = listed_items.lock().unwrap().clone();
-            json!({"success": true, "data": {"items": items, "nextPageCursor": ""}})
+        "/file/get" => {
+            let items = listed_items.lock().unwrap();
+            json!({"success": true, "data": items.first()})
         }
         "/file/create" => {
             let parts: Vec<serde_json::Value> = (1..=100)
@@ -478,13 +478,14 @@ async fn create_upload_is_never_retried() {
 
 /// 第一次完成上传已提交但响应丢失，重放返回会话不存在：只读复核命中后按成功处理。
 #[tokio::test]
-async fn completed_upload_lost_response_is_confirmed_by_listing() {
+async fn completed_upload_lost_response_is_confirmed_by_id() {
     let source = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(source.path(), vec![b'x'; 17]).unwrap();
     let hash = crate::utils::crypto::calc_file_sha256(source.path()).unwrap();
     let cloud = RetryCloud::start_committed_complete(vec![json!({
         "fileId": "new-file",
-        "name": "pack.bin",
+        "name": "saved.bin",
+        "parentFileId": "/",
         "type": "file",
         "size": 17,
         "contentHash": hash,
@@ -502,10 +503,12 @@ async fn completed_upload_lost_response_is_confirmed_by_listing() {
         2,
         "1 次已提交但断连 + 1 次重放失败"
     );
-    assert_eq!(cloud.count("/file/list"), 1, "失败后只读复核一次");
+    assert_eq!(receipt.name.as_deref(), Some("saved.bin"));
+    assert_eq!(cloud.count("/file/list"), 0);
+    assert_eq!(cloud.count("/file/get"), 1, "失败后只读复核一次");
 }
 
-/// 复核列表里没有同一 fileId 的匹配条目时，保留原始失败。
+/// 按 ID 复核缺少条目详情时，保留原始失败。
 #[tokio::test]
 async fn unconfirmed_completed_upload_reports_original_failure() {
     let source = tempfile::NamedTempFile::new().unwrap();
@@ -520,7 +523,7 @@ async fn unconfirmed_completed_upload_reports_original_failure() {
     assert_eq!(error.kind(), crate::ClientErrorKind::OutcomeUnknown);
     assert!(error.retries() == 1, "应保留重放失败的原始错误: {error}");
     assert_eq!(cloud.count("/file/complete"), 2);
-    assert_eq!(cloud.count("/file/list"), 1);
+    assert_eq!(cloud.count("/file/get"), 1);
 }
 
 #[tokio::test]

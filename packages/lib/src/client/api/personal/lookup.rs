@@ -29,32 +29,27 @@ impl<T> LookupResponse<T> {
     }
 }
 
-#[derive(Deserialize)]
-struct Node {
-    #[serde(rename = "parentFileId", default)]
-    parent: String,
-    #[serde(flatten)]
-    item: PersonalEntry,
-}
+impl PersonalEntry {
+    fn parent(&self) -> Result<&str, ClientError> {
+        self.parent_id
+            .as_deref()
+            .filter(|id| *id == ROOT_FILE_ID || protocol::is_non_root_file_id(id))
+            .ok_or_else(|| ClientError::api("云端条目缺少有效父目录标识".into()))
+    }
 
-impl Node {
     fn name(&self) -> Result<&str, ClientError> {
-        self.item
-            .name
+        self.name
             .as_deref()
             .ok_or_else(|| ClientError::api("云端条目缺少名称".into()))
     }
 
     fn validate(&self, ancestor: bool) -> Result<&str, ClientError> {
-        if self.item.file_type.is_none() || (ancestor && !self.item.is_folder()) {
+        if self.file_type.is_none() || (ancestor && !self.is_folder()) {
             return Err(ClientError::api("云端条目或父目录类型无效".into()));
         }
         remote_path::validate_name(self.name()?)?;
-        if self.parent != ROOT_FILE_ID && !protocol::is_non_root_file_id(&self.parent) {
-            return Err(ClientError::api("云端条目缺少有效父目录标识".into()));
-        }
-        self.item
-            .file_id
+        self.parent()?;
+        self.file_id
             .as_deref()
             .ok_or_else(|| ClientError::api("云端条目缺少标识".into()))
     }
@@ -72,11 +67,11 @@ struct BatchRow {
     file_id: Option<String>,
     success: Option<bool>,
     err_code: Option<String>,
-    src_file: Option<Node>,
+    src_file: Option<PersonalEntry>,
 }
 
 impl BatchRow {
-    fn checked(self) -> Result<Node, ClientError> {
+    fn checked(self) -> Result<PersonalEntry, ClientError> {
         if self.success == Some(false)
             || self.err_code.as_deref().is_some_and(|code| code != "0000")
         {
@@ -88,7 +83,7 @@ impl BatchRow {
         let node = self
             .src_file
             .ok_or_else(|| ClientError::api("批量查询缺少条目详情".into()))?;
-        if self.file_id.is_some() && self.file_id != node.item.file_id {
+        if self.file_id.is_some() && self.file_id != node.file_id {
             return Err(ClientError::entry_changed("批量查询的条目标识不一致"));
         }
         Ok(node)
@@ -100,9 +95,9 @@ fn limit(message: &str) -> ClientError {
 }
 
 impl PersonalClient<'_> {
-    async fn fetch_nodes(&self, ids: &[String]) -> Result<Vec<Node>, ClientError> {
+    async fn fetch_nodes(&self, ids: &[String]) -> Result<Vec<PersonalEntry>, ClientError> {
         if let [id] = ids {
-            let response: LookupResponse<Node> = self
+            let response: LookupResponse<PersonalEntry> = self
                 .request(protocol::GET_FILE, &json!({"fileId":id}))
                 .await?;
             return Ok(vec![response.checked()?]);
@@ -116,6 +111,22 @@ impl PersonalClient<'_> {
             .into_iter()
             .map(BatchRow::checked)
             .collect()
+    }
+
+    /// 仅核对当前对象和父目录，不沿父链反查，不列同级条目。
+    pub(crate) async fn detail_in(
+        &self,
+        parent: &str,
+        id: &str,
+    ) -> Result<PersonalEntry, ClientError> {
+        let response: LookupResponse<PersonalEntry> = self
+            .request(protocol::GET_FILE, &json!({"fileId":id}))
+            .await?;
+        let item = response.checked()?;
+        if item.validate(false)? != id || item.parent()? != parent {
+            return Err(ClientError::entry_changed("云端条目标识或父目录已变化"));
+        }
+        Ok(item)
     }
 
     pub(crate) async fn locate(&self, id: &str) -> Result<(String, PersonalEntry), ClientError> {
@@ -151,8 +162,8 @@ impl PersonalClient<'_> {
                             "云端返回了重复或非预期的条目标识",
                         ));
                     }
-                    if node.parent != ROOT_FILE_ID {
-                        pending.insert(node.parent.clone());
+                    if node.parent()? != ROOT_FILE_ID {
+                        pending.insert(node.parent()?.to_owned());
                     }
                     nodes.insert(id.to_owned(), node);
                 }
@@ -166,14 +177,17 @@ impl PersonalClient<'_> {
         let mut paths = HashMap::with_capacity(wanted.len());
         for id in wanted {
             let path = resolve_path(id, &nodes)?;
-            paths.insert(id.to_owned(), (path, nodes[id].item.clone()));
+            paths.insert(id.to_owned(), (path, nodes[id].clone()));
         }
         Ok(paths)
     }
 }
 
 // 源与父目录可能在同一批中，仍须按每条完整链检查类型、环和深度。
-fn resolve_path<'a>(id: &'a str, nodes: &'a HashMap<String, Node>) -> Result<String, ClientError> {
+fn resolve_path<'a>(
+    id: &'a str,
+    nodes: &'a HashMap<String, PersonalEntry>,
+) -> Result<String, ClientError> {
     let mut current = id;
     let mut chain = Vec::new();
     let mut seen = HashSet::new();
@@ -187,11 +201,11 @@ fn resolve_path<'a>(id: &'a str, nodes: &'a HashMap<String, Node>) -> Result<Str
         let node = nodes
             .get(current)
             .ok_or_else(|| ClientError::api("父目录链不完整".into()))?;
-        if !chain.is_empty() && !node.item.is_folder() {
+        if !chain.is_empty() && !node.is_folder() {
             return Err(ClientError::api("云端父条目不是目录".into()));
         }
         chain.push(node.name()?);
-        current = &node.parent;
+        current = node.parent()?;
     }
     chain.reverse();
     Ok(format!("/{}", chain.join("/")))
