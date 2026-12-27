@@ -1,6 +1,6 @@
 use cloud139::{
     Cloud139, Config,
-    sync::{FileOperation, SyncEndpoint, SyncOptions, SyncOutcome, SyncPlanOptions, SyncRequest},
+    sync::{SyncEndpoint, SyncOperation, SyncOptions, SyncPlanOptions, SyncRequest},
 };
 use httpmock::prelude::*;
 use serde_json::json;
@@ -46,9 +46,7 @@ async fn sync_preview_reports_download_and_pruning_without_touching_files() {
         .plan_sync_with_options(request, SyncPlanOptions::default().with_path_details(true))
         .await
         .unwrap();
-    let SyncOutcome::Report(report) = plan.execute().await.unwrap() else {
-        panic!("跟踪路径的预览应返回报告");
-    };
+    let report = plan.execute().await.unwrap();
 
     assert!(report.dry_run);
     assert_eq!(
@@ -61,13 +59,13 @@ async fn sync_preview_reports_download_and_pruning_without_touching_files() {
         report
             .plan
             .iter()
-            .any(|item| item.path == "new.txt" && item.action == FileOperation::Download)
+            .any(|item| item.path == "new.txt" && item.action == SyncOperation::Download)
     );
     assert!(
         report
             .plan
             .iter()
-            .any(|item| item.path == "extra.txt" && item.action == FileOperation::Delete)
+            .any(|item| item.path == "extra.txt" && item.action == SyncOperation::Delete)
     );
     assert_eq!(std::fs::read(&extra).unwrap(), b"keep");
     assert!(!local.path().join("new.txt").exists());
@@ -107,12 +105,10 @@ async fn planned_download_reuses_scanned_id_and_preserves_cloud_mtime() {
     .unwrap();
     let plan = client(&server).personal().plan_sync(request).await.unwrap();
     listing.assert_calls(1);
-    let SyncOutcome::Summary(summary) = plan.execute().await.unwrap() else {
-        panic!("普通同步应返回摘要");
-    };
+    let summary = plan.execute().await.unwrap();
 
     assert_eq!(
-        (summary.transferred, summary.bytes, summary.failed),
+        (summary.transferred(), summary.bytes, summary.failed()),
         (1, 3, 0)
     );
     assert_eq!(std::fs::read(&local_abs).unwrap(), b"abc");
@@ -150,13 +146,11 @@ async fn missing_local_upload_after_scan_preserves_cloud_objects() {
     )
     .unwrap();
     let plan = client(&server).personal().plan_sync(request).await.unwrap();
-    assert_eq!(plan.actions().len(), 2);
+    assert_eq!(plan.raw_actions().len(), 2);
     std::fs::remove_file(source).unwrap();
-    let SyncOutcome::Summary(summary) = plan.execute().await.unwrap() else {
-        panic!("普通同步应返回摘要");
-    };
+    let summary = plan.execute().await.unwrap();
     assert_eq!(
-        (summary.failed, summary.transferred, summary.deleted),
+        (summary.failed(), summary.transferred(), summary.deleted),
         (1, 0, 0)
     );
     list.assert_calls(1);
@@ -189,13 +183,11 @@ async fn create_dir_preserves_new_local_file_and_continues_with_other_actions() 
     let plan = client(&server).personal().plan_sync(request).await.unwrap();
     let conflict_path = dir.path().join("conflict");
     std::fs::write(&conflict_path, b"I am a file").unwrap();
-    let SyncOutcome::Summary(summary) = plan.execute().await.unwrap() else {
-        panic!("普通同步应返回摘要");
-    };
+    let summary = plan.execute().await.unwrap();
     assert_eq!(std::fs::read(&conflict_path).unwrap(), b"I am a file");
     assert!(dir.path().join("empty").is_dir());
     assert_eq!(summary.created_dirs, 1);
-    assert_eq!(summary.failed, 1);
+    assert_eq!(summary.failed(), 1);
 }
 
 #[test]
@@ -255,12 +247,9 @@ async fn sync_transfer_and_completion_failures_never_delete_existing_file() {
             SyncOptions::default().with_jobs(1),
         )
         .unwrap();
-        let SyncOutcome::Summary(summary) = client(&server).personal().sync(request).await.unwrap()
-        else {
-            panic!("普通同步应返回摘要");
-        };
-        assert_eq!(summary.failed, 1);
-        assert_eq!(summary.transferred, 0);
+        let summary = client(&server).personal().sync(request).await.unwrap();
+        assert_eq!(summary.failed(), 1);
+        assert_eq!(summary.transferred(), 0);
         list.assert_calls(2);
         create.assert_calls(1);
         urls.assert_calls(0);
@@ -348,7 +337,17 @@ async fn managed_local_changes_require_permission_and_stop_on_receipt_failure() 
             SyncOptions::default().with_delete(true),
         )
         .unwrap();
-        assert!(!managed.personal().sync(req).await.unwrap().is_success());
+        let outcome = managed.personal().sync(req).await.unwrap();
+        assert!(!outcome.is_success());
+        assert_eq!(outcome.unexecuted, 1);
+        assert_eq!(
+            outcome.failures[0].kind,
+            if refuse_receipt {
+                cloud139::ClientErrorKind::OutcomeUnknown
+            } else {
+                cloud139::ClientErrorKind::Cancelled
+            }
+        );
         assert_eq!(
             calls.load(Ordering::SeqCst),
             1 + usize::from(refuse_receipt)
@@ -404,5 +403,64 @@ async fn directory_replacement_requires_separate_consent_even_with_delete() {
         assert!(plan.has_conflicts());
         assert!(plan.preview_report().plan.is_empty());
         assert_eq!(plan.execute().await.unwrap().failed(), 1);
+    }
+}
+
+#[tokio::test]
+async fn replacement_counts_are_independent_of_path_tracking() {
+    let s = MockServer::start();
+    for (parent, items) in [
+        ("/", json!([{"name":"d","fileId":"dir","type":"folder"}])),
+        (
+            "dir",
+            json!([{"name":"child","fileId":"child","type":"file","size":1},{"name":"empty","fileId":"sub","type":"folder"}]),
+        ),
+        ("sub", json!([])),
+    ] {
+        s.mock(|w, t| {
+            w.path("/file/list")
+                .json_body_includes(json!({"parentFileId":parent}).to_string());
+            t.json_body(json!({"success":true,"data":{"items":items}}));
+        });
+    }
+    let local = tempdir().unwrap();
+    std::fs::write(local.path().join("d"), "x").unwrap();
+    for track in [false, true] {
+        let req = SyncRequest::new(
+            SyncEndpoint::Local(local.path().into()),
+            SyncEndpoint::Cloud("/".into()),
+            SyncOptions::default()
+                .with_recursive(true)
+                .with_replace_directories(true)
+                .with_dry_run(true),
+        )
+        .unwrap();
+        let plan = client(&s)
+            .personal()
+            .plan_sync_with_options(req, SyncPlanOptions::default().with_path_details(track))
+            .await
+            .unwrap();
+        assert_eq!(
+            plan.replacement_descendants().collect::<Vec<_>>(),
+            ["d/child", "d/empty"]
+        );
+        assert_eq!(plan.preview_actions().count(), 1);
+        let preview = plan.preview_report();
+        let outcome = plan.execute().await.unwrap();
+        for result in [&preview, &outcome] {
+            assert!(result.is_success());
+            assert_eq!(
+                (
+                    result.uploaded,
+                    result.deleted,
+                    result.deleted_dirs,
+                    result.replaced_dirs,
+                    result.bytes
+                ),
+                (1, 1, 2, 1, 1)
+            );
+            assert_eq!(result.plan.len(), if result.track_paths { 4 } else { 0 });
+        }
+        assert_eq!(outcome.track_paths, track);
     }
 }

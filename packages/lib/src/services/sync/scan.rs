@@ -100,7 +100,21 @@ impl CloudSyncScan {
         Ok(self.directory_id(rel_path))
     }
 
-    pub(super) fn descendant_file_paths(&self, root_path: &str) -> impl Iterator<Item = &str> {
+    pub(super) fn descendant_directories(
+        &self,
+        root_path: &str,
+    ) -> impl Iterator<Item = &str> + Clone + use<'_> {
+        let prefix = format!("{root_path}/");
+        self.directories
+            .range(prefix.clone()..)
+            .map(|(path, _)| path.as_str())
+            .take_while(move |path| path.starts_with(&prefix))
+    }
+
+    pub(super) fn descendant_file_paths(
+        &self,
+        root_path: &str,
+    ) -> impl Iterator<Item = &str> + Clone + use<'_> {
         let prefix = format!("{root_path}/");
         self.files
             .range(prefix.clone()..)
@@ -114,13 +128,8 @@ impl CloudSyncScan {
         root_path: &str,
         root_id: &str,
     ) -> Result<()> {
-        let prefix = format!("{root_path}/");
         let files = self.descendant_file_paths(root_path);
-        let directories = self
-            .directories
-            .range(prefix.clone()..)
-            .map(|(path, _)| path.as_str())
-            .take_while(|path| path.starts_with(&prefix));
+        let directories = self.descendant_directories(root_path);
         let mut children = BTreeMap::<&str, BTreeSet<&str>>::new();
         for path in files.chain(directories) {
             let (parent, _) = path

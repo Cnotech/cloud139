@@ -1,5 +1,6 @@
-use crate::models::sync_item::{ChangeKind, SyncAction, SyncSummary, SyncTarget};
-use crate::services::sync::executor::summarize_actions;
+use crate::models::sync_item::{ChangeKind, SyncAction, SyncTarget};
+use crate::services::sync::SyncOutcome;
+use crate::services::sync::scan::CloudSyncScan;
 
 #[test]
 fn preview_summary_counts_transfer_delete_and_skip() {
@@ -27,17 +28,25 @@ fn preview_summary_counts_transfer_delete_and_skip() {
         },
     ];
 
-    let summary = summarize_actions(actions.iter());
-
-    assert_eq!(
-        summary,
-        SyncSummary {
-            transferred: 1,
-            skipped: 1,
-            deleted: 1,
-            created_dirs: 1,
-            failed: 0,
-            bytes: 5,
+    let mut result = SyncOutcome::default();
+    let scan = CloudSyncScan::default();
+    for action in &actions {
+        match action {
+            SyncAction::Delete { rel_path, .. } => result.record_delete(rel_path, true),
+            SyncAction::Skip { .. } => result.skipped += 1,
+            _ => result.record_action(action, &scan),
         }
+    }
+    assert_eq!(
+        (
+            result.transferred(),
+            result.skipped,
+            result.deleted,
+            result.created_dirs,
+            result.failed(),
+            result.bytes
+        ),
+        (1, 1, 1, 1, 0, 5)
     );
+    assert!(result.changes.is_empty());
 }

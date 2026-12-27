@@ -122,24 +122,6 @@ pub enum SyncAction {
     },
 }
 
-/// 同步执行或预览的汇总计数。
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct SyncSummary {
-    /// 传输的文件数。
-    pub transferred: usize,
-    /// 跳过的条目数。
-    pub skipped: usize,
-    /// 删除的条目数。
-    pub deleted: usize,
-    /// 新建的目录数。
-    pub created_dirs: usize,
-    /// 失败的操作数。
-    pub failed: usize,
-    /// 传输的总字节数。
-    pub bytes: u64,
-}
-
 impl SyncAction {
     /// 相对于同步根目录的路径。
     pub fn relative_path(&self) -> &str {

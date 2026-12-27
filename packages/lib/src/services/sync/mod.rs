@@ -36,11 +36,11 @@
 //!
 //! ```no_run
 //! use cloud139::{ClientError, PersonalDrive};
-//! use cloud139::sync::{SyncEndpoint, SyncOptions, SyncOutcome, SyncReport, SyncRequest};
+//! use cloud139::sync::{SyncEndpoint, SyncOptions, SyncOutcome, SyncRequest};
 //!
 //! async fn confirm_sync(
 //!     drive: PersonalDrive<'_>,
-//!     confirm: impl FnOnce(&SyncReport) -> bool,
+//!     confirm: impl FnOnce(&SyncOutcome) -> bool,
 //! ) -> Result<Option<SyncOutcome>, ClientError> {
 //!     let request = SyncRequest::new(
 //!         SyncEndpoint::Local("./photos".into()),
@@ -75,7 +75,7 @@ pub(crate) mod report;
 pub(crate) mod scan;
 mod verify;
 
-pub use crate::models::sync_item::{ChangeKind, SyncAction, SyncEndpoint, SyncSummary, SyncTarget};
+pub use crate::models::sync_item::{ChangeKind, SyncAction, SyncEndpoint, SyncTarget};
 pub use executor::MAX_JOBS;
-pub use plan::{SyncOptions, SyncOutcome, SyncPlan, SyncPlanOptions, SyncRequest};
-pub use report::{FileOperation, SyncFailure, SyncFileChange, SyncReport};
+pub use plan::{SyncOptions, SyncPlan, SyncPlanOptions, SyncRequest};
+pub use report::{SyncChange, SyncFailure, SyncOperation, SyncOutcome};

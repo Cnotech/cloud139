@@ -27,7 +27,7 @@
 | 11.14 | 为 11.13 的目标新增并登记一个多余文件和空目录。先用 `-r -n --verify --delete --format json`，再去掉 `-n`。 | 均为 0。预览 `dryRun: true`，`changes` 为空，`plan` 包含 `verify` 和文件的 `delete`，云端不变。执行后报告删除该文件，保留空目录及 BBBB。 |
 | 11.15 | 预建独立目标，以 `"$FIX/files/a.txt"` 作单文件源执行 `sync --format json`，再加 `--delete`。 | 首次 0，目标含 `a.txt` 且哈希一致。第二次 2，stdout 为空，stderr 提示“单文件同步不支持 --delete”，前后清单不变。 |
 | 11.16 | 在独立空目标上，先以 `--format ndjson -r -n` 预览，再去除 `-n` 执行。 | 均为 0。预览的计划与报告对应，无传输事件，云端清单不变。执行的传输完成事件与报告中的文件变更对应，下载后核对清单和 SHA-256。 |
-| 11.17 | 先从 11.16 的云端目标向下载副本执行一次 `sync -r`，对齐修改时间并核对哈希。普通下载副本的时间差可能超过 2 秒，触发额外下载。再在副本中创建并登记多余文件和空目录。由云端向该副本执行 `sync -r --delete -n --format json`，再去掉 `-n`。 | 均为 0。预览的 `plan` 只列出多余文件的 `delete`，`changes` 为空，整个本地清单不变。执行后仅已登记的多余文件和空目录消失，副本与云端清单和 SHA-256 一致。 |
+| 11.17 | 先从 11.16 的云端目标向下载副本执行一次 `sync -r`，对齐修改时间并核对哈希。普通下载副本的时间差可能超过 2 秒，触发额外下载。再在副本中创建并登记多余文件和空目录。由云端向该副本执行 `sync -r --delete -n --format json`，再去掉 `-n`。 | 均为 0。预览的 `plan` 列出多余文件的 `delete` 和空目录的 `delete_directory`，`changes` 为空，整个本地清单不变。执行后仅已登记的多余文件和空目录消失，副本与云端清单和 SHA-256 一致。 |
 | 11.18 | 新建并确认空云端目录 `"$CLOUD/s11/exclude"`。在新的本地目录 `"$LOCAL/exclude-target"` 内创建 `extra` 和 `protected/a.keep`。执行 `c139 sync -r --delete --exclude 'protected/*.keep' --format json -n "cloud:$CLOUD/s11/exclude" "$LOCAL/exclude-target"`，再去掉 `-n`。 | 均为 0。预览用 `-n`，只计划删除 `extra`，不改副本。执行后仅 `extra` 消失，被排除的文件和父目录保留，哈希不变。单个 `*` 不跨目录。 |
 | 11.19 | 预建两个独立空目标。执行两次 `c139 sync --format json "$FIX/zero" "cloud:$CLOUD/s11/zero"`，再执行两次 `c139 sync --verify --format json "$FIX/zero" "cloud:$CLOUD/s11/zero-verify"`。 | 均为 0。两种模式首次上传 `empty.bin`，重复执行跳过该文件。分别下载并与 `zero.json` 比对大小及 SHA-256。 |
 

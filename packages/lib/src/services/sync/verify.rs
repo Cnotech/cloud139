@@ -1,6 +1,6 @@
 use super::publish::{SyncUploadPlan, upload_sync_to_parent};
 use super::remote::{SyncCloud, remote_sha256};
-use super::report::SyncReport;
+use super::report::SyncOutcome;
 use super::scan::{CloudSyncFile, CloudSyncScan};
 use crate::config::{Config, personal::PersonalConfig};
 use crate::models::sync_item::{ChangeKind, SyncAction, SyncTarget};
@@ -15,9 +15,9 @@ use std::time::Instant;
 pub(super) async fn execute_verified_sync(
     remote: SyncCloud<'_>,
     actions: &[SyncAction],
-    mut report: SyncReport,
+    mut report: SyncOutcome,
     progress: Option<&ProgressFactory<'_>>,
-) -> SyncReport {
+) -> SyncOutcome {
     let cloud = remote.scan;
     let cloud_root = &cloud.root;
     let started = Instant::now();
@@ -33,9 +33,12 @@ pub(super) async fn execute_verified_sync(
         if sync.remote.client.execution.stopped() {
             break;
         }
+        if !matches!(action, SyncAction::Skip { .. } | SyncAction::Delete { .. }) {
+            report.unexecuted -= 1;
+        }
         match action {
             SyncAction::Conflict { rel_path, reason } => {
-                report.log_failure(rel_path, anyhow!("{reason}"));
+                report.record_conflict(rel_path, reason);
             }
             SyncAction::Upload { rel_path, .. } => {
                 let mut hash_missing = false;
@@ -45,7 +48,7 @@ pub(super) async fn execute_verified_sync(
                     .await;
                 report.hash_missing += usize::from(hash_missing);
                 if file_changed {
-                    report.record_file_action(action, cloud);
+                    report.record_action(action, cloud);
                 }
                 match result {
                     Ok(id) => {
@@ -65,7 +68,7 @@ pub(super) async fn execute_verified_sync(
                     .ensure_directory(&cloud_child_path(cloud_root, rel_path))
                     .await
                 {
-                    Ok(_) => report.created_dirs += 1,
+                    Ok(_) => report.record_action(action, cloud),
                     Err(error) => report.log_failure(rel_path, error),
                 }
             }
@@ -184,7 +187,7 @@ impl VerifiedSync<'_> {
         &self,
         retained: &BTreeMap<&'a str, String>,
         deletes: &[&'a str],
-        report: &mut SyncReport,
+        report: &mut SyncOutcome,
     ) -> std::result::Result<(), (&'a str, anyhow::Error)> {
         let retained_ids: HashSet<_> = retained.values().map(String::as_str).collect();
         let mut deleted_ids = HashSet::new();
@@ -258,11 +261,12 @@ impl VerifiedSync<'_> {
         }
 
         for (path, _) in delete_ids {
+            report.unexecuted -= 1;
             self.remote
                 .delete_extra(path)
                 .await
                 .map_err(|error| (path, error))?;
-            report.record_deleted(path);
+            report.record_delete(path, true);
         }
         Ok(())
     }

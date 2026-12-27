@@ -41,10 +41,11 @@ cloud139 的文件操作支持 `personal_new`。创建、复制、移动、重�
 
 `--format json` 在执行或预览结束后向标准输出写一行同步报告，日志写到标准错误。普通同步和 `--verify` 均支持该选项。
 
-- `source` 和 `destination` 是传给命令的源路径和目标路径。`changes` 列出目标端已确认的文件变更，每项包含相对路径 `path` 和操作 `action`（`upload`、`download` 或 `delete`）。用文件替换云端同名目录时，原目录下移出目标路径的文件也计入删除。
+- `source` 和 `destination` 是传给命令的源路径和目标路径。`changes` 列出目标端已确认的文件和目录变更，每项包含相对路径 `path` 和操作 `action`（`upload`、`download`、`delete`、`create_directory` 或 `delete_directory`）。用文件替换云端同名目录时，原目录下移出目标路径的文件也计入删除。
 - `-n` 将 `dryRun` 设为 `true`，预览操作写在 `plan` 中，`changes` 为空。待校验的文件用 `verify` 标记，上传、下载和删除计数表示计划中的文件数。
 - `objects` 是源文件数，`uploaded`、`downloaded`、`deleted` 和 `skipped` 按文件计数。`hashMissing` 是因缺少可比哈希而需要读取云端内容的文件数，`seconds` 是执行或预览用时。
-- `failures` 的每项包含 `path`、`error` 和 `retries`。执行中有操作失败时，报告仍包含已确认的变更，命令返回退出码 1。参数、配置或初始扫描报错时，通过标准错误和退出码查看原因。
+- `createdDirs`、`deletedDirs` 分别统计新建和删除的目录，`replacedDirs` 是被文件替换的目录数，已经计入上传和目录删除。`bytes` 统计传输文件的逻辑字节数，`pendingVerify` 统计预览时待校验的文件，不计入确定上传。`unexecuted` 是因失败或取消被阻止的动作数。关闭 `trackPaths` 时不记录路径，计数和失败明细仍保留。
+- `failures` 的每项包含 `path`、`kind`、`error` 和 `retries`。执行中有操作失败时，报告仍包含已确认的变更，命令返回退出码 1。参数、配置或初始扫描报错时，通过标准错误和退出码查看原因。
 
 ## 验证
 

@@ -1276,6 +1276,7 @@ fn sync_json_reports_planned_and_completed_downloads_and_deletions() {
     std::fs::write(&same, b"data").unwrap();
     filetime::set_file_mtime(&same, filetime::FileTime::from_unix_time(1_704_067_200, 0)).unwrap();
     let changes = json!([
+        {"path": "empty", "action": "delete_directory"},
         {"path": "new.bin", "action": "download"},
         {"path": "old.bin", "action": "delete"}
     ]);
@@ -1299,6 +1300,7 @@ fn sync_json_reports_planned_and_completed_downloads_and_deletions() {
         assert_eq!(report["objects"], 2);
         assert_eq!(report["downloaded"], 1);
         assert_eq!(report["deleted"], 1);
+        assert_eq!(report["deletedDirs"], 1);
         assert_eq!(report["skipped"], 1);
         assert_eq!(report["failures"], json!([]));
         assert_eq!(report["dryRun"], dry_run);
@@ -1806,6 +1808,7 @@ async fn pc_sync_preserves_old_directory_on_rejection_and_replaces_after_upload(
         let report = sync_report(output, i32::from(!dry_run && fail_upload));
         let replacement = json!([
             {"path": "movie.bin", "action": "upload"},
+            {"path": "movie.bin", "action": "delete_directory"},
             {"path": "movie.bin/keep.txt", "action": "delete"}
         ]);
         let state = server.state.lock().unwrap();
@@ -1942,6 +1945,8 @@ fn sync_rechecks_nested_directory_ids_before_replacing_cloud_tree() {
                 report["changes"],
                 json!([
                     {"path":"movie.bin","action":"upload"},
+                    {"path":"movie.bin","action":"delete_directory"},
+                    {"path":"movie.bin/nested","action":"delete_directory"},
                     {"path":"movie.bin/nested/keep.txt","action":"delete"}
                 ])
             );

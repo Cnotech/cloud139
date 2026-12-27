@@ -1,9 +1,9 @@
 use super::local::LocalSyncScan;
 use super::publish::{SyncUploadPlan, upload_sync_to_parent};
 use super::remote::{SYNC_BACKOFF_SECS, SYNC_RETRIES, SyncCloud};
-use super::report::SyncReport;
+use super::report::SyncOutcome;
 use super::scan::CloudSyncScan;
-use crate::models::sync_item::{SyncAction, SyncSummary, SyncTarget};
+use crate::models::sync_item::{SyncAction, SyncTarget};
 use crate::progress::{Progress, ProgressFactory, complete_progress};
 use crate::services::download::transfer::{ScannedDownload, download_scanned_personal};
 use crate::utils::path::check_local_path;
@@ -29,16 +29,12 @@ pub(super) async fn execute_scanned_sync(
     actions: Vec<SyncAction>,
     options: SyncExecuteOptions,
     local: Option<&LocalSyncScan>,
-    mut report: Option<&mut SyncReport>,
+    report: &mut SyncOutcome,
     progress: Option<&ProgressFactory<'_>>,
-) -> Result<SyncSummary> {
+) {
     let cloud = remote.scan;
     let execution = &remote.client.execution;
     let jobs = if execution.managed() { 1 } else { options.jobs };
-    let mut summary = SyncSummary {
-        skipped: count_skips(&actions),
-        ..SyncSummary::default()
-    };
     let run = |action| {
         let remote = &remote;
         async move {
@@ -64,13 +60,7 @@ pub(super) async fn execute_scanned_sync(
         if execution.stopped() {
             break;
         }
-        record_result(
-            &mut summary,
-            report.as_deref_mut(),
-            run(action).await,
-            &options,
-            cloud,
-        );
+        record_result(report, run(action).await, &options, cloud);
     }
     // 只创建并发窗口内的任务，避免把借用动作的映射闭包保留在异步流中。
     let mut pending = futures_util::stream::FuturesUnordered::new();
@@ -85,100 +75,43 @@ pub(super) async fn execute_scanned_sync(
         let Some(result) = pending.next().await else {
             break;
         };
-        record_result(&mut summary, report.as_deref_mut(), result, &options, cloud);
+        record_result(report, result, &options, cloud);
     }
-    if summary.failed == 0 {
+    if report.failures.is_empty() && !execution.stopped() {
         for action in deletes {
-            record_result(
-                &mut summary,
-                report.as_deref_mut(),
-                run(action).await,
-                &options,
-                cloud,
-            );
-            if summary.failed > 0 {
+            record_result(report, run(action).await, &options, cloud);
+            if !report.failures.is_empty() {
                 break;
             }
         }
     }
-    Ok(summary)
 }
 
 fn record_result(
-    summary: &mut SyncSummary,
-    mut report: Option<&mut SyncReport>,
+    report: &mut SyncOutcome,
     (action, file_changed, outcome): (&SyncAction, bool, Result<()>),
     options: &SyncExecuteOptions,
     cloud: &CloudSyncScan,
 ) {
-    if file_changed && let Some(report) = report.as_deref_mut() {
-        report.record_file_action(action, cloud);
-    }
-    if let Err(error) = outcome {
-        let path = action.relative_path();
-        let detail = format!("{error:#}");
-        let message = format!("同步失败: {path}: {detail}");
-        crate::error!("{message}");
-        if let Some(report) = report {
-            report.record_failure(path, &error, detail);
-        }
-        summary.failed += 1;
+    report.unexecuted -= 1;
+    if let SyncAction::Conflict { rel_path, reason } = action {
+        report.record_conflict(rel_path, reason);
         return;
     }
-    if let Some(callback) = &options.on_action {
-        (callback.0)(action);
+    if outcome.is_ok() || file_changed {
+        match action {
+            SyncAction::Delete { rel_path, .. } => report.record_delete(rel_path, file_changed),
+            _ => report.record_action(action, cloud),
+        }
     }
-    merge_summary(summary, summary_for_success(action));
-}
-
-fn count_skips(actions: &[SyncAction]) -> usize {
-    actions
-        .iter()
-        .filter(|a| matches!(a, SyncAction::Skip { .. }))
-        .count()
-}
-
-pub(crate) fn summarize_actions<'a>(actions: impl Iterator<Item = &'a SyncAction>) -> SyncSummary {
-    let mut summary = SyncSummary::default();
-    for action in actions {
-        merge_summary(&mut summary, summary_for_success(action));
+    match outcome {
+        Err(error) => report.log_failure(action.relative_path(), error),
+        Ok(()) => {
+            if let Some(callback) = &options.on_action {
+                (callback.0)(action);
+            }
+        }
     }
-    summary
-}
-
-fn summary_for_success(action: &SyncAction) -> SyncSummary {
-    match action {
-        SyncAction::Upload { size, .. } | SyncAction::Download { size, .. } => SyncSummary {
-            transferred: 1,
-            bytes: *size,
-            ..SyncSummary::default()
-        },
-        SyncAction::CreateDir { .. } => SyncSummary {
-            created_dirs: 1,
-            ..SyncSummary::default()
-        },
-        SyncAction::Delete { .. } => SyncSummary {
-            deleted: 1,
-            ..SyncSummary::default()
-        },
-        SyncAction::Skip { .. } => SyncSummary {
-            skipped: 1,
-            ..SyncSummary::default()
-        },
-        SyncAction::Conflict { .. } => SyncSummary {
-            failed: 1,
-            ..SyncSummary::default()
-        },
-    }
-}
-
-fn merge_summary(total: &mut SyncSummary, next: SyncSummary) {
-    total.transferred += next.transferred;
-    total.skipped += next.skipped;
-    total.deleted += next.deleted;
-    total.created_dirs += next.created_dirs;
-    total.failed += next.failed;
-    total.bytes += next.bytes;
 }
 
 fn make_action_progress(

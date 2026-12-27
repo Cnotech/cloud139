@@ -5,7 +5,7 @@ use crate::presentation::console::{Console, format_size, icon, stdout_text, visi
 use crate::presentation::format::frame::Frame;
 use crate::presentation::operation::{ResultStatus, result_line};
 use crate::presentation::progress::transfer::Transfers;
-use cloud139::sync::{ChangeKind, SyncAction, SyncOutcome, SyncPlan, SyncReport, SyncTarget};
+use cloud139::sync::{ChangeKind, SyncAction, SyncOutcome, SyncPlan, SyncTarget};
 use console::measure_text_width as width;
 use serde::Serialize;
 use std::io::{self, Write};
@@ -94,7 +94,7 @@ fn print_plan(plan: &SyncPlan, src: &str, dest: &str) -> io::Result<()> {
                 SyncAction::Upload {
                     replace_directory_id: Some(_),
                     ..
-                } => (1, "~ 替换目录", "31"),
+                } => (1, "~ 替换目录并移入回收站", "31"),
                 SyncAction::Upload { change, .. } | SyncAction::Download { change, .. } => {
                     match change {
                         ChangeKind::New => (0, "+ 新增", "32"),
@@ -124,7 +124,14 @@ fn print_plan(plan: &SyncPlan, src: &str, dest: &str) -> io::Result<()> {
             })
         });
 
-        write_preview(out, columns, &heading, rows)
+        let removed = plan.replacement_descendants().map(|path| PlanRow {
+            index: 4,
+            label: "- 移入回收站",
+            color: "31",
+            path,
+            reason: None,
+        });
+        write_preview(out, columns, &heading, rows.chain(removed))
     })
 }
 
@@ -223,34 +230,36 @@ fn print_outcome(
     destination: &str,
     console: Console,
 ) -> anyhow::Result<()> {
-    let ok = outcome.failed() == 0;
-    let (label, completed, stats) = match outcome {
-        SyncOutcome::Summary(summary) => {
-            let mut stats = counts_text(
-                &["传输", "建目录", "删除", "跳过", "失败"],
-                &[
-                    summary.transferred,
-                    summary.created_dirs,
-                    summary.deleted,
-                    summary.skipped,
-                    summary.failed,
-                ],
-            );
-            if summary.transferred > 0 {
-                stats.push_str(&format!("  ·  {}", format_size(summary.bytes)));
-            }
-            (
-                "同步完成",
-                summary.transferred + summary.created_dirs + summary.deleted,
-                stats,
-            )
+    let mut report = outcome;
+    if console.format != OutputFormat::Text {
+        return emit_report(source, destination, &mut report, console);
+    }
+    let ok = report.is_success();
+    let deleted = report.deleted + report.deleted_dirs;
+    let (label, completed, stats) = if !report.verify {
+        let summary = &report;
+        let mut stats = counts_text(
+            &["传输", "建目录", "删除", "跳过", "失败"],
+            &[
+                summary.transferred(),
+                summary.created_dirs,
+                deleted,
+                summary.skipped,
+                summary.failed(),
+            ],
+        );
+        if summary.transferred() > 0 {
+            stats.push_str(&format!("  ·  {}", format_size(summary.bytes)));
         }
-        SyncOutcome::Report(mut report) if console.format != OutputFormat::Text => {
-            return emit_report(source, destination, &mut report, console);
-        }
-        SyncOutcome::Report(report) => (
+        (
+            "同步完成",
+            summary.transferred() + summary.created_dirs + deleted,
+            stats,
+        )
+    } else {
+        (
             "校验完成",
-            report.uploaded + report.created_dirs + report.deleted + report.skipped,
+            report.uploaded + report.created_dirs + deleted + report.skipped,
             counts_text(
                 &[
                     "源文件",
@@ -266,13 +275,12 @@ fn print_outcome(
                     report.uploaded,
                     report.created_dirs,
                     report.skipped,
-                    report.deleted,
+                    deleted,
                     report.hash_missing,
                     report.failures.len(),
                 ],
             ),
-        ),
-        _ => anyhow::bail!("无法处理当前同步结果"),
+        )
     };
     let (label, status) = if ok {
         (label, ResultStatus::Success)
@@ -292,7 +300,7 @@ fn print_outcome(
 fn emit_report(
     source: &str,
     destination: &str,
-    report: &mut SyncReport,
+    report: &mut SyncOutcome,
     console: Console,
 ) -> anyhow::Result<()> {
     #[derive(Serialize)]
@@ -300,7 +308,7 @@ fn emit_report(
         source: &'a str,
         destination: &'a str,
         #[serde(flatten)]
-        report: &'a SyncReport,
+        report: &'a SyncOutcome,
     }
 
     report.sort_paths();

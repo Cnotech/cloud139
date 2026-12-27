@@ -1,6 +1,6 @@
 use super::PersonalDrive;
 use crate::error::ClientError;
-use crate::services::sync::plan::{SyncOutcome, SyncPlan, SyncPlanOptions, SyncRequest};
+use crate::services::sync::{SyncOutcome, SyncPlan, SyncPlanOptions, SyncRequest};
 
 impl PersonalDrive<'_> {
     /// 扫描并按请求执行同步。部分操作失败时，结果中的失败数可能大于零。

@@ -1,16 +1,16 @@
 use super::diff::{SyncDiff, SyncDiffOptions};
-use super::executor::{MAX_JOBS, SyncExecuteOptions, execute_scanned_sync, summarize_actions};
+use super::executor::{MAX_JOBS, SyncExecuteOptions, execute_scanned_sync};
 use super::local::{LocalSyncScan, scan_local_source, scan_local_target};
 use super::paths::{normalize_sync_endpoint, sync_direction};
 use super::remote::SyncCloud;
-use super::report::SyncReport;
+use super::report::SyncOutcome;
 use super::scan::{CloudSyncScan, scan_personal_cloud};
 use super::verify::execute_verified_sync;
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
 use crate::models::sync_item::{
-    SyncAction, SyncDirection, SyncEndpoint, SyncEntryKind, SyncSummary, SyncTarget,
+    SyncAction, SyncDirection, SyncEndpoint, SyncEntryKind, SyncTarget,
 };
 use crate::progress::{ProgressFactory, SharedProgressFactory};
 use crate::utils::path_filter::compile_exclude_patterns;
@@ -165,17 +165,6 @@ pub struct SyncPlan {
     progress: Option<SharedProgressFactory>,
 }
 
-/// 同步生成的摘要或文件变更明细。
-#[must_use = "请检查同步是否存在部分失败"]
-#[derive(Debug, Clone)]
-#[non_exhaustive]
-pub enum SyncOutcome {
-    /// 普通同步的汇总计数。
-    Summary(SyncSummary),
-    /// 校验同步或启用路径跟踪时返回的详细报告。
-    Report(SyncReport),
-}
-
 impl SyncRequest {
     /// 校验同步端点和选项。源和目标必须分别位于本地和云端。
     pub fn new(
@@ -327,7 +316,7 @@ impl SyncRequest {
 
 impl SyncPlan {
     /// 扫描生成的原始操作列表，包含可能因冲突而取消的删除操作。
-    pub fn actions(&self) -> &[SyncAction] {
+    pub fn raw_actions(&self) -> &[SyncAction] {
         &self.diff.actions
     }
 
@@ -349,7 +338,7 @@ impl SyncPlan {
     /// 计划上传或下载的文件数和总字节数。总量溢出时字节数为 None。
     /// 校验模式包含待校验文件，实际传输量可能更小。
     pub fn transfer_totals(&self) -> (usize, Option<u64>) {
-        self.actions()
+        self.raw_actions()
             .iter()
             .filter_map(SyncAction::size)
             .fold((0, Some(0u64)), |(count, bytes), size| {
@@ -360,36 +349,62 @@ impl SyncPlan {
     /// 借用计划逐项预览，保留冲突并跳过因冲突而取消的删除操作。
     pub fn preview_actions(&self) -> impl Iterator<Item = &SyncAction> + Clone {
         let blocked = self.has_conflicts();
-        self.actions()
+        self.raw_actions()
             .iter()
             .filter(move |action| !blocked || !matches!(action, SyncAction::Delete { .. }))
     }
 
+    /// 即将随替换目录一起移入回收站的子路径。仅对计划中确实要替换的目录返回结果。
+    pub fn replacement_descendants(&self) -> impl Iterator<Item = &str> + Clone {
+        self.preview_actions()
+            .filter_map(|action| match action {
+                SyncAction::Upload {
+                    rel_path,
+                    replace_directory_id: Some(_),
+                    ..
+                } => Some(rel_path.as_str()),
+                _ => None,
+            })
+            .flat_map(|path| {
+                self.cloud
+                    .descendant_file_paths(path)
+                    .chain(self.cloud.descendant_directories(path))
+            })
+    }
+
     /// 从扫描快照生成包含文件路径的预览报告，不访问文件或网络。
     /// 预览不消耗计划，之后仍可按原请求调用 [`Self::execute`]。
-    pub fn preview_report(&self) -> SyncReport {
+    pub fn preview_report(&self) -> SyncOutcome {
         self.build_preview_report(true)
     }
 
-    fn report(&self, dry_run: bool, track_paths: bool) -> SyncReport {
-        let mut report = SyncReport::new(dry_run, track_paths);
+    fn report(&self, dry_run: bool, track_paths: bool) -> SyncOutcome {
+        let mut report = SyncOutcome::new(dry_run, track_paths);
         report.objects = self.diff.source_files;
         report.skipped = self.diff.skipped_files;
+        report.verify = self.verify;
+        report.unexecuted = self
+            .raw_actions()
+            .iter()
+            .filter(|a| !matches!(a, SyncAction::Skip { .. }))
+            .count();
         report
     }
 
-    fn build_preview_report(&self, track_paths: bool) -> SyncReport {
+    fn build_preview_report(&self, track_paths: bool) -> SyncOutcome {
         let started = Instant::now();
         let mut report = self.report(true, track_paths);
         for action in self.preview_actions() {
+            if !matches!(action, SyncAction::Skip { .. }) {
+                report.unexecuted -= 1;
+            }
             match action {
                 SyncAction::Conflict { rel_path, reason } => {
-                    report.log_failure(rel_path, anyhow::anyhow!("{reason}"));
+                    report.record_conflict(rel_path, reason);
                 }
                 SyncAction::Delete {
                     target, rel_path, ..
                 } => {
-                    // 文件变更报告不列出空目录的清理操作。
                     let file = match target {
                         SyncTarget::Cloud => self.cloud.file(rel_path).is_some(),
                         SyncTarget::Local => self
@@ -397,11 +412,9 @@ impl SyncPlan {
                             .as_ref()
                             .is_some_and(|scan| scan.contains_file(rel_path)),
                     };
-                    if file {
-                        report.record_deleted(rel_path);
-                    }
+                    report.record_delete(rel_path, file);
                 }
-                _ => report.record_file_action(action, &self.cloud),
+                _ => report.record_action(action, &self.cloud),
             }
         }
         report.seconds = started.elapsed().as_secs_f64();
@@ -423,74 +436,32 @@ impl SyncPlan {
         progress: Option<&ProgressFactory<'_>>,
     ) -> Result<SyncOutcome, ClientError> {
         if self.dry_run {
-            return Ok(if self.verify || self.track_paths {
-                SyncOutcome::Report(self.build_preview_report(self.track_paths))
-            } else {
-                SyncOutcome::Summary(summarize_actions(self.preview_actions()))
-            });
+            return Ok(self.build_preview_report(self.track_paths));
         }
-
         let remote = SyncCloud::new(self.config.as_ref(), &self.client, &self.cloud);
         if self.verify {
             let report = execute_verified_sync(
                 remote,
-                self.actions(),
+                self.raw_actions(),
                 self.report(false, self.track_paths),
                 progress,
             )
             .await;
-            return Ok(SyncOutcome::Report(report));
+            return Ok(report);
         }
 
         let started = Instant::now();
-        let mut report = self.track_paths.then(|| self.report(false, true));
-        let summary = execute_scanned_sync(
+        let mut report = self.report(false, self.track_paths);
+        execute_scanned_sync(
             remote,
             self.diff.actions,
             self.execution,
             self.local.as_ref(),
-            report.as_mut(),
+            &mut report,
             progress,
         )
-        .await
-        .map_err(ClientError::from_anyhow)?;
-        if let Some(mut report) = report {
-            report.created_dirs = summary.created_dirs;
-            report.seconds = started.elapsed().as_secs_f64();
-            Ok(SyncOutcome::Report(report))
-        } else {
-            Ok(SyncOutcome::Summary(summary))
-        }
-    }
-}
-
-impl SyncOutcome {
-    /// 所有操作是否都没有报告失败。
-    pub fn is_success(&self) -> bool {
-        self.failed() == 0
-    }
-    /// 借用普通同步摘要。
-    pub fn as_summary(&self) -> Option<&SyncSummary> {
-        if let Self::Summary(s) = self {
-            Some(s)
-        } else {
-            None
-        }
-    }
-    /// 借用校验或启用路径跟踪时生成的报告。
-    pub fn as_report(&self) -> Option<&SyncReport> {
-        if let Self::Report(r) = self {
-            Some(r)
-        } else {
-            None
-        }
-    }
-
-    /// 返回结果中记录的失败数。部分操作失败时仍可能返回同步结果。
-    pub fn failed(&self) -> usize {
-        match self {
-            Self::Summary(summary) => summary.failed,
-            Self::Report(report) => report.failures.len(),
-        }
+        .await;
+        report.seconds = started.elapsed().as_secs_f64();
+        Ok(report)
     }
 }

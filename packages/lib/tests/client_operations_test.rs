@@ -1,6 +1,5 @@
 use cloud139::sync::{
-    FileOperation, SyncAction, SyncEndpoint, SyncOptions, SyncOutcome, SyncPlanOptions,
-    SyncRequest, SyncTarget,
+    SyncAction, SyncEndpoint, SyncOperation, SyncOptions, SyncPlanOptions, SyncRequest, SyncTarget,
 };
 use cloud139::{
     ClientError, Cloud139, Config, download::DownloadOptions, remove::RemoveOptions,
@@ -246,13 +245,11 @@ async fn sync_executes_the_default_plan_and_reports_downloaded_bytes() {
     let outcome = client(&server).personal().sync(request).await.unwrap();
 
     assert!(outcome.is_success());
-    assert!(outcome.as_report().is_none());
+    assert!(!outcome.track_paths);
     assert_eq!(recv.try_recv().unwrap(), ("note.txt".to_owned(), Some(4)));
-    let Some(summary) = outcome.as_summary() else {
-        panic!("默认同步应返回汇总");
-    };
+    let summary = &outcome;
     assert_eq!(
-        (summary.transferred, summary.bytes, summary.failed),
+        (summary.transferred(), summary.bytes, summary.failed()),
         (1, 4, 0)
     );
     assert_eq!(fs::read(local.path().join("note.txt")).unwrap(), b"note");
@@ -489,13 +486,13 @@ async fn sync_preview_reuses_the_scan_for_execution_without_early_writes() {
     content.assert_calls(0);
 
     let outcome = plan.execute().await.unwrap();
-    let summary = outcome.as_summary().unwrap();
+    let summary = outcome;
     assert_eq!(
         (
-            summary.transferred,
+            summary.transferred(),
             summary.bytes,
             summary.deleted,
-            summary.failed
+            summary.failed()
         ),
         (2, 6, 1, 0)
     );
@@ -540,16 +537,16 @@ async fn sync_preview_distinguishes_skips_from_verification_and_target_only_entr
         assert_eq!(preview.skipped, usize::from(!verify));
         assert_eq!(preview.plan.len(), usize::from(verify));
         if verify {
-            assert_eq!(preview.plan[0].action, FileOperation::Verify);
+            assert_eq!(preview.plan[0].action, SyncOperation::Verify);
             assert_eq!(preview.plan[0].path, "same.txt");
             assert_eq!(plan.transfer_totals(), (1, Some(4)));
             let outcome = plan.execute().await.unwrap();
-            let report = outcome.as_report().unwrap();
+            let report = outcome;
             assert!(report.dry_run && report.plan.is_empty());
         } else {
             assert_eq!(plan.transfer_totals(), (0, Some(0)));
             let outcome = plan.execute().await.unwrap();
-            assert_eq!(outcome.as_summary().unwrap().transferred, 0);
+            assert_eq!(outcome.transferred(), 0);
         }
     }
     root.assert_calls(2);
@@ -602,7 +599,7 @@ async fn reserved_sync_names_report_conflicts_and_prevent_remote_cleanup() {
         .unwrap();
         assert!(plan.has_conflicts());
         assert!(
-            plan.actions()
+            plan.raw_actions()
                 .iter()
                 .any(|a| matches!(a, SyncAction::Delete { .. }))
         );
@@ -617,13 +614,11 @@ async fn reserved_sync_names_report_conflicts_and_prevent_remote_cleanup() {
         let outcome = plan.execute().await.unwrap();
         assert!(!outcome.is_success());
         if !details {
-            let summary = outcome.as_summary().unwrap();
-            assert_eq!((summary.failed, summary.deleted), (1, 0));
+            let summary = outcome;
+            assert_eq!((summary.failed(), summary.deleted), (1, 0));
             continue;
         }
-        let Some(report) = outcome.as_report() else {
-            panic!("路径明细应生成报告");
-        };
+        let report = &outcome;
         assert_eq!(report.deleted, 0);
         assert!(report.changes.is_empty());
         assert!(report.plan.is_empty());
@@ -657,15 +652,13 @@ async fn sync_keeps_local_file_replaced_after_delete_plan_was_created() {
         .await
         .unwrap();
     assert!(matches!(
-        plan.actions(),
+        plan.raw_actions(),
         [SyncAction::Delete { rel_path, .. }] if rel_path == "extra.txt"
     ));
     fs::rename(&target, &original).unwrap();
     fs::write(&target, b"new content").unwrap();
 
-    let SyncOutcome::Report(report) = plan.execute().await.unwrap() else {
-        panic!("路径明细应生成报告");
-    };
+    let report = plan.execute().await.unwrap();
     assert_eq!(report.deleted, 0);
     assert!(report.changes.is_empty());
     assert_eq!(report.failures.len(), 1);
@@ -705,7 +698,7 @@ async fn sync_keeps_remote_directory_that_gained_a_file_after_scan() {
         .await
         .unwrap();
     assert!(matches!(
-        plan.actions(),
+        plan.raw_actions(),
         [SyncAction::Delete { target: SyncTarget::Cloud, rel_path, .. }] if rel_path == "orphan"
     ));
     original.assert_calls(1);
@@ -716,9 +709,7 @@ async fn sync_keeps_remote_directory_that_gained_a_file_after_scan() {
         json!([{"fileId":"added","name":"new.txt","type":"file"}]),
     );
 
-    let SyncOutcome::Report(report) = plan.execute().await.unwrap() else {
-        panic!("路径明细应生成报告");
-    };
+    let report = plan.execute().await.unwrap();
     assert_eq!(report.deleted, 0);
     assert_eq!(report.failures.len(), 1);
     assert_eq!(report.failures[0].path, "orphan");
@@ -757,7 +748,7 @@ async fn sync_preserves_directory_created_at_download_destination_after_scan() {
         .await
         .unwrap();
     assert!(matches!(
-        plan.actions(),
+        plan.raw_actions(),
         [SyncAction::Download { rel_path, .. }] if rel_path == "note.txt"
     ));
     let target = local.path().join("note.txt");
@@ -765,9 +756,7 @@ async fn sync_preserves_directory_created_at_download_destination_after_scan() {
     let keep = target.join("keep.txt");
     fs::write(&keep, b"keep").unwrap();
 
-    let SyncOutcome::Report(report) = plan.execute().await.unwrap() else {
-        panic!("路径明细应生成报告");
-    };
+    let report = plan.execute().await.unwrap();
     assert!(recv.try_recv().is_err());
     assert_eq!(report.downloaded, 0);
     assert_eq!(report.failures.len(), 1);
