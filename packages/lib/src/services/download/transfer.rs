@@ -297,7 +297,7 @@ mod tests {
             path,
             pb,
             size,
-            DownloadConflict::default(),
+            DownloadConflict::Overwrite,
             None,
         )
         .await
