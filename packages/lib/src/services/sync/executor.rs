@@ -5,7 +5,7 @@ use super::report::SyncReport;
 use super::scan::CloudSyncScan;
 use crate::models::sync_item::{SyncAction, SyncSummary, SyncTarget};
 use crate::progress::{Progress, ProgressFactory, complete_progress};
-use crate::services::download::transfer::download_scanned_personal;
+use crate::services::download::transfer::{ScannedDownload, download_scanned_personal};
 use crate::utils::path::check_local_path;
 use crate::utils::remote_path;
 use anyhow::{Context, Result, ensure};
@@ -251,27 +251,28 @@ async fn execute_one_action(
             // 下载是读操作，断连就地重试；每次重试从头写本地文件（download 内部重建）。
             let file = cloud.file(rel_path).context("扫描缺少云端文件")?;
             let id = file.id.as_deref().context("云端文件缺少有效的扫描 ID")?;
+            let download = ScannedDownload {
+                file_id: id,
+                path: local_abs,
+                size: file.size,
+                mtime: *cloud_mtime,
+                conflict: local
+                    .context("下载需要本地扫描记录")?
+                    .download_conflict(rel_path),
+            };
             crate::utils::retry::with_retries(SYNC_RETRIES, SYNC_BACKOFF_SECS, || async {
                 download_scanned_personal(
                     remote.config,
                     remote.client,
                     &cloud.host,
-                    id,
-                    local_abs,
+                    &download,
                     pb.clone(),
-                    file.size,
                 )
                 .await
                 .map_err(Into::into)
             })
             .await?;
             *file_changed = true;
-            if let Some(mtime) = cloud_mtime {
-                let file_time = filetime::FileTime::from_unix_time(*mtime, 0);
-                let path = local_abs.clone();
-                tokio::task::spawn_blocking(move || filetime::set_file_mtime(path, file_time))
-                    .await??;
-            }
         }
         SyncAction::Delete {
             rel_path,

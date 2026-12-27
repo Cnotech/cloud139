@@ -143,7 +143,7 @@ async fn download_by_id(
         path.to_owned()
     };
     let pb = progress.and_then(|make| make(name.unwrap_or("云端文件"), 0));
-    let result = write_download(link, &local, pb.clone(), None, options.conflict).await;
+    let result = write_download(link, &local, pb.clone(), None, options.conflict, None).await;
     complete_progress(pb.as_ref(), result.is_ok());
     result.map(|_| local)
 }

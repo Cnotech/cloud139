@@ -14,23 +14,30 @@ use std::io::ErrorKind;
 use std::path::Path;
 use tokio::io::AsyncWriteExt;
 
+pub(in crate::services) struct ScannedDownload<'a> {
+    pub file_id: &'a str,
+    pub path: &'a Path,
+    pub size: Option<u64>,
+    pub mtime: Option<i64>,
+    pub conflict: DownloadConflict<'a>,
+}
+
 pub(in crate::services) async fn download_scanned_personal(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
     host: &str,
-    file_id: &str,
-    local_path: &Path,
+    file: &ScannedDownload<'_>,
     pb: Option<Progress>,
-    size: Option<u64>,
 ) -> Result<(), ClientError> {
     let personal = PersonalClient::with_host(config, host, client, ListingRetry::None);
-    download_to_path(
-        &personal,
-        file_id,
-        local_path,
+    let link = personal.download_link(file.file_id).await?;
+    write_download(
+        link,
+        file.path,
         pb,
-        size.and_then(|size| i64::try_from(size).ok()),
-        DownloadConflict::default(),
+        file.size.and_then(|n| n.try_into().ok()),
+        file.conflict,
+        file.mtime,
     )
     .await
 }
@@ -44,7 +51,7 @@ pub(super) async fn download_to_path(
     conflict: DownloadConflict<'_>,
 ) -> Result<(), ClientError> {
     let link = personal.download_link(file_id).await?;
-    write_download(link, destination, pb, size, conflict).await
+    write_download(link, destination, pb, size, conflict, None).await
 }
 
 /// 下载文件到本地
@@ -54,6 +61,7 @@ pub(super) async fn write_download(
     pb: Option<Progress>,
     listed_size: Option<i64>,
     conflict: DownloadConflict<'_>,
+    mtime: Option<i64>,
 ) -> Result<(), ClientError> {
     let local_error = |error| ClientError::local_io("本地目标文件", local_path, error);
     let destination = local_path.to_owned();
@@ -146,6 +154,14 @@ pub(super) async fn write_download(
     let file = tempfile::NamedTempFile::from_parts(file.into_std().await, temp_path);
     tokio::task::spawn_blocking(move || {
         safe_local(&destination)?;
+        // 时间戳随临时文件一起发布，避免在回执后按路径误改新文件。
+        if let Some(seconds) = mtime {
+            filetime::set_file_handle_times(
+                file.as_file(),
+                None,
+                Some(filetime::FileTime::from_unix_time(seconds, 0)),
+            )?;
+        }
         if let Some(replacement) = replacement {
             replacement.verify(&destination)?;
             let metadata =
@@ -213,6 +229,7 @@ mod tests {
             None,
             None,
             DownloadConflict::default(),
+            None,
         )
         .await;
         assert!(untouched.is_err());
@@ -228,6 +245,7 @@ mod tests {
             None,
             None,
             DownloadConflict::default(),
+            None,
         )
         .await;
         assert!(denied.is_err());
@@ -278,6 +296,7 @@ mod tests {
             pb,
             size,
             DownloadConflict::default(),
+            None,
         )
         .await
     }

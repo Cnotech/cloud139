@@ -88,7 +88,7 @@ impl FileVersion {
         &self.sha256
     }
 
-    fn capture(path: &Path) -> Result<Self, ClientError> {
+    pub(crate) fn capture(path: &Path) -> Result<Self, ClientError> {
         Self::capture_cached(path, None)
     }
 

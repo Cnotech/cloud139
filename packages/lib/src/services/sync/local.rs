@@ -41,9 +41,40 @@ pub(super) struct LocalSyncScan {
     pub(super) items: Vec<FileEntry>,
     pub(super) protected: BTreeSet<String>,
     paths: BTreeMap<String, fs::Metadata>,
+    versions: BTreeMap<String, crate::download::FileVersion>,
 }
 
 impl LocalSyncScan {
+    // 只读取确实要覆盖的文件，避免为跳过的文件计算摘要。
+    pub(super) fn snapshot_downloads(&mut self, actions: &[crate::sync::SyncAction]) -> Result<()> {
+        for action in actions {
+            if let crate::sync::SyncAction::Download {
+                rel_path,
+                local_abs,
+                ..
+            } = action
+                && let Some(original) = self.paths.get(rel_path)
+            {
+                let version = crate::download::FileVersion::capture(local_abs)?;
+                anyhow::ensure!(
+                    same_local_object(original, &local_abs.symlink_metadata()?),
+                    "本地目标在扫描期间已变化: {}",
+                    crate::display_native_path(local_abs)
+                );
+                self.versions.insert(rel_path.clone(), version);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn download_conflict(&self, path: &str) -> crate::download::DownloadConflict<'_> {
+        use crate::download::DownloadConflict;
+        self.versions.get(path).map_or(
+            DownloadConflict::Reject,
+            DownloadConflict::ReplaceIfUnchanged,
+        )
+    }
+
     pub(super) fn contains_file(&self, rel_path: &str) -> bool {
         self.paths.get(rel_path).is_some_and(fs::Metadata::is_file)
     }

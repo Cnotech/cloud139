@@ -160,7 +160,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | --- | --- |
 | 13.7 | `cargo test --locked --offline -p cloud139-cli --bin cloud139 sync_args_test` 核对并发、方向和 `--format json`。再跑 `storage_support_test` 中的 `invalid_command_arguments_are_rejected_before_token_refresh`，覆盖 `--verify` 方向、并发和非法排除规则。 `ndjson_sync_limits_active_transfers_to_jobs` 对两个新目标各下载 10 个文件，按事件统计同时活动的文件数，峰值分别为 2、8，核对全部文件内容。 |
 | 13.10 | 目录测试的 `verified_sync` 用例覆盖 302 个未变化文件在执行阶段零列表请求、缺哈希时按 ID 读取一次、拒绝哈希与文件名不符的内容寻址对象、同大小修复、空源清理拒绝、发布前校验、清理前复核保留/删除对象及远端竞态。`pc_sync`、`ordinary_sync` 用例覆盖保留旧内容备份与祖先、只回收实际生成格式（前缀 + 24 位字母数字）的中断上传临时副本并保留同前缀目录与非匹配名字、目录替换范围、按扫描 ID 清理和先子后父。 |
-| 13.11 | 用 `sync_executor_test` 核对下载复用扫描 ID、源文件消失时取消清理，以及创建目录遇到同名文件时保留文件并继续其他操作。目录测试的 `sync_json` 用例核对计划和实际变更、部分失败跳过清理，以及发布成功但备份回收失败时仍报告已发布文件。`sync_retry_test` 核对暂时性列表错误可以恢复、响应 JSON 结构错误时不重试。 `sync_download_observes_mtime_tolerance_and_restores_timestamp` 核对同大小下载时间差 2 秒跳过、3 秒下载并恢复云端时间。`sync_preview_reports_conflict_and_delete_protects_excluded_descendants` 核对冲突时预览返回 0、执行返回 1，均报告冲突且不清理。移除冲突后只清理未排除项。 |
+| 13.11 | 用 `sync_executor_test` 核对下载复用扫描 ID、保护计划后新增或编辑的同名文件、目标变化或源文件消失时取消清理，以及创建目录遇到同名文件时保留文件并继续其他操作。目录测试的 `sync_json` 用例核对计划和实际变更、部分失败跳过清理，以及发布成功但备份回收失败时仍报告已发布文件。`sync_retry_test` 核对暂时性列表错误可以恢复、响应 JSON 结构错误时不重试。 `sync_download_observes_mtime_tolerance_and_restores_timestamp` 核对同大小下载时间差 2 秒跳过、3 秒下载并恢复云端时间。`sync_preview_reports_conflict_and_delete_protects_excluded_descendants` 核对冲突时预览返回 0、执行返回 1，均报告冲突且不清理。移除冲突后只清理未排除项。 |
 
 ## 终端进度
 

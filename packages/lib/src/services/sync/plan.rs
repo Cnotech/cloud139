@@ -255,17 +255,27 @@ impl SyncRequest {
                 )
                 .await
                 .map_err(ClientError::from_anyhow)?;
-                let (local_root, local, cloud) = tokio::task::spawn_blocking(move || {
-                    let local = scan_local_target(&local_root, self.recursive, &self.exclude)?;
+                let (diff, local, cloud) = tokio::task::spawn_blocking(move || {
+                    let mut local = scan_local_target(&local_root, self.recursive, &self.exclude)?;
                     local.validate_destinations(&cloud.items, &local_root)?;
-                    Ok::<_, anyhow::Error>((local_root, local, cloud))
+                    crate::step!("正在计算同步差异...");
+                    let diff = cloud.compute_download_diff(
+                        &local,
+                        SyncDiffOptions {
+                            direction: self.direction,
+                            delete: self.delete,
+                            local_root,
+                            cloud_root,
+                        },
+                    );
+                    if !self.dry_run {
+                        local.snapshot_downloads(&diff.actions)?;
+                    }
+                    Ok::<_, anyhow::Error>((diff, local, cloud))
                 })
                 .await
                 .map_err(ClientError::background)?
                 .map_err(ClientError::from_anyhow)?;
-                crate::step!("正在计算同步差异...");
-                let diff =
-                    cloud.compute_download_diff(&local, diff_options(local_root, cloud_root));
                 (diff, cloud, Some(local))
             }
             _ => unreachable!("同步端点已经校验"),
@@ -370,6 +380,8 @@ impl SyncPlan {
     }
 
     /// 按请求的执行选项运行计划，并使用计划绑定的进度工厂。
+    /// 下载到新路径时禁止覆盖，更新已有文件前会复核计划记录的版本和摘要。
+    /// 版本检查与重命名之间仍有竞争窗口，执行期间请避免并发编辑同一目标。
     pub async fn execute(mut self) -> Result<SyncOutcome, ClientError> {
         let progress = self.progress.take();
         let progress = progress.as_deref().map(|make| make as &ProgressFactory<'_>);

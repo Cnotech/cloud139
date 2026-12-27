@@ -270,3 +270,42 @@ async fn sync_transfer_and_completion_failures_never_delete_existing_file() {
         trash.assert_calls(0);
     }
 }
+
+#[tokio::test]
+async fn planned_download_preserves_new_and_edited_files_and_stops_cleanup() {
+    let server = MockServer::start();
+    server.mock(|w, t| {
+        w.path("/file/list");
+        t.json_body(json!({"success":true,"data":{"items":[
+            {"name":"a","fileId":"a","type":"file","size":3}
+        ]}}));
+    });
+    server.mock(|w, t| {
+        w.path("/file/getDownloadUrl");
+        t.json_body(json!({"success":true,"data":{"url":server.url("/blob")}}));
+    });
+    server.mock(|w, t| {
+        w.path("/blob");
+        t.body("abc");
+    });
+    for initial in [None, Some("original")] {
+        let dir = tempdir().unwrap();
+        let target = dir.path().join("a");
+        if let Some(data) = initial {
+            std::fs::write(&target, data).unwrap();
+        }
+        let extra = dir.path().join("extra");
+        std::fs::write(&extra, "keep").unwrap();
+        let req = SyncRequest::new(
+            SyncEndpoint::Cloud("/".into()),
+            SyncEndpoint::Local(dir.path().into()),
+            SyncOptions::default().with_delete(true),
+        )
+        .unwrap();
+        let plan = client(&server).personal().plan_sync(req).await.unwrap();
+        std::fs::write(&target, "modified").unwrap();
+        assert_eq!(plan.execute().await.unwrap().failed(), 1);
+        assert_eq!(std::fs::read(&target).unwrap(), b"modified");
+        assert!(extra.exists());
+    }
+}
