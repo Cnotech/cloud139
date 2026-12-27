@@ -2,7 +2,7 @@ use super::client::PersonalClient;
 use crate::client::api::response::require_success;
 use crate::error::ClientError;
 use crate::execution::{Event, Receipt, Step};
-use crate::protocol;
+use crate::{models::list::PersonalEntry, protocol};
 
 impl PersonalClient<'_> {
     pub(crate) async fn create_directory(
@@ -31,14 +31,24 @@ impl PersonalClient<'_> {
         self.http_client.execution.emit(Event::Receipt(receipt))
     }
 
-    pub(crate) async fn rename(&self, file_id: &str, name: &str) -> Result<(), ClientError> {
+    pub(crate) async fn rename(
+        &self,
+        file_id: &str,
+        name: &str,
+    ) -> Result<Option<PersonalEntry>, ClientError> {
         self.http_client
             .execution
             .emit(Event::Intent(Step::Rename {
                 id: file_id.into(),
                 name: name.into(),
             }))?;
-        let response: crate::models::upload::PersonalUploadResp = self
+        #[derive(serde::Deserialize)]
+        struct UpdateResponse {
+            #[serde(flatten)]
+            base: crate::models::common::BaseResp,
+            data: Option<PersonalEntry>,
+        }
+        let response: UpdateResponse = self
             .request(
                 protocol::UPDATE_FILE,
                 &serde_json::json!({ "fileId": file_id, "name": name, "description": "" }),
@@ -48,7 +58,8 @@ impl PersonalClient<'_> {
         require_success(response.base, "重命名失败")?;
         self.http_client
             .execution
-            .emit(Event::Receipt(Receipt::Done))
+            .emit(Event::Receipt(Receipt::Done))?;
+        Ok(response.data)
     }
 
     pub(crate) async fn trash(&self, file_id: &str) -> Result<(), ClientError> {

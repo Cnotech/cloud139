@@ -111,7 +111,7 @@ impl PersonalDrive<'_> {
         .await
     }
 
-    /// 在原目录中重命名云端文件或目录。目标是单个名称。返回是否提交了改名请求。
+    /// 在原目录中重命名云端文件或目录。目标是单个名称。返回 [crate::RenameResult]，以回执中的实际名称和路径为准。
     ///
     /// # 条目定位
     /// 推荐路径和 ID。仅给 ID 时沿父目录逐层补全路径，再按路径复核身份。详见 [crate::EntryRef]。
@@ -119,13 +119,13 @@ impl PersonalDrive<'_> {
         self,
         source: impl Into<EntryRef<'r>> + Send,
         target: &str,
-    ) -> Result<bool, ClientError> {
+    ) -> Result<crate::RenameResult, ClientError> {
         self.rename_with_options(source, target, ConflictPolicy::Reject)
             .await
     }
 
-    /// 在原目录中重命名，返回是否提交了改名请求。
-    /// 名称相同时仍确认源条目存在，成功后返回 `false`。
+    /// 在原目录中重命名，返回 [crate::RenameResult]，以回执中的实际名称和路径为准。
+    /// 名称相同时仍确认源条目存在，返回原条目及 `changed = false`。
     ///
     /// # 条目定位
     /// 推荐路径和 ID。仅给 ID 时沿父目录逐层补全路径，再按路径复核身份。详见 [crate::EntryRef]。
@@ -134,7 +134,7 @@ impl PersonalDrive<'_> {
         source: impl Into<EntryRef<'r>> + Send,
         target: &str,
         policy: ConflictPolicy,
-    ) -> Result<bool, ClientError> {
+    ) -> Result<crate::RenameResult, ClientError> {
         rename::rename(
             self.client.config(),
             &self.client.http,

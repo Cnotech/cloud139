@@ -379,7 +379,16 @@ impl Server {
                                             }
                                         }
                                     }
-                                    json!({"success":true})
+                                    let data = state.children.iter().find_map(|(parent, items)| {
+                                        let mut item = items
+                                            .iter()
+                                            .find(|item| item["fileId"] == body["fileId"])?
+                                            .clone();
+                                        item["parentFileId"] = json!(parent);
+                                        item["name"] = body["name"].clone();
+                                        Some(item)
+                                    });
+                                    json!({"success":true,"data":data})
                                 }
                             }
                             "/recyclebin/batchTrash" => {

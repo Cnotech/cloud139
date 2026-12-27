@@ -9,13 +9,17 @@ pub(super) async fn execute(
     cloud: PersonalDrive<'_>,
 ) -> anyhow::Result<RenameOutput> {
     let policy = super::conflict_policy(args.force);
-    let changed = cloud
+    let result = cloud
         .rename_with_options(&args.source, &args.target, policy)
         .await
         .with_context(|| {
             CommandContext::new(format!("远程源路径 {}", args.source)).with_hint(hint)
         })?;
-    Ok(RenameOutput::new(args.source, args.target, changed))
+    Ok(RenameOutput::new(
+        args.source,
+        result.entry.name,
+        result.changed,
+    ))
 }
 
 fn hint(error: &ClientError) -> Option<&'static str> {

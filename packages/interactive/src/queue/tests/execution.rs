@@ -34,11 +34,12 @@ fn mutation<'a>(
     written: &Arc<AtomicBool>,
 ) -> httpmock::Mock<'a> {
     let written = written.clone();
+    let rename = path == "/file/update";
     server.mock(|when, then| {
         when.method(POST).path(path);
         then.respond_with(move |_| {
             written.store(true, Ordering::Release);
-            let body = json!({"success":true,"data":{"taskId":"job","fileId":"created"}});
+            let body = if rename {json!({"success":true,"data":{"fileId":"src","type":"folder","parentFileId":"/","name":"assigned"}})}else{json!({"success":true,"data":{"taskId":"job","fileId":"created"}})};
             httpmock::HttpMockResponse::builder()
                 .status(200)
                 .body(body.to_string())
@@ -152,7 +153,7 @@ fn successful_batch(server: &MockServer) -> httpmock::Mock<'_> {
 async fn folder_operations_record_the_confirmed_cloud_path_or_removal() -> Result<()> {
     for (op, path, target, expected) in [
         (Operation::Mkdir, "/file/create", "/new", Some("/new")),
-        (Operation::Rename, "/file/update", "new", Some("/new")),
+        (Operation::Rename, "/file/update", "new", Some("/assigned")),
         (Operation::Remove, "/recyclebin/batchTrash", "", None),
         (Operation::Restore, "/recyclebin/batchRestore", "", None),
     ] {

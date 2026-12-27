@@ -548,7 +548,7 @@ fn copy_move_and_rename_send_the_expected_file_id() {
                 .path(endpoint)
                 .json_body_includes(body.to_string());
             if args[0] == "rename" {
-                then.json_body(json!({"success":true}));
+                then.json_body(json!({"success":true,"data":{"fileId":"file","type":"file","name":"assigned.txt","parentFileId":"/"}}));
             } else {
                 then.json_body(json!({"success":true,"data":{"taskId":"task"}}));
             }
@@ -561,7 +561,7 @@ fn copy_move_and_rename_send_the_expected_file_id() {
             _ => "重命名完成",
         };
         let target = if args[0] == "rename" {
-            "new.txt"
+            "assigned.txt"
         } else {
             "/docs/"
         };

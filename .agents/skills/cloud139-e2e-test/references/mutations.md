@@ -27,6 +27,8 @@
 
 ## 阶段 7 · 重命名
 
+名称取 `/file/update` 返回的实际名称。自动分配新名称时文本、JSON 和 NDJSON 均应反映该名称，交互队列使用回执的实际路径。回执缺失、身份不符或名称不合法时不得报告请求名为成功落点。
+
 令 `REN="$CLOUD/s07"`。上传 `tree` 到 `$REN/source`，将 `files/` 上传到 `$REN/files`。冲突夹具放在 `$REN/conflict`，其中有非空目录 `tree`、`taken` 和普通文件 `blocker.bin`。用目录上传创建这些父目录，再放单文件。
 
 | 用例 | 操作 | 预期 |

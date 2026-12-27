@@ -332,10 +332,10 @@ async fn execute(
         }
         Operation::Rename => {
             // 按已核实的路径查找同级冲突，写入意图仍须匹配所选 ID，避免从根目录反查。
-            drive
+            let result = drive
                 .rename_with_options(source_ref, plan::leaf(&step.target), policy)
                 .await?;
-            Some(super::location::relocated(drive, step).await?)
+            Some(result.entry.path.context("重命名回执缺少实际路径")?)
         }
         Operation::Copy => {
             super::location::before_copy(queue, account, drive, work).await?;

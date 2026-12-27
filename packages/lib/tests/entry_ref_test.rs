@@ -298,7 +298,7 @@ async fn id_rename_and_mixed_batch_respect_conflicts_and_subtrees() {
         when.method(POST)
             .path("/file/update")
             .json_body_includes(json!({"fileId":"a","name":"new"}).to_string());
-        then.json_body(json!({"success":true}));
+        then.json_body(json!({"success":true,"data":{"fileId":"a","parentFileId":"/","type":"file","name":"assigned"}}));
     });
     let copy = server.mock(|when, then| {
         when.method(POST)
@@ -333,8 +333,9 @@ async fn id_rename_and_mixed_batch_respect_conflicts_and_subtrees() {
             .rename_with_options(a, "a.txt", Default::default())
             .await
             .unwrap()
+            .changed
     );
-    assert!(cloud.rename(a, "new").await.unwrap());
+    assert!(cloud.rename(a, "new").await.unwrap().changed);
     assert!(
         cloud
             .mv(
@@ -469,14 +470,16 @@ async fn id_only_mutations_resolve_then_verify_the_original_identity() {
     let rename = server.mock(|when, then| {
         when.path("/file/update")
             .json_body_includes(json!({"fileId":"original","name":"new"}).to_string());
-        then.json_body(json!({"success":true}));
+        then.json_body(json!({"success":true,"data":{"fileId":"original","parentFileId":"/","type":"file","name":"assigned"}}));
     });
     let account = client(&server);
     let drive = account.personal();
     let id = EntryRef::Id("original");
     let pending = drive.prepare_remove(id, Default::default()).await.unwrap();
     assert_eq!(pending.path(), "/note");
-    assert!(drive.rename(id, "new").await.unwrap());
+    let renamed = drive.rename(id, "new").await.unwrap();
+    assert!(renamed.changed);
+    assert_eq!(renamed.entry.path.as_deref(), Some("/assigned"));
     lookup.assert_calls(2);
     root.assert_calls(2);
     rename.assert_calls(1);
@@ -753,4 +756,31 @@ async fn lookup_preserves_server_errors_without_retrying_via_listing() {
     assert!(!error.is_not_found());
     failed.assert_calls(1);
     extra.assert_calls(0);
+}
+
+#[tokio::test]
+async fn rename_rejects_an_untrusted_receipt_after_submission() {
+    for (id, parent, name) in [
+        ("other", "/", "new"),
+        ("src", "elsewhere", "new"),
+        ("src", "/", "../name"),
+    ] {
+        let server = MockServer::start();
+        list(
+            &server,
+            "/",
+            json!([{"fileId":"src","name":"old","type":"file"}]),
+        );
+        let write=server.mock(|w,t|{
+            w.path("/file/update");
+            t.json_body(json!({"success":true,"data":{"fileId":id,"name":name,"parentFileId":parent,"type":"file"}}));
+        });
+        let err = client(&server)
+            .personal()
+            .rename("/old", "new")
+            .await
+            .unwrap_err();
+        assert!(err.outcome_unknown());
+        write.assert_calls(1);
+    }
 }

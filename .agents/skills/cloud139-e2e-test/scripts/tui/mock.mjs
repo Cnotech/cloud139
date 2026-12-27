@@ -178,7 +178,7 @@ export async function startMock({
           if (!holdRename || index < 0 || !body.name || listing.some(item => item.name === body.name)) break;
           await rename.promise;
           listing[index] = { ...listing[index], name: body.name };
-          return send(success({}));
+          return send(success({ ...listing[index], parentFileId: 'project' }));
         }
         case '/file/getDownloadUrl':
           if (holdDownloads && /^report-\d+$/.test(body.fileId)) {

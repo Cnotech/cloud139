@@ -183,7 +183,12 @@ impl<'a, 'config> PathLookup<'a, 'config> {
 enum Lookup<'a, 'b, 'c> {
     Direct(&'a PersonalClient<'c>),
     Cached(&'a mut PathLookup<'b, 'c>),
-    WithSiblings(&'a PersonalClient<'c>, &'a mut Vec<PersonalEntry>),
+    Rename(
+        &'a PersonalClient<'c>,
+        &'a str,
+        &'a mut String,
+        &'a mut Option<PersonalEntry>,
+    ),
     Destination(&'a PersonalClient<'c>, &'a mut Option<String>),
 }
 
@@ -220,12 +225,23 @@ async fn resolve_path_with(
         };
         let item = match &mut lookup {
             Lookup::Cached(cache) => cache.find_child(parent, part).await?,
-            Lookup::WithSiblings(client, entries) if parts.peek().is_none() => {
-                **entries = client.list_files(parent).await?;
-                entries
-                    .iter()
-                    .find(|item| item.name.as_deref() == Some(part))
-                    .cloned()
+            Lookup::Rename(client, target, parent_id, conflict) if parts.peek().is_none() => {
+                **parent_id = parent.to_owned();
+                let mut source = None;
+                let mut pages = pin!(client.pages(parent, ListPageOptions::default()));
+                while let Some(items) = pages.try_next().await? {
+                    for item in items {
+                        let slot = match item.name.as_deref() {
+                            Some(name) if name == part => &mut source,
+                            Some(name) if name == *target => &mut **conflict,
+                            _ => continue,
+                        };
+                        if slot.replace(item).is_some() {
+                            return Err(ClientError::entry_changed("改名时无法唯一定位同名条目"));
+                        }
+                    }
+                }
+                source
             }
             Lookup::Destination(client, parent_id) if parts.peek().is_none() => {
                 **parent_id = Some(parent.to_owned());
@@ -237,7 +253,7 @@ async fn resolve_path_with(
                 child
             }
             Lookup::Direct(client)
-            | Lookup::WithSiblings(client, _)
+            | Lookup::Rename(client, ..)
             | Lookup::Destination(client, _) => client.find_child(parent, part).await?,
         }
         .ok_or(ClientError::new(crate::ClientErrorDetail::FileNotFound))?;
@@ -278,14 +294,23 @@ impl PersonalClient<'_> {
         resolve_path_with(path, Lookup::Direct(self)).await
     }
 
-    /// 解析条目，并复用最后一级列表返回同级条目。
-    pub(crate) async fn resolve_path_with_siblings(
+    /// 流式检查同级冲突，只保留源和目标名称对应的条目。
+    pub(crate) async fn resolve_rename(
         &self,
         path: &str,
-    ) -> Result<(Option<PersonalEntry>, Vec<PersonalEntry>), ClientError> {
-        let mut siblings = Vec::new();
-        let item = resolve_path_with(path, Lookup::WithSiblings(self, &mut siblings)).await?;
-        Ok((item, siblings))
+        target: &str,
+    ) -> Result<(String, PersonalEntry, Option<PersonalEntry>), ClientError> {
+        let mut parent = String::new();
+        let mut conflict = None;
+        let item = resolve_path_with(
+            path,
+            Lookup::Rename(self, target, &mut parent, &mut conflict),
+        )
+        .await?
+        .ok_or(ClientError::new(
+            crate::ClientErrorDetail::CannotOperateOnRoot,
+        ))?;
+        Ok((parent, item, conflict))
     }
 
     pub(crate) async fn find_child(
