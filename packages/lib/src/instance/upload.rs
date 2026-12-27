@@ -20,6 +20,43 @@ impl PersonalDrive<'_> {
     /// 单文件上传到已有目录时保留本地文件名，末尾的 `/` 表示目标必须是已有目录。
     /// 其他目标按文件路径处理，父目录必须存在。上传目录时目标始终按目录处理。
     /// 上传目录时，单个文件失败后仍会处理其余文件。已完成的条目会保留。
+    ///
+    /// ## 保留同名文件与处理部分失败
+    ///
+    /// ```no_run
+    /// # async fn upload(drive: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
+    /// use cloud139::{ClientErrorDetail, upload::{UploadConflict, UploadOptions}};
+    /// let options = UploadOptions::default().with_conflict(UploadConflict::AllowFileConflict);
+    /// let actual = drive.upload_with_options("a.txt", "/docs/", options).await?;
+    /// let entry = drive.metadata(&actual).await?;
+    /// if let Err(err) = drive.upload("photos", "/backup").await {
+    ///     if let ClientErrorDetail::UploadIncomplete(partial) = err.detail() {
+    ///         for failure in &partial.failures {
+    ///             eprintln!("{} {:?} 重试 {} 次", failure.path, failure.error.kind(), failure.error.retries());
+    ///         }
+    ///     }
+    ///     return Err(err);
+    /// }
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// ## 仅替换已确认的单个文件
+    ///
+    /// ```no_run
+    /// # async fn replace(drive: cloud139::PersonalDrive<'_>) -> Result<(), Box<dyn std::error::Error>> {
+    /// use cloud139::upload::{UploadOptions, UploadConflict, RemoteFileVersion};
+    /// let old = drive.metadata("/docs/a.txt").await?;
+    /// if !old.content_hash_algorithm.as_deref().is_some_and(|a| a.eq_ignore_ascii_case("SHA256")) {
+    ///     return Err("缺少可信的 SHA-256，请重新核实内容".into());
+    /// }
+    /// let version = RemoteFileVersion::new(&old.id, old.content_hash.as_deref().ok_or("缺少摘要")?)?;
+    /// let options = UploadOptions::default().with_conflict(UploadConflict::ReplaceIfUnchanged(version));
+    /// let actual = drive.upload_with_options("edited.txt", "/docs/a.txt", options).await?;
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// 条件替换先暂存内容，再备份旧文件并发布新文件，确认后回收备份。
+    /// 中途失败时暂存或备份可能保留。先核实原路径和备份，再判断是否恢复或重新上传。
     pub async fn upload_with_options(
         self,
         local: impl AsRef<Path>,

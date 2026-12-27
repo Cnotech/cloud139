@@ -21,6 +21,26 @@ impl PersonalDrive<'_> {
     ///
     /// # 条目定位
     /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
+    ///
+    /// 搜索结果携带路径。后续要按 ID 读取时，先解析命中的具体条目。
+    /// 以下按每页 50 条读取，按服务端总数判断结束。
+    ///
+    /// ```no_run
+    /// # async fn search(drive: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
+    /// use cloud139::{EntryKind, search::SearchOptions};
+    /// for page in 1..=i32::MAX {
+    ///     let options = SearchOptions::default().with_page(page).with_page_size(50);
+    ///     let result = drive.search_with_options("notes", "/docs", options).await?;
+    ///     for hit in result.items {
+    ///         if hit.kind == EntryKind::File {
+    ///             let entry = drive.metadata(&hit.path).await?;
+    ///             let stream = drive.open_file(&entry).await?;
+    ///         }
+    ///     }
+    ///     if page as u64 * 50 >= result.total { break; }
+    /// }
+    /// # Ok(()) }
+    /// ```
     pub async fn search_with_options<'r>(
         self,
         keyword: &str,

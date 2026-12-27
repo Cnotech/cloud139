@@ -274,6 +274,31 @@ impl crate::Cloud139 {
     /// 单文件下载要求父目录已存在且默认禁止覆盖，条件替换仍须校验版本。
     /// 完成上传的提交不自动重试，批量操作逐项核查。即使回调始终返回成功，
     /// 这些限制也会生效。回执保存失败时写入可能已经完成，请先核查再重试。
+    ///
+    /// 示例为单个复制任务新建专用日志。日志含对象标识，使用访问受限的目录。
+    /// 先保存意图，再保存任务号。进程中断后，按 [crate::PersonalDrive::wait_batch] 只读恢复。
+    /// 若只有意图没有任务号，应核查目标目录，不能假定请求没有发出。
+    ///
+    /// ```no_run
+    /// # async fn copy(client: cloud139::Cloud139, journal: &std::path::Path) -> Result<(), cloud139::ClientError> {
+    /// use cloud139::execution::{Event, Step, Receipt};
+    /// use std::io::Write;
+    /// let file = std::fs::File::create_new(journal)?;
+    /// let managed = client.with_managed_execution(move |event| {
+    ///     let record = match event {
+    ///         Event::Intent(Step::Batch { sources, target, .. }) =>
+    ///             serde_json::json!({"copy": sources, "target": target}),
+    ///         Event::Receipt(Receipt::Batch(id)) => serde_json::json!({"task": id}),
+    ///         Event::Receipt(Receipt::BatchResults(_)) | Event::Check => return Ok(()),
+    ///         _ => return Err(cloud139::ClientError::new(cloud139::ClientErrorDetail::OperationCancelled)),
+    ///     };
+    ///     writeln!(&file, "{record}")?;
+    ///     file.sync_all()?;
+    ///     Ok(())
+    /// });
+    /// managed.personal().cp(&["/a.txt".into()], "/backup").await?;
+    /// # Ok(()) }
+    /// ```
     #[must_use]
     pub fn with_managed_execution(
         mut self,

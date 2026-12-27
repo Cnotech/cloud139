@@ -149,6 +149,23 @@ impl PersonalDrive<'_> {
 impl PersonalDrive<'_> {
     /// 仅轮询已提交的任务，最多等待 120 秒，不重发写入，也不触发执行回调。
     /// 按提交顺序返回带来源 ID 的结果，部分失败和证据不足均由逐项状态表示。
+    ///
+    /// 从持久化记录恢复任务。保留原账号、操作类型及源 ID 顺序。轮询失败或结果未知时，
+    /// 保留任务记录供后续核实，避免再次提交整批写入。
+    ///
+    /// ```no_run
+    /// # async fn recover(drive: cloud139::PersonalDrive<'_>, id: &str, sources: &[String]) -> Result<(), cloud139::ClientError> {
+    /// use cloud139::execution::{BatchOperation, BatchItem, BatchTask};
+    /// let task = BatchTask::new(id, sources, BatchOperation::Copy)?;
+    /// for item in drive.wait_batch(&task).await? {
+    ///     match item.status {
+    ///         BatchItem::Done => println!("已完成"),
+    ///         BatchItem::Failed => println!("该项失败"),
+    ///         _ => println!("保留记录，等待核实"),
+    ///     }
+    /// }
+    /// # Ok(()) }
+    /// ```
     pub async fn wait_batch(
         self,
         task: &crate::execution::BatchTask<'_>,

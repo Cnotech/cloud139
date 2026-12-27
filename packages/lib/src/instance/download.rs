@@ -45,6 +45,9 @@ impl PersonalDrive<'_> {
     ///     while let Some(chunk) = file.next().await {
     ///         println!("收到 {} 字节", chunk?.len());
     ///     }
+    /// } else {
+    ///     // 服务器忽略了 Range。丢弃整文件响应，避免从错误偏移续传。
+    ///     drop(file);
     /// }
     /// # Ok(()) }
     /// ```
@@ -84,6 +87,27 @@ impl PersonalDrive<'_> {
     ///
     /// # 条目定位
     /// 单文件优先传 ID 或条目，直接取链接。递归时推荐路径或带路径条目，纯 ID 默认禁止反查。 详见 [crate::EntryRef]。
+    ///
+    /// 默认拒绝覆盖。已确认精确落点时用 `with_exact_path`，传入目录用 `with_directory`。
+    /// 自动模式会在已有目录或以分隔符结尾的路径下追加一次源名称。根目录使用 `download`。
+    /// 以 ID 下载时，若响应缺少有效文件名，只能保存到明确的文件路径。
+    /// 只有确实愿意覆盖任意当前版本时才用 `Overwrite`。受管下载禁止此选项。
+    ///
+    /// ```no_run
+    /// # async fn save(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
+    /// use cloud139::download::{DownloadConflict, DownloadOptions, FileVersion};
+    /// let local = std::path::Path::new("notes.txt");
+    /// let options = DownloadOptions::default().with_exact_path(local);
+    /// let saved = cloud.download_with_options("/notes.txt", options).await?;
+    /// let approved = FileVersion::read(&saved).await?;
+    /// // 在这里展示并确认本地版本。确认后只替换该版本。
+    /// let replace = options.with_conflict(DownloadConflict::ReplaceIfUnchanged(&approved));
+    /// cloud.download_with_options("/updated.txt", replace).await?;
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// 条件替换在发布前复核文件身份和 SHA-256。失败后重新读取并确认版本，
+    /// 不要自动放宽策略。复核与最终重命名之间存在竞争窗口，避免同时写入同一路径。
     pub async fn download_with_options<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,

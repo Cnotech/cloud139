@@ -62,6 +62,22 @@
 //! 优先保存已知路径。默认禁止隐式反查，可调用 [PersonalDrive::locate_entry] 或显式启用
 //! [IdLookupPolicy::Allow]。反查最坏可能遍历整个云盘。各操作偏好见 [EntryRef]。
 //!
+//! ## 冲突与错误
+//!
+//! | 操作 | 默认冲突处理 | 可选策略 |
+//! |---|---|---|
+//! | 复制、移动、改名、流式上传 | 拒绝 | [ConflictPolicy::AllowFileConflict] 允许服务端处理同名文件，不保证覆盖 |
+//! | 普通上传 | 拒绝 | 允许服务端分配新名称，或按 [upload::RemoteFileVersion] 条件替换单个文件 |
+//! | 下载 | 拒绝 | 显式覆盖，或按 [download::FileVersion] 条件替换单个文件 |
+//!
+//! 允许同名文件不会授权目录替换。版本替换示例见 [PersonalDrive::upload_with_options]
+//! 和 [PersonalDrive::download_with_options]。同步的目录替换权限独立设置，详见 [sync]。
+//!
+//! [ClientError::kind] 用于判断业务类别，路径、416 完整长度和逐文件上传失败见
+//! [ClientError::detail]。可通过 [ClientError::retries]、[ClientError::http_status] 和
+//! [ClientError::api_code] 读取诊断。出现 [ClientErrorKind::OutcomeUnknown] 先核实写入，
+//! 不要仅凭 [ClientError::is_transient] 自动重放。受管回执示例见 [Cloud139::with_managed_execution]。
+//!
 //! ## 常用接口
 //!
 //! - [`Cloud139::personal`] 返回 [`PersonalDrive`]，个人云操作复用账号的 HTTP 连接和传输进度工厂。云端路径以 `/` 分隔，根目录为 `/`。

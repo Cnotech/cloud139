@@ -1,5 +1,34 @@
 //! 上传、下载和同步共用的传输进度接口，由调用方提供实现。
 
+//! 每个文件使用独立的进度对象。目录内的对象共享总量，重复收到的批次信息覆盖旧值。
+//! 下载重试会归零，分片重试可能回退到先前位置，`inc` 的累加值不能当作确认字节数。
+//!
+//! ```no_run
+//! # fn observe(client: cloud139::Cloud139) -> cloud139::Cloud139 {
+//! use cloud139::progress::TransferProgress;
+//! use std::sync::{Arc, Mutex, atomic::{AtomicU64, Ordering::Relaxed}};
+//! #[derive(Default)]
+//! struct FileProgress {
+//!     position: AtomicU64,
+//!     batch: Arc<Mutex<(usize, Option<u64>)>>,
+//! }
+//! impl TransferProgress for FileProgress {
+//!     fn reset(&self) { self.set_position(0); }
+//!     fn set_length(&self, _: u64) {}
+//!     fn set_batch(&self, files: usize, bytes: Option<u64>) {
+//!         *self.batch.lock().unwrap() = (files, bytes);
+//!     }
+//!     fn inc(&self, n: u64) { self.position.fetch_add(n, Relaxed); }
+//!     fn set_position(&self, n: u64) { self.position.store(n, Relaxed); }
+//!     fn finish(&self) { println!("完成"); }
+//!     fn fail(&self) { eprintln!("传输失败"); }
+//! }
+//! let batch = Arc::new(Mutex::new((0, None)));
+//! client.with_progress(move |_, _| {
+//!     Some(Arc::new(FileProgress { batch: batch.clone(), ..Default::default() }))
+//! })
+//! # }
+//! ```
 use std::sync::Arc;
 
 /// 由调用方提供的传输进度接口，以字节计量。
