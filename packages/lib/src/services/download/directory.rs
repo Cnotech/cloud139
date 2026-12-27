@@ -26,10 +26,12 @@ pub(super) async fn download_directory(
     }
     let entries = dirs::tree_with_listing(personal, remote.clone(), id).await?;
     let root = local.to_owned();
-    let plan =
-        tokio::task::spawn_blocking(move || plan_directory_download(entries, &remote, &root))
-            .await
-            .map_err(ClientError::background)??;
+    let reject = matches!(conflict, super::DownloadConflict::Reject);
+    let plan = tokio::task::spawn_blocking(move || {
+        plan_directory_download(entries, &remote, &root, reject)
+    })
+    .await
+    .map_err(ClientError::background)??;
     personal.http_client.execution.create_dirs(local).await?;
     let mut files = plan.iter().filter(|(node, _)| node.entry.is_file());
     let count = files.clone().count();
@@ -66,6 +68,7 @@ fn plan_directory_download(
     entries: Vec<ResolvedEntry>,
     remote: &str,
     root: &Path,
+    reject: bool,
 ) -> Result<Vec<(ResolvedEntry, PathBuf)>, ClientError> {
     let mut plan = Vec::with_capacity(entries.len());
     // 写入文件前检查所有目标路径。
@@ -92,6 +95,13 @@ fn plan_directory_download(
             }
             if !node.entry.is_folder() {
                 local_file_metadata(&dest)?;
+                if reject {
+                    return Err(ClientError::local_io(
+                        "本地目标文件",
+                        &dest,
+                        std::io::ErrorKind::AlreadyExists.into(),
+                    ));
+                }
             }
         }
         plan.push((node, relative));

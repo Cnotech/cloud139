@@ -1714,7 +1714,8 @@ async fn recursive_download_validates_listed_size_without_content_length() {
                 "/dir",
                 DownloadOptions::default()
                     .with_exact_path(std::path::Path::new(local))
-                    .with_recursive(true),
+                    .with_recursive(true)
+                    .with_conflict(cloud139::download::DownloadConflict::Overwrite),
             )
             .await;
         if valid {

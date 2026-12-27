@@ -71,6 +71,9 @@ pub(super) async fn write_download(
     })
     .await
     .map_err(ClientError::background)??;
+    if existing.is_some() && matches!(conflict, DownloadConflict::Reject) {
+        return Err(local_error(std::io::ErrorKind::AlreadyExists.into()));
+    }
     // 重试会复用同一个进度条（clone 共享状态）；每次下载都从头写文件，进度也要归零。
     if let Some(pb) = &pb {
         pb.reset();

@@ -160,13 +160,16 @@ pub(crate) struct DeleteArgs {
     after_help = "示例\n  cloud139 download '/dir/foo bar.txt' ./\n  cloud139 download -r /dir/subdir ./\n  cloud139 download --get-url '/dir/foo bar.txt'"
 )]
 pub(crate) struct DownloadArgs {
+    #[arg(long, help = "允许覆盖本地同名可写文件，默认拒绝覆盖")]
+    pub(crate) overwrite: bool,
+
     #[arg(short = 'r', long, help = "递归下载目录，保留空目录")]
     pub(crate) recursive: bool,
 
     #[arg(
         long,
-        conflicts_with_all = ["recursive", "local_path"],
-        help = "仅打印单个文件的下载直链，不下载文件。不能与 -r 或本地路径同时使用"
+        conflicts_with_all = ["recursive", "local_path","overwrite"],
+        help = "仅打印单个文件的下载直链，不下载文件。不能与 -r、--overwrite 或本地路径同时使用"
     )]
     pub(crate) get_url: bool,
 

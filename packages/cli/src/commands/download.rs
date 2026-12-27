@@ -7,7 +7,10 @@ use std::path::Path;
 
 impl DownloadArgs {
     pub(crate) fn download_options(&self) -> DownloadOptions<'_> {
-        let options = DownloadOptions::default().with_recursive(self.recursive);
+        let mut options = DownloadOptions::default().with_recursive(self.recursive);
+        if self.overwrite {
+            options = options.with_conflict(cloud139::download::DownloadConflict::Overwrite);
+        }
         match self.local_path.as_deref() {
             Some(path) => options.with_local_path(Path::new(path)),
             None => options,
@@ -21,6 +24,9 @@ fn context(args: &DownloadArgs) -> CommandContext {
             detail: cloud139::ClientErrorDetail::UnsupportedDownloadDirectory,
             ..
         } => Some("下载目录需要显式指定 -r / --recursive"),
+        _ if error.kind() == cloud139::ClientErrorKind::FileConflict => {
+            Some("如需替换本地同名文件，请指定 --overwrite")
+        }
         _ => None,
     })
 }

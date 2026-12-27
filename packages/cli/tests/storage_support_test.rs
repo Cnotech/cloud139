@@ -146,6 +146,11 @@ fn invalid_command_arguments_are_rejected_before_token_refresh() {
             "非法或不安全的名称",
         ),
         (&["rm", "/file/.."], 1, "不能操作根目录"),
+        (
+            &["download", "--get-url", "--overwrite", "/a"],
+            2,
+            "--get-url",
+        ),
         (&["download", "--get-url", "-r", "/dir"], 2, "--get-url"),
         (&["download", "--get-url", "/a", "out"], 2, "--get-url"),
         (&["download", "--get-url", "/a/.."], 1, "不能操作根目录"),

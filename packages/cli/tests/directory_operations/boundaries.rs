@@ -150,9 +150,17 @@ fn recursive_download_replaces_completed_file_and_stops_at_failure() {
     fs::write(target.join("b"), b"keep").unwrap();
     server.set("/", vec![file("1", "a"), file("2", "b"), file("3", "c")]);
     server.state.lock().unwrap().fail_download = Some("2".into());
-    let output = server
+    let rejected = server
         .cli(temp.path())
         .args(["download", "-r", "/"])
+        .output()
+        .unwrap();
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("--overwrite"));
+    assert_eq!(fs::read(target.join("a")).unwrap(), b"previous");
+    let output = server
+        .cli(temp.path())
+        .args(["download", "-r", "--overwrite", "/"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));

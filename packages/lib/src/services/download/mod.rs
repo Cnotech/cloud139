@@ -22,9 +22,9 @@ use std::path::{Path, PathBuf};
 #[non_exhaustive]
 pub enum DownloadConflict<'a> {
     /// 目标已存在时拒绝写入。
-    Reject,
-    /// 普通下载默认替换可写的普通文件，受管执行时拒绝覆盖。
     #[default]
+    Reject,
+    /// 显式替换可写的普通文件。受管执行拒绝此选项。
     Overwrite,
     /// 仅在目标身份和摘要均未改变时替换单个文件。
     ReplaceIfUnchanged(&'a FileVersion),
@@ -186,6 +186,9 @@ pub(crate) async fn download(
     options: DownloadOptions<'_>,
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<PathBuf, ClientError> {
+    if client.execution.managed() && matches!(options.conflict, DownloadConflict::Overwrite) {
+        return Err(invalid("受管下载不允许无条件覆盖"));
+    }
     if options.recursive && matches!(options.conflict, DownloadConflict::ReplaceIfUnchanged(_)) {
         return Err(invalid("文件版本授权仅支持单文件下载"));
     }
