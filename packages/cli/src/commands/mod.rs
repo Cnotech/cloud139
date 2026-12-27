@@ -129,25 +129,14 @@ async fn prepare_config(
     }
 
     match store.refresh_if_due().await {
-        Err(error)
-            if matches!(
-                error.detail(),
-                cloud139::ClientErrorDetail::UnsupportedStorage
-            ) =>
-        {
-            return Err(error);
-        }
-        Err(ClientError {
-            detail: cloud139::ClientErrorDetail::Config(cloud139::ConfigError::Busy),
-            ..
-        }) => {
-            crate::warn!("自动续期跳过（继续使用现有 Token）: 配置正在被另一个进程更新")
-        }
-        Err(ClientError {
-            detail: cloud139::ClientErrorDetail::Config(err),
-            ..
-        }) => crate::warn!("自动续期检查失败: {err}"),
-        Err(err) => crate::warn!("自动续期失败（继续使用现有 Token）: {err}"),
+        Err(error) => match error.detail() {
+            cloud139::ClientErrorDetail::UnsupportedStorage => return Err(error),
+            cloud139::ClientErrorDetail::Config(ConfigError::Busy) => {
+                crate::warn!("自动续期跳过（继续使用现有 Token）: 配置正在被另一个进程更新")
+            }
+            cloud139::ClientErrorDetail::Config(err) => crate::warn!("自动续期检查失败: {err}"),
+            _ => crate::warn!("自动续期失败（继续使用现有 Token）: {error}"),
+        },
         Ok(config) => return Ok(config),
     }
     let config = store.load()?;

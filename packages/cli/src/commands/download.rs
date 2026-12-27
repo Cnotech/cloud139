@@ -2,7 +2,7 @@ use crate::cli::DownloadArgs;
 use crate::error::CommandContext;
 use crate::presentation::output::download::DownloadOutput;
 use anyhow::Context;
-use cloud139::{ClientError, EntryRef, PersonalDrive, download::DownloadOptions};
+use cloud139::{EntryRef, PersonalDrive, download::DownloadOptions};
 use std::path::Path;
 
 impl DownloadArgs {
@@ -19,15 +19,16 @@ impl DownloadArgs {
 }
 
 fn context(args: &DownloadArgs) -> CommandContext {
-    CommandContext::new(format!("远程源路径 {}", args.remote_path)).with_hint(|error| match error {
-        ClientError {
-            detail: cloud139::ClientErrorDetail::UnsupportedDownloadDirectory,
-            ..
-        } => Some("下载目录需要显式指定 -r / --recursive"),
-        _ if error.kind() == cloud139::ClientErrorKind::FileConflict => {
-            Some("如需替换本地同名文件，请指定 --overwrite")
+    CommandContext::new(format!("远程源路径 {}", args.remote_path)).with_hint(|error| {
+        match error.detail() {
+            cloud139::ClientErrorDetail::UnsupportedDownloadDirectory => {
+                Some("下载目录需要显式指定 -r / --recursive")
+            }
+            _ if error.kind() == cloud139::ClientErrorKind::FileConflict => {
+                Some("如需替换本地同名文件，请指定 --overwrite")
+            }
+            _ => None,
         }
-        _ => None,
     })
 }
 

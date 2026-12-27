@@ -13,29 +13,15 @@ fn parse_endpoint(value: &str) -> SyncEndpoint {
 }
 
 fn preflight_error(error: ClientError) -> CommandExit {
-    let message = match &error {
-        ClientError {
-            detail:
-                cloud139::ClientErrorDetail::InvalidSyncEndpoints {
-                    both_remote: false, ..
-                },
-            ..
+    let message = match error.detail() {
+        cloud139::ClientErrorDetail::InvalidSyncEndpoints {
+            both_remote: false, ..
         } => "SRC 和 DEST 都是本地路径，请使用 cp/mv 或系统工具",
-        ClientError {
-            detail:
-                cloud139::ClientErrorDetail::InvalidSyncEndpoints {
-                    both_remote: true, ..
-                },
-            ..
+        cloud139::ClientErrorDetail::InvalidSyncEndpoints {
+            both_remote: true, ..
         } => "SRC 和 DEST 都是云端路径，请使用 cp/mv 命令",
-        ClientError {
-            detail: cloud139::ClientErrorDetail::VerifyRequiresUpload,
-            ..
-        } => "--verify 要求目标路径以 cloud: 开头",
-        ClientError {
-            detail: cloud139::ClientErrorDetail::VerifyRequiresSerial,
-            ..
-        } => "--verify 只允许 -j 1",
+        cloud139::ClientErrorDetail::VerifyRequiresUpload => "--verify 要求目标路径以 cloud: 开头",
+        cloud139::ClientErrorDetail::VerifyRequiresSerial => "--verify 只允许 -j 1",
         _ => return CommandExit::invalid_arguments(error),
     };
     CommandExit::invalid_arguments_with_message(error, message)
@@ -60,15 +46,11 @@ pub(super) fn preflight(args: &SyncArgs) -> Result<SyncRequest, CommandExit> {
 
 // 只有扫描本地源后才能判断这两项参数限制。其余扫描失败仍按操作错误报告。
 fn scan_error(error: ClientError) -> anyhow::Error {
-    let message = match &error {
-        ClientError {
-            detail: cloud139::ClientErrorDetail::VerifyDeleteRequiresSourceFile,
-            ..
-        } => "--verify --delete 要求同步范围内至少有一个源文件",
-        ClientError {
-            detail: cloud139::ClientErrorDetail::DeleteRequiresDirectory,
-            ..
-        } => "单文件同步不支持 --delete",
+    let message = match error.detail() {
+        cloud139::ClientErrorDetail::VerifyDeleteRequiresSourceFile => {
+            "--verify --delete 要求同步范围内至少有一个源文件"
+        }
+        cloud139::ClientErrorDetail::DeleteRequiresDirectory => "单文件同步不支持 --delete",
         _ => return error.into(),
     };
     CommandExit::invalid_arguments_with_message(error, message).into()

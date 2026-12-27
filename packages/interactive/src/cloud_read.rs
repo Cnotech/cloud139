@@ -56,10 +56,9 @@ pub(super) async fn metadata(
     loop {
         match drive.metadata(path).await {
             Ok(entry) => return Ok(Some(entry)),
-            Err(ClientError {
-                detail: cloud139::ClientErrorDetail::FileNotFound,
-                ..
-            }) => return Ok(None),
+            Err(err) if matches!(err.detail(), cloud139::ClientErrorDetail::FileNotFound) => {
+                return Ok(None);
+            }
             Err(error) => {
                 let Some(delay) =
                     retry_delay(&error, retries, format_args!("event=metadata_read_failed"))

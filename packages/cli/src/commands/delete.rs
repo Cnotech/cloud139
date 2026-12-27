@@ -4,14 +4,13 @@ use crate::error::CommandContext;
 use crate::presentation::output::delete::DeleteOutput;
 use crate::presentation::prompt::delete::confirm;
 use anyhow::Context;
-use cloud139::{ClientError, EntryRef, PersonalDrive, remove::RemoveOptions};
+use cloud139::{EntryRef, PersonalDrive, remove::RemoveOptions};
 
 fn context(args: &DeleteArgs) -> CommandContext {
-    CommandContext::new(format!("远程路径 {}", args.path)).with_hint(|error| match error {
-        ClientError {
-            detail: cloud139::ClientErrorDetail::RecursiveRemoveRequired,
-            ..
-        } => Some("删除目录需要显式指定 -r / --recursive，目录及其内容将移入回收站"),
+    CommandContext::new(format!("远程路径 {}", args.path)).with_hint(|error| match error.detail() {
+        cloud139::ClientErrorDetail::RecursiveRemoveRequired => {
+            Some("删除目录需要显式指定 -r / --recursive，目录及其内容将移入回收站")
+        }
         _ => None,
     })
 }

@@ -6,7 +6,7 @@ use thiserror::Error;
 #[error("{message}")]
 pub(crate) struct CommandExit {
     code: i32,
-    message: String,
+    message: Box<str>,
     #[source]
     source: Option<ClientError>,
 }
@@ -15,17 +15,14 @@ impl CommandExit {
     pub(crate) fn new(code: i32, message: impl Into<String>) -> Self {
         Self {
             code,
-            message: message.into(),
+            message: message.into().into_boxed_str(),
             source: None,
         }
     }
 
     pub(crate) fn invalid_arguments(error: ClientError) -> Self {
-        let message = match &error {
-            ClientError {
-                detail: cloud139::ClientErrorDetail::Other(message),
-                ..
-            } => message.clone(),
+        let message = match error.detail() {
+            cloud139::ClientErrorDetail::Other(message) => message.clone(),
             _ => error.to_string(),
         };
         Self::invalid_arguments_with_message(error, message)
@@ -37,7 +34,7 @@ impl CommandExit {
     ) -> Self {
         Self {
             code: 2,
-            message: message.into(),
+            message: message.into().into_boxed_str(),
             source: Some(error),
         }
     }
