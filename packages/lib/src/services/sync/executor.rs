@@ -33,6 +33,8 @@ pub(super) async fn execute_scanned_sync(
     progress: Option<&ProgressFactory<'_>>,
 ) -> Result<SyncSummary> {
     let cloud = remote.scan;
+    let execution = &remote.client.execution;
+    let jobs = if execution.managed() { 1 } else { options.jobs };
     let mut summary = SyncSummary {
         skipped: count_skips(&actions),
         ..SyncSummary::default()
@@ -59,6 +61,9 @@ pub(super) async fn execute_scanned_sync(
         .into_iter()
         .partition(|action| matches!(action, SyncAction::Delete { .. }));
     for action in directories {
+        if execution.stopped() {
+            break;
+        }
         record_result(
             &mut summary,
             report.as_deref_mut(),
@@ -71,7 +76,7 @@ pub(super) async fn execute_scanned_sync(
     let mut pending = futures_util::stream::FuturesUnordered::new();
     let mut transfers = transfers.into_iter();
     loop {
-        while pending.len() < options.jobs {
+        while pending.len() < jobs && !execution.stopped() {
             let Some(action) = transfers.next() else {
                 break;
             };
@@ -248,6 +253,12 @@ async fn execute_one_action(
                 "本地同名目录阻止下载: {}",
                 crate::display_native_path(local_abs)
             );
+            let execution = &remote.client.execution;
+            if execution.managed() {
+                execution
+                    .create_dirs(crate::utils::path::local_parent_directory(local_abs))
+                    .await?;
+            }
             // 下载是读操作，断连就地重试；每次重试从头写本地文件（download 内部重建）。
             let file = cloud.file(rel_path).context("扫描缺少云端文件")?;
             let id = file.id.as_deref().context("云端文件缺少有效的扫描 ID")?;
@@ -261,6 +272,9 @@ async fn execute_one_action(
                     .download_conflict(rel_path),
             };
             crate::utils::retry::with_retries(SYNC_RETRIES, SYNC_BACKOFF_SECS, || async {
+                if execution.stopped() {
+                    return Err(crate::ClientError::OperationCancelled.into());
+                }
                 download_scanned_personal(
                     remote.config,
                     remote.client,
@@ -285,12 +299,25 @@ async fn execute_one_action(
                     .context("删除本地条目需要扫描记录")?
                     .confirm(rel_path, path)
                     .await?;
+                use crate::execution::{Event, Receipt, Step};
+                let execution = &remote.client.execution;
+                if execution.managed() {
+                    execution.emit(Event::Intent(Step::RemoveLocal {
+                        path: path.into(),
+                        directory: metadata.is_dir(),
+                    }))?;
+                    local
+                        .context("删除本地条目需要扫描记录")?
+                        .confirm(rel_path, path)
+                        .await?;
+                }
                 if metadata.is_file() {
                     tokio::fs::remove_file(path).await?;
                     *file_changed = true;
                 } else {
                     tokio::fs::remove_dir(path).await?;
                 }
+                execution.emit(Event::Receipt(Receipt::Done))?;
             }
             SyncTarget::Cloud => {
                 remote.delete_extra(rel_path).await?;
@@ -306,7 +333,7 @@ async fn execute_one_action(
             SyncTarget::Local => {
                 let path = Path::new(target_abs);
                 check_local_path(path).await?;
-                tokio::fs::create_dir_all(path).await?;
+                remote.client.execution.create_dirs(path).await?;
             }
         },
         SyncAction::Conflict { reason, .. } => anyhow::bail!("{reason}"),

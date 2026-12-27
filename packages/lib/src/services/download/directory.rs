@@ -1,5 +1,5 @@
 //! 递归下载前先检查整棵目录树的本地落点。
-use super::transfer::{create_local_directory, download_to_path, local_file_metadata};
+use super::transfer::{download_to_path, local_file_metadata};
 use crate::client::api::personal::client::PersonalClient;
 use crate::error::{ClientError, invalid};
 use crate::progress::{ProgressFactory, complete_progress};
@@ -30,7 +30,7 @@ pub(super) async fn download_directory(
         tokio::task::spawn_blocking(move || plan_directory_download(entries, &remote, &root))
             .await
             .map_err(ClientError::background)??;
-    create_local_directory(local).await?;
+    personal.http_client.execution.create_dirs(local).await?;
     let mut files = plan.iter().filter(|(node, _)| node.entry.is_file());
     let count = files.clone().count();
     let total = files.try_fold(0u64, |sum, (node, _)| sum.checked_add(node.entry.size?));
@@ -38,7 +38,7 @@ pub(super) async fn download_directory(
         let dest = local.join(relative);
         crate::utils::path::check_local_path(&dest).await?;
         if entry.is_folder() {
-            create_local_directory(&dest).await?;
+            personal.http_client.execution.create_dirs(&dest).await?;
         } else {
             let pb = progress.and_then(|make| make(&path, entry.size.unwrap_or_default()));
             if let Some(pb) = &pb {

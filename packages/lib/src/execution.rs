@@ -75,6 +75,20 @@ pub struct BatchItemResult {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Step {
+    /// 创建本地目录，逐层授权。
+    #[non_exhaustive]
+    CreateLocalDir {
+        /// 将创建的目录。
+        path: std::path::PathBuf,
+    },
+    /// 删除已核实的本地文件或空目录。
+    #[non_exhaustive]
+    RemoveLocal {
+        /// 将删除的条目。
+        path: std::path::PathBuf,
+        /// 是否为空目录。
+        directory: bool,
+    },
     /// 创建目录。
     #[non_exhaustive]
     Mkdir {
@@ -187,18 +201,62 @@ type Callback = dyn Fn(Event) -> Result<(), ClientError> + Send + Sync;
 
 /// 每个客户端独立保存执行策略，克隆和子任务沿用绑定，无需任务局部变量。
 #[derive(Default, Clone)]
-pub(crate) struct Execution(Option<Arc<Callback>>);
+pub(crate) struct Execution(Option<Arc<Managed>>);
+
+struct Managed {
+    callback: Box<Callback>,
+    stopped: std::sync::Mutex<bool>,
+}
 
 impl Execution {
     pub(crate) fn managed(&self) -> bool {
         self.0.is_some()
     }
 
+    pub(crate) fn stopped(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|state| *state.stopped.lock().unwrap())
+    }
+
     pub(crate) fn emit(&self, event: Event) -> Result<(), ClientError> {
-        match &self.0 {
-            Some(callback) => callback(event),
-            None => Ok(()),
+        let Some(state) = &self.0 else { return Ok(()) };
+        let mut stopped = state.stopped.lock().unwrap();
+        // 已放行的在途请求仍要交付回执，拒绝一切后续授权。
+        if *stopped && !matches!(event, Event::Receipt(_)) {
+            return Err(ClientError::OperationCancelled);
         }
+        let result = (state.callback)(event);
+        *stopped |= result.is_err();
+        result
+    }
+
+    pub(crate) async fn create_dirs(&self, path: &std::path::Path) -> Result<(), ClientError> {
+        if !self.managed() {
+            return tokio::fs::create_dir_all(path)
+                .await
+                .map_err(|e| ClientError::local_io("本地目标目录", path, e));
+        }
+        let mut missing = Vec::new();
+        for dir in path.ancestors().take_while(|p| !p.as_os_str().is_empty()) {
+            match tokio::fs::symlink_metadata(dir).await {
+                Ok(meta) if meta.is_dir() => break,
+                Ok(_) => return Err(crate::error::invalid("本地目标不是目录")),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => missing.push(dir),
+                Err(e) => return Err(ClientError::local_io("本地目标目录", dir, e)),
+            }
+        }
+        for dir in missing.into_iter().rev() {
+            self.emit(Event::Intent(Step::CreateLocalDir {
+                path: dir.to_owned(),
+            }))?;
+            crate::utils::path::check_local_path(dir).await?;
+            tokio::fs::create_dir(dir)
+                .await
+                .map_err(|e| ClientError::local_io("本地目标目录", dir, e))?;
+            self.emit(Event::Receipt(Receipt::Done))?;
+        }
+        Ok(())
     }
 }
 
@@ -206,7 +264,11 @@ impl crate::Cloud139 {
     /// 为返回的客户端及其后续克隆启用受管执行。原有其他客户端不受影响。
     ///
     /// 写入前必须通过同步回调，分片之间检查控制信号，完成后立即交付回执。
-    /// 下载要求父目录已存在且默认禁止覆盖，条件替换仍须校验版本。
+    /// 请为每个并行任务独立绑定回调以关联意图和回执。受管同步按顺序执行。
+    /// 同一绑定的回调串行调用，不可在回调中重入。返回错误后该绑定及其克隆停止授权，
+    /// 已放行的请求可能完成并继续交付回执。恢复前须核实结果并重新绑定。
+    /// 本地建目录逐层授权，删除逐项授权，下载时间戳随临时文件发布。
+    /// 单文件下载要求父目录已存在且默认禁止覆盖，条件替换仍须校验版本。
     /// 完成上传的提交不自动重试，批量操作逐项核查。即使回调始终返回成功，
     /// 这些限制也会生效。回执保存失败时写入可能已经完成，请先核查再重试。
     #[must_use]
@@ -214,7 +276,10 @@ impl crate::Cloud139 {
         mut self,
         callback: impl Fn(Event) -> Result<(), ClientError> + Send + Sync + 'static,
     ) -> Self {
-        self.http.execution = Execution(Some(Arc::new(callback)));
+        self.http.execution = Execution(Some(Arc::new(Managed {
+            callback: Box::new(callback),
+            stopped: Default::default(),
+        })));
         self
     }
 }

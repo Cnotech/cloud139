@@ -30,6 +30,9 @@ pub(super) async fn execute_verified_sync(
         remote,
     };
     for action in actions {
+        if sync.remote.client.execution.stopped() {
+            break;
+        }
         match action {
             SyncAction::Conflict { rel_path, reason } => {
                 report.log_failure(rel_path, anyhow!("{reason}"));

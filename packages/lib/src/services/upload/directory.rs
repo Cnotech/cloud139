@@ -172,6 +172,9 @@ async fn upload_directory_entries(
                     error,
                 };
                 failures.push(failure);
+                if client.execution.stopped() {
+                    break;
+                }
             }
         }
     }

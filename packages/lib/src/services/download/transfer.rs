@@ -91,7 +91,7 @@ pub(super) async fn write_download(
             return Err(invalid("下载目标的父目录已变化"));
         }
     } else {
-        create_local_directory(parent).await?;
+        link.execution().create_dirs(parent).await?;
     }
 
     let expected_size = listed_size
@@ -188,12 +188,6 @@ pub(super) async fn write_download(
         _ => err,
     })?;
     link.execution().emit(Event::Receipt(Receipt::Done))
-}
-
-pub(super) async fn create_local_directory(path: &Path) -> Result<(), ClientError> {
-    tokio::fs::create_dir_all(path)
-        .await
-        .map_err(|err| ClientError::local_io("本地目标目录", path, err))
 }
 
 pub(super) fn local_file_metadata(path: &Path) -> Result<Option<std::fs::Metadata>, ClientError> {

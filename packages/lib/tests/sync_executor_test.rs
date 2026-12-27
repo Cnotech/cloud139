@@ -309,3 +309,63 @@ async fn planned_download_preserves_new_and_edited_files_and_stops_cleanup() {
         assert!(extra.exists());
     }
 }
+
+#[tokio::test]
+async fn managed_local_changes_require_permission_and_stop_on_receipt_failure() {
+    use cloud139::{
+        ClientError,
+        execution::{Event, Step},
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let server = MockServer::start();
+    server.mock(|w, t| {
+        w.path("/file/list");
+        t.json_body(json!({"success":true,"data":{"items":[]}}));
+    });
+    for refuse_receipt in [false, true] {
+        let dir = tempdir().unwrap();
+        for file in ["a", "b"] {
+            std::fs::write(dir.path().join(file), "keep").unwrap();
+        }
+        let calls = Arc::new(AtomicUsize::new(0));
+        let events = calls.clone();
+        let managed = client(&server).with_managed_execution(move |event| {
+            events.fetch_add(1, Ordering::SeqCst);
+            if refuse_receipt && matches!(event, Event::Intent(Step::RemoveLocal { .. })) {
+                Ok(())
+            } else {
+                Err(ClientError::OperationCancelled)
+            }
+        });
+        let req = SyncRequest::new(
+            SyncEndpoint::Cloud("/".into()),
+            SyncEndpoint::Local(dir.path().into()),
+            SyncOptions::default().with_delete(true),
+        )
+        .unwrap();
+        assert!(!managed.personal().sync(req).await.unwrap().is_success());
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1 + usize::from(refuse_receipt)
+        );
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            2 - usize::from(refuse_receipt)
+        );
+    }
+    let dir = tempdir().unwrap();
+    let dst = dir.path().join("parent/child");
+    let managed = client(&server).with_managed_execution(|_| Err(ClientError::OperationCancelled));
+    let opts = cloud139::download::DownloadOptions::to_path(&dst).with_recursive();
+    assert!(
+        managed
+            .personal()
+            .download_with_options("/", opts)
+            .await
+            .is_err()
+    );
+    assert!(!dir.path().join("parent").exists());
+}
