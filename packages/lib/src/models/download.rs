@@ -1,3 +1,4 @@
+use super::common::BaseResp;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -10,13 +11,9 @@ pub(crate) struct DownloadUrlData {
     pub file_name: Option<String>,
 }
 
-#[cfg(test)]
-use super::common::BaseResp;
-
-#[cfg(test)]
 #[derive(Debug, Deserialize)]
 pub(crate) struct DownloadUrlResp {
     #[serde(flatten)]
     pub base: BaseResp,
-    pub data: DownloadUrlData,
+    pub data: Option<DownloadUrlData>,
 }

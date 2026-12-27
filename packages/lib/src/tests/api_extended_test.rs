@@ -131,7 +131,7 @@ mod protocol {
         let resp: DownloadUrlResp = serde_json::from_str(json).unwrap();
         assert!(resp.base.success);
         assert_eq!(
-            resp.data.cdn_url,
+            resp.data.unwrap().cdn_url,
             Some("http://cdn.example.com/file".to_string())
         );
     }
@@ -146,7 +146,10 @@ mod protocol {
         }"#;
         let resp: DownloadUrlResp = serde_json::from_str(json).unwrap();
         assert!(resp.base.success);
-        assert_eq!(resp.data.url, Some("http://example.com/file".to_string()));
+        assert_eq!(
+            resp.data.unwrap().url,
+            Some("http://example.com/file".to_string())
+        );
     }
 
     #[test]

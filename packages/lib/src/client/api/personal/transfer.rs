@@ -3,6 +3,7 @@ use super::content::{open_response, range_header};
 use crate::client::api::response::format_api_error;
 use crate::client::http::{HttpClientWrapper, RequestTrace, insert_static_headers};
 use crate::error::ClientError;
+use crate::models::download::DownloadUrlResp;
 use crate::models::stream::{ByteRange, OpenedFile};
 use crate::protocol;
 use futures_util::{Stream, StreamExt};
@@ -118,14 +119,7 @@ impl PersonalClient<'_> {
         &self,
         file_id: &str,
     ) -> Result<DownloadLink<'_>, ClientError> {
-        #[derive(serde::Deserialize)]
-        struct Response {
-            #[serde(flatten)]
-            base: crate::models::common::BaseResp,
-            data: Option<crate::models::download::DownloadUrlData>,
-        }
-
-        let response: Response = self
+        let response: DownloadUrlResp = self
             .request(
                 protocol::DOWNLOAD_URL,
                 &serde_json::json!({ "fileId": file_id }),

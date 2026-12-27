@@ -119,9 +119,21 @@ fn test_download_url_resp_deserialize() {
     }"#;
     let resp: DownloadUrlResp = serde_json::from_str(json).unwrap();
     assert!(resp.base.success);
-    assert_eq!(resp.data.url, Some("http://example.com/file".to_string()));
+    let data = resp.data.unwrap();
+    assert_eq!(data.url, Some("http://example.com/file".to_string()));
     assert_eq!(
-        resp.data.cdn_url,
+        data.cdn_url,
         Some("http://cdn.example.com/file".to_string())
     );
+    assert_eq!(data.file_name.as_deref(), Some("test.txt"));
+}
+
+#[test]
+fn download_failure_preserves_api_error_without_data() {
+    let response: DownloadUrlResp =
+        serde_json::from_str(r#"{"success":false,"code":"404","message":"文件不存在"}"#).unwrap();
+    assert!(!response.base.success);
+    assert_eq!(response.base.code.as_deref(), Some("404"));
+    assert_eq!(response.base.message.as_deref(), Some("文件不存在"));
+    assert!(response.data.is_none());
 }
