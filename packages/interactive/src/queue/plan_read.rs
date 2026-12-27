@@ -126,7 +126,7 @@ pub(super) async fn check_new_directory(
     Ok(())
 }
 
-// 仅在一次预览内共用分页。只保留需要的名称，搜索结果须读至末页以排除同名。
+// 仅在一次预览内共用分页。只保留需要的名称，同步和搜索结果须读至末页以排除同名。
 pub(super) async fn matching(
     drive: PersonalDrive<'_>,
     directory: EntryRef<'_>,
@@ -148,6 +148,9 @@ pub(super) async fn matching(
     .map_err(path_error)?
     {
         for entry in result.items {
+            if unique && matches!(directory, EntryRef::Id(id) if id == entry.id) {
+                anyhow::bail!("目录包含自身");
+            }
             if names.contains(entry.name.as_str()) {
                 ensure!(
                     found.insert(entry.name.clone(), entry).is_none(),

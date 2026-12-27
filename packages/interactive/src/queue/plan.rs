@@ -144,6 +144,7 @@ pub(crate) async fn build_filtered(
                 "上传来源重复或互相包含"
             );
             // 广度优先队列中同一目录的子项连续，离开该目录即释放查重结果。
+            let mut directories = HashSet::from([destination.id.clone()]);
             let mut current = String::new();
             let mut conflicts = Default::default();
             while let Some((local, remote, prerequisite, parent_id)) = work.pop_front() {
@@ -200,10 +201,9 @@ pub(crate) async fn build_filtered(
                     );
                     step.hash = Some(hex::encode(version.sha256()));
                 }
-                let existing = match (parent_id, scope) {
-                    (None, _) => None,
-                    (_, Some(scan)) => scan.entries.get(&target).cloned(),
-                    (Some(id), None) => {
+                let existing = match parent_id {
+                    None => None,
+                    Some(id) => {
                         if current != remote {
                             let names = std::iter::once(name)
                                 .chain(
@@ -212,8 +212,13 @@ pub(crate) async fn build_filtered(
                                         .filter_map(|(path, _, _, _)| path.file_name()?.to_str()),
                                 )
                                 .collect();
-                            conflicts =
-                                matching(drive, cloud139::EntryRef::Id(&id), &names, false).await?;
+                            conflicts = matching(
+                                drive,
+                                cloud139::EntryRef::Id(&id),
+                                &names,
+                                scope.is_some(),
+                            )
+                            .await?;
                             current.clone_from(&remote);
                         }
                         conflicts.remove(name)
@@ -246,6 +251,12 @@ pub(crate) async fn build_filtered(
                 let directory_id = existing.filter(Entry::is_folder).map(|entry| entry.id);
                 let child = add(&mut rows, step, decision, choices, note)?;
                 if info.is_dir() {
+                    if scope.is_some() {
+                        ensure!(target.split('/').count() < 258, "同步目标目录嵌套过深");
+                        if let Some(id) = &directory_id {
+                            ensure!(directories.insert(id.clone()), "同步目标存在重复目录标识");
+                        }
+                    }
                     let mut children = std::fs::read_dir(local)?
                         .map(|entry| entry.map(|entry| entry.path()))
                         .collect::<std::io::Result<Vec<_>>>()?;
@@ -257,7 +268,7 @@ pub(crate) async fn build_filtered(
             }
         }
         Operation::Download => {
-            // 普通下载只把保存目录作为起点，下面逐项核实落点。同步仍须保护整个本地根。
+            // 同步先保护本地根，再逐项检查实际落点，跳过无关目标子树。
             let root = guard.check(Path::new(&draft.target), scope.is_some())?;
             ensure!(root.is_dir(), "本地目标目录不存在");
             let root_id = crate::sync::local_identity(&root)?;

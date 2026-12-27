@@ -254,3 +254,42 @@ async fn sync_never_merges_a_directory_into_an_existing_file() -> Result<()> {
     assert!(plan.metrics[0].conflict);
     Ok(())
 }
+
+#[tokio::test]
+async fn sync_upload_only_checks_directories_with_local_candidates() -> Result<()> {
+    let (temp, queue) = fixture();
+    let local = temp.path().join("local");
+    std::fs::create_dir_all(&local)?;
+    let server = MockServer::start();
+    let cloud = fake_cloud(&server);
+    let root = server.mock(|w, t| {
+        w.path("/file/list")
+            .json_body_includes(json!({"parentFileId":"/"}).to_string());
+        t.json_body(json!({"success":true,"data":{"items":[
+            {"fileId":"unrelated","type":"folder","name":"archive"},
+            {"fileId":"excluded","type":"folder","name":"ignored"}
+        ]}}));
+    });
+    let other = server.mock(|w, t| {
+        w.any_request();
+        t.status(500);
+    });
+    let spec = RuleSpec {
+        name: "只查来源".into(),
+        local: local.display().to_string(),
+        cloud: "/".into(),
+        upload: true,
+        interval_minutes: 15,
+        excludes: vec!["ignored".into()],
+    };
+    std::fs::create_dir(local.join("ignored"))?;
+    crate::sync::prepare(&queue, cloud.personal(), &spec).await?;
+    root.assert_calls(0);
+    std::fs::write(local.join("a"), b"a")?;
+    std::fs::write(local.join("b"), b"b")?;
+    let rows = crate::sync::prepare(&queue, cloud.personal(), &spec).await?;
+    assert_eq!(rows.len(), 2);
+    root.assert_calls(1);
+    other.assert_calls(0);
+    Ok(())
+}

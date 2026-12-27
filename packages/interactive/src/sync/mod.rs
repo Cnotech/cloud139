@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use cloud139::{Entry, EntryRef, PersonalDrive};
 use rusqlite::Connection;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::{
@@ -226,7 +226,7 @@ async fn prepare_plan(
         root: cloud,
         entries: HashMap::new(),
     };
-    scan_destination(guard, drive, &mut scan).await?;
+    // 按来源构建计划，目标只核对与来源对应的路径。
     let sources = if spec.upload {
         std::fs::read_dir(&local)?
             .map(|entry| {
@@ -389,78 +389,5 @@ pub(crate) async fn check_roots(
         entry.is_folder() && Some(entry.id) == step.root_cloud_id,
         "同步云端根身份已变化"
     );
-    Ok(())
-}
-
-async fn scan_destination(
-    guard: &Guard,
-    drive: PersonalDrive<'_>,
-    scan: &mut Scan<'_>,
-) -> Result<()> {
-    let spec = scan.spec;
-    let root = scan.local;
-    let mut count = 0;
-    if spec.upload {
-        let mut pending = vec![(scan.root.id.clone(), String::new(), 0)];
-        let mut directories = HashSet::from([scan.root.id.clone()]);
-        while let Some((id, prefix, depth)) = pending.pop() {
-            ensure!(depth < 256, "同步目标目录嵌套过深");
-            for entry in plan::list(drive, EntryRef::Id(&id)).await? {
-                plan::name_ok(&entry.name)?;
-                let relative = if prefix.is_empty() {
-                    entry.name.clone()
-                } else {
-                    format!("{prefix}/{}", entry.name)
-                };
-                if excluded(&spec.excludes, &relative) {
-                    continue;
-                }
-                count += 1;
-                ensure!(count <= 100_000, "同步目标超过扫描上限");
-                let path = plan::join(&spec.cloud, &relative);
-                if entry.is_folder() {
-                    ensure!(
-                        directories.insert(entry.id.clone()),
-                        "同步目标存在重复目录标识"
-                    );
-                    pending.push((entry.id.clone(), relative, depth + 1));
-                }
-                ensure!(
-                    scan.entries.insert(path, entry).is_none(),
-                    "云端目标存在同名条目"
-                );
-            }
-        }
-    } else {
-        let guard = guard.clone();
-        let excludes = spec.excludes.clone();
-        let root = root.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let mut pending = vec![(root.clone(), 0)];
-            while let Some((path, depth)) = pending.pop() {
-                ensure!(depth < 256, "同步目标目录嵌套过深");
-                for entry in std::fs::read_dir(path)? {
-                    let entry = entry?;
-                    let path = entry.path();
-                    let relative = path
-                        .strip_prefix(&root)?
-                        .to_str()
-                        .context("本地相对路径无法表示")?
-                        .replace('\\', "/");
-                    if excluded(&excludes, &relative) {
-                        continue;
-                    }
-                    count += 1;
-                    ensure!(count <= 100_000, "同步目标超过扫描上限");
-                    ensure!(guard.check(&path, true)? == path, "同步目标目录包含链接");
-                    if entry.file_type()?.is_dir() {
-                        pending.push((path, depth + 1));
-                    }
-                }
-            }
-            Ok::<_, anyhow::Error>(())
-        })
-        .await??;
-    }
     Ok(())
 }
