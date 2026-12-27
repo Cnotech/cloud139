@@ -395,8 +395,8 @@ async fn recovery_never_reissues_interrupted_write() {
         let item: String = tx.query_row("SELECT id FROM items WHERE account='旧' AND job=?1",[&job],|row|row.get(0))?;
         tx.execute("UPDATE items SET state='running',attempt=1 WHERE account='旧' AND job=?1",[&job])?;
         tx.execute("INSERT INTO effects(account,job,item,attempt,sequence,intent,receipt) VALUES ('旧',?1,?2,1,1,?3,?4)",
-            params![job,item,serde_json::to_string(&Effect::Batch { operation:super::journal::BatchKind::Purge,sources:vec!["old".into()],target:None })?,
-            serde_json::to_string(&vec![Receipt::Batch("已接收".into())])?])?;
+            params![job,item,super::journal::encode(&Effect::Batch { operation:super::journal::BatchKind::Purge,sources:vec!["old".into()],target:None })?,
+            super::journal::encode(&[Receipt::Batch("已接收".into())])?])?;
         Ok(job)
     }).unwrap();
     drop(queue);
