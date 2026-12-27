@@ -1,87 +1,198 @@
-//! 显式查找及获准的隐式反查，批量请求只遍历一次。
+//! 按 ID 逐层向上解析路径。缓存仅在本次调用内共享，避免跨操作复用过期的父目录。
 use super::client::PersonalClient;
-use super::listing::{DirectoryCursor, ListPageOptions};
-use crate::error::ClientError;
-use crate::models::list::PersonalEntry;
-use crate::protocol;
+use crate::client::api::response::{api_error, require_success};
+use crate::models::{common::BaseResp, list::PersonalEntry};
+use crate::protocol::{self, ROOT_FILE_ID};
 use crate::utils::remote_path;
-use std::collections::{HashMap, HashSet, VecDeque};
+use crate::{ClientError, ClientErrorDetail};
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+const MAX_DEPTH: usize = 256;
+const MAX_ENTRIES: usize = 100_000;
+// 客户端限制单个请求的大小，避免把很长的源列表一次提交。
+const BATCH_SIZE: usize = 100;
+
+#[derive(Deserialize)]
+struct LookupResponse<T> {
+    #[serde(flatten)]
+    base: BaseResp,
+    data: Option<T>,
+}
+
+impl<T> LookupResponse<T> {
+    fn checked(self) -> Result<T, ClientError> {
+        require_success(self.base, "查询云端条目失败")?;
+        self.data
+            .ok_or_else(|| ClientError::api("云端未返回条目详情".into()))
+    }
+}
+
+#[derive(Deserialize)]
+struct Node {
+    #[serde(rename = "parentFileId", default)]
+    parent: String,
+    #[serde(flatten)]
+    item: PersonalEntry,
+}
+
+impl Node {
+    fn name(&self) -> Result<&str, ClientError> {
+        self.item
+            .name
+            .as_deref()
+            .ok_or_else(|| ClientError::api("云端条目缺少名称".into()))
+    }
+
+    fn validate(&self, ancestor: bool) -> Result<&str, ClientError> {
+        if self.item.file_type.is_none() || (ancestor && !self.item.is_folder()) {
+            return Err(ClientError::api("云端条目或父目录类型无效".into()));
+        }
+        remote_path::validate_name(self.name()?)?;
+        if self.parent != ROOT_FILE_ID && !protocol::is_non_root_file_id(&self.parent) {
+            return Err(ClientError::api("云端条目缺少有效父目录标识".into()));
+        }
+        self.item
+            .file_id
+            .as_deref()
+            .ok_or_else(|| ClientError::api("云端条目缺少标识".into()))
+    }
+}
+
+#[derive(Deserialize)]
+struct Batch {
+    #[serde(rename = "batchFileResults", default)]
+    results: Vec<BatchRow>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchRow {
+    file_id: Option<String>,
+    success: Option<bool>,
+    err_code: Option<String>,
+    src_file: Option<Node>,
+}
+
+impl BatchRow {
+    fn checked(self) -> Result<Node, ClientError> {
+        if self.success == Some(false)
+            || self.err_code.as_deref().is_some_and(|code| code != "0000")
+        {
+            return Err(api_error(
+                "批量查询中有条目失败".into(),
+                self.err_code.as_deref(),
+            ));
+        }
+        let node = self
+            .src_file
+            .ok_or_else(|| ClientError::api("批量查询缺少条目详情".into()))?;
+        if self.file_id.is_some() && self.file_id != node.item.file_id {
+            return Err(ClientError::entry_changed("批量查询的条目标识不一致"));
+        }
+        Ok(node)
+    }
+}
+
+fn limit(message: &str) -> ClientError {
+    ClientError::new(ClientErrorDetail::LookupLimitExceeded(message.into()))
+}
 
 impl PersonalClient<'_> {
+    async fn fetch_nodes(&self, ids: &[String]) -> Result<Vec<Node>, ClientError> {
+        if let [id] = ids {
+            let response: LookupResponse<Node> = self
+                .request(protocol::GET_FILE, &json!({"fileId":id}))
+                .await?;
+            return Ok(vec![response.checked()?]);
+        }
+        let response: LookupResponse<Batch> = self
+            .request(protocol::BATCH_GET_FILES, &json!({"fileIds":ids}))
+            .await?;
+        response
+            .checked()?
+            .results
+            .into_iter()
+            .map(BatchRow::checked)
+            .collect()
+    }
+
     pub(crate) async fn locate(&self, id: &str) -> Result<(String, PersonalEntry), ClientError> {
         self.locate_ids(HashSet::from([id]))
             .await?
             .remove(id)
-            .ok_or_else(|| ClientError::new(crate::ClientErrorDetail::FileNotFound))
+            .ok_or_else(|| ClientError::api("未能还原云端路径".into()))
     }
+
     pub(crate) async fn locate_ids(
         &self,
-        mut wanted: HashSet<&str>,
+        wanted: HashSet<&str>,
     ) -> Result<HashMap<String, (String, PersonalEntry)>, ClientError> {
-        let mut found = HashMap::new();
-        if wanted.is_empty() {
-            return Ok(found);
-        }
-        let mut queue = VecDeque::from([(String::from("/"), String::from("/"), 0usize)]);
-        let mut seen = HashSet::from([String::from("/")]);
-        let mut count = 0;
-        while let Some((path, parent_id, depth)) = queue.pop_front() {
-            if depth > 256 {
-                return Err(ClientError::new(
-                    crate::ClientErrorDetail::LookupLimitExceeded("目录层级过深".into()),
-                ));
+        let mut nodes = HashMap::new();
+        let mut pending: BTreeSet<String> = wanted.iter().map(|s| s.to_string()).collect();
+        let mut depth = 0;
+        while !pending.is_empty() {
+            if depth >= MAX_DEPTH {
+                return Err(limit("目录层级过深"));
             }
-            let mut cursor = DirectoryCursor::default();
-            while let Some(page) = cursor
-                .next_page(self, &parent_id, ListPageOptions::default())
-                .await?
-            {
-                for item in page {
-                    count += 1;
-                    if count > 100_000 {
-                        return Err(ClientError::new(
-                            crate::ClientErrorDetail::LookupLimitExceeded(
-                                "目录条目超过安全上限 100000".into(),
-                            ),
+            if nodes.len() + pending.len() > MAX_ENTRIES {
+                return Err(limit("路径查询条目超过安全上限 100000"));
+            }
+            depth += 1;
+            let layer: Vec<_> = std::mem::take(&mut pending).into_iter().collect();
+            for ids in layer.chunks(BATCH_SIZE) {
+                // 批量结果可能乱序。必须逐个匹配本批 ID，不能将缺项当作不存在。
+                let mut missing: HashSet<_> = ids.iter().map(String::as_str).collect();
+                for node in self.fetch_nodes(ids).await? {
+                    let id = node.validate(depth > 1)?;
+                    if !missing.remove(id) {
+                        return Err(ClientError::entry_changed(
+                            "云端返回了重复或非预期的条目标识",
                         ));
                     }
-                    let id = item
-                        .file_id
-                        .as_deref()
-                        .filter(|id| protocol::is_non_root_file_id(id))
-                        .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
-                    let hit = wanted.remove(id);
-                    if !hit && !item.is_folder() {
-                        continue;
+                    if node.parent != ROOT_FILE_ID {
+                        pending.insert(node.parent.clone());
                     }
-                    let name = item
-                        .name
-                        .as_deref()
-                        .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
-                    remote_path::validate_name(name)?;
-                    let child = remote_path::cloud_child_path(&path, name);
-                    if item.is_folder() {
-                        if !seen.insert(id.to_owned()) {
-                            return Err(ClientError::new(
-                                crate::ClientErrorDetail::LookupLimitExceeded(
-                                    "目录循环或重复标识".into(),
-                                ),
-                            ));
-                        }
-                        queue.push_back((child.clone(), id.to_owned(), depth + 1));
-                    }
-                    if hit {
-                        if item.file_type.is_none() {
-                            return Err(ClientError::api("云端条目缺少类型".into()));
-                        }
-                        found.insert(id.to_owned(), (child, item));
-                        if wanted.is_empty() {
-                            return Ok(found);
-                        }
-                    }
+                    nodes.insert(id.to_owned(), node);
+                }
+                if !missing.is_empty() {
+                    return Err(ClientError::api("云端未返回全部请求条目".into()));
                 }
             }
+            pending.retain(|id| !nodes.contains_key(id));
         }
-        Err(ClientError::new(crate::ClientErrorDetail::FileNotFound))
+
+        let mut paths = HashMap::with_capacity(wanted.len());
+        for id in wanted {
+            let path = resolve_path(id, &nodes)?;
+            paths.insert(id.to_owned(), (path, nodes[id].item.clone()));
+        }
+        Ok(paths)
     }
+}
+
+// 源与父目录可能在同一批中，仍须按每条完整链检查类型、环和深度。
+fn resolve_path<'a>(id: &'a str, nodes: &'a HashMap<String, Node>) -> Result<String, ClientError> {
+    let mut current = id;
+    let mut chain = Vec::new();
+    let mut seen = HashSet::new();
+    while current != ROOT_FILE_ID {
+        if !seen.insert(current) {
+            return Err(limit("父目录链存在循环"));
+        }
+        if chain.len() >= MAX_DEPTH {
+            return Err(limit("目录层级过深"));
+        }
+        let node = nodes
+            .get(current)
+            .ok_or_else(|| ClientError::api("父目录链不完整".into()))?;
+        if !chain.is_empty() && !node.item.is_folder() {
+            return Err(ClientError::api("云端父条目不是目录".into()));
+        }
+        chain.push(node.name()?);
+        current = &node.parent;
+    }
+    chain.reverse();
+    Ok(format!("/{}", chain.join("/")))
 }

@@ -45,7 +45,7 @@ pub enum IdLookupPolicy {
     /// 在发出请求前返回 [crate::ClientErrorKind::PathRequired]。
     #[default]
     Deny,
-    /// 允许按需从根目录遍历，最坏可能扫描整个云盘。
+    /// 允许沿父目录 ID 按需还原路径。
     Allow,
 }
 

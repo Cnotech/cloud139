@@ -7,7 +7,7 @@ impl<'a> PersonalDrive<'a> {
     /// 将云端文件移入回收站，等待云端确认完成。
     ///
     /// # 条目定位
-    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后沿父目录逐级查询。 详见 [crate::EntryRef]。
     pub async fn remove<'r>(self, path: impl Into<EntryRef<'r>> + Send) -> Result<(), ClientError> {
         self.remove_with_options(path, RemoveOptions::default())
             .await
@@ -16,7 +16,7 @@ impl<'a> PersonalDrive<'a> {
     /// 将文件或目录移入回收站，等待云端确认完成。移除目录要求显式启用递归。
     ///
     /// # 条目定位
-    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后沿父目录逐级查询。 详见 [crate::EntryRef]。
     pub async fn remove_with_options<'r>(
         self,
         path: impl Into<EntryRef<'r>> + Send,
@@ -29,7 +29,7 @@ impl<'a> PersonalDrive<'a> {
     /// 只有调用 [`PendingRemoval::execute`] 才会移入回收站。
     ///
     /// # 条目定位
-    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后沿父目录逐级查询。 详见 [crate::EntryRef]。
     pub async fn prepare_remove<'r>(
         self,
         path: impl Into<EntryRef<'r>> + Send,

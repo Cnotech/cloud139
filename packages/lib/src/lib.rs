@@ -60,7 +60,7 @@
 //! 打开文件、取直链、单文件下载和普通分页可直接按 ID 访问。元数据、递归操作、
 //! 搜索范围、删除、改名、复制和移动需要路径，可通过 [EntryRef::Located] 同时校验 ID。
 //! 优先保存已知路径。默认禁止隐式反查，可调用 [PersonalDrive::locate_entry] 或显式启用
-//! [IdLookupPolicy::Allow]。反查最坏可能遍历整个云盘。各操作偏好见 [EntryRef]。
+//! [IdLookupPolicy::Allow]。反查按父目录逐级查询，不扫描全盘。各操作偏好见 [EntryRef]。
 //!
 //! ## 冲突与错误
 //!

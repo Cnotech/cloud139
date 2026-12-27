@@ -62,7 +62,7 @@ pub enum EntryKind {
 /// 需要反查时默认在请求前返回 [crate::ClientErrorKind::PathRequired]。
 /// 可显式调用 [crate::PersonalDrive::locate_entry] 或使用
 /// [crate::Cloud139Builder::id_lookup_policy] 启用 [crate::IdLookupPolicy::Allow]。
-/// 最坏需扫描整个云盘，避免循环反查。深度超过 256 层、超过 100000 项或发现循环时停止。
+/// 沿父目录 ID 逐层查询，复用同批祖先。路径超过 256 层、单次超过 100000 个唯一条目或发现循环时停止。
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EntryRef<'a> {
     /// 云端路径，根目录为 `/`。

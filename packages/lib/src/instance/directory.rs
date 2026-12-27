@@ -114,7 +114,7 @@ impl PersonalDrive<'_> {
     /// 在原目录中重命名云端文件或目录。目标是单个名称。返回是否提交了改名请求。
     ///
     /// # 条目定位
-    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后沿父目录逐级查询。 详见 [crate::EntryRef]。
     pub async fn rename<'r>(
         self,
         source: impl Into<EntryRef<'r>> + Send,
@@ -128,7 +128,7 @@ impl PersonalDrive<'_> {
     /// 名称相同时仍确认源条目存在，成功后返回 `false`。
     ///
     /// # 条目定位
-    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后沿父目录逐级查询。 详见 [crate::EntryRef]。
     pub async fn rename_with_options<'r>(
         self,
         source: impl Into<EntryRef<'r>> + Send,

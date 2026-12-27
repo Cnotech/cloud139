@@ -14,7 +14,7 @@ impl PersonalDrive<'_> {
     /// 查询文件或目录元数据。根目录 ID 为 `/`。优先提供已知路径和 ID。
     ///
     /// # 条目定位
-    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后沿父目录逐级查询。 详见 [crate::EntryRef]。
     pub async fn metadata<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,
@@ -57,10 +57,10 @@ impl PersonalDrive<'_> {
     ///
     /// # 请求成本
     ///
-    /// 成本很高。此操作从根目录广度优先逐页遍历，最坏可能扫描整个云盘，
-    /// 超过 256 层或 100000 个条目会失败。优先在获取 ID 时同时保存路径，
-    /// 通过 [EntryRef::Located] 复核身份。仅在确实丢失路径时显式调用，
-    /// 避免在批量任务中逐项调用。
+    /// 根 ID `/` 在本地返回。其他 ID 先查询自身，再沿父目录 ID 逐层向上查询，
+    /// 每层一次详情请求。例如还原 `/packages/lib/Cargo.toml` 需要三次详情请求。
+    /// 不枚举目录。超过 256 层或父目录成环时返回 [crate::ClientErrorKind::LookupLimitExceeded]。
+    /// 多次查询不构成原子快照。需要按路径写入时用 [EntryRef::Located] 复核身份。
     pub async fn locate_entry(self, id: &str) -> Result<String, ClientError> {
         use crate::client::api::personal::client::{ListingRetry, PersonalClient};
         let Target::Id(id) = Target::new(EntryRef::Id(id))? else {

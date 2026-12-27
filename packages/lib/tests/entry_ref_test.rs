@@ -21,6 +21,26 @@ fn list<'a>(server: &'a MockServer, parent: &str, items: Value) -> Mock<'a> {
     })
 }
 
+fn get<'a>(server: &'a MockServer, id: &str, parent: &str, name: &str, kind: &str) -> Mock<'a> {
+    server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/get")
+            .json_body(json!({"fileId":id}));
+        then.json_body(json!({"success":true,"code":"0000","data":{
+            "fileId":id,"parentFileId":parent,"type":kind,"name":name,"pathInfo":null,"size":12
+        }}));
+    })
+}
+
+fn batch<'a>(server: &'a MockServer, ids: &[&str], rows: Value) -> Mock<'a> {
+    server.mock(|when, then| {
+        when.method(POST)
+            .path("/file/batchGet")
+            .json_body(json!({"fileIds":ids}));
+        then.json_body(json!({"success":true,"code":"0000","data":{"batchFileResults":rows}}));
+    })
+}
+
 #[test]
 fn entries_can_be_constructed_offline_with_optional_metadata() {
     let mut file = Entry::new("file-id", String::from("a.txt"), EntryKind::File);
@@ -186,8 +206,10 @@ async fn malformed_listing_ids_are_not_reusable() {
 }
 
 #[tokio::test]
-async fn lookup_stops_on_the_matching_page_and_preserves_removal_guards() {
+async fn lookup_follows_parent_ids_and_preserves_removal_guards() {
     let server = MockServer::start();
+    let leaf = get(&server, "f", "dir", "note", "file");
+    let parent = get(&server, "dir", "/", "docs", "folder");
     let root = list(
         &server,
         "/",
@@ -249,7 +271,9 @@ async fn lookup_stops_on_the_matching_page_and_preserves_removal_guards() {
         .unwrap();
     assert_eq!(dir.path(), "/docs");
     assert!(dir.is_directory());
-    root.assert_calls(5);
+    root.assert_calls(4);
+    leaf.assert_calls(1);
+    parent.assert_calls(1);
     extra.assert_calls(0);
 }
 
@@ -391,27 +415,23 @@ async fn unsafe_download_name_and_untyped_removal_are_rejected() {
 
 #[tokio::test]
 async fn id_copy_rejects_a_replacement_at_the_same_path() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     let server = MockServer::start();
-    let listing = server.mock(|when, then| {
-        when.method(POST).path("/file/list");
-        let count = AtomicUsize::new(0);
-        then.respond_with(move |_| {
-            let id = if count.fetch_add(1, Ordering::Relaxed) == 0 {
-                "old"
-            } else {
-                "new"
-            };
-            let body = json!({"success":true,"data":{"items":[
-                {"fileId":id,"name":"a","type":"file"},
-                {"fileId":"d","name":"docs","type":"folder"}
-            ]}});
-            httpmock::HttpMockResponse::builder()
-                .status(200)
-                .body(body.to_string())
-                .build()
-        });
-    });
+    let lookup = batch(
+        &server,
+        &["d", "old"],
+        json!([
+            {"srcFile":{"fileId":"old","parentFileId":"/","name":"a","type":"file"}},
+            {"srcFile":{"fileId":"d","parentFileId":"/","name":"docs","type":"folder"}}
+        ]),
+    );
+    let listing = list(
+        &server,
+        "/",
+        json!([
+            {"fileId":"new","name":"a","type":"file"},
+            {"fileId":"d","name":"docs","type":"folder"}
+        ]),
+    );
     let extra = server.mock(|when, then| {
         when.any_request();
         then.status(500);
@@ -423,7 +443,8 @@ async fn id_copy_rejects_a_replacement_at_the_same_path() {
         .await
         .unwrap_err();
     assert_eq!(error.kind(), cloud139::ClientErrorKind::EntryChanged);
-    listing.assert_calls(2);
+    lookup.assert_calls(1);
+    listing.assert_calls(1);
     extra.assert_calls(0);
 }
 
@@ -471,32 +492,47 @@ async fn enabled_lookup_reuses_metadata_and_batches_all_missing_paths() {
         ]),
     );
     let children = list(&server, "d", json!([]));
+    let single = get(&server, "a", "/", "a", "file");
+    let many = batch(
+        &server,
+        &["a", "b", "d"],
+        json!([
+            {"srcFile":{"fileId":"d","name":"docs","parentFileId":"/","type":"folder"}},
+            {"srcFile":{"fileId":"b","name":"b","parentFileId":"/","type":"file"}},
+            {"srcFile":{"fileId":"a","name":"a","parentFileId":"/","type":"file"}}
+        ]),
+    );
     let account = allowing(&server).clone();
     let drive = account.personal();
     let a = EntryRef::Id("a");
     assert_eq!(drive.metadata(a).await.unwrap().path.as_deref(), Some("/a"));
-    root.assert_calls(1);
+    root.assert_calls(0);
+    single.assert_calls(1);
     let err = drive
         .mv(&[a, EntryRef::Id("b"), a], EntryRef::Id("d"))
         .await
         .unwrap_err();
     assert!(err.to_string().contains("同名"), "{err}");
-    root.assert_calls(3);
+    root.assert_calls(1);
+    many.assert_calls(1);
     children.assert_calls(1);
 }
 
 #[tokio::test]
 async fn lookup_limits_are_distinct_from_missing_entries() {
     let server = MockServer::start();
-    let folder = json!([{"fileId":"d","name":"d","type":"folder"}]);
-    list(&server, "/", folder.clone());
-    list(&server, "d", folder);
+    let leaf = get(&server, "absent", "d", "a", "file");
+    let parent = get(&server, "d", "second", "d", "folder");
+    let other = get(&server, "second", "d", "second", "folder");
     let error = allowing(&server)
         .personal()
         .metadata(EntryRef::Id("absent"))
         .await
         .unwrap_err();
     assert_eq!(error.kind(), cloud139::ClientErrorKind::LookupLimitExceeded);
+    for call in [leaf, parent, other] {
+        call.assert_calls(1);
+    }
 }
 
 /// 对应 mv 的公开示例。移动后原路径消失，下一次复制必须从新目录解析。
@@ -560,4 +596,132 @@ async fn move_then_copy_uses_the_moved_path() {
         .await
         .unwrap();
     copied.assert_calls(1);
+}
+
+#[tokio::test]
+async fn locate_entry_uses_one_get_per_level_without_listing() {
+    let server = MockServer::start();
+    let leaf = get(&server, "leaf", "lib", "Cargo.toml", "file");
+    let lib = get(&server, "lib", "packages", "lib", "folder");
+    let packages = get(&server, "packages", "/", "packages", "folder");
+    let unexpected = server.mock(|when, then| {
+        when.any_request();
+        then.status(500);
+    });
+    let account = client(&server);
+    let drive = account.personal();
+    assert_eq!(drive.locate_entry("/").await.unwrap(), "/");
+    assert_eq!(
+        drive.locate_entry("leaf").await.unwrap(),
+        "/packages/lib/Cargo.toml"
+    );
+    for call in [leaf, lib, packages] {
+        call.assert_calls(1);
+    }
+    unexpected.assert_calls(0);
+}
+
+#[tokio::test]
+async fn lookup_rejects_invalid_ancestry_without_falling_back_to_listing() {
+    for data in [
+        json!({"fileId":"wrong","name":"a","parentFileId":"/","type":"file"}),
+        json!({"fileId":"a","name":"..","parentFileId":"/","type":"file"}),
+        json!({"fileId":"a","name":"a","parentFileId":"*","type":"file"}),
+        json!({"fileId":"a","name":"a","type":"file"}),
+        json!({"fileId":"a","name":"a","parentFileId":"p","type":"file"}),
+        json!({"fileId":"a","name":"a","parentFileId":"/"}),
+    ] {
+        let server = MockServer::start();
+        server.mock(|w, t| {
+            w.path("/file/get").json_body(json!({"fileId":"a"}));
+            t.json_body(json!({"success":true,"data":data}));
+        });
+        get(&server, "p", "/", "parent", "file");
+        let extra = server.mock(|w, t| {
+            w.any_request();
+            t.status(500);
+        });
+        assert!(client(&server).personal().locate_entry("a").await.is_err());
+        extra.assert_calls(0);
+    }
+}
+
+#[tokio::test]
+async fn batch_lookup_reuses_shared_ancestors_and_keeps_source_order() {
+    let server = MockServer::start();
+    let leaves = batch(
+        &server,
+        &["a", "b", "dst"],
+        json!([
+            {"fileId":"dst","errCode":"0000","srcFile":{"fileId":"dst","name":"target","parentFileId":"/","type":"folder"}},
+            {"fileId":"a","errCode":"0000","srcFile":{"fileId":"a","name":"first","parentFileId":"shared","type":"file"}},
+            {"fileId":"b","errCode":"0000","srcFile":{"fileId":"b","name":"second","parentFileId":"shared","type":"file"}}
+        ]),
+    );
+    let parent = get(&server, "shared", "/", "source", "folder");
+    let root = list(
+        &server,
+        "/",
+        json!([
+            {"fileId":"shared","name":"source","type":"folder"},
+            {"fileId":"dst","name":"target","type":"folder"}
+        ]),
+    );
+    list(
+        &server,
+        "shared",
+        json!([
+            {"fileId":"a","name":"first","type":"file"},
+            {"fileId":"b","name":"second","type":"file"}
+        ]),
+    );
+    list(&server, "dst", json!([]));
+    let submit = server.mock(|w, t| {
+        w.path("/file/batchCopy")
+            .json_body(json!({"fileIds":["b","a"],"toParentFileId":"dst"}));
+        t.json_body(json!({"success":true,"data":{"taskId":"task"}}));
+    });
+    server.mock(|w,t|{
+        w.path("/task/get");
+        t.json_body(json!({"success":true,"data":{"taskInfo":{"taskId":"task","status":"Succeed","progress":100},
+          "batchFileResults":[{"fileId":"a","errCode":"0000"},{"fileId":"b","errCode":"0000"}]}}));
+    });
+    allowing(&server)
+        .personal()
+        .cp(&[EntryRef::Id("b"), EntryRef::Id("a")], EntryRef::Id("dst"))
+        .await
+        .unwrap();
+    for call in [leaves, parent, root, submit] {
+        call.assert_calls(1);
+    }
+}
+
+#[tokio::test]
+async fn batch_lookup_does_not_write_on_partial_or_inconsistent_results() {
+    let a = json!({"srcFile":{"fileId":"a","name":"a","parentFileId":"/","type":"file"}});
+    let b = json!({"srcFile":{"fileId":"b","name":"b","parentFileId":"/","type":"file"}});
+    for rows in [
+        json!([a]),
+        json!([a, a]),
+        json!([a,{"fileId":"different","srcFile":b["srcFile"]}]),
+        json!([a,{"errCode":"04000015","srcFile":b["srcFile"]}]),
+    ] {
+        let server = MockServer::start();
+        let lookup = batch(&server, &["a", "b"], rows.clone());
+        let extra = server.mock(|w, t| {
+            w.any_request();
+            t.status(500);
+        });
+        let err = allowing(&server)
+            .personal()
+            .mv(&[EntryRef::Id("a"), EntryRef::Id("b")], "/target")
+            .await
+            .unwrap_err();
+        if rows[1]["errCode"].is_string() {
+            assert_eq!(err.api_code(), Some("04000015"));
+        }
+        assert!(!err.is_not_found());
+        lookup.assert_calls(1);
+        extra.assert_calls(0);
+    }
 }

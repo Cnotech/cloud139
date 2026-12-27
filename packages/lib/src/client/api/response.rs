@@ -32,7 +32,7 @@ pub(super) fn format_api_error(operation: &str, message: &str, code: Option<&str
 ///
 /// 显示文案与 `ClientErrorDetail::Api` 完全一致；是否真的重试由调用点决定
 /// （例如创建上传即使返回临时故障也不能就地重试）。
-fn api_error(message: String, code: Option<&str>) -> ClientError {
+pub(super) fn api_error(message: String, code: Option<&str>) -> ClientError {
     let message = crate::error::ApiError::new(message, code);
     if code.is_some_and(is_retryable_code) {
         ClientError::new(crate::ClientErrorDetail::ApiTransient(message))

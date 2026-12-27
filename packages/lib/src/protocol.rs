@@ -9,6 +9,8 @@ pub(crate) const LOGIN_PATH: &str = "/user/thirdlogin";
 pub(crate) const ROUTE_POLICY_URL: &str = "https://user-njs.yun.139.com/user/route/qryRoutePolicy";
 pub(crate) const AUTH_TOKEN_REFRESH_URL: &str =
     "https://aas.caiyun.feixin.10086.cn/tellin/authTokenRefresh.do";
+pub(crate) const GET_FILE: &str = "/file/get";
+pub(crate) const BATCH_GET_FILES: &str = "/file/batchGet";
 pub(crate) const LIST_FILES: &str = "/file/list";
 pub(crate) const SEARCH_FILE: &str = "/SearchFile";
 pub(crate) const CREATE_FILE: &str = "/file/create";
