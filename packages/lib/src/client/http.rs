@@ -13,6 +13,7 @@ type SignedHeaderBuilder = fn(&str, &str, &str, &str) -> Result<HeaderMap, Clien
 
 #[derive(Clone)]
 pub(crate) struct HttpClientWrapper {
+    pub(crate) id_lookup_policy: crate::IdLookupPolicy,
     pub(crate) execution: crate::execution::Execution,
     pub(crate) client: Client,
     pub(crate) upload_parts: Client,
@@ -26,6 +27,7 @@ impl HttpClientWrapper {
     pub(crate) fn with_timeouts(connect: Duration, read: Duration) -> Result<Self, ClientError> {
         let builder = || Client::builder().connect_timeout(connect);
         Ok(Self {
+            id_lookup_policy: Default::default(),
             execution: Default::default(),
             client: builder()
                 .read_timeout(read)
@@ -205,6 +207,7 @@ pub(super) fn insert_static_headers(
 impl HttpClientWrapper {
     pub(crate) fn with_client_for_test(client: Client) -> Self {
         Self {
+            id_lookup_policy: Default::default(),
             execution: Default::default(),
             upload_parts: client.clone(),
             client,

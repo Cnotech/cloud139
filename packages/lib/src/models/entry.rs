@@ -46,8 +46,23 @@ pub enum EntryKind {
 }
 
 /// 云端条目引用。普通字符串始终表示路径，原始 ID 需显式使用 [`Self::Id`]。
-/// ID 只在同一账号下复用。需要完整路径的操作请传路径或 [Self::Located]。
-/// 单文件读取和普通分页可直接按 ID 访问。路径参与写入时会核对标识。
+/// 单个条目可传 `&str`、`&String`、`EntryRef` 或 `&Entry`。批量源用切片，
+/// 可混用路径、ID 和 `(&entry).into()`。同一账号内建议保存路径和 ID。
+/// [Entry::path] 缺失时，借用条目相当于只传 ID。根 ID `/` 等同根路径。
+///
+/// | 操作（含选项版本） | 推荐输入 | 只给非根 ID | 同时给路径和 ID |
+/// |---|---|---|---|
+/// | `resolve_id` | ID | 本地格式校验 | 取 ID，不查询路径 |
+/// | `open_file`、`download_url`、单文件下载 | ID 或条目 | 直接取链接，名称可能依赖响应 | 直接用 ID |
+/// | `list`、`list_pages` | 浏览用 ID，需路径时保留路径 | 跳过祖先，路径可能缺失 | 复核目录身份 |
+/// | `metadata`、`search` 范围、`list_recursive`、递归下载 | 路径或带路径条目 | 需反查 | 复核身份 |
+/// | `prepare_remove`、`remove`、`rename` 源 | 路径和 ID | 需反查 | 复核身份 |
+/// | `cp`、`mv` 源和目标 | 路径和 ID | 合并反查 | 复核身份、冲突及子树 |
+///
+/// 需要反查时默认在请求前返回 [crate::ClientErrorKind::PathRequired]。
+/// 可显式调用 [crate::PersonalDrive::locate_entry] 或使用
+/// [crate::Cloud139Builder::id_lookup_policy] 启用 [crate::IdLookupPolicy::Allow]。
+/// 最坏需扫描整个云盘，避免循环反查。深度超过 256 层、超过 100000 项或发现循环时停止。
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EntryRef<'a> {
     /// 云端路径，根目录为 `/`。
@@ -313,20 +328,23 @@ impl Target {
         }
     }
 
-    pub(crate) fn require_path(self) -> Result<Self, ClientError> {
-        if matches!(self, Self::Id(_)) {
-            return Err(crate::ClientError::new(
-                crate::ClientErrorDetail::PathRequired,
-            ));
+    pub(crate) fn check_lookup(&self, policy: crate::IdLookupPolicy) -> Result<(), ClientError> {
+        if matches!(self, Self::Id(_)) && policy == crate::IdLookupPolicy::Deny {
+            return Err(ClientError::new(crate::ClientErrorDetail::PathRequired));
         }
+        Ok(())
+    }
+
+    pub(crate) fn with_policy(self, policy: crate::IdLookupPolicy) -> Result<Self, ClientError> {
+        self.check_lookup(policy)?;
         Ok(self)
     }
 
     pub(crate) fn into_path(self) -> Result<(String, Option<String>), ClientError> {
-        match self.require_path()? {
+        match self {
             Self::Path(path) => Ok((path, None)),
             Self::Located { path, id } => Ok((path, Some(id))),
-            Self::Id(_) => unreachable!(),
+            Self::Id(_) => Err(ClientError::new(crate::ClientErrorDetail::PathRequired)),
         }
     }
 

@@ -39,7 +39,8 @@
 //!
 //! 打开文件、取直链、单文件下载和普通分页可直接按 ID 访问。元数据、递归操作、
 //! 搜索范围、删除、改名、复制和移动需要路径，可通过 [EntryRef::Located] 同时校验 ID。
-//! 优先保存已知路径。仅在丢失路径时显式调用高成本的 [PersonalDrive::locate_entry]。
+//! 优先保存已知路径。默认禁止隐式反查，可调用 [PersonalDrive::locate_entry] 或显式启用
+//! [IdLookupPolicy::Allow]。反查最坏可能遍历整个云盘。各操作偏好见 [EntryRef]。
 //!
 //! ## 常用接口
 //!
@@ -83,7 +84,7 @@ pub use error::{
 };
 #[cfg(feature = "test-support")]
 pub use instance::TestEndpoint;
-pub use instance::{Cloud139, Cloud139Builder, PersonalDrive, StorageQuota};
+pub use instance::{Cloud139, Cloud139Builder, IdLookupPolicy, PersonalDrive, StorageQuota};
 pub use models::entry::{Entry, EntryKind, EntryRef, Thumbnails};
 pub use services::conflict::ConflictPolicy;
 pub use services::sync;

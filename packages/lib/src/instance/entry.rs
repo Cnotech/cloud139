@@ -11,7 +11,10 @@ impl EntryRef<'_> {
 }
 
 impl PersonalDrive<'_> {
-    /// 查询文件或目录元数据。根目录 ID 为 `/`。非根条目必须提供路径。
+    /// 查询文件或目录元数据。根目录 ID 为 `/`。优先提供已知路径和 ID。
+    ///
+    /// # 条目定位
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
     pub async fn metadata<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,
@@ -19,7 +22,7 @@ impl PersonalDrive<'_> {
         entry::metadata(
             self.client.config(),
             &self.client.http,
-            Target::new(remote.into())?.require_path()?,
+            Target::new(remote.into())?.with_policy(self.client.http.id_lookup_policy)?,
         )
         .await
     }
@@ -33,6 +36,9 @@ impl PersonalDrive<'_> {
     /// let file = cloud.open_file(EntryRef::Id(&id)).await?;
     /// # Ok(()) }
     /// ```
+    ///
+    /// # 条目定位
+    /// 优先传 ID 或条目，已有 ID 时不查路径，也不复核路径是否匹配。 详见 [crate::EntryRef]。
     pub async fn resolve_id<'a>(
         self,
         entry: impl Into<EntryRef<'a>> + Send,
@@ -63,6 +69,6 @@ impl PersonalDrive<'_> {
         let listing =
             PersonalClient::connect(self.client.config(), &self.client.http, ListingRetry::None)
                 .await?;
-        listing.locate(&id).await
+        listing.locate(&id).await.map(|(path, _)| path)
     }
 }

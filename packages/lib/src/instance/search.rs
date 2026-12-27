@@ -5,6 +5,9 @@ use crate::services::search::{self, SearchOptions, SearchPage};
 
 impl PersonalDrive<'_> {
     /// 在指定目录及其子目录中按名称搜索，返回第一页。传入 `/` 搜索整个个人云。
+    ///
+    /// # 条目定位
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
     pub async fn search<'r>(
         self,
         keyword: &str,
@@ -15,7 +18,9 @@ impl PersonalDrive<'_> {
     }
 
     /// 在指定目录及其子目录中按名称搜索，仅请求指定页。
-    /// 非根目录需提供路径以校验搜索结果范围，可同时指定预期 ID。
+    ///
+    /// # 条目定位
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
     pub async fn search_with_options<'r>(
         self,
         keyword: &str,

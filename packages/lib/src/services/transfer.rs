@@ -42,16 +42,34 @@ pub(crate) async fn transfer(
     if sources.is_empty() {
         return Err(ClientError::new(crate::ClientErrorDetail::NoSourceFiles));
     }
-    let (target, expected_target) = Target::new(target)?.into_path()?;
-    let sources = sources
+    let mut inputs = sources
         .iter()
         .copied()
-        .map(|source| Target::non_root(source)?.into_path())
-        .collect::<Result<Vec<_>, ClientError>>()?;
+        .map(Target::non_root)
+        .collect::<Result<Vec<_>, _>>()?;
+    inputs.push(Target::new(target)?);
+    for t in &inputs {
+        t.check_lookup(client.id_lookup_policy)?;
+    }
+    let listing = if inputs.iter().any(|t| matches!(t, Target::Id(_))) {
+        let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
+        entry::locate_targets(&listing, &mut inputs).await?;
+        Some(listing)
+    } else {
+        None
+    };
+    let (target, expected_target) = inputs.pop().expect("已追加目标").into_path()?;
+    let sources = inputs
+        .into_iter()
+        .map(Target::into_path)
+        .collect::<Result<Vec<_>, _>>()?;
     for (source, _) in &sources {
         check_destination(source, &target)?;
     }
-    let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
+    let listing = match listing {
+        Some(listing) => listing,
+        None => PersonalClient::connect(config, client, ListingRetry::None).await?,
+    };
     let mut cache = PathLookupCache::default();
     let mut paths = cache.lookup(&listing);
     let target_entry = paths

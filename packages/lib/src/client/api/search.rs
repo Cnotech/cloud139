@@ -21,6 +21,7 @@ pub(crate) async fn search_page(
     keyword: &str,
     window: RangeInclusive<i32>,
 ) -> Result<(String, u64, Vec<SearchEntryResponse>), ClientError> {
+    target.check_lookup(http.id_lookup_policy)?;
     let routes = query_route_policy(
         http,
         route_url,
@@ -48,18 +49,24 @@ pub(crate) async fn search_page(
             .or_else(|| host(protocol::PERSONAL_MODULE))
             .ok_or_else(|| ClientError::api("未找到个人云地址".into()))?;
         let client = PersonalClient::with_host(config, personal, http, ListingRetry::None);
-        let (path, expected) = target.into_path()?;
-        let folder = client
-            .resolve_path(&path)
-            .await?
-            .ok_or(ClientError::new(crate::ClientErrorDetail::FileNotFound))?;
-        check_id(
-            expected.as_deref(),
-            folder
-                .file_id
-                .as_deref()
-                .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?,
-        )?;
+        let (path, folder) = match target {
+            Target::Id(id) => client.locate(&id).await?,
+            known => {
+                let (path, expected) = known.into_path()?;
+                let folder = client
+                    .resolve_path(&path)
+                    .await?
+                    .ok_or(ClientError::new(crate::ClientErrorDetail::FileNotFound))?;
+                check_id(
+                    expected.as_deref(),
+                    folder
+                        .file_id
+                        .as_deref()
+                        .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?,
+                )?;
+                (path, folder)
+            }
+        };
         if !folder.is_folder() {
             return Err(ClientError::new(
                 crate::ClientErrorDetail::RemoteNotDirectory {

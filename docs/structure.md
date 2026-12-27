@@ -78,7 +78,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 ### 交互模式相关的库调用
 
 - 配置只读时用 `ConfigStore::load`。编辑已有配置时用 `load_snapshot` 读取，修改 `snapshot.config` 后调用 `save_if_unchanged(&snapshot)`。遇到 `ConfigError::Changed` 时重新读取并核对修改。首次创建用 `create`，明确允许覆盖时用 `overwrite`，续期写回用 `refresh_if_due`。
-- 同一账号下同时保存路径和 ID。可传入带路径的 `&Entry`，也可构造 `EntryRef::Located { path, id }`。穷举匹配 `EntryRef` 的调用方需处理新分支。需要路径的操作若只收到非根 ID，会在发起请求前报错。
+- 同一账号下同时保存路径和 ID。可传入带路径的 `&Entry`，也可构造 `EntryRef::Located { path, id }`。CLI 和交互客户端均沿用默认策略。需要路径的操作若只收到非根 ID，默认会在发起请求前报错。
 - `ListResult.total` 仍为 `i32`。同一游标上，`next_page()` 读取下一页条目，`next_page_with_info()` 读取带可选路径和 `has_more` 的下一页，不额外统计总数。两者都会推进游标，每页选用一种。
 - `UploadOptions.conflict` 使用 `UploadConflict`，原来直接赋值的调用方可改用 `with_conflict`。选项持有替换所需的版本，复用时显式克隆。
 - 需要在写入前持久化意图时用 `client.clone().with_managed_execution(callback)`。返回的客户端及其后续克隆使用受管执行规则。恢复已提交的批量任务时，使用原任务 ID、来源 ID 列表和操作类型构造 `BatchTask::new`，调用 `PersonalDrive::wait_batch` 只读查询，按来源 ID 核对逐项结果。交互队列独立维护持久化格式。
@@ -91,7 +91,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 - Token 登录和扫码登录共用[凭据校验](../packages/lib/src/client/auth/login.rs)。解析个人云地址后只请求根目录第一页，每页 10 条，与普通列表共用条目转换和名称校验。
 - `Cloud139::quota` 通过 `client::api::quota` 查询账号统一云空间。客户端及其克隆共享按需获取的用户域标识，每次调用重新读取容量。上传和同步不会自动查询容量。
 - [`Entry`、`EntryKind` 和 `EntryRef`](../packages/lib/src/models/entry.rs) 描述个人云条目、类型和定位方式。路径字符串默认按路径处理，原始 ID 显式包为 `EntryRef::Id`，传入 `&Entry` 时保留已知路径与 ID。[`resolve_id`](../packages/lib/src/instance/entry.rs) 只对非根路径发起查询。普通列表按非根目录 ID 查询时 `ListResult.path` 为 `None`。搜索和回收站分别返回 `SearchEntry`、`TrashEntry`。
-- [条目解析](../packages/lib/src/services/entry.rs) 复用路径查找。打开文件、获取直链、非递归文件下载和普通列表使用 ID 时跳过路径查找。元数据、递归操作、搜索范围及文件变更使用路径，`EntryRef::Located` 同时校验预期 ID。仅在路径丢失且调用方显式调用 `locate_entry` 时才[从根目录逐页反查](../packages/lib/src/client/api/personal/lookup.rs)，最多 256 层、100000 个条目。
+- [条目解析](../packages/lib/src/services/entry.rs) 复用路径查找。打开文件、获取直链、非递归文件下载和普通列表使用 ID 时跳过路径查找。元数据、递归操作、搜索范围及文件变更使用路径，`EntryRef::Located` 同时校验预期 ID。默认禁止隐式反查，需要路径时纯 ID 返回 `PathRequired`。显式调用 `locate_entry` 或启用 `IdLookupPolicy::Allow` 后可[从根目录逐页反查](../packages/lib/src/client/api/personal/lookup.rs)，最多 256 层、100000 个条目。
 - 文件查找、列表和下载链接位于 `client::api::personal`，上传请求位于 `client::api::upload`。`client::api::search` 通过独立的搜索路由查询名称，指定目录时复用个人云路径解析。客户端及其同步计划共享普通请求和上传分片的两个连接池，分片使用独立的传输活动超时。
 - [目录操作](../packages/lib/src/services/directory.rs) 负责解析、创建、复核和遍历云端目录。云端复制与移动共用 [transfer](../packages/lib/src/services/transfer.rs)，与重命名、上传共用[同名冲突规则](../packages/lib/src/services/conflict.rs)。
 - [上传](../packages/lib/src/services/upload/)和[下载](../packages/lib/src/services/download/)分别由各自的 `mod.rs` 分发。`directory.rs` 处理目录，`stream.rs` 处理流式接口，`transfer.rs` 处理上传分片或下载落盘。同步复用这些传输实现。

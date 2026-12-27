@@ -39,9 +39,20 @@ impl TestEndpoint {
     }
 }
 
+/// 需要路径但只提供 ID 时的反查策略。直接按 ID 访问及显式反查不受影响。
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
+pub enum IdLookupPolicy {
+    /// 在发出请求前返回 [crate::ClientErrorKind::PathRequired]。
+    #[default]
+    Deny,
+    /// 允许按需从根目录遍历，最坏可能扫描整个云盘。
+    Allow,
+}
+
 /// 客户端构造器。普通请求使用读取超时，上传分片单独按传输活动计时。
 #[must_use]
 pub struct Cloud139Builder {
+    id_lookup_policy: IdLookupPolicy,
     config: Config,
     #[cfg(feature = "test-support")]
     endpoint: Option<TestEndpoint>,
@@ -50,6 +61,13 @@ pub struct Cloud139Builder {
 }
 
 impl Cloud139Builder {
+    /// 设置隐式反查策略，默认为 [IdLookupPolicy::Deny]。客户端克隆沿用相同策略。
+    /// 参见 [crate::EntryRef] 对各操作请求成本的说明。
+    pub fn id_lookup_policy(mut self, policy: IdLookupPolicy) -> Self {
+        self.id_lookup_policy = policy;
+        self
+    }
+
     /// 只用于离线夹具。固定当前客户端的个人云、用户及搜索路由服务。
     #[cfg(feature = "test-support")]
     pub fn test_endpoint(mut self, endpoint: TestEndpoint) -> Self {
@@ -74,9 +92,11 @@ impl Cloud139Builder {
         if self.connect.is_zero() || self.read.is_zero() {
             return Err(crate::error::invalid("连接和读取超时必须大于零"));
         }
+        let mut http = HttpClientWrapper::with_timeouts(self.connect, self.read)?;
+        http.id_lookup_policy = self.id_lookup_policy;
         Ok(Cloud139 {
             config,
-            http: HttpClientWrapper::with_timeouts(self.connect, self.read)?,
+            http,
             #[cfg(feature = "test-support")]
             endpoint: self.endpoint.map(Arc::new),
             user_domain_id: Arc::new(OnceCell::new()),
@@ -131,6 +151,7 @@ impl Cloud139 {
     /// 自定义连接及读取超时。克隆客户端会共享配置和连接池。
     pub fn builder(config: Config) -> Cloud139Builder {
         Cloud139Builder {
+            id_lookup_policy: Default::default(),
             config,
             #[cfg(feature = "test-support")]
             endpoint: None,

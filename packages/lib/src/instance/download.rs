@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 impl PersonalDrive<'_> {
     /// 获取单个云端文件的下载直链，不请求文件内容。链接可能包含临时签名，请勿记录到日志。
+    ///
+    /// # 条目定位
+    /// 优先传 ID 或条目，已有 ID 时不查路径，也不复核路径是否匹配。 详见 [crate::EntryRef]。
     pub async fn download_url<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,
@@ -16,6 +19,9 @@ impl PersonalDrive<'_> {
     }
 
     /// 按需读取整个云端文件。不会落盘，读取进度由流的消费者管理。
+    ///
+    /// # 条目定位
+    /// 优先传 ID 或条目，已有 ID 时不查路径，也不复核路径是否匹配。 详见 [crate::EntryRef]。
     pub async fn open_file<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,
@@ -42,6 +48,9 @@ impl PersonalDrive<'_> {
     /// }
     /// # Ok(()) }
     /// ```
+    ///
+    /// # 条目定位
+    /// 优先传 ID 或条目，已有 ID 时不查路径，也不复核路径是否匹配。 详见 [crate::EntryRef]。
     pub async fn open_file_with_options<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,
@@ -53,6 +62,9 @@ impl PersonalDrive<'_> {
     }
 
     /// 将单个云端文件下载到指定位置，成功后替换已有的可写同名文件并返回实际路径。
+    ///
+    /// # 条目定位
+    /// 单文件优先传 ID 或条目，直接取链接。递归时推荐路径或带路径条目，纯 ID 默认禁止反查。 详见 [crate::EntryRef]。
     pub async fn download<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,
@@ -69,6 +81,9 @@ impl PersonalDrive<'_> {
     ///
     /// 按 ID 下载单个文件时，未指定本地文件名则使用下载响应中的文件名，缺失或不安全时返回错误。
     /// 递归下载保留空目录，失败前已完成的条目会保留。
+    ///
+    /// # 条目定位
+    /// 单文件优先传 ID 或条目，直接取链接。递归时推荐路径或带路径条目，纯 ID 默认禁止反查。 详见 [crate::EntryRef]。
     pub async fn download_with_options<'r>(
         self,
         remote: impl Into<EntryRef<'r>> + Send,

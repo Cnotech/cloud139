@@ -1,13 +1,27 @@
-//! 仅由显式的高成本路径查找接口调用。
+//! 显式查找及获准的隐式反查，批量请求只遍历一次。
 use super::client::PersonalClient;
 use super::listing::{DirectoryCursor, ListPageOptions};
-use crate::error::{ClientError, invalid};
+use crate::error::ClientError;
+use crate::models::list::PersonalEntry;
 use crate::protocol;
 use crate::utils::remote_path;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 impl PersonalClient<'_> {
-    pub(crate) async fn locate(&self, wanted: &str) -> Result<String, ClientError> {
+    pub(crate) async fn locate(&self, id: &str) -> Result<(String, PersonalEntry), ClientError> {
+        self.locate_ids(HashSet::from([id]))
+            .await?
+            .remove(id)
+            .ok_or_else(|| ClientError::new(crate::ClientErrorDetail::FileNotFound))
+    }
+    pub(crate) async fn locate_ids(
+        &self,
+        mut wanted: HashSet<&str>,
+    ) -> Result<HashMap<String, (String, PersonalEntry)>, ClientError> {
+        let mut found = HashMap::new();
+        if wanted.is_empty() {
+            return Ok(found);
+        }
         let mut queue = VecDeque::from([(String::from("/"), String::from("/"), 0usize)]);
         let mut seen = HashSet::from([String::from("/")]);
         let mut count = 0;
@@ -36,7 +50,7 @@ impl PersonalClient<'_> {
                         .as_deref()
                         .filter(|id| protocol::is_non_root_file_id(id))
                         .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
-                    let hit = wanted == id;
+                    let hit = wanted.remove(id);
                     if !hit && !item.is_folder() {
                         continue;
                     }
@@ -48,7 +62,11 @@ impl PersonalClient<'_> {
                     let child = remote_path::cloud_child_path(&path, name);
                     if item.is_folder() {
                         if !seen.insert(id.to_owned()) {
-                            return Err(invalid("目录循环或重复标识"));
+                            return Err(ClientError::new(
+                                crate::ClientErrorDetail::LookupLimitExceeded(
+                                    "目录循环或重复标识".into(),
+                                ),
+                            ));
                         }
                         queue.push_back((child.clone(), id.to_owned(), depth + 1));
                     }
@@ -56,7 +74,10 @@ impl PersonalClient<'_> {
                         if item.file_type.is_none() {
                             return Err(ClientError::api("云端条目缺少类型".into()));
                         }
-                        return Ok(child);
+                        found.insert(id.to_owned(), (child, item));
+                        if wanted.is_empty() {
+                            return Ok(found);
+                        }
                     }
                 }
             }

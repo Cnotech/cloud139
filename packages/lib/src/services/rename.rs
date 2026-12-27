@@ -19,8 +19,10 @@ pub(crate) async fn rename(
     policy: ConflictPolicy,
 ) -> Result<bool, ClientError> {
     remote_path::validate_name(target).map_err(|error| error.context("远程新名称无效"))?;
-    let (source, expected) = source.into_path()?;
+    let mut source = source.with_policy(client.id_lookup_policy)?;
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
+    super::entry::locate_targets(&personal, std::slice::from_mut(&mut source)).await?;
+    let (source, expected) = source.into_path()?;
     if source.rsplit('/').next() == Some(target) {
         let entry = super::entry::resolve_path(&personal, &source).await?;
         check_id(expected.as_deref(), &entry.id)?;

@@ -60,7 +60,7 @@ impl SearchOptions {
             .page
             .checked_mul(self.page_size)
             .ok_or_else(|| invalid("搜索分页范围过大"))?;
-        let path = Target::new(path)?.require_path()?;
+        let path = Target::new(path)?;
         Ok((path, stop - self.page_size + 1..=stop))
     }
 }

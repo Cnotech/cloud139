@@ -54,6 +54,8 @@ pub(crate) async fn prepare<'a>(
     recursive: bool,
 ) -> Result<PendingRemoval<'a>, ClientError> {
     let personal = PersonalClient::connect(config, client, ListingRetry::None).await?;
+    let mut target = target;
+    super::entry::locate_targets(&personal, std::slice::from_mut(&mut target)).await?;
     let ResolvedEntry { path, entry } = resolve_entry(&personal, target).await?;
     if entry.is_folder() && !recursive {
         return Err(ClientError::new(

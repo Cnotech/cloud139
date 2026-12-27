@@ -1,4 +1,4 @@
-//! 按已知路径解析条目并复核预期标识。需要路径时由调用方提供。
+//! 按已知路径解析条目并复核预期标识。只读反查复用命中条目。
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
@@ -67,8 +67,41 @@ pub(crate) async fn resolve_entry(
     listing: &PersonalClient<'_>,
     target: Target,
 ) -> Result<ResolvedEntry, ClientError> {
+    if let Target::Id(id) = target {
+        let (path, item) = listing.locate(&id).await?;
+        let mut entry = resolved(Some(item))?;
+        entry.path = Some(path.clone());
+        return Ok(ResolvedEntry { path, entry });
+    }
     let (path, expected) = target.into_path()?;
     let entry = resolve_path(listing, &path).await?;
     check_id(expected.as_deref(), &entry.id)?;
     Ok(ResolvedEntry { path, entry })
+}
+
+/// 写操作保留原 ID。反查只补全路径，调用方随后按路径复核身份。
+pub(super) async fn locate_targets(
+    listing: &PersonalClient<'_>,
+    targets: &mut [Target],
+) -> Result<(), ClientError> {
+    let ids = targets
+        .iter()
+        .filter_map(|t| match t {
+            Target::Id(id) => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    let found = listing.locate_ids(ids).await?;
+    for target in targets {
+        if let Target::Id(id) = target {
+            let (path, _) = found
+                .get(id)
+                .ok_or_else(|| ClientError::new(crate::ClientErrorDetail::FileNotFound))?;
+            *target = Target::Located {
+                path: path.clone(),
+                id: std::mem::take(id),
+            };
+        }
+    }
+    Ok(())
 }

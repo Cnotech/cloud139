@@ -8,6 +8,9 @@ impl<'a> PersonalDrive<'a> {
     /// 列表条目缺少有效标识、名称或类型时返回错误。
     ///
     /// 为计算条目总数，会读取服务端的所有分页。传入目录 ID 时跳过路径查找。
+    ///
+    /// # 条目定位
+    /// 仅浏览时优先传目录 ID，可省去祖先查找。需保留路径时传路径或带路径条目，后者会复核 ID。 详见 [crate::EntryRef]。
     pub async fn list<'r>(
         self,
         path: impl Into<EntryRef<'r>> + Send,
@@ -16,6 +19,9 @@ impl<'a> PersonalDrive<'a> {
     }
 
     /// 返回指定目录的一页直属条目，并遍历服务端分页以计算条目总数。
+    ///
+    /// # 条目定位
+    /// 仅浏览时优先传目录 ID，可省去祖先查找。需保留路径时传路径或带路径条目，后者会复核 ID。 详见 [crate::EntryRef]。
     pub async fn list_with_options<'r>(
         self,
         path: impl Into<EntryRef<'r>> + Send,
@@ -43,6 +49,9 @@ impl<'a> PersonalDrive<'a> {
     /// }
     /// # Ok(()) }
     /// ```
+    ///
+    /// # 条目定位
+    /// 仅浏览时优先传目录 ID，可省去祖先查找。需保留路径时传路径或带路径条目，后者会复核 ID。 详见 [crate::EntryRef]。
     pub async fn list_pages<'r>(
         self,
         path: impl Into<EntryRef<'r>> + Send,
@@ -64,6 +73,9 @@ impl<'a> PersonalDrive<'a> {
     /// let first_page = pages.next_page_with_info().await?;
     /// # Ok(()) }
     /// ```
+    ///
+    /// # 条目定位
+    /// 仅浏览时优先传目录 ID，可省去祖先查找。需保留路径时传路径或带路径条目，后者会复核 ID。 详见 [crate::EntryRef]。
     pub async fn list_pages_with_options<'r>(
         self,
         path: impl Into<EntryRef<'r>> + Send,
@@ -74,6 +86,9 @@ impl<'a> PersonalDrive<'a> {
     }
 
     /// 递归列出指定目录及各子目录的所有条目，按目录分组，包含空目录。
+    ///
+    /// # 条目定位
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
     pub async fn list_recursive<'r>(
         self,
         root: impl Into<EntryRef<'r>> + Send,
@@ -81,7 +96,7 @@ impl<'a> PersonalDrive<'a> {
         list::list_recursive(
             self.client.config(),
             &self.client.http,
-            Target::new(root.into())?.require_path()?,
+            Target::new(root.into())?.with_policy(self.client.http.id_lookup_policy)?,
         )
         .await
     }

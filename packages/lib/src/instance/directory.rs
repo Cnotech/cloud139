@@ -34,7 +34,9 @@ impl PersonalDrive<'_> {
     }
 
     /// 批量复制并等待全部条目完成。遇到同名条目时返回错误。
-    /// 源和目标均需提供路径，可通过 [EntryRef::Located] 核对标识。
+    ///
+    /// # 条目定位
+    /// 推荐源、目标都带路径和 ID。纯 ID 默认拒绝，启用后合并反查并复核身份。 详见 [crate::EntryRef]。
     pub async fn cp<'r>(
         self,
         sources: &[EntryRef<'_>],
@@ -46,6 +48,9 @@ impl PersonalDrive<'_> {
 
     /// 批量复制并等待云端确认全部条目成功。部分成功也会返回错误。
     /// 等待最多 120 秒。超时后任务可能仍在执行，请先核对云端状态再决定是否重试。
+    ///
+    /// # 条目定位
+    /// 推荐源、目标都带路径和 ID。纯 ID 默认拒绝，启用后合并反查并复核身份。 详见 [crate::EntryRef]。
     pub async fn cp_with_options<'r>(
         self,
         sources: &[EntryRef<'_>],
@@ -69,9 +74,12 @@ impl PersonalDrive<'_> {
     /// # async fn example(cloud: cloud139::PersonalDrive<'_>) -> Result<(), cloud139::ClientError> {
     /// use cloud139::{ConflictPolicy, EntryRef};
     /// cloud.mv(&["/a.txt".into(), EntryRef::Located {path:"/b.txt",id:"file-id"}], "/archive").await?;
-    /// cloud.cp_with_options(&["/b.txt".into()], "/backup", ConflictPolicy::AllowFileConflict).await?;
+    /// cloud.cp_with_options(&["/archive/b.txt".into()], "/backup", ConflictPolicy::AllowFileConflict).await?;
     /// # Ok(()) }
     /// ```
+    ///
+    /// # 条目定位
+    /// 推荐源、目标都带路径和 ID。纯 ID 默认拒绝，启用后合并反查并复核身份。 详见 [crate::EntryRef]。
     pub async fn mv<'r>(
         self,
         sources: &[EntryRef<'_>],
@@ -83,6 +91,9 @@ impl PersonalDrive<'_> {
 
     /// 批量移动并等待云端确认全部条目成功。部分成功也会返回错误。
     /// 等待最多 120 秒。超时后任务可能仍在执行，请先核对云端状态再决定是否重试。
+    ///
+    /// # 条目定位
+    /// 推荐源、目标都带路径和 ID。纯 ID 默认拒绝，启用后合并反查并复核身份。 详见 [crate::EntryRef]。
     pub async fn mv_with_options<'r>(
         self,
         sources: &[EntryRef<'_>],
@@ -101,6 +112,9 @@ impl PersonalDrive<'_> {
     }
 
     /// 在原目录中重命名云端文件或目录。目标是单个名称。返回是否提交了改名请求。
+    ///
+    /// # 条目定位
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
     pub async fn rename<'r>(
         self,
         source: impl Into<EntryRef<'r>> + Send,
@@ -112,6 +126,9 @@ impl PersonalDrive<'_> {
 
     /// 在原目录中重命名，返回是否提交了改名请求。
     /// 名称相同时仍确认源条目存在，成功后返回 `false`。
+    ///
+    /// # 条目定位
+    /// 推荐路径或带路径条目，提供 ID 时复核身份。纯 ID 默认拒绝，显式允许后可能遍历全盘。 详见 [crate::EntryRef]。
     pub async fn rename_with_options<'r>(
         self,
         source: impl Into<EntryRef<'r>> + Send,

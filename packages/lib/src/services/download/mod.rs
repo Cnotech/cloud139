@@ -159,7 +159,7 @@ pub(crate) async fn download(
         return Err(invalid("文件版本授权仅支持单文件下载"));
     }
     let remote = if options.recursive {
-        remote.require_path()?
+        remote.with_policy(client.id_lookup_policy)?
     } else {
         remote
     };

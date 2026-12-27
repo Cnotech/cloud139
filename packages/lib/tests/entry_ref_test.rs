@@ -414,20 +414,13 @@ async fn id_copy_rejects_a_replacement_at_the_same_path() {
         when.any_request();
         then.status(500);
     });
-    let account = client(&server);
-    let _ = account.personal().metadata("/a").await.unwrap();
+    let account = allowing(&server);
     let error = account
         .personal()
-        .cp(
-            &[EntryRef::Located {
-                path: "/a",
-                id: "old",
-            }],
-            "/docs",
-        )
+        .cp(&[EntryRef::Id("old")], EntryRef::Id("d"))
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("标识已变更"));
+    assert_eq!(error.kind(), cloud139::ClientErrorKind::EntryChanged);
     listing.assert_calls(2);
     extra.assert_calls(0);
 }
@@ -442,11 +435,64 @@ async fn missing_paths_never_trigger_an_implicit_lookup() {
     let account = client(&server);
     let drive = account.personal();
     let id = EntryRef::Id("unknown");
-    assert!(drive.metadata(id).await.is_err());
+    assert_eq!(
+        drive.metadata(id).await.unwrap_err().kind(),
+        cloud139::ClientErrorKind::PathRequired
+    );
     assert!(drive.list_recursive(id).await.is_err());
     assert!(drive.rename(id, "other").await.is_err());
     assert!(drive.mv(&[id], "/").await.is_err());
     assert!(drive.remove(id).await.is_err());
     assert!(drive.search("name", id).await.is_err());
     requests.assert_calls(0);
+}
+
+fn allowing(server: &MockServer) -> Cloud139 {
+    let mut config = Config::default();
+    config.personal_cloud_host = Some(server.base_url());
+    Cloud139::builder(config)
+        .id_lookup_policy(cloud139::IdLookupPolicy::Allow)
+        .build()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn enabled_lookup_reuses_metadata_and_batches_all_missing_paths() {
+    let server = MockServer::start();
+    let root = list(
+        &server,
+        "/",
+        json!([
+            {"fileId":"a","name":"a","type":"file"},
+            {"fileId":"b","name":"b","type":"file"},
+            {"fileId":"d","name":"docs","type":"folder"}
+        ]),
+    );
+    let children = list(&server, "d", json!([]));
+    let account = allowing(&server).clone();
+    let drive = account.personal();
+    let a = EntryRef::Id("a");
+    assert_eq!(drive.metadata(a).await.unwrap().path.as_deref(), Some("/a"));
+    root.assert_calls(1);
+    let err = drive
+        .mv(&[a, EntryRef::Id("b"), a], EntryRef::Id("d"))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("同名"), "{err}");
+    root.assert_calls(3);
+    children.assert_calls(1);
+}
+
+#[tokio::test]
+async fn lookup_limits_are_distinct_from_missing_entries() {
+    let server = MockServer::start();
+    let folder = json!([{"fileId":"d","name":"d","type":"folder"}]);
+    list(&server, "/", folder.clone());
+    list(&server, "d", folder);
+    let error = allowing(&server)
+        .personal()
+        .metadata(EntryRef::Id("absent"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), cloud139::ClientErrorKind::LookupLimitExceeded);
 }
