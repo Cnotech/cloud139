@@ -2,7 +2,7 @@
 
 use super::entry;
 use crate::client::api::personal::client::{ListingRetry, PersonalClient};
-use crate::client::api::personal::listing::{DirectoryCursor, ListPageOptions};
+use crate::client::api::personal::listing::{DirectoryCursor, ListMode, ListPageOptions};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
@@ -207,7 +207,7 @@ impl<'a> ListPages<'a> {
             cursor: DirectoryCursor::default(),
             options: ListPageOptions {
                 size,
-                counted: false,
+                mode: ListMode::Children,
                 thumbnails,
                 order,
             },
@@ -260,7 +260,7 @@ pub(crate) async fn list_personal(
     let page_size = args.page_size as usize;
     let start = (args.page as usize - 1).saturating_mul(page_size);
     // 页码是逻辑分页。云端可能返回短页或空页，收齐目标页后无需继续统计。
-    pages.options.counted = true;
+    pages.options.mode = ListMode::Counted;
     let mut items = Vec::new();
     let mut received = 0usize;
     while let Some(page) = pages.next_page_with_info().await? {
@@ -295,32 +295,70 @@ pub(crate) async fn list_recursive(
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
     let entry::ResolvedEntry { path: root, entry } = entry::resolve_entry(&listing, target).await?;
     let id = dirs::require_directory(entry, &root)?;
-    let entries = dirs::tree_with_listing(&listing, root.clone(), id).await?;
-    let mut grouped = std::collections::BTreeMap::<String, Vec<Entry>>::new();
-    grouped.insert(root, vec![]);
-    for entry::ResolvedEntry { path, entry } in entries {
-        let (parent, _) = path
-            .rsplit_once('/')
-            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?;
-        if entry.is_folder() {
-            grouped.entry(path.clone()).or_default();
+    let mut cursor = DirectoryCursor::default();
+    let options = ListPageOptions {
+        mode: ListMode::Recursive,
+        ..Default::default()
+    };
+    let mut tree = DirectoryTree::default();
+    while let Some(items) = cursor.next_page(&listing, &id, options).await? {
+        if cursor.total()? > 100_000 {
+            return Err(crate::error::invalid("目录条目超过安全上限 100000"));
         }
-        grouped
-            .entry(if parent.is_empty() {
-                "/".into()
-            } else {
-                parent.into()
-            })
-            .or_default()
-            .push(entry);
+        for mut item in items {
+            let parent = item
+                .parent_id
+                .take()
+                .ok_or_else(|| ClientError::api("递归列表缺少父目录标识".into()))?;
+            let entry = Entry::from_personal(item, ThumbnailMode::None, None)?;
+            crate::utils::remote_path::validate_name(&entry.name)?;
+            if entry.id == id || !tree.ids.insert(entry.id.clone()) {
+                return Err(crate::error::invalid("目录循环或重复条目标识"));
+            }
+            tree.children.entry(parent).or_default().push(entry);
+        }
     }
-    Ok(grouped
-        .into_iter()
-        .map(|(path, items)| ListResult {
-            path: Some(path),
-            total: items.len() as i32,
-            has_more: false,
-            items,
-        })
-        .collect())
+    tree.group(root, id)
+}
+
+/// 父目录可能比子项晚到，收齐后只从指定根开始重建，拒绝任何无法归属的条目。
+#[derive(Default)]
+struct DirectoryTree {
+    children: std::collections::HashMap<String, Vec<Entry>>,
+    ids: std::collections::HashSet<String>,
+}
+
+impl DirectoryTree {
+    fn group(mut self, root: String, id: String) -> Result<Vec<ListResult>, ClientError> {
+        let mut pending = vec![(root, id, 0usize)];
+        let mut groups = Vec::new();
+        while let Some((path, id, depth)) = pending.pop() {
+            if depth > 256 {
+                return Err(crate::error::invalid("目录层级过深"));
+            }
+            let mut items = self.children.remove(&id).unwrap_or_default();
+            items.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+            if items.windows(2).any(|pair| pair[0].name == pair[1].name) {
+                return Err(crate::error::invalid("服务端返回重复名称"));
+            }
+            for item in &mut items {
+                let child = crate::utils::remote_path::cloud_child_path(&path, &item.name);
+                if item.is_folder() {
+                    pending.push((child.clone(), item.id.clone(), depth + 1));
+                }
+                item.path = Some(child);
+            }
+            groups.push(ListResult {
+                path: Some(path),
+                total: items.len() as i32,
+                has_more: false,
+                items,
+            });
+        }
+        if !self.children.is_empty() {
+            return Err(crate::error::invalid("目录循环、父目录缺失或条目超出范围"));
+        }
+        groups.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        Ok(groups)
+    }
 }

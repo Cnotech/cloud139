@@ -357,6 +357,10 @@ async fn id_rename_and_mixed_batch_respect_conflicts_and_subtrees() {
 #[tokio::test]
 async fn recursive_id_operations_keep_paths_and_empty_folders() {
     let server = MockServer::start();
+    let recursive = server.mock(|when,then|{
+        when.method(POST).path("/file/search").json_body_includes(json!({"parentFileId":"d","recursive":true}).to_string());
+        then.json_body(json!({"success":true,"data":{"totalCount":1,"items":[{"fileId":"empty","parentFileId":"d","name":"empty","type":"folder"}]}}));
+    });
     list(
         &server,
         "/",
@@ -373,6 +377,7 @@ async fn recursive_id_operations_keep_paths_and_empty_folders() {
     let detail = get(&server, "d", "/", "docs", "folder");
     let id = EntryRef::Id("d");
     let tree = cloud.list_recursive(id).await.unwrap();
+    recursive.assert_calls(1);
     assert_eq!(tree[0].path.as_deref(), Some("/docs"));
     assert_eq!(tree[0].items[0].id, "empty");
     assert_eq!(tree[1].path.as_deref(), Some("/docs/empty"));

@@ -202,4 +202,4 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 使用[交互模式回归](interactive.md)中的 `offline-tui` 专用构建和回环模拟服务执行 A01–A15。执行前确认状态目录、配置和日志均属于本轮夹具。
 
-普通列表使用 `/file/search` 并关闭递归，校验总数与分页一致。覆盖短页拼接、首屏不预取、缺失总数报错。按需游标保持 `/file/list`。
+递归列表通过 `/file/search` 的递归游标按父 ID 分组，拒绝缺失父目录、目录循环、重复标识和同级重名，保留空目录。普通列表使用 `/file/search` 并关闭递归，校验总数与分页一致。覆盖短页拼接、首屏不预取、缺失总数报错。按需游标保持 `/file/list`。

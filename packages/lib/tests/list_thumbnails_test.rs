@@ -151,12 +151,16 @@ async fn recursive_and_default_lists_skip_thumbnails_including_lookup() {
         ),
     ] {
         if id == "dir" {
-            server.mock(|when,then|{
-                when.method(POST).path("/file/search").json_body(json!({"parentFileId":id,
-                    "recursive":false,"returnTotalCount":true,
-                    "orderBy":"updated_at","orderDirection":"DESC","pageInfo":{"pageCursor":"","pageSize":100}}));
-                then.json_body(json!({"success":true,"data":{"totalCount":1,"items":[item]}}));
-            });
+            for recursive in [false, true] {
+                let mut item = item.clone();
+                item["parentFileId"] = json!(id);
+                server.mock(|when,then|{
+                    when.method(POST).path("/file/search").json_body(json!({"parentFileId":id,
+                        "recursive":recursive,"returnTotalCount":true,
+                        "orderBy":"updated_at","orderDirection":"DESC","pageInfo":{"pageCursor":"","pageSize":100}}));
+                    then.json_body(json!({"success":true,"data":{"totalCount":1,"items":[item]}}));
+                });
+            }
         }
         server.mock(|when,then|{
             when.method(POST).path("/file/list").json_body(json!({"parentFileId":id,
@@ -389,5 +393,67 @@ async fn counted_listing_rejects_missing_or_inconsistent_totals() {
         });
         assert!(client(&server).personal().list("/").await.is_err());
         first.assert_calls(1);
+    }
+}
+
+#[tokio::test]
+async fn recursive_listing_links_out_of_order_pages_without_listing_each_folder() {
+    let server = MockServer::start();
+    for (cursor, next, items) in [
+        (
+            "",
+            "more",
+            json!([{"fileId":"f","name":"a","type":"file","parentFileId":"d"}]),
+        ),
+        (
+            "more",
+            "",
+            json!([{"fileId":"d","name":"dir","type":"folder","parentFileId":"/"}]),
+        ),
+    ] {
+        server.mock(|when, then| {
+            when.method(POST).path("/file/search").json_body_includes(
+                json!({
+                    "recursive":true,"parentFileId":"/","pageInfo":{"pageCursor":cursor}
+                })
+                .to_string(),
+            );
+            then.json_body(
+                json!({"success":true,"data":{"items":items,"totalCount":2,"nextPageCursor":next}}),
+            );
+        });
+    }
+    let tree = client(&server)
+        .personal()
+        .list_recursive("/")
+        .await
+        .unwrap();
+    assert_eq!(tree[1].items[0].path.as_deref(), Some("/dir/a"));
+}
+
+#[tokio::test]
+async fn recursive_listing_rejects_disconnected_or_ambiguous_entries() {
+    for (parent, name) in [
+        ("other", "b"),
+        ("file", "b"),
+        ("b", "b"),
+        ("/", "a"),
+        ("/", ".."),
+    ] {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(POST).path("/file/search");
+            then.json_body(json!({"success":true,"data":{"totalCount":2,"items":[
+                {"fileId":"file","name":"a","parentFileId":"/","type":"file"},
+                {"fileId":"b","name":name,"parentFileId":parent,"type":"folder"}
+            ]}}));
+        });
+        assert!(
+            client(&server)
+                .personal()
+                .list_recursive("/")
+                .await
+                .is_err()
+        );
     }
 }

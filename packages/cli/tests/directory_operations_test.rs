@@ -136,6 +136,27 @@ impl Server {
                                     .unwrap_or(0);
                                 let mut items =
                                     state.children.get(parent).cloned().unwrap_or_default();
+                                if body["recursive"] == true {
+                                    let mut pending = vec![parent.to_owned()];
+                                    let mut visited = std::collections::HashSet::new();
+                                    items.clear();
+                                    while let Some(dir) = pending.pop() {
+                                        if !visited.insert(dir.clone()) {
+                                            continue;
+                                        }
+                                        for mut item in
+                                            state.children.get(&dir).cloned().unwrap_or_default()
+                                        {
+                                            if item["type"] == "folder" {
+                                                pending.push(
+                                                    item["fileId"].as_str().unwrap().to_owned(),
+                                                );
+                                            }
+                                            item["parentFileId"] = json!(dir);
+                                            items.push(item);
+                                        }
+                                    }
+                                }
                                 if state.staged_visibility_delay > 0
                                     && items.iter().any(|item| {
                                         item["name"].as_str().is_some_and(|name| {

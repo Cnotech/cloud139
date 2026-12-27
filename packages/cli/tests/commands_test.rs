@@ -45,6 +45,14 @@ fn mock_list<'a>(server: &'a MockServer, parent: &str, items: Value) -> Mock<'a>
     })
 }
 
+fn mock_tree<'a>(server: &'a MockServer, items: Value) -> Mock<'a> {
+    server.mock(|when, then| {
+        when.method(POST).path("/file/search")
+            .json_body_includes(json!({"recursive":true,"returnTotalCount":true,"parentFileId":"/"}).to_string());
+        then.json_body(json!({"success":true,"data":{"totalCount":items.as_array().unwrap().len(),"items":items}}));
+    })
+}
+
 fn assert_success(output: &Output) {
     assert!(
         output.status.success(),
@@ -186,7 +194,11 @@ fn recursive_listing_limits_total_entries() {
         if n > 0 {
             body.push(',');
         }
-        write!(body, r#"{{"fileId":"id{n}","name":"f{n}","type":"file"}}"#).unwrap();
+        write!(
+            body,
+            r#"{{"parentFileId":"/","fileId":"id{n}","name":"f{n}","type":"file"}}"#
+        )
+        .unwrap();
         if n < 99_999 {
             continue;
         }
@@ -194,8 +206,8 @@ fn recursive_listing_limits_total_entries() {
         let temp = tempfile::tempdir().unwrap();
         let profile = write_profile(temp.path(), &server);
         let list = server.mock(|when, then| {
-            when.method(POST).path("/file/list");
-            then.body(body.clone() + "]}}");
+            when.method(POST).path("/file/search");
+            then.body(format!("{body}],\"totalCount\":{}}}}}", n + 1));
         });
         let output = command(&profile, &["ls", "-R", "--format", "json"]);
         list.assert_calls(1);
@@ -324,24 +336,25 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     let server = MockServer::start();
     let temp = tempfile::tempdir().unwrap();
     let profile = write_profile(temp.path(), &server);
-    let root = mock_list(
-        &server,
-        "/",
-        json!([
-            {"fileId": "docs", "name": "docs", "type": "folder"},
-            {"fileId": "file", "name": "note.txt", "type": "file", "size": 2048,
-             "updatedAt": "2026-01-10T11:00:00+08:00",
-             "thumbnailUrls": [{"style":"Large","url":"signed-preview"}],
-             "contentHash": "example-hash", "contentHashAlgorithm": "SHA256"},
-            {"fileId": "legacy", "name": "legacy.txt", "type": "file",
-             "updatedAt": "2026-01-10 11:00:00"},
-        ]),
-    );
-    let docs = mock_list(
-        &server,
-        "docs",
-        json!([{"fileId": "child", "name": "项目 计划.txt", "type": "file"}]),
-    );
+    let items = json!([
+        {"fileId": "docs", "name": "docs", "type": "folder"},
+        {"fileId": "file", "name": "note.txt", "type": "file", "size": 2048,
+         "updatedAt": "2026-01-10T11:00:00+08:00",
+         "thumbnailUrls": [{"style":"Large","url":"signed-preview"}],
+         "contentHash": "example-hash", "contentHashAlgorithm": "SHA256"},
+        {"fileId": "legacy", "name": "legacy.txt", "type": "file",
+         "updatedAt": "2026-01-10 11:00:00"},
+    ]);
+    let mut recursive = items.clone();
+    for item in recursive.as_array_mut().unwrap() {
+        item["parentFileId"] = json!("/");
+    }
+    recursive
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"fileId":"child","name":"项目 计划.txt","type":"file","parentFileId":"docs"}));
+    let tree_request = mock_tree(&server, recursive);
+    let root = mock_list(&server, "/", items);
 
     let output = command(&profile, &["ls", "/", "-s", "10", "-o", "page.json"]);
     assert_success(&output);
@@ -381,8 +394,8 @@ fn ls_renders_entries_and_writes_json_for_both_listing_modes() {
     assert!(tree[0].get("page").is_none());
     assert_eq!(tree[1]["path"], "/docs");
     assert_eq!(tree[1]["items"][0]["path"], "/docs/项目 计划.txt");
-    root.assert_calls(2);
-    docs.assert_calls(1);
+    root.assert_calls(1);
+    tree_request.assert_calls(1);
 }
 
 #[test]
@@ -693,15 +706,17 @@ fn listing_formats_use_the_expected_stdout_and_keep_json_file_export() {
     let server = MockServer::start();
     let temp = tempfile::tempdir().unwrap();
     let profile = write_profile(temp.path(), &server);
-    let root = mock_list(
-        &server,
-        "/",
-        json!([
-            {"fileId": "dir", "name": "empty", "type": "folder"},
-            {"fileId": "file", "name": "文件.txt", "type": "file", "size": 4}
-        ]),
-    );
-    let empty = mock_list(&server, "dir", json!([]));
+    let items = json!([
+        {"fileId": "dir", "name": "empty", "type": "folder"},
+        {"fileId": "file", "name": "文件.txt", "type": "file", "size": 4}
+    ]);
+    let mut recursive = items.clone();
+    for item in recursive.as_array_mut().unwrap() {
+        item["parentFileId"] = json!("/");
+    }
+
+    let tree_request = mock_tree(&server, recursive);
+    let root = mock_list(&server, "/", items);
 
     let default = command(&profile, &["ls", "/", "-s", "10"]);
     assert_success(&default);
@@ -779,8 +794,8 @@ fn listing_formats_use_the_expected_stdout_and_keep_json_file_export() {
     assert_eq!(tree.as_array().unwrap().len(), 2);
     assert_eq!(tree[1]["path"], "/empty");
     assert_eq!(tree[1]["items"], json!([]));
-    root.assert_calls(5);
-    empty.assert_calls(1);
+    root.assert_calls(4);
+    tree_request.assert_calls(1);
 }
 
 #[test]

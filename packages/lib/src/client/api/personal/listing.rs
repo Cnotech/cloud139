@@ -11,11 +11,18 @@ use std::{
     pin::pin,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ListMode {
+    Children,
+    Counted,
+    Recursive,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct ListPageOptions {
     pub size: i32,
     pub order: ListOrder,
-    pub counted: bool,
+    pub mode: ListMode,
     pub thumbnails: Option<&'static [&'static str]>,
 }
 
@@ -23,7 +30,7 @@ impl Default for ListPageOptions {
     fn default() -> Self {
         Self {
             size: 100,
-            counted: false,
+            mode: ListMode::Children,
             order: ListOrder::default(),
             thumbnails: None,
         }
@@ -86,7 +93,7 @@ impl DirectoryCursor {
             )));
         }
         let received = self.received + page.items.len();
-        if options.counted {
+        if options.mode != ListMode::Children {
             let total = page
                 .total
                 .ok_or_else(|| ClientError::api("云端未返回目录条目总数".into()))?;
@@ -342,8 +349,8 @@ impl PersonalClient<'_> {
         if let Some(styles) = options.thumbnails {
             body["imageThumbnailStyleList"] = serde_json::json!(styles);
         }
-        let endpoint = if options.counted {
-            body["recursive"] = false.into();
+        let endpoint = if options.mode != ListMode::Children {
+            body["recursive"] = (options.mode == ListMode::Recursive).into();
             body["returnTotalCount"] = true.into();
             protocol::SEARCH_DIRECTORY
         } else {
