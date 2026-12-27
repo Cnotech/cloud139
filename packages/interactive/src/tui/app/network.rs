@@ -54,24 +54,16 @@ impl App {
                 config_path,
                 home_dir,
                 local,
-                direct_rename,
-                directory_order,
             } => {
                 self.peer = peer;
-                self.server_version =
-                    crate::tui::version::ServerVersion::new(server_version.as_deref());
-                self.config_path = config_path;
+                self.server_version = Some(crate::tui::version::ServerVersion::new(server_version));
+                self.config_path = Some(config_path);
                 self.local = local;
                 self.default_download = if local {
                     self.initial_local()
                 } else {
                     home_dir.unwrap_or_default()
                 };
-                self.direct_rename = direct_rename;
-                self.directory_order = directory_order;
-                if !directory_order {
-                    self.order = Default::default();
-                }
             }
             Event::Disconnected(message) => self.disconnected(&message),
             Event::Fatal(message) => {
@@ -86,8 +78,7 @@ impl App {
                 state,
             } => self.snapshot(epoch, account, username, state),
             Event::Quota { used, total } => self.quota = Some((used, total)),
-            Event::Relogin { id, status } => self.login_update(id, status),
-            Event::Login { .. } => {}
+            Event::Login { id, status } => self.login_update(id, status),
             Event::Page {
                 view,
                 path,
@@ -241,8 +232,6 @@ impl App {
                 background,
                 message,
             } => {
-                // 早期协议 v2 的拒绝回执只有固定前缀。
-                let accepted = accepted.unwrap_or_else(|| !message.starts_with("没有提交，"));
                 self.receipt(&id, accepted, message);
                 if accepted && let Some(record) = background {
                     self.accept_background(record);
@@ -265,9 +254,7 @@ impl App {
             self.sorting = None;
             self.pending_tasks = None;
         } else if let Some(query) = &self.pending_tasks {
-            if state.totals.page != query.page
-                || state.totals.query.as_ref().is_some_and(|q| q != query)
-            {
+            if &state.totals.query != query {
                 return;
             }
             self.pending_tasks = None;
@@ -331,9 +318,6 @@ impl App {
         self.limit = state.limit;
         self.rates.update(&state.tasks, std::time::Instant::now());
         self.tasks = state.tasks;
-        // 旧服务的快照可能仍包含永久删除记录。
-        self.tasks
-            .retain(|task| task.op != crate::protocol::Operation::Purge);
         self.refresh_completed_detail();
         // 只调整当前页显示顺序，同组保留服务端优先级，焦点仍按任务标识恢复。
         self.tasks.sort_by_key(|task| {
@@ -369,7 +353,8 @@ impl App {
                 } else if restored {
                     self.notify(super::NoticeKind::Success, "已重新连接");
                 } else if self.initial_version_check
-                    && let Some(message) = self.server_version.toast()
+                    && let Some(server) = &self.server_version
+                    && let Some(message) = server.toast()
                 {
                     self.notify(super::NoticeKind::Warning, message);
                 }
@@ -456,7 +441,7 @@ impl App {
                     return;
                 }
                 self.pending_tasks = None;
-                let previous = self.totals.query.clone().unwrap_or_default();
+                let previous = self.totals.query.clone();
                 self.filter = previous.filter;
                 self.transfer_scope = previous.job;
                 self.rule_scope = previous.rule;
@@ -472,7 +457,7 @@ impl App {
                 self.outgoing.push(Request::LoginCancel);
                 return self.login_update(
                     id,
-                    crate::protocol::ReloginStatus::Failed("请求暂未发送，请重试".into()),
+                    crate::protocol::LoginStatus::Failed("请求暂未发送，请重试".into()),
                 );
             }
             Request::LoginCancel => {

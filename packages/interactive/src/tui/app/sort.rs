@@ -15,9 +15,7 @@ pub(in crate::tui) struct SortMenu {
 
 impl App {
     pub(in crate::tui) fn can_sort(&self) -> bool {
-        self.directory_order
-            && self.page == Page::Files
-            && matches!(self.files.query, View::Directory(_))
+        self.page == Page::Files && matches!(self.files.query, View::Directory(_))
     }
 
     pub(super) fn sort_menu(&mut self) {

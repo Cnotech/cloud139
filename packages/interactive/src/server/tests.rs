@@ -44,6 +44,7 @@ async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> 
     for (version, token) in [
         (wire::VERSION, "wrong"),
         (wire::VERSION + 1, "wrong"),
+        (wire::VERSION - 1, &*record.token),
         (wire::VERSION + 1, &*record.token),
     ] {
         let mut stream = TcpStream::connect(&record.address).await?;
@@ -76,7 +77,7 @@ async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> 
         &mut unauth,
         &Command {
             epoch: 1,
-            request: Request::LoginStart,
+            request: Request::Login { id: 1, token: None },
         },
     )
     .await?;
@@ -95,8 +96,8 @@ async fn authentication_excludes_untrusted_requests_and_rotates_on_restart() -> 
         .await?;
         let welcome: Welcome = wire::read(&mut stream).await?;
         assert_eq!(
-            welcome.server_version.as_deref(),
-            Some(env!("CARGO_PKG_VERSION"))
+            welcome.server_version.to_string(),
+            env!("CARGO_PKG_VERSION")
         );
         assert_eq!(welcome.instance, record.instance);
         let mut snapshot = receive(&mut stream).await?;
@@ -193,24 +194,15 @@ async fn invalid_config_rejects_login_without_touching_file() -> Result<()> {
         &mut stream,
         &Command {
             epoch,
-            request: Request::LoginStart,
-        },
-    )
-    .await?;
-    assert!(matches!(receive(&mut stream).await?.event, Event::Error(_)));
-    wire::send(
-        &mut stream,
-        &Command {
-            epoch,
             request: Request::Login { id: 7, token: None },
         },
     )
     .await?;
     assert!(matches!(
         receive(&mut stream).await?.event,
-        Event::Relogin {
+        Event::Login {
             id: 7,
-            status: crate::protocol::ReloginStatus::Failed(_)
+            status: crate::protocol::LoginStatus::Failed(_)
         }
     ));
     assert_eq!(std::fs::read(tmp.path().join("config.toml"))?, b"[bad");

@@ -342,7 +342,7 @@ fn stale_transfer_snapshots_do_not_end_filter_loading_or_enable_old_rows() {
         };
         let latest = query.filter == Filter::Download;
         let totals = crate::protocol::Totals {
-            query: Some(query),
+            query,
             ..Default::default()
         };
         app.receive(Event::Snapshot {

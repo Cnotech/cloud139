@@ -129,7 +129,7 @@ async fn remote_upload_cancellation_and_confirmation_use_service_file() -> anyho
             app.receive(Event::Receipt {
                 background: None,
                 id: id.clone(),
-                accepted: Some(true),
+                accepted: true,
                 message: "已接收批次 test-id".into(),
             });
             assert!(cells(&render(&mut app, 80, 24)).contains("已提交1个上传任务"));

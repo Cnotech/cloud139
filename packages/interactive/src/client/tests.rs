@@ -5,17 +5,16 @@ use tokio::net::TcpListener;
 fn welcome() -> Welcome {
     Welcome {
         version: wire::VERSION,
-        server_version: Some(env!("CARGO_PKG_VERSION").into()),
+        server_version: env!("CARGO_PKG_VERSION").parse().unwrap(),
         instance: "test".into(),
         session: "session".into(),
-        capabilities: vec![wire::DIRECT_RENAME.into()],
-        config_path: Some("/服务主机/账号.toml".into()),
+        config_path: "/服务主机/账号.toml".into(),
         home_dir: Some("/home/user".into()),
     }
 }
 
 #[tokio::test]
-async fn handshake_accepts_legacy_servers_and_blocks_incompatible_protocols() -> Result<()> {
+async fn handshake_requires_current_fields_and_blocks_incompatible_protocols() -> Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let options = ClientOptions {
         connect: Some(listener.local_addr()?.to_string()),
@@ -23,13 +22,20 @@ async fn handshake_accepts_legacy_servers_and_blocks_incompatible_protocols() ->
         config: None,
         log_path: None,
     };
-    let mut legacy = serde_json::to_value(welcome())?;
-    legacy.as_object_mut().unwrap().remove("server_version");
-    let other = wire::VERSION + 1;
-    let mut incompatible = legacy.clone();
+    let current = serde_json::to_value(welcome())?;
+    let other = wire::VERSION - 1;
+    let mut incompatible = current.clone();
     incompatible["version"] = other.into();
+    for key in ["server_version", "config_path"] {
+        let mut incomplete = current.clone();
+        incomplete.as_object_mut().unwrap().remove(key);
+        assert!(serde_json::from_value::<wire::Handshake>(incomplete).is_err());
+    }
+    let mut invalid = current.clone();
+    invalid["server_version"] = "invalid".into();
+    assert!(serde_json::from_value::<wire::Handshake>(invalid).is_err());
     for (reply, accepted) in [
-        (legacy, true),
+        (current, true),
         (incompatible, false),
         (serde_json::json!({"supported_version": other}), false),
     ] {
@@ -42,7 +48,7 @@ async fn handshake_accepts_legacy_servers_and_blocks_incompatible_protocols() ->
         let (connected, sent) = tokio::join!(open(&options, None), serve);
         sent?;
         if accepted {
-            assert!(connected?.1.server_version.is_none());
+            assert_eq!(connected?.1.server_version, welcome().server_version);
         } else {
             let error = connected.err().expect("应拒绝不兼容的协议");
             assert!(error.is::<ProtocolMismatch>());
@@ -93,12 +99,11 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                     events.recv().await,
                     Some(Event::Connected {
                         local: false,
-                        server_version: Some(version),
-                        direct_rename: true,
-                        config_path: Some(path),
+                        server_version: version,
+                        config_path: path,
                         home_dir: Some(home),
                         ..
-                    }) if path == "/服务主机/账号.toml" && home == "/home/user" && version == env!("CARGO_PKG_VERSION")
+                    }) if path == "/服务主机/账号.toml" && home == "/home/user" && version.to_string() == env!("CARGO_PKG_VERSION")
                 ));
                 assert!(matches!(
                     events.recv().await,
@@ -142,7 +147,7 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                     assert!(matches!(cmd.request,Request::Lookup(id) if id=="request"));
                     let receipt = Event::Receipt {
                         background: None,
-                        accepted: Some(true),
+                        accepted: true,
                         id: "request".into(),
                         message: "已接收".into(),
                     };
@@ -174,7 +179,7 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
 }
 
 #[tokio::test]
-async fn shutdown_before_first_snapshot_refuses_an_unsupported_server() -> Result<()> {
+async fn shutdown_before_first_snapshot_waits_for_confirmation() -> Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let stream = TcpStream::connect(listener.local_addr()?).await?;
     let (mut peer, _) = listener.accept().await?;
@@ -186,13 +191,21 @@ async fn shutdown_before_first_snapshot_refuses_an_unsupported_server() -> Resul
     let run = session(stream, &tx, &mut rx, true, &welcome, &mut pending);
     let drive = async {
         wire::send(&mut peer, &snapshot(1, 1, Account::Missing)).await?;
-        let error = link.shutdown().await.unwrap_err();
-        assert!(error.to_string().contains("不支持退出服务端"));
-        assert!(wire::read::<Command>(&mut peer).await.is_err());
+        let command = wire::read::<Command>(&mut peer).await?;
+        assert!(matches!(command.request, Request::Shutdown));
+        wire::send(
+            &mut peer,
+            &Update {
+                epoch: 1,
+                revision: 2,
+                event: Event::ServerStopping,
+            },
+        )
+        .await?;
         Ok::<_, anyhow::Error>(())
     };
     timeout(Duration::from_secs(3), async {
-        tokio::try_join!(run, drive)
+        tokio::try_join!(run, drive, link.shutdown())
     })
     .await??;
     Ok(())

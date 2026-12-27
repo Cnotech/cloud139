@@ -10,39 +10,33 @@ pub(super) const CURRENT: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 pub(super) struct ServerVersion {
     pub display: String,
-    order: Option<Ordering>,
+    order: Ordering,
 }
 
 impl ServerVersion {
-    pub fn new(value: Option<&str>) -> Self {
-        let Some(version) = value.and_then(parse_tag) else {
-            return Self {
-                display: "未知".into(),
-                order: None,
-            };
-        };
+    pub fn new(version: Version) -> Self {
         let client =
             Version::parse(env!("CARGO_PKG_VERSION")).expect("软件版本应符合语义化版本规范");
         Self {
             display: format!("v{version}"),
-            order: Some(version.cmp_precedence(&client)),
+            order: version.cmp_precedence(&client),
         }
     }
 
     pub fn matches_client(&self) -> bool {
-        self.order == Some(Ordering::Equal)
+        self.order == Ordering::Equal
     }
 
     pub fn marker(&self) -> &'static str {
-        match self.order {
-            None => "  ⚠ 服务端版本未知",
-            Some(Ordering::Equal) => "",
-            _ => "  ⚠ 版本不一致",
+        if self.matches_client() {
+            ""
+        } else {
+            "  ⚠ 版本不一致"
         }
     }
 
     pub fn toast(&self) -> Option<String> {
-        match self.order? {
+        match self.order {
             Ordering::Less => Some(format!(
                 "服务端版本较旧（{}），部分功能可能不可用",
                 self.display
@@ -53,7 +47,7 @@ impl ServerVersion {
     }
 
     pub fn advice(&self) -> Option<(&'static str, &'static str)> {
-        match self.order? {
+        match self.order {
             Ordering::Less => Some(("⚠ 服务端版本较旧", "建议在传输任务完成后升级并重启服务端")),
             Ordering::Greater => Some(("⚠ 客户端版本较旧", "建议升级并重启客户端")),
             Ordering::Equal => None,

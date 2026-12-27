@@ -1,5 +1,5 @@
 use super::*;
-use crate::protocol::{Filter, ReloginStatus, TaskQuery};
+use crate::protocol::{Filter, LoginStatus, TaskQuery};
 
 fn only_request(app: &mut App) -> Request {
     let mut requests = app.take_requests();
@@ -187,11 +187,11 @@ fn preview_with_invalid_first_offset_never_reaches_submission() {
 #[test]
 fn only_the_latest_filter_send_failure_restores_the_last_confirmed_scope() {
     let mut app = files(1);
-    app.totals.query = Some(TaskQuery {
+    app.totals.query = TaskQuery {
         filter: Filter::Done,
         job: Some("job".into()),
         ..Default::default()
-    });
+    };
     key(&mut app, Char('2'));
     key(&mut app, Char('f'));
     let first = only_request(&mut app);
@@ -209,14 +209,14 @@ fn only_the_latest_filter_send_failure_restores_the_last_confirmed_scope() {
 #[test]
 fn failed_login_confirmation_cancels_the_attempt_and_keeps_the_dialog() {
     let mut app = App::new(true);
-    app.receive(connected(true, None));
+    app.receive(connected(true, env!("CARGO_PKG_VERSION")));
     snapshot(&mut app, 1, Account::Missing, vec![]);
     let Request::Login { id, .. } = only_request(&mut app) else {
         panic!("应发起扫码")
     };
-    app.receive(Event::Relogin {
+    app.receive(Event::Login {
         id,
-        status: ReloginStatus::Verified,
+        status: LoginStatus::Verified,
     });
     let save = only_request(&mut app);
     assert!(matches!(save,Request::SaveLogin(i) if i==id));
@@ -228,9 +228,9 @@ fn failed_login_confirmation_cancels_the_attempt_and_keeps_the_dialog() {
     assert!(
         matches!(app.dialogs.last(),Some(Dialog::Login(l)) if l.failed && !l.committing && l.pending.is_none())
     );
-    app.receive(Event::Relogin {
+    app.receive(Event::Login {
         id,
-        status: ReloginStatus::Verified,
+        status: LoginStatus::Verified,
     });
     assert!(app.take_requests().is_empty());
 }

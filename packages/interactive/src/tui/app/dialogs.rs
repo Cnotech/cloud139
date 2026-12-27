@@ -402,10 +402,9 @@ impl App {
             self.notify(super::NoticeKind::Warning, "名称相同，无需重命名");
             return;
         }
-        // 搜索结果需先定位真实 ID，已知同名项保留冲突选择。旧服务也走预览协议。
+        // 搜索结果需先定位真实 ID，已知同名项保留冲突选择。
         let target = cloud_resolve(&cloud_parent(&source.path), &name);
-        if !self.direct_rename
-            || source.id.starts_with("search:")
+        if source.id.starts_with("search:")
             || self.files.items.iter().any(|item| item.path == target)
         {
             draft.target = name;

@@ -4,7 +4,7 @@ use super::{
     browse,
 };
 use crate::protocol::{
-    Account, Action, Event, LoginToken, Operation, ReloginStatus, Request, Scope, View, Write,
+    Account, Action, Event, LoginStatus, LoginToken, Operation, Request, Scope, View, Write,
     wire::{self, Command, Update},
 };
 use crate::queue::WriteReceipt;
@@ -26,7 +26,7 @@ struct ActiveView {
 
 type Views = BTreeMap<u64, ActiveView>;
 
-struct Relogin {
+struct PendingLogin {
     id: u64,
     manual: bool,
     save: Option<oneshot::Sender<()>>,
@@ -84,7 +84,7 @@ pub(super) async fn serve(
     let mut scans = JoinSet::<Event>::new();
     let mut qr: Option<mpsc::Receiver<Event>> = None;
     let mut login = JoinSet::new();
-    let mut relogin: Option<Relogin> = None;
+    let mut pending_login: Option<PendingLogin> = None;
     let (mut tx, mut events) = mpsc::channel::<Event>(32);
     while !*stopping.borrow_and_update() {
         let user = identity.borrow_and_update().clone();
@@ -94,7 +94,7 @@ pub(super) async fn serve(
             detail = None;
             tasks.abort_all();
             login = JoinSet::new();
-            relogin = None;
+            pending_login = None;
             qr = None;
             scans = JoinSet::new();
             plans = Plans(backend.queue.clone(), format!("{id}/{}", user.epoch));
@@ -150,7 +150,7 @@ pub(super) async fn serve(
                                 continue;
                             }
                             Request::SaveLogin(id) => {
-                                if let Some(current) = &mut relogin
+                                if let Some(current) = &mut pending_login
                                     && current.id == id
                                     && let Some(save) = current.save.take() {
                                     let _ = save.send(());
@@ -160,33 +160,20 @@ pub(super) async fn serve(
                             Request::LoginCancel => {
                                 qr = None;
                                 login = JoinSet::new();
-                                if relogin.take().is_some() { continue; }
-                                Some(Event::Login { url: None, message: "扫码已取消".into() })
+                                pending_login = None;
+                                continue;
                             }
                             Request::Login { id, .. } if matches!(user.status, Account::Invalid(_)) => {
-                                Some(Event::Relogin { id, status: ReloginStatus::Failed("当前账号不可用，请重试".into()) })
+                                Some(Event::Login { id, status: LoginStatus::Failed("当前账号不可用，请重试".into()) })
                             }
-                            Request::Relogin { id, .. } if user.status != Account::Ready => {
-                                Some(Event::Relogin { id, status: ReloginStatus::Failed("当前账号不可用，请重试".into()) })
-                            }
-                            Request::LoginStart if !matches!(user.status, Account::Missing | Account::Expired) => {
-                                Some(Event::Error("当前账号无法发起扫码".into()))
-                            }
-                            request @ (Request::LoginStart | Request::Relogin { .. } | Request::Login { .. }) => {
-                                let progress_events = matches!(request, Request::Login { .. });
-                                let (confirmation, token) = match request {
-                                    Request::Login {id, token} | Request::Relogin {id, token} => {
-                                        let (save, rx) = oneshot::channel();
-                                        relogin = Some(Relogin {id, manual: token.is_some(), save: Some(save)});
-                                        (Some((id, rx)), token)
-                                    }
-                                    _ => (None, None),
-                                };
+                            Request::Login { id, token } => {
+                                let (save, confirmation) = oneshot::channel();
+                                pending_login = Some(PendingLogin { id, manual: token.is_some(), save: Some(save) });
                                 login = JoinSet::new();
                                 let (tx, progress) = mpsc::channel(4);
                                 qr = Some(progress);
-                                login.spawn(start_login(backend.clone(), tx, confirmation, token,
-                                    progress_events, user.status == Account::Missing));
+                                login.spawn(start_login(backend.clone(), tx, id, confirmation, token,
+                                    user.status == Account::Missing));
                                 continue;
                             }
                             _ if user.cloud.is_none() => Some(Event::Error("请先登录".into())),
@@ -211,25 +198,21 @@ pub(super) async fn serve(
                 }
                 done = login.join_next(), if !login.is_empty() => {
                     qr = None;
+                    let Some(PendingLogin { id, manual, .. }) = pending_login.take() else { continue };
                     let result = match done {
                         Some(Ok(Ok((attempt, _permit)))) => {
                             if identity.borrow().epoch != user.epoch { continue; }
                             attempt.save().map_err(|_| "配置已变化或写入失败，请重试")
                         },
                         Some(Ok(Err(error))) if error.is::<LoginBusy>() => Err("另一终端正在登录，请稍后重试"),
-                        _ if relogin.as_ref().is_some_and(|login| login.manual) => Err("Token 验证失败，请检查凭据或网络后重试"),
+                        _ if manual => Err("Token 验证失败，请检查凭据或网络后重试"),
                         _ => Err("登录失败或二维码已过期，请刷新重试"),
                     };
-                    Some(if let Some(Relogin {id, ..}) = relogin.take() {
-                        let status = match result {
-                            Ok(changed) => ReloginStatus::Saved { changed },
-                            Err(message) => ReloginStatus::Failed(message.into()),
-                        };
-                        Event::Relogin { id, status }
-                    } else {
-                        let message = result.map_or_else(|error| error, |_| "已登录，正在核验账号");
-                        Event::Login { url: None, message: message.into() }
-                    })
+                    let status = match result {
+                        Ok(changed) => LoginStatus::Saved { changed },
+                        Err(message) => LoginStatus::Failed(message.into()),
+                    };
+                    Some(Event::Login { id, status })
                 }
                 _ = tasks.join_next(), if !tasks.is_empty() => continue,
                 event = events.recv() => event,
@@ -240,8 +223,8 @@ pub(super) async fn serve(
         if identity.borrow().epoch != user.epoch
             && !matches!(
                 event,
-                Some(Event::Relogin {
-                    status: ReloginStatus::Saved { .. },
+                Some(Event::Login {
+                    status: LoginStatus::Saved { .. },
                     ..
                 })
             )
@@ -338,33 +321,22 @@ impl std::error::Error for LoginBusy {}
 async fn start_login(
     backend: Backend,
     tx: mpsc::Sender<Event>,
-    confirmation: Option<(u64, oneshot::Receiver<()>)>,
+    id: u64,
+    confirmation: oneshot::Receiver<()>,
     token: Option<LoginToken>,
-    progress_events: bool,
     missing: bool,
 ) -> Result<(account::ConfigStoreLogin, tokio::sync::OwnedSemaphorePermit)> {
     let permit = timeout(Duration::from_millis(200), backend.login.acquire_owned())
         .await
         .map_err(|_| LoginBusy)??;
-    let id = confirmation.as_ref().map(|(id, _)| *id);
-    let attempt = account::login(
-        &backend.config,
-        tx.clone(),
-        id,
-        token,
-        progress_events,
-        missing,
-    )
-    .await?;
+    let attempt = account::login(&backend.config, tx.clone(), id, token, missing).await?;
     // 客户端只会为仍在显示的这一次验证自动回执。取消、刷新或断线后不能写回旧结果。
-    if let Some((id, rx)) = confirmation {
-        tx.send(Event::Relogin {
-            id,
-            status: ReloginStatus::Verified,
-        })
-        .await?;
-        timeout(Duration::from_secs(15), rx).await??;
-    }
+    tx.send(Event::Login {
+        id,
+        status: LoginStatus::Verified,
+    })
+    .await?;
+    timeout(Duration::from_secs(15), confirmation).await??;
     Ok((attempt, permit))
 }
 
@@ -497,7 +469,7 @@ fn dispatch(
                 }
                 _ => unreachable!(),
             };
-            let accepted = Some(result.is_ok());
+            let accepted = result.is_ok();
             let (message, background) = match result {
                 Ok(WriteReceipt::Background(job)) => {
                     (String::new(), Some(queue.background(&key, &job)?))
@@ -511,13 +483,7 @@ fn dispatch(
                 message,
             })?;
         }
-        Request::LoginStart
-        | Request::Login { .. }
-        | Request::LoginCancel
-        | Request::Relogin { .. }
-        | Request::SaveLogin(_) => {
-            tx.try_send(Event::Error("当前账号无法发起扫码".into()))?;
-        }
+        Request::Login { .. } | Request::LoginCancel | Request::SaveLogin(_) => unreachable!(),
     }
     Ok(())
 }

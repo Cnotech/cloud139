@@ -1,5 +1,5 @@
 use super::{sessions::Session, *};
-use crate::protocol::{LoginToken, ReloginStatus};
+use crate::protocol::{LoginStatus, LoginToken};
 use cloud139::ConfigStore;
 
 const TOKEN: &str = "dGVzdDphbGljZTp0ZXN0fG1vY2t8dG9rZW58NDEwMjQ0NDgwMDAwMA==";
@@ -40,18 +40,18 @@ async fn verified_relogin_only_saves_the_current_attempt_and_preserves_options()
     store.overwrite(&previous)?;
     let original = std::fs::read(&session.backend.config)?;
     for id in 1..=4 {
-        let login = Request::Relogin {
+        let login = Request::Login {
             id,
             token: Some(LoginToken(TOKEN.into())),
         };
         assert!(
-            matches!(session.request(login).await?,Event::Relogin{id:i,status:ReloginStatus::Verified} if i==id)
+            matches!(session.request(login).await?,Event::Login{id:i,status:LoginStatus::Verified} if i==id)
         );
         session.send(Request::SaveLogin(id - 1)).await?;
         assert!(matches!(
             session.request(Request::Lookup("barrier".into())).await?,
             Event::Receipt {
-                accepted: Some(false),
+                accepted: false,
                 ..
             }
         ));
@@ -69,7 +69,7 @@ async fn verified_relogin_only_saves_the_current_attempt_and_preserves_options()
                 session.send(Request::SaveLogin(id)).await?;
             }
             _ => assert!(
-                matches!(session.request(Request::SaveLogin(id)).await?,Event::Relogin{id:i,status:ReloginStatus::Saved{changed}} if i==id && changed==(id==3))
+                matches!(session.request(Request::SaveLogin(id)).await?,Event::Login{id:i,status:LoginStatus::Saved{changed}} if i==id && changed==(id==3))
             ),
         }
     }
@@ -189,24 +189,24 @@ async fn qr_login_progress_requires_explicit_save_before_creating_config() -> Re
     assert_eq!(receive(&mut s.stream).await?.epoch, 2);
     assert!(matches!(
         s.request(Request::Login { id: 9, token: None }).await?,
-        Event::Relogin {
+        Event::Login {
             id: 9,
-            status: ReloginStatus::Qr(_)
+            status: LoginStatus::Qr(_)
         }
     ));
     for expected in ["scanned", "verifying", "verified"] {
         let actual = match receive(&mut s.stream).await?.event {
-            Event::Relogin {
+            Event::Login {
                 id: 9,
-                status: ReloginStatus::Scanned,
+                status: LoginStatus::Scanned,
             } => "scanned",
-            Event::Relogin {
+            Event::Login {
                 id: 9,
-                status: ReloginStatus::Verifying,
+                status: LoginStatus::Verifying,
             } => "verifying",
-            Event::Relogin {
+            Event::Login {
                 id: 9,
-                status: ReloginStatus::Verified,
+                status: LoginStatus::Verified,
             } => "verified",
             _ => panic!("扫码状态异常"),
         };
@@ -215,9 +215,9 @@ async fn qr_login_progress_requires_explicit_save_before_creating_config() -> Re
     }
     assert!(matches!(
         s.request(Request::SaveLogin(9)).await?,
-        Event::Relogin {
+        Event::Login {
             id: 9,
-            status: ReloginStatus::Saved { changed: true }
+            status: LoginStatus::Saved { changed: true }
         }
     ));
     assert_eq!(

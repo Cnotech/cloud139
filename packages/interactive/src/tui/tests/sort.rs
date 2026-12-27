@@ -124,7 +124,7 @@ fn sort_header_restarts_cursor_and_preserves_selection_across_pages() {
 }
 
 #[test]
-fn sort_is_hidden_without_server_support_and_ignores_late_header_responses() {
+fn sort_ignores_late_header_responses_after_navigation() {
     let mut app = directory();
     render(&mut app, 80, 24);
     click(&mut app, Hit::Sort(NameAsc));
@@ -134,20 +134,8 @@ fn sort_is_hidden_without_server_support_and_ignores_late_header_responses() {
     assert_eq!(app.files.order, ModifiedDesc);
     assert_eq!(app.files.items.len(), 2);
     key(&mut app, Char('1'));
-    let mut legacy = connected(false, None);
-    if let Event::Connected {
-        directory_order, ..
-    } = &mut legacy
-    {
-        *directory_order = false;
-    }
-    app.receive(legacy);
-    key(&mut app, Char('s'));
-    assert!(app.dialogs.is_empty());
     render(&mut app, 80, 24);
-    assert!(!app.hits.iter().any(|(_, h)| matches!(h, Hit::Sort(_))));
-    key(&mut app, F(10));
-    assert!(!cells(&render(&mut app, 80, 24)).contains("排序方式"));
+    assert!(app.hits.iter().any(|(_, h)| matches!(h, Hit::Sort(_))));
 }
 
 #[test]

@@ -937,12 +937,10 @@ fn windows_paths_are_shortened_for_display_only() {
         let raw = r"\\?\D:\我的资料";
         app.receive(Event::Connected {
             peer: "127.0.0.1:37654".into(),
-            server_version: None,
-            config_path: Some(r"\\?\C:\配置\账号.toml".into()),
+            server_version: env!("CARGO_PKG_VERSION").parse().unwrap(),
+            config_path: r"\\?\C:\配置\账号.toml".into(),
             home_dir: Some(raw.into()),
             local: false,
-            direct_rename: true,
-            directory_order: true,
         });
         app.take_requests();
         key(&mut app, Char('5'));
@@ -1037,7 +1035,7 @@ fn version_warning_waits_for_ready_expires_and_does_not_repeat_on_reconnect() {
         ("999.0.0", "客户端版本较旧", "建议升级并重启客户端"),
     ] {
         let mut app = App::new(false);
-        app.receive(connected(false, Some(version)));
+        app.receive(connected(false, version));
         snapshot(
             &mut app,
             0,
@@ -1060,30 +1058,16 @@ fn version_warning_waits_for_ready_expires_and_does_not_repeat_on_reconnect() {
         assert!(text.contains(warning) && text.contains(advice) && text.contains("Esc关闭"));
         key(&mut app, KeyCode::Esc);
         app.receive(Event::Disconnected("已断开".into()));
-        app.receive(connected(false, Some(version)));
+        app.receive(connected(false, version));
         snapshot(&mut app, 1, Account::Ready, vec![]);
         let text = cells(&render(&mut app, 80, 24));
         assert!(text.contains("已重新连接") && !text.contains(warning));
         snapshot(&mut app, 2, Account::Ready, vec![]);
         assert!(app.notice.is_none());
         app.receive(Event::Disconnected("已断开".into()));
-        app.receive(connected(false, Some(env!("CARGO_PKG_VERSION"))));
+        app.receive(connected(false, env!("CARGO_PKG_VERSION")));
         snapshot(&mut app, 2, Account::Ready, vec![]);
         assert!(!cells(&render(&mut app, 80, 24)).contains("版本不一致"));
-    }
-}
-
-#[test]
-fn unknown_server_version_only_marks_settings() {
-    for version in [None, Some("invalid")] {
-        let mut app = App::new(true);
-        app.receive(connected(true, version));
-        snapshot(&mut app, 1, Account::Ready, vec![]);
-        assert!(app.notice.is_none() && app.dialogs.is_empty());
-        key(&mut app, KeyCode::Char('5'));
-        assert!(cells(&render(&mut app, 80, 24)).contains("⚠服务端版本未知"));
-        click(&mut app, Hit::Row(4));
-        assert!(cells(&render(&mut app, 80, 24)).contains("服务端版本未知"));
     }
 }
 
@@ -1128,12 +1112,10 @@ fn settings_opens_the_picker_at_the_displayed_download_directory() {
     let mut remote = online(false);
     remote.receive(Event::Connected {
         peer: "127.0.0.1:37654".into(),
-        server_version: None,
-        config_path: None,
+        server_version: env!("CARGO_PKG_VERSION").parse().unwrap(),
+        config_path: "/服务主机/账号.toml".into(),
         home_dir: Some("/home/用户".into()),
         local: false,
-        direct_rename: true,
-        directory_order: true,
     });
     key(&mut remote, Char('5'));
     assert!(cells(&render(&mut remote, 80, 24)).contains("下载目录/home/用户›"));

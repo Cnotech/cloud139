@@ -1,5 +1,5 @@
 use super::*;
-use crate::protocol::ReloginStatus;
+use crate::protocol::LoginStatus;
 use KeyCode::{Char, End, Enter, Esc, F, Up};
 
 fn qr_request(app: &mut App) -> u64 {
@@ -24,28 +24,28 @@ fn open() -> (App, u64) {
 fn initial_and_settings_login_hide_the_code_on_scan_or_direct_confirmation() {
     for scanned in [true, false] {
         let mut initial = App::new(true);
-        initial.receive(connected(true, None));
+        initial.receive(connected(true, env!("CARGO_PKG_VERSION")));
         snapshot(&mut initial, 1, Account::Missing, vec![]);
         let first = qr_request(&mut initial);
         for (mut app, id) in [(initial, first), open()] {
-            let update = |status| Event::Relogin { id, status };
-            app.receive(update(ReloginStatus::Qr(
+            let update = |status| Event::Login { id, status };
+            app.receive(update(LoginStatus::Qr(
                 "https://localhost/simulation".into(),
             )));
             let waiting = cells(&render(&mut app, 80, 24));
             assert!(waiting.contains('█') && waiting.contains("等待扫码"));
             if scanned {
-                app.receive(update(ReloginStatus::Scanned));
+                app.receive(update(LoginStatus::Scanned));
                 let text = cells(&render(&mut app, 80, 24));
                 assert!(text.contains("已扫码，请在手机上确认"));
                 assert!(!text.contains('█'));
             }
-            app.receive(update(ReloginStatus::Verifying));
+            app.receive(update(LoginStatus::Verifying));
             let text = cells(&render(&mut app, 100, 30));
             assert!(text.contains("正在验证登录信息"));
             assert!(!text.contains('█'));
             key(&mut app, Esc);
-            app.receive(update(ReloginStatus::Verified));
+            app.receive(update(LoginStatus::Verified));
             assert!(matches!(
                 app.take_requests().as_slice(),
                 [Request::LoginCancel]
@@ -64,9 +64,9 @@ fn refresh_switch_cancel_and_late_qr_are_isolated() {
             "x".repeat(16),
             "a".repeat(32)
         );
-        app.receive(Event::Relogin {
+        app.receive(Event::Login {
             id: first,
-            status: ReloginStatus::Qr(url),
+            status: LoginStatus::Qr(url),
         });
         let text = cells(&render(&mut app, w, h));
         for label in [
@@ -84,9 +84,9 @@ fn refresh_switch_cancel_and_late_qr_are_isolated() {
         click(&mut app, Hit::Key(Char('r')));
         let second = qr_request(&mut app);
         assert_ne!(first, second);
-        app.receive(Event::Relogin {
+        app.receive(Event::Login {
             id: first,
-            status: ReloginStatus::Scanned,
+            status: LoginStatus::Scanned,
         });
         assert!(!cells(&render(&mut app, w, h)).contains("已扫码"));
         click(&mut app, Hit::Key(F(8)));
@@ -94,9 +94,9 @@ fn refresh_switch_cancel_and_late_qr_are_isolated() {
             app.take_requests().as_slice(),
             [Request::LoginCancel]
         ));
-        app.receive(Event::Relogin {
+        app.receive(Event::Login {
             id: second,
-            status: ReloginStatus::Failed("过期".into()),
+            status: LoginStatus::Failed("过期".into()),
         });
         let text = cells(&render(&mut app, w, h));
         assert!(text.contains("F8扫码登录") && text.contains("F9登录") && !text.contains("过期"));
@@ -107,9 +107,9 @@ fn refresh_switch_cancel_and_late_qr_are_isolated() {
             app.take_requests().as_slice(),
             [Request::LoginCancel]
         ));
-        app.receive(Event::Relogin {
+        app.receive(Event::Login {
             id: third,
-            status: ReloginStatus::Verified,
+            status: LoginStatus::Verified,
         });
         assert!(app.take_requests().is_empty());
         assert!(app.ready() && app.dialogs.is_empty() && app.notice.is_none());
@@ -150,9 +150,9 @@ fn masked_token_retries_in_place_and_refreshes_once_after_account_change() {
     assert_eq!(token.0, "Basic sampler");
     assert!(!format!("{requests:?}").contains("sample"));
     assert!(cells(&render(&mut app, 80, 24)).contains("正在验证Token"));
-    app.receive(Event::Relogin {
+    app.receive(Event::Login {
         id: *id,
-        status: ReloginStatus::Failed("验证失败".into()),
+        status: LoginStatus::Failed("验证失败".into()),
     });
     let text = cells(&render(&mut app, 80, 24));
     assert!(text.contains("验证失败") && text.contains("••••"));
@@ -162,15 +162,15 @@ fn masked_token_retries_in_place_and_refreshes_once_after_account_change() {
         panic!("应重试")
     };
     for _ in 0..2 {
-        app.receive(Event::Relogin {
+        app.receive(Event::Login {
             id: *id,
-            status: ReloginStatus::Verified,
+            status: LoginStatus::Verified,
         });
     }
     assert!(matches!(app.take_requests().as_slice(), [Request::SaveLogin(next)] if next == id));
-    app.receive(Event::Relogin {
+    app.receive(Event::Login {
         id: *id,
-        status: ReloginStatus::Saved { changed: true },
+        status: LoginStatus::Saved { changed: true },
     });
     snapshot(
         &mut app,

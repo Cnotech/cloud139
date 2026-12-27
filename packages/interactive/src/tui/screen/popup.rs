@@ -189,7 +189,7 @@ impl Screen<'_, '_> {
                     } else {
                         None
                     };
-                    self.detail(body, content, speed, app.local, &app.server_version);
+                    self.detail(body, content, speed, app.local, app.server_version.as_ref());
                 }
             }
             Dialog::Input { .. } => {

@@ -5,12 +5,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 const MAX_FRAME: usize = 1024 * 1024;
 const MAX_MESSAGE: usize = 32 * MAX_FRAME;
-pub const VERSION: u16 = 2;
-pub const SHUTDOWN: &str = "shutdown";
-pub const DIRECTORY_ORDER: &str = "directory_order";
-pub const DIRECT_RENAME: &str = "direct_rename";
-pub const RELOGIN: &str = "relogin";
-pub const LOGIN: &str = "login";
+pub const VERSION: u16 = 3;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,7 +14,7 @@ pub struct Authenticate {
     pub token: String,
 }
 
-// 成功时沿用原有的 Welcome 帧，协议不兼容时只返回支持的协议号。
+// 令牌正确但协议不匹配时只返回支持的协议号。
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Handshake {
@@ -32,12 +27,8 @@ pub struct Welcome {
     pub instance: String,
     pub session: String,
     pub version: u16,
-    #[serde(default)]
-    pub server_version: Option<String>,
-    pub capabilities: Vec<String>,
-    #[serde(default)]
-    pub config_path: Option<String>,
-    #[serde(default)]
+    pub server_version: semver::Version,
+    pub config_path: String,
     pub home_dir: Option<String>,
 }
 
@@ -127,6 +118,30 @@ pub async fn read<T: DeserializeOwned>(r: &mut (impl AsyncRead + Unpin)) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn requires_explicit_receipts_queries_and_sort_order() {
+        use crate::protocol::{Totals, View};
+        use serde_json::{from_value, json, to_value};
+
+        let receipt = json!({"Receipt":{"id":"write","message":"已接收"}});
+        assert!(from_value::<Event>(receipt).is_err());
+        let browse = Request::Browse {
+            view: 1,
+            query: View::Directory("/".into()),
+            page: 1,
+            directory_id: None,
+            order: Default::default(),
+        };
+        let mut request = to_value(browse).unwrap();
+        request["Browse"].as_object_mut().unwrap().remove("order");
+        assert!(from_value::<Request>(request).is_err());
+        for field in ["query", "background", "changed_paths"] {
+            let mut totals = to_value(Totals::default()).unwrap();
+            totals.as_object_mut().unwrap().remove(field);
+            assert!(from_value::<Totals>(totals).is_err(), "{field}");
+        }
+    }
+
     #[tokio::test]
     async fn round_trip_large_unicode_snapshot() {
         let mut bytes = Vec::new();

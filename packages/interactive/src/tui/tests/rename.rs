@@ -39,7 +39,7 @@ fn save_queues_one_rename_and_only_completion_refreshes_the_selection() {
         assert_eq!(name, "新名称.txt");
         app.receive(Event::Receipt {
             background: None,
-            accepted: Some(true),
+            accepted: true,
             id: id.clone(),
             message: "已接收".into(),
         });

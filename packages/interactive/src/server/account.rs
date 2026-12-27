@@ -1,7 +1,7 @@
 #[cfg(test)]
 pub(crate) use super::tests::mock_origin_for_test as mock;
 use crate::{
-    protocol::{Account, Event, LoginToken, ReloginStatus},
+    protocol::{Account, Event, LoginStatus, LoginToken},
     queue::Queue,
 };
 #[cfg(all(not(test), feature = "offline-tui"))]
@@ -248,9 +248,8 @@ pub(super) async fn monitor(path: PathBuf, queue: Queue, tx: watch::Sender<Ident
 pub(super) async fn login(
     path: &Path,
     events: mpsc::Sender<Event>,
-    id: Option<u64>,
+    id: u64,
     token: Option<LoginToken>,
-    progress_events: bool,
     missing: bool,
 ) -> Result<ConfigStoreLogin> {
     let store = ConfigStore::new(path);
@@ -280,7 +279,7 @@ pub(super) async fn login(
         };
         config
     } else {
-        scan(events, id, progress_events).await?
+        scan(events, id).await?
     };
     config.require_personal()?;
     if let Some(old) = &previous {
@@ -294,53 +293,33 @@ pub(super) async fn login(
     Ok(ConfigStoreLogin(store, config, changed, previous))
 }
 
-async fn scan(
-    events: mpsc::Sender<Event>,
-    id: Option<u64>,
-    progress_events: bool,
-) -> Result<Config> {
+async fn scan(events: mpsc::Sender<Event>, id: u64) -> Result<Config> {
     #[cfg(any(test, feature = "offline-tui"))]
     let qr = QrLogin::start_for_test(cloud139::TestEndpoint::loopback(&mock()?)?).await?;
     #[cfg(not(any(test, feature = "offline-tui")))]
     let qr = QrLogin::start().await?;
-    let url = qr.url();
     events
-        .send(match id {
-            Some(id) => Event::Relogin {
-                id,
-                status: ReloginStatus::Qr(url.clone()),
-            },
-            None => Event::Login {
-                url: Some(url.clone()),
-                message: "请用中国移动云盘扫码登录".into(),
-            },
+        .send(Event::Login {
+            id,
+            status: LoginStatus::Qr(qr.url()),
         })
         .await?;
-    let config = qr
-        .wait_with_confirmation(
-            || {
-                let _ = events.try_send(match id {
-                    Some(id) => Event::Relogin {
-                        id,
-                        status: ReloginStatus::Scanned,
-                    },
-                    None => Event::Login {
-                        url: Some(url),
-                        message: "已扫码，请在手机上确认".into(),
-                    },
-                });
-            },
-            || {
-                if let Some(id) = id.filter(|_| progress_events) {
-                    let _ = events.try_send(Event::Relogin {
-                        id,
-                        status: ReloginStatus::Verifying,
-                    });
-                }
-            },
-        )
-        .await?;
-    Ok(config)
+    qr.wait_with_confirmation(
+        || {
+            let _ = events.try_send(Event::Login {
+                id,
+                status: LoginStatus::Scanned,
+            });
+        },
+        || {
+            let _ = events.try_send(Event::Login {
+                id,
+                status: LoginStatus::Verifying,
+            });
+        },
+    )
+    .await
+    .map_err(Into::into)
 }
 
 pub(super) struct ConfigStoreLogin(ConfigStore, Config, bool, Option<cloud139::ConfigSnapshot>);

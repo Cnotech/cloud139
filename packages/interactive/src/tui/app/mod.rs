@@ -520,7 +520,7 @@ pub(super) struct App {
     pub emoji: bool,
     pub connected: bool,
     pub peer: String,
-    pub server_version: super::version::ServerVersion,
+    pub server_version: Option<super::version::ServerVersion>,
     initial_version_check: bool,
     pub config_path: Option<String>,
     pub account: Account,
@@ -559,8 +559,6 @@ pub(super) struct App {
     pub tools: Option<usize>,
     epoch: Option<u64>,
     pub(super) local: bool,
-    direct_rename: bool,
-    directory_order: bool,
     pub order: ListOrder,
     pub sorting: Option<(u64, ListOrder)>,
     next_view: u64,
@@ -582,7 +580,7 @@ impl App {
             emoji: !env_flag("NO_EMOJI"),
             connected: false,
             peer: String::new(),
-            server_version: super::version::ServerVersion::new(None),
+            server_version: None,
             initial_version_check: true,
             config_path: None,
             account: Account::Missing,
@@ -621,8 +619,6 @@ impl App {
             tools: None,
             epoch: None,
             local,
-            direct_rename: false,
-            directory_order: false,
             order: ListOrder::default(),
             sorting: None,
             next_view: 3,
@@ -697,11 +693,11 @@ impl App {
 
     pub(super) fn loading_filter(&self) -> bool {
         self.pending_tasks.as_ref().is_some_and(|next| {
-            let current = self.totals.query.as_ref();
-            next.page == self.totals.page
-                || next.filter != current.map(|q| q.filter).unwrap_or_default()
-                || next.job.as_ref() != current.and_then(|q| q.job.as_ref())
-                || next.rule.as_ref() != current.and_then(|q| q.rule.as_ref())
+            let current = &self.totals.query;
+            next.page == current.page
+                || next.filter != current.filter
+                || next.job != current.job
+                || next.rule != current.rule
         })
     }
 

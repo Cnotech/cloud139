@@ -2,7 +2,7 @@ use super::{
     App, Dialog, NoticeKind, Request,
     input::{edit_text, move_focus},
 };
-use crate::protocol::{LoginToken, ReloginStatus};
+use crate::protocol::{LoginStatus, LoginToken};
 use crate::ui::login::{Codes, ScanState};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
@@ -153,7 +153,7 @@ impl App {
         }
     }
 
-    pub(super) fn login_update(&mut self, id: u64, status: ReloginStatus) {
+    pub(super) fn login_update(&mut self, id: u64, status: LoginStatus) {
         let Some(login) = self.dialogs.iter_mut().find_map(|d| match d {
             Dialog::Login(login) => Some(login),
             _ => None,
@@ -164,16 +164,16 @@ impl App {
             return;
         }
         match status {
-            ReloginStatus::Qr(url) => match Codes::new(&url) {
+            LoginStatus::Qr(url) => match Codes::new(&url) {
                 Some(codes) => login.scan = ScanState::Waiting(codes),
                 None => {
                     self.outgoing.push(Request::LoginCancel);
                     login.fail("无法显示二维码，请刷新重试".into());
                 }
             },
-            ReloginStatus::Scanned => login.scan = ScanState::Scanned,
-            ReloginStatus::Verifying => login.scan = ScanState::Verifying,
-            ReloginStatus::Verified => {
+            LoginStatus::Scanned => login.scan = ScanState::Scanned,
+            LoginStatus::Verifying => login.scan = ScanState::Verifying,
+            LoginStatus::Verified => {
                 if !login.committing {
                     login.scan = ScanState::Verifying;
                     login.committing = true;
@@ -181,14 +181,14 @@ impl App {
                     self.outgoing.push(Request::SaveLogin(id));
                 }
             }
-            ReloginStatus::Failed(message) => login.fail(message),
-            ReloginStatus::Saved { changed: false } if !login.initial => {
+            LoginStatus::Failed(message) => login.fail(message),
+            LoginStatus::Saved { changed: false } if !login.initial => {
                 self.dialogs.pop();
                 self.refresh_files();
                 self.outgoing.push(Request::Quota);
                 self.notify(NoticeKind::Success, "已重新登录");
             }
-            ReloginStatus::Saved { .. } => {
+            LoginStatus::Saved { .. } => {
                 // 配置监视器切换账号期间保持弹窗，收到新账号快照后再刷新。
                 *login = LoginDialog {
                     initial: login.initial,

@@ -1,6 +1,6 @@
 use super::*;
 use crate::protocol::{
-    Decision, Draft, Filter, Item, LoginToken, Operation, ReloginStatus, TaskQuery,
+    Decision, Draft, Filter, Item, LoginStatus, LoginToken, Operation, TaskQuery,
 };
 
 pub(super) struct Session {
@@ -251,7 +251,7 @@ async fn cancelled_previews_cannot_commit_and_receipt_lookup_preserves_job() -> 
     let mut jobs = Vec::new();
     for req in [commit.clone(), commit, Request::Lookup("create".into())] {
         let Event::Receipt {
-            accepted: Some(true),
+            accepted: true,
             background: Some(record),
             ..
         } = s.request(req).await?
@@ -264,7 +264,7 @@ async fn cancelled_previews_cannot_commit_and_receipt_lookup_preserves_job() -> 
     assert!(matches!(
         s.request(Request::Lookup("other".into())).await?,
         Event::Receipt {
-            accepted: Some(false),
+            accepted: false,
             background: None,
             ..
         }
@@ -288,7 +288,7 @@ async fn cancelled_previews_cannot_commit_and_receipt_lookup_preserves_job() -> 
     };
     s.send(Request::Tasks(query.clone())).await?;
     assert!(
-        matches!(receive(&mut s.stream).await?.event,Event::Snapshot{state,..} if state.totals.query==Some(query) && state.tasks.is_empty())
+        matches!(receive(&mut s.stream).await?.event,Event::Snapshot{state,..} if state.totals.query==query && state.tasks.is_empty())
     );
     assert!(matches!(
         s.request(Request::Shutdown).await?,
@@ -305,18 +305,20 @@ async fn login_contention_cancellation_and_invalid_tokens_never_replace_config()
     let permit = s.backend.login.clone().acquire_owned().await?;
     let token = || Some(LoginToken("invalid!".into()));
     assert!(
-        matches!(s.request(Request::Relogin{id:1,token:token()}).await?,Event::Relogin{id:1,status:ReloginStatus::Failed(m)} if m.contains("另一终端"))
+        matches!(s.request(Request::Login{id:1,token:token()}).await?,Event::Login{id:1,status:LoginStatus::Failed(m)} if m.contains("另一终端"))
     );
-    s.send(Request::Relogin {
+    s.send(Request::Login {
         id: 2,
         token: token(),
     })
     .await?;
     s.send(Request::LoginCancel).await?;
     s.send(Request::SaveLogin(2)).await?;
-    assert!(
-        matches!(s.request(Request::LoginCancel).await?,Event::Login{url:None,message} if message.contains("取消"))
-    );
+    // 取消和迟到的保存请求均不产生登录事件。
+    assert!(matches!(
+        s.request(Request::CancelPrepare).await?,
+        Event::PrepareCancelled
+    ));
     drop(permit);
     s.identity.send_modify(|user| {
         user.epoch += 1;
@@ -331,19 +333,8 @@ async fn login_contention_cancellation_and_invalid_tokens_never_replace_config()
             ..
         }
     ));
-    assert!(matches!(
-        s.request(Request::Relogin {
-            id: 3,
-            token: token()
-        })
-        .await?,
-        Event::Relogin {
-            id: 3,
-            status: ReloginStatus::Failed(_)
-        }
-    ));
     assert!(
-        matches!(s.request(Request::Login{id:4,token:token()}).await?,Event::Relogin{id:4,status:ReloginStatus::Failed(m)} if m.contains("Token"))
+        matches!(s.request(Request::Login{id:4,token:token()}).await?,Event::Login{id:4,status:LoginStatus::Failed(m)} if m.contains("Token"))
     );
     assert!(!s.backend.config.exists());
     Ok(())

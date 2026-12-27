@@ -66,8 +66,7 @@ fn snapshot(
     detail: Option<&(String, usize)>,
 ) -> Result<State> {
     let mut totals = Totals {
-        query: Some(view.clone()),
-        page: view.page,
+        query: view.clone(),
         ..Default::default()
     };
     totals.background = super::background::records(conn, account, None, detail)?;

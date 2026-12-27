@@ -125,6 +125,8 @@ export async function headless(bin, fx, extra = []) {
   return { ...parseReady(line), process };
 }
 
+const protocolVersion = 3;
+
 async function discoveryOwned(record) {
   const address = /^127\.0\.0\.1:(\d+)$/.exec(record.address);
   if (!address || !Number.isSafeInteger(record.pid) || record.pid <= 1 || record.pid === process.pid
@@ -133,7 +135,7 @@ async function discoveryOwned(record) {
   socket.setTimeout(1200, () => socket.destroy());
   try {
     await once(socket, 'connect');
-    const data = Buffer.from(JSON.stringify({ version: 2, token: record.token }));
+    const data = Buffer.from(JSON.stringify({ version: protocolVersion, token: record.token }));
     const header = Buffer.alloc(4);
     header.writeUInt32BE(data.length);
     socket.write(Buffer.concat([header, data]));
@@ -145,7 +147,7 @@ async function discoveryOwned(record) {
       const length = response.readUInt32BE();
       if (response.length < length + 4) continue;
       const welcome = JSON.parse(response.subarray(4, length + 4));
-      return welcome.version === 2 && welcome.instance === record.instance;
+      return welcome.version === protocolVersion && welcome.instance === record.instance;
     }
     return false;
   } catch (error) {

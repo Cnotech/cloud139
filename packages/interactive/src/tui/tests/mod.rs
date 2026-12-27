@@ -41,7 +41,7 @@ fn acknowledge(app: &mut App, requests: &[Request]) {
     app.receive(Event::Receipt {
         background: None,
         id: id.clone(),
-        accepted: Some(true),
+        accepted: true,
         message: "已接收".into(),
     });
 }
@@ -102,6 +102,7 @@ fn snapshot(app: &mut App, epoch: u64, account: Account, tasks: Vec<Task>) {
         account,
         state: State {
             totals: crate::protocol::Totals {
+                query: app.pending_tasks.clone().unwrap_or_default(),
                 files_changed: tasks.iter().filter(|t| t.status == Status::Done).count() as u64,
                 ..Default::default()
             },
@@ -115,20 +116,18 @@ fn snapshot(app: &mut App, epoch: u64, account: Account, tasks: Vec<Task>) {
 
 fn online(local: bool) -> App {
     let mut app = App::new(local);
-    app.receive(connected(local, Some(env!("CARGO_PKG_VERSION"))));
+    app.receive(connected(local, env!("CARGO_PKG_VERSION")));
     snapshot(&mut app, 1, Account::Ready, Vec::new());
     app
 }
 
-fn connected(local: bool, version: Option<&str>) -> Event {
+fn connected(local: bool, version: &str) -> Event {
     Event::Connected {
         peer: "127.0.0.1:37654".into(),
-        server_version: version.map(str::to_owned),
-        config_path: Some("/服务主机/账号.toml".into()),
+        server_version: version.parse().unwrap(),
+        config_path: "/服务主机/账号.toml".into(),
         home_dir: None,
         local,
-        direct_rename: true,
-        directory_order: true,
     }
 }
 
@@ -381,7 +380,7 @@ fn destructive_review_defaults_to_cancel_and_only_commits_once() {
     };
     app.receive(Event::Receipt {
         id: id.clone(),
-        accepted: Some(true),
+        accepted: true,
         background: Some(record.clone()),
         message: String::new(),
     });
@@ -396,7 +395,7 @@ fn destructive_review_defaults_to_cancel_and_only_commits_once() {
     assert!(cells(&render(&mut app, 80, 24)).contains("后台操作详情"));
     app.receive(Event::Receipt {
         id: id.clone(),
-        accepted: Some(true),
+        accepted: true,
         background: Some(crate::protocol::Background {
             pending: 0,
             running: 0,
@@ -613,7 +612,7 @@ fn display_handles_size_layout_and_100_percent_without_confirmed_status() {
 #[test]
 fn account_login_clears_verification_when_switching_to_qr() {
     let mut app = App::new(true);
-    app.receive(connected(true, None));
+    app.receive(connected(true, env!("CARGO_PKG_VERSION")));
     let verifying = crate::protocol::VERIFYING_ACCOUNT;
     snapshot(&mut app, 0, Account::Invalid(verifying.into()), vec![]);
     assert!(cells(&render(&mut app, 80, 24)).contains(verifying));
@@ -622,9 +621,9 @@ fn account_login_clears_verification_when_switching_to_qr() {
     let [Request::Login { id, token: None }] = requests.as_slice() else {
         panic!("应仅发起一次扫码")
     };
-    app.receive(Event::Relogin {
+    app.receive(Event::Login {
         id: *id,
-        status: crate::protocol::ReloginStatus::Qr("https://localhost/simulation".into()),
+        status: crate::protocol::LoginStatus::Qr("https://localhost/simulation".into()),
     });
     let text = cells(&render(&mut app, 80, 24));
     assert!(text.contains("等待扫码") && text.contains('█'));
@@ -638,12 +637,10 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
     assert!(cells(&screen).contains("正在连接"));
     app.receive(Event::Connected {
         peer: "127.0.0.1:1234".into(),
-        server_version: None,
-        config_path: None,
+        server_version: env!("CARGO_PKG_VERSION").parse().unwrap(),
+        config_path: "/服务主机/账号.toml".into(),
         home_dir: None,
         local: true,
-        direct_rename: true,
-        directory_order: true,
     });
     snapshot(&mut app, 1, Account::Missing, vec![]);
     snapshot(&mut app, 1, Account::Missing, vec![]);
@@ -654,9 +651,9 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
     let [Request::Login { id, token: None }] = requests.as_slice() else {
         panic!("应仅发起一次扫码")
     };
-    app.receive(Event::Relogin {
+    app.receive(Event::Login {
         id: *id,
-        status: crate::protocol::ReloginStatus::Qr("https://localhost/simulation".into()),
+        status: crate::protocol::LoginStatus::Qr("https://localhost/simulation".into()),
     });
     let screen = render(&mut app, 80, 24);
     assert!(cells(&screen).contains("等待扫码"));
@@ -667,7 +664,7 @@ fn account_login_shows_one_client_request_and_disconnect_discards_qr() {
     assert_eq!(app.page, Page::Files);
     assert!(app.dialogs.is_empty());
     assert!(cells(&render(&mut app, 80, 24)).contains("断线"));
-    app.receive(connected(true, None));
+    app.receive(connected(true, env!("CARGO_PKG_VERSION")));
     snapshot(&mut app, 1, Account::Missing, vec![]);
     assert!(!cells(&render(&mut app, 80, 24)).contains("断线"));
 }

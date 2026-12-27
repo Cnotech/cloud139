@@ -256,21 +256,13 @@ async fn authenticate(
         instance: record.instance.clone(),
         session: session.clone(),
         version: wire::VERSION,
-        server_version: Some(env!("CARGO_PKG_VERSION").into()),
-        config_path: Some(backend.config.display().to_string()),
+        server_version: env!("CARGO_PKG_VERSION").parse()?,
+        config_path: backend.config.display().to_string(),
         home_dir: backend
             .guard
             .home()
             .ok()
             .and_then(|p| p.into_os_string().into_string().ok()),
-        capabilities: vec![
-            "personal_new".into(),
-            wire::DIRECT_RENAME.into(),
-            wire::DIRECTORY_ORDER.into(),
-            wire::RELOGIN.into(),
-            wire::LOGIN.into(),
-            wire::SHUTDOWN.into(),
-        ],
     };
     timeout(Duration::from_secs(5), wire::send(&mut stream, &welcome)).await??;
     let _active = ActiveSession::new(sessions);

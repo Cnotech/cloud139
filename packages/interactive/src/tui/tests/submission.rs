@@ -248,7 +248,7 @@ fn mkdir_keeps_input_until_accepted_and_rechecks_after_rejection() {
         app.receive(Event::Receipt {
             background: None,
             id: "其他".into(),
-            accepted: Some(true),
+            accepted: true,
             message: "已接收".into(),
         });
         for code in [Enter, F(9), Esc, Char('q')] {
@@ -259,7 +259,7 @@ fn mkdir_keeps_input_until_accepted_and_rechecks_after_rejection() {
         app.receive(Event::Receipt {
             background: None,
             id: id.clone(),
-            accepted: Some(accepted),
+            accepted,
             message: if accepted {
                 "已创建"
             } else {
@@ -312,7 +312,7 @@ fn copy_and_move_only_commit_matching_uncontested_plans() {
         app.receive(Event::Receipt {
             background: None,
             id: id.clone(),
-            accepted: Some(false),
+            accepted: false,
             message: "提交失败".into(),
         });
         assert!(cells(&render(&mut app, 80, 24)).contains("提交失败"));

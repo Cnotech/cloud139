@@ -86,7 +86,7 @@ impl App {
                     }
                 }
                 tools.push((Char('f'), "f 筛选"));
-                if self.totals.page > 0 {
+                if self.totals.query.page > 0 {
                     tools.push((Char('['), "[ 上页"));
                 }
                 if self.totals.more {
@@ -270,8 +270,10 @@ impl App {
                     self.task_info(task);
                 }
             }
-            KeyCode::Char('[') if self.totals.page > 0 => self.task_page(self.totals.page - 1),
-            KeyCode::Char(']') if self.totals.more => self.task_page(self.totals.page + 1),
+            KeyCode::Char('[') if self.totals.query.page > 0 => {
+                self.task_page(self.totals.query.page - 1)
+            }
+            KeyCode::Char(']') if self.totals.more => self.task_page(self.totals.query.page + 1),
             KeyCode::Char('f') => {
                 self.filter = self.filter.next();
                 self.task_page(0);
@@ -483,7 +485,7 @@ impl App {
                 }
             }
             Page::Transfers => {
-                if self.totals.page > 0 || self.totals.more {
+                if self.totals.query.page > 0 || self.totals.more {
                     rows.push(("[ / ]", "上一页 / 下一页"));
                 }
                 rows.push(("Esc", "清除筛选，查看全部任务"));

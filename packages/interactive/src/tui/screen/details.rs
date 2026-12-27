@@ -59,13 +59,18 @@ impl Screen<'_, '_> {
         content: &Content,
         speed: Option<u64>,
         local: bool,
-        server: &ServerVersion,
+        server: Option<&ServerVersion>,
     ) {
         match content {
             Content::Version(update) => {
                 self.info(area, 0, "客户端版本", CURRENT);
-                self.info(area, 1, "服务端版本", &server.display);
-                if let Some((warning, advice)) = server.advice() {
+                self.info(
+                    area,
+                    1,
+                    "服务端版本",
+                    server.map_or("—", |v| v.display.as_str()),
+                );
+                if let Some((warning, advice)) = server.and_then(ServerVersion::advice) {
                     self.text(Rect::new(area.x, area.y + 4, area.width, 1), warning, GOLD);
                     self.text(Rect::new(area.x, area.y + 5, area.width, 1), advice, FG);
                 }
@@ -80,7 +85,7 @@ impl Screen<'_, '_> {
                     Update::Finished(Some(version)) => {
                         let latest = format!("v{version}");
                         self.info(area, 2, "最新版本", &latest);
-                        if latest == CURRENT && server.matches_client() {
+                        if latest == CURRENT && server.is_some_and(ServerVersion::matches_client) {
                             self.text(
                                 Rect::new(area.x, area.y + 4, area.width, 1),
                                 "当前已是最新版本",

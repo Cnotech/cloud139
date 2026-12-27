@@ -108,20 +108,16 @@ pub struct TaskQuery {
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Totals {
-    // 回显条件，帮助客户端区分切换筛选前后推送的快照。旧服务只返回页码。
-    #[serde(default)]
-    pub query: Option<TaskQuery>,
+    // 包含页码和筛选范围，用于拒绝迟到的快照。
+    pub query: TaskQuery,
     pub running: usize,
     pub waiting: usize,
     pub paused: usize,
-    #[serde(default)]
     pub background: Vec<Background>,
     pub has_done: bool,
     pub more: bool,
-    pub page: u32,
     pub files_changed: u64,
-    // 只在收到连续的单次变更时用于精确刷新，旧服务或路径未知时保守失效。
-    #[serde(default)]
+    // 只在收到连续的单次变更时用于精确刷新，路径未知时保守失效。
     pub changed_paths: Vec<String>,
     pub trash_changed: u64,
 }
@@ -197,7 +193,6 @@ pub struct Task {
     pub op: Operation,
     pub id: String,
     pub job: String,
-    #[serde(default)]
     pub has_job_peers: bool,
     pub rule: Option<String>,
     pub name: String,
@@ -295,7 +290,7 @@ impl std::fmt::Debug for LoginToken {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum ReloginStatus {
+pub enum LoginStatus {
     Qr(String),
     Scanned,
     Verifying,
@@ -307,13 +302,8 @@ pub enum ReloginStatus {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
     Shutdown,
-    LoginStart,
     LoginCancel,
     Login {
-        id: u64,
-        token: Option<LoginToken>,
-    },
-    Relogin {
         id: u64,
         token: Option<LoginToken>,
     },
@@ -323,9 +313,8 @@ pub enum Request {
         view: u64,
         query: View,
         page: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(skip_serializing_if = "Option::is_none")]
         directory_id: Option<String>,
-        #[serde(default)]
         order: cloud139::list::ListOrder,
     },
     Prepare(Draft),
@@ -361,30 +350,22 @@ pub enum Event {
     Heartbeat,
     Connected {
         peer: String,
-        server_version: Option<String>,
-        config_path: Option<String>,
+        server_version: semver::Version,
+        config_path: String,
         home_dir: Option<String>,
         local: bool,
-        direct_rename: bool,
-        #[serde(default)]
-        directory_order: bool,
     },
     Disconnected(String),
     Fatal(String),
     Snapshot {
         epoch: u64,
         account: Account,
-        #[serde(default)]
         username: Option<String>,
         state: State,
     },
     Login {
-        url: Option<String>,
-        message: String,
-    },
-    Relogin {
         id: u64,
-        status: ReloginStatus,
+        status: LoginStatus,
     },
     Quota {
         used: u64,
@@ -411,9 +392,8 @@ pub enum Event {
     PrepareCancelled,
     Receipt {
         id: String,
-        #[serde(default)]
-        accepted: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        accepted: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
         background: Option<Background>,
         message: String,
     },

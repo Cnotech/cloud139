@@ -1,5 +1,5 @@
 use super::*;
-use crate::protocol::{Action, Filter, ReloginStatus, Scope};
+use crate::protocol::{Action, Filter, LoginStatus, Scope};
 use KeyCode::{BackTab, Backspace, Char, Delete, Down, Enter, Esc, F, Left, Right, Tab, Up};
 use crossterm::event::KeyEventKind;
 
@@ -208,7 +208,7 @@ fn batch_scope_and_filter_reset_on_escape_while_page_is_loading() {
     let mut app = online(true);
     key(&mut app, Char('2'));
     app.take_requests();
-    app.totals.page = 2;
+    app.totals.query.page = 2;
     app.totals.more = true;
     for k in ['[', ']'] {
         assert!(app.toolbar().iter().any(|(code, _)| *code == Char(k)));
@@ -254,7 +254,7 @@ fn trash_paging_and_restore_use_only_the_selection_in_the_original_list() {
 #[test]
 fn initial_login_help_switches_modes_and_validates_manual_entry() {
     let mut app = App::new(false);
-    app.receive(connected(false, None));
+    app.receive(connected(false, env!("CARGO_PKG_VERSION")));
     snapshot(&mut app, 1, Account::Missing, vec![]);
     app.take_requests();
     key(&mut app, Char('?'));
@@ -287,9 +287,9 @@ fn initial_login_help_switches_modes_and_validates_manual_entry() {
     let [Request::Login { id, token: None }] = requests.as_slice() else {
         panic!("应重新扫码")
     };
-    app.receive(Event::Relogin {
+    app.receive(Event::Login {
         id: *id,
-        status: ReloginStatus::Qr("x".repeat(5000)),
+        status: LoginStatus::Qr("x".repeat(5000)),
     });
     assert!(matches!(
         app.take_requests().as_slice(),

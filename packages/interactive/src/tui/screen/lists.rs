@@ -185,7 +185,7 @@ impl Screen<'_, '_> {
                 format!(
                     "{}{}  ›",
                     crate::tui::version::CURRENT,
-                    app.server_version.marker()
+                    app.server_version.as_ref().map_or("", |v| v.marker())
                 ),
             ),
             ("重新登录", "›".into()),
@@ -234,7 +234,12 @@ impl Screen<'_, '_> {
                 let w = width(&safe(&value)).min(room);
                 self.tail_text(Rect::new(right - w, y, w, 1), &value, FG);
             } else {
-                let ink = if index == 4 && !app.server_version.matches_client() {
+                let ink = if index == 4
+                    && app
+                        .server_version
+                        .as_ref()
+                        .is_some_and(|v| !v.matches_client())
+                {
                     GOLD
                 } else if value.starts_with("[ ]") {
                     GRAY

@@ -31,8 +31,8 @@ impl Screen<'_, '_> {
         let filtering = app.loading_filter();
         if app.pending_tasks.is_some() && !filtering {
             parts.insert(0, "正在翻页…".into());
-        } else if !filtering && (app.totals.more || app.totals.page > 0) {
-            parts.push(format!("第 {} 页", u64::from(app.totals.page) + 1));
+        } else if !filtering && (app.totals.more || app.totals.query.page > 0) {
+            parts.push(format!("第 {} 页", u64::from(app.totals.query.page) + 1));
         }
         let label = parts.join(" · ");
         self.text(
