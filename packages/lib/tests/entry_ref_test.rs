@@ -498,3 +498,66 @@ async fn lookup_limits_are_distinct_from_missing_entries() {
         .unwrap_err();
     assert_eq!(error.kind(), cloud139::ClientErrorKind::LookupLimitExceeded);
 }
+
+/// 对应 mv 的公开示例。移动后原路径消失，下一次复制必须从新目录解析。
+#[tokio::test]
+async fn move_then_copy_uses_the_moved_path() {
+    let server = MockServer::start();
+    let a = json!({"fileId":"a","name":"a.txt","type":"file"});
+    let b = json!({"fileId":"file-id","name":"b.txt","type":"file"});
+    let archive = json!({"fileId":"archive","name":"archive","type":"folder"});
+    let backup = json!({"fileId":"backup","name":"backup","type":"folder"});
+    let mut root = list(&server, "/", json!([a, b, archive, backup]));
+    let mut empty = list(&server, "archive", json!([]));
+    list(&server, "backup", json!([]));
+    let moved = server.mock(|when, then| {
+        when.path("/file/batchMove")
+            .json_body(json!({"fileIds":["a","file-id"],"toParentFileId":"archive"}));
+        then.json_body(json!({"success":true,"data":{"taskId":"move"}}));
+    });
+    let copied = server.mock(|when, then| {
+        when.path("/file/batchCopy")
+            .json_body(json!({"fileIds":["file-id"],"toParentFileId":"backup"}));
+        then.json_body(json!({"success":true,"data":{"taskId":"copy"}}));
+    });
+    for (task, ids) in [("move", vec!["a", "file-id"]), ("copy", vec!["file-id"])] {
+        server.mock(|when,then|{
+            when.path("/task/get").json_body(json!({"taskId":task}));
+            let items:Vec<_>=ids.iter().map(|id|json!({"fileId":id,"errCode":"0000"})).collect();
+            then.json_body(json!({"success":true,"data":{"taskInfo":{"taskId":task,"status":"Succeed","progress":100},"batchFileResults":items}}));
+        });
+    }
+    let account = client(&server);
+    let drive = account.personal();
+    drive
+        .mv(
+            &[
+                "/a.txt".into(),
+                EntryRef::Located {
+                    path: "/b.txt",
+                    id: "file-id",
+                },
+            ],
+            "/archive",
+        )
+        .await
+        .unwrap();
+    moved.assert_calls(1);
+    root.delete();
+    empty.delete();
+    list(&server, "/", json!([archive, backup]));
+    list(&server, "archive", json!([a, b]));
+    assert_eq!(
+        drive.metadata("/b.txt").await.unwrap_err().kind(),
+        cloud139::ClientErrorKind::NotFound
+    );
+    drive
+        .cp_with_options(
+            &["/archive/b.txt".into()],
+            "/backup",
+            cloud139::ConflictPolicy::AllowFileConflict,
+        )
+        .await
+        .unwrap();
+    copied.assert_calls(1);
+}
