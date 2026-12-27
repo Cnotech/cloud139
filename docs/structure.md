@@ -88,6 +88,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 ### 内部实现
 
 - 调用方用 crate 根的 `Cloud139` 管理账号配置、HTTP 连接池和进度工厂，通过 `client.personal()` 取得借用客户端的 `PersonalDrive` 访问个人云文件和同步操作，通过 `auth` 和 `sync` 使用认证和同步类型。传输进度类型位于 `progress`。协议、请求模型和路径工具的实现位于内部模块。
+- Token 登录和扫码登录共用[凭据校验](../packages/lib/src/client/auth/login.rs)。解析个人云地址后只请求根目录第一页，每页 10 条，与普通列表共用条目转换和名称校验。
 - `Cloud139::quota` 通过 `client::api::quota` 查询账号统一云空间。客户端及其克隆共享按需获取的用户域标识，每次调用重新读取容量。上传和同步不会自动查询容量。
 - [`Entry`、`EntryKind` 和 `EntryRef`](../packages/lib/src/models/entry.rs) 描述个人云条目、类型和定位方式。路径字符串默认按路径处理，原始 ID 显式包为 `EntryRef::Id`，传入 `&Entry` 时保留已知路径与 ID。[`resolve_id`](../packages/lib/src/instance/entry.rs) 只对非根路径发起查询。普通列表按非根目录 ID 查询时 `ListResult.path` 为 `None`。搜索和回收站分别返回 `SearchEntry`、`TrashEntry`。
 - [条目解析](../packages/lib/src/services/entry.rs) 复用路径查找。打开文件、获取直链、非递归文件下载和普通列表使用 ID 时跳过路径查找。元数据、递归操作、搜索范围及文件变更使用路径，`EntryRef::Located` 同时校验预期 ID。仅在路径丢失且调用方显式调用 `locate_entry` 时才[从根目录逐页反查](../packages/lib/src/client/api/personal/lookup.rs)，最多 256 层、100000 个条目。

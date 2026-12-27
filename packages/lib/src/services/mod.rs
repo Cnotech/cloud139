@@ -7,7 +7,6 @@ pub(crate) mod download;
 pub(crate) mod entry;
 pub(crate) mod list;
 mod local_scan;
-pub(crate) mod login;
 pub(crate) mod mkdir;
 pub(crate) mod rename;
 pub(crate) mod search;

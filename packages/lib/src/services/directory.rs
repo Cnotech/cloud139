@@ -120,7 +120,7 @@ async fn children_by_id(listing: &PersonalClient<'_>, id: &str) -> Result<Vec<En
         .list_files(id)
         .await?
         .into_iter()
-        .map(|item| entry::map_entry(item, ThumbnailMode::None))
+        .map(|item| Entry::from_personal(item, ThumbnailMode::None, None))
         .collect()
 }
 

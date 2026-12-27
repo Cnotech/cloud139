@@ -277,7 +277,7 @@ M1 允许直接修改库的公开签名、返回类型和执行语义。优先�
 
 [DirectoryCursor](../../../packages/lib/src/client/api/personal/listing.rs) 目前在请求前取走游标并登记到已访问集合。改为借用当前游标发起请求，整页解析、条目映射及循环检查通过后再提交新游标和已访问记录。可重试错误或请求被取消时状态不变。重复游标和无效响应明确报错，禁止无限重试。
 
-一次性 `ls` 继续通过 `list_with_options` 汇总准确总数，`list_recursive` 按目录汇总总数。两者返回的 `total` 必须有值，CLI 在原输出结构中保留整数。交互浏览和[登录的根目录校验](../../../packages/lib/src/services/login.rs)只取所需页，避免登录阶段为计算总数扫描全盘。
+一次性 `ls` 继续通过 `list_with_options` 汇总准确总数，`list_recursive` 按目录汇总总数。两者返回的 `total` 必须有值，CLI 在原输出结构中保留整数。交互浏览和[登录的根目录校验](../../../packages/lib/src/client/auth/login.rs)只取所需页，避免登录阶段为计算总数扫描全盘。
 
 #### 批量任务与恢复
 

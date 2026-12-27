@@ -1,10 +1,12 @@
 //! 验证登录 Token 并生成个人云配置。
 
-use super::list::{ListPages, ListPagesOptions};
+use super::token::parse_login_token;
+use crate::client::api::personal::client::{ListingRetry, PersonalClient};
+use crate::client::api::personal::listing::{DirectoryCursor, ListPageOptions};
 use crate::client::http::HttpClientWrapper;
 use crate::config::{Config, personal::PersonalConfig};
 use crate::error::ClientError;
-use crate::models::entry::Target;
+use crate::models::entry::{Entry, ThumbnailMode};
 use crate::{info, protocol};
 
 /// 解析登录 Token，通过读取云端根目录验证凭据，再返回配置。
@@ -15,30 +17,36 @@ pub async fn login(token: &str) -> Result<Config, ClientError> {
     login_with_route_url(token, protocol::ROUTE_POLICY_URL).await
 }
 
-pub(crate) async fn login_with_route_url(
+pub(super) async fn login_with_route_url(
     token: &str,
     route_url: &str,
 ) -> Result<Config, ClientError> {
-    let mut config = PersonalConfig::new(crate::client::auth::token::parse_login_token(token)?)?;
+    let mut config = PersonalConfig::new(parse_login_token(token)?)?;
     info!("正在校验 Token 可用性 (ls /) ...");
     let client = HttpClientWrapper::new()?;
     let host = client
         .resolve_personal_cloud_host_at(config.as_ref(), route_url)
         .await?;
-    config.set_cloud_host(host);
-    let validated = async {
-        let mut pages = ListPages::new(
-            config.as_ref(),
-            &client,
-            &Target::Path("/".into()),
-            ListPagesOptions::default().with_page_size(10),
+    let personal = PersonalClient::with_host(config.as_ref(), &host, &client, ListingRetry::None);
+    // 只读取根目录第一页，条目转换和名称校验与普通列表保持一致。
+    DirectoryCursor::default()
+        .next_mapped(
+            &personal,
+            protocol::ROOT_FILE_ID,
+            ListPageOptions {
+                size: 10,
+                ..Default::default()
+            },
+            |items| {
+                for item in items {
+                    Entry::from_personal(item, ThumbnailMode::None, Some("/"))?;
+                }
+                Ok(())
+            },
         )
-        .await?;
-        pages.next_page().await
-    };
-    validated
         .await
         .map_err(|error| error.context("登录校验失败"))?;
+    config.set_cloud_host(host);
     Ok(config.into_inner())
 }
 
@@ -123,6 +131,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn login_rejects_invalid_root_entries() {
+        let server = MockServer::start();
+        let _route = mock_route(&server);
+        for (id, name) in [("/", "file"), ("id", "../file")] {
+            let mut root = server.mock(|when, then| {
+                when.method(POST).path("/file/list");
+                then.json_body(json!({"success":true,"data":{"items":[
+                    {"fileId":id,"name":name,"type":"file"}
+                ]}}));
+            });
+            let error = login_with_route_url(&test_token(), &server.url(ROUTE_PATH))
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("登录校验失败"));
+            root.assert_calls(1);
+            root.delete();
+        }
+    }
+
+    #[tokio::test]
     async fn login_returns_resolved_config_after_root_listing() {
         let server = MockServer::start();
         let token = test_token();
@@ -140,7 +168,7 @@ mod tests {
                 );
             then.json_body(json!({
                 "success": true,
-                "data": {"items": [], "nextPageCursor": ""}
+                "data": {"items": [{"fileId":"id","name":"文件","type":"file"}], "nextPageCursor": "more"}
             }));
         });
 

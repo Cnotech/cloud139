@@ -222,17 +222,7 @@ impl<'a> ListPages<'a> {
             .next_mapped(&self.listing, &self.parent, self.options, |items| {
                 items
                     .into_iter()
-                    .map(|item| {
-                        let mut entry = entry::map_entry(item, self.mode)?;
-                        if let Some(parent) = &self.path {
-                            crate::utils::remote_path::validate_name(&entry.name)?;
-                            entry.path = Some(crate::utils::remote_path::cloud_child_path(
-                                parent,
-                                &entry.name,
-                            ));
-                        }
-                        Ok(entry)
-                    })
+                    .map(|item| Entry::from_personal(item, self.mode, self.path.as_deref()))
                     .collect()
             })
             .await?;

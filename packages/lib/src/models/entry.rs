@@ -1,6 +1,9 @@
 //! 路径列表返回的文件与目录类型。
 
-use super::list::PersonalThumbnail;
+use super::list::{PersonalEntry, PersonalThumbnail, parse_personal_time};
+use crate::error::ClientError;
+use crate::protocol;
+use crate::utils::remote_path;
 use chrono::{DateTime, Utc};
 use std::fmt;
 
@@ -136,6 +139,48 @@ impl Entry {
         }
     }
 
+    /// 从列表响应构造条目。已知父路径时校验名称并补全云端路径。
+    pub(crate) fn from_personal(
+        item: PersonalEntry,
+        mode: ThumbnailMode,
+        parent: Option<&str>,
+    ) -> Result<Self, ClientError> {
+        let kind = item
+            .file_type
+            .map(EntryKind::from)
+            .ok_or_else(|| ClientError::api("云端条目缺少类型".into()))?;
+        let id = item
+            .file_id
+            .filter(|id| protocol::is_non_root_file_id(id))
+            .ok_or_else(|| ClientError::api("云端条目标识缺失或无效".into()))?;
+        let name = item.name.ok_or(ClientError::InvalidFilePath)?;
+        let path = if let Some(parent) = parent {
+            remote_path::validate_name(&name)?;
+            Some(remote_path::cloud_child_path(parent, &name))
+        } else {
+            None
+        };
+        let thumbnails = if kind == EntryKind::File && mode != ThumbnailMode::None {
+            Thumbnails::from_urls(
+                item.thumbnail_urls.unwrap_or_default(),
+                mode == ThumbnailMode::WithOriginal,
+            )
+        } else {
+            Thumbnails::default()
+        };
+        Ok(Self {
+            path,
+            id,
+            kind,
+            thumbnails,
+            name,
+            size: item.size.and_then(|n| n.try_into().ok()),
+            modified: item.updated_at.as_deref().and_then(parse_personal_time),
+            content_hash: item.content_hash,
+            content_hash_algorithm: item.content_hash_algorithm,
+        })
+    }
+
     /// 是否为普通文件。
     pub fn is_file(&self) -> bool {
         self.kind == EntryKind::File
@@ -146,7 +191,7 @@ impl Entry {
     }
     /// 是否为个人云根目录。
     pub fn is_root(&self) -> bool {
-        self.id == crate::protocol::ROOT_FILE_ID
+        self.id == protocol::ROOT_FILE_ID
     }
 }
 
@@ -171,7 +216,7 @@ pub struct Thumbnails {
 }
 
 impl Thumbnails {
-    pub(crate) fn from_urls(urls: Vec<PersonalThumbnail>, include_original: bool) -> Self {
+    fn from_urls(urls: Vec<PersonalThumbnail>, include_original: bool) -> Self {
         let mut result = Self::default();
         for entry in urls {
             let Some(url) = entry.url.filter(|s| !s.trim().is_empty()) else {
@@ -225,7 +270,7 @@ impl fmt::Debug for Thumbnails {
 }
 
 /// 解析路径后复核调用方提供的条目标识，避免误操作同名替代项。
-pub(crate) fn check_id(expected: Option<&str>, actual: &str) -> Result<(), crate::ClientError> {
+pub(crate) fn check_id(expected: Option<&str>, actual: &str) -> Result<(), ClientError> {
     if expected.is_some_and(|id| id != actual) {
         return Err(crate::error::invalid("云端条目标识已变更"));
     }
@@ -240,14 +285,14 @@ pub(crate) enum Target {
 }
 
 impl Target {
-    pub(crate) fn new(entry: EntryRef<'_>) -> Result<Self, crate::ClientError> {
+    pub(crate) fn new(entry: EntryRef<'_>) -> Result<Self, ClientError> {
         match entry {
             EntryRef::Located { path, id } => {
-                let path = crate::utils::remote_path::normalize(path)?;
+                let path = remote_path::normalize(path)?;
                 if path == "/" && id == "/" {
                     return Ok(Self::Path(path));
                 }
-                if path == "/" || !crate::protocol::is_non_root_file_id(id) {
+                if path == "/" || !protocol::is_non_root_file_id(id) {
                     return Err(crate::error::invalid("云端路径与条目标识不匹配"));
                 }
                 Ok(Self::Located {
@@ -255,14 +300,14 @@ impl Target {
                     id: id.to_owned(),
                 })
             }
-            EntryRef::Path(path) => crate::utils::remote_path::normalize(path).map(Self::Path),
-            EntryRef::Id(crate::protocol::ROOT_FILE_ID) => Ok(Self::Path("/".into())),
-            EntryRef::Id(id) if crate::protocol::is_non_root_file_id(id) => Ok(Self::Id(id.into())),
+            EntryRef::Path(path) => remote_path::normalize(path).map(Self::Path),
+            EntryRef::Id(protocol::ROOT_FILE_ID) => Ok(Self::Path("/".into())),
+            EntryRef::Id(id) if protocol::is_non_root_file_id(id) => Ok(Self::Id(id.into())),
             EntryRef::Id(_) => Err(crate::error::invalid("云端条目标识无效")),
         }
     }
 
-    pub(crate) fn require_path(self) -> Result<Self, crate::ClientError> {
+    pub(crate) fn require_path(self) -> Result<Self, ClientError> {
         if matches!(self, Self::Id(_)) {
             return Err(crate::error::invalid(
                 "此操作需要云端路径，请传入路径或同时提供路径和标识",
@@ -271,7 +316,7 @@ impl Target {
         Ok(self)
     }
 
-    pub(crate) fn into_path(self) -> Result<(String, Option<String>), crate::ClientError> {
+    pub(crate) fn into_path(self) -> Result<(String, Option<String>), ClientError> {
         match self.require_path()? {
             Self::Path(path) => Ok((path, None)),
             Self::Located { path, id } => Ok((path, Some(id))),
@@ -279,9 +324,9 @@ impl Target {
         }
     }
 
-    pub(crate) fn non_root(entry: EntryRef<'_>) -> Result<Self, crate::ClientError> {
+    pub(crate) fn non_root(entry: EntryRef<'_>) -> Result<Self, ClientError> {
         match Self::new(entry)? {
-            Self::Path(path) if path == "/" => Err(crate::ClientError::CannotOperateOnRoot),
+            Self::Path(path) if path == "/" => Err(ClientError::CannotOperateOnRoot),
             target => Ok(target),
         }
     }
