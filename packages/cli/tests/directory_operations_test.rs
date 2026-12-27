@@ -488,6 +488,7 @@ impl Server {
                 !matches!(
                     path.as_str(),
                     "/file/list"
+                        | "/file/search"
                         | "/file/get"
                         | "/file/batchGet"
                         | "/file/getDownloadUrl"
