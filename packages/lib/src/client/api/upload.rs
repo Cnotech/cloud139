@@ -74,18 +74,23 @@ impl PersonalClient<'_> {
     ) -> Result<CreatedUpload, ClientError> {
         let file_size = file.layout.file_size();
         let body = build_upload_body(file);
-        let response: PersonalUploadResp = self.request(protocol::CREATE_FILE, &body).await?;
+        let response: PersonalUploadResp = self
+            .request(protocol::CREATE_FILE, &body)
+            .await
+            .map_err(ClientError::uncertain)?;
         if !response.base.success {
             return Err(upload_creation_error(&response.base, file_size));
         }
         let data = response.data.ok_or_else(|| {
-            ClientError::new(crate::ClientErrorDetail::Api("服务端未返回上传结果".into()))
+            ClientError::new(crate::ClientErrorDetail::OutcomeUnknown(
+                "服务端未返回上传结果".into(),
+            ))
         })?;
         let file_id = data
             .file_id
             .filter(|id| is_non_root_file_id(id))
             .ok_or_else(|| {
-                ClientError::new(crate::ClientErrorDetail::Api(
+                ClientError::new(crate::ClientErrorDetail::OutcomeUnknown(
                     "服务端未返回新文件 ID".into(),
                 ))
             })?;
@@ -93,7 +98,7 @@ impl PersonalClient<'_> {
         let pending = match data.part_infos.filter(|parts| !parts.is_empty()) {
             Some(parts) => {
                 let upload_id = data.upload_id.filter(|id| !id.is_empty()).ok_or_else(|| {
-                    ClientError::new(crate::ClientErrorDetail::Api(
+                    ClientError::new(crate::ClientErrorDetail::OutcomeUnknown(
                         "服务端未返回分片上传 ID".into(),
                     ))
                 })?;
@@ -101,7 +106,7 @@ impl PersonalClient<'_> {
             }
             None if rapid_upload_confirmed || file_size == 0 => None,
             None => {
-                return Err(ClientError::new(crate::ClientErrorDetail::Api(
+                return Err(ClientError::new(crate::ClientErrorDetail::OutcomeUnknown(
                     "服务端未确认秒传，也未返回上传分片".into(),
                 )));
             }

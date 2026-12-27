@@ -21,7 +21,7 @@ impl PersonalClient<'_> {
                     "parentFileId": parent_id, "name": name, "description": "", "type": protocol::FILE_TYPE_FOLDER
                 }),
             )
-            .await?;
+            .await.map_err(ClientError::uncertain)?;
         require_success(response.base, "创建目录失败")?;
         let receipt = response
             .data
@@ -43,7 +43,8 @@ impl PersonalClient<'_> {
                 protocol::UPDATE_FILE,
                 &serde_json::json!({ "fileId": file_id, "name": name, "description": "" }),
             )
-            .await?;
+            .await
+            .map_err(ClientError::uncertain)?;
         require_success(response.base, "重命名失败")?;
         self.http_client
             .execution

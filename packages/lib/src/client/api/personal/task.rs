@@ -67,11 +67,13 @@ impl PersonalClient<'_> {
             .map_err(ClientError::uncertain)?;
         if managed {
             let success = results.iter().all(|item| *item == BatchItem::Done);
+            let unknown = results.contains(&BatchItem::Unknown);
             self.http_client
                 .execution
                 .emit(Event::Receipt(Receipt::BatchResults(results)))?;
             if !success {
-                return Err(ClientError::api("批量操作未全部确认成功".into()));
+                let error = ClientError::api("批量操作未全部确认成功".into());
+                return Err(if unknown { error.uncertain() } else { error });
             }
         }
         Ok(())

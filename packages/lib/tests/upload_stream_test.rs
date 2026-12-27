@@ -205,3 +205,21 @@ async fn malformed_stream_requests_fail_before_contacting_cloud() {
     }
     requests.assert_calls(0);
 }
+
+#[tokio::test]
+async fn missing_upload_evidence_never_authorizes_a_retry() {
+    let server = MockServer::start();
+    let create = server.mock(|when, then| {
+        when.path("/file/create");
+        then.json_body(json!({"success":true,"data":{"rapidUpload":true}}));
+    });
+    let hash = hex::encode(Sha256::digest(b"abc"));
+    let error = client(&server)
+        .personal()
+        .upload_stream("/x", tokio::io::empty(), 3, &hash, Default::default())
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), cloud139::ClientErrorKind::OutcomeUnknown);
+    assert!(error.outcome_unknown());
+    create.assert_calls(1);
+}

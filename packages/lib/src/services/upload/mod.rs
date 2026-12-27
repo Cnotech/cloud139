@@ -332,19 +332,24 @@ async fn upload_to_parent(
 ) -> Result<String, ClientError> {
     let uploaded =
         transfer_to_parent(personal, source, parent_file_id, file_name, file_size, pb).await?;
-    if let Some(name) = uploaded.name {
+    if let Some(name) = uploaded
+        .name
+        .filter(|n| remote_path::validate_name(n).is_ok())
+    {
         return Ok(name);
     }
     let files = personal
         .with_listing_retry(ListingRetry::None)
         .list_files(parent_file_id)
-        .await?;
+        .await
+        .map_err(ClientError::uncertain)?;
     files
         .into_iter()
         .find(|item| item.file_id.as_deref() == Some(&uploaded.id) && !item.is_folder())
         .and_then(|item| item.name)
+        .filter(|n| remote_path::validate_name(n).is_ok())
         .ok_or_else(|| {
-            ClientError::new(crate::ClientErrorDetail::Api(
+            ClientError::new(crate::ClientErrorDetail::OutcomeUnknown(
                 "上传已提交，但无法确认云端文件名称".into(),
             ))
         })
