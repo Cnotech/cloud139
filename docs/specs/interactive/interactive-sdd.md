@@ -108,7 +108,7 @@ CLI 和交互服务统一使用[库中的配置模块](../../../packages/lib/src
 | `store.load_snapshot()` | 返回绑定本次路径与文件版本的 `ConfigSnapshot` |
 | `store.save_if_unchanged(&snapshot)` | 在锁内复核快照并原子写回，返回实际保存路径 |
 | `store.create(&config)`、`store.overwrite(&config)` | 分别用于禁止覆盖的新建和显式创建或替换 |
-| `store.refresh_if_due().await` | `Result<Config, ClientError>`。按需持锁续期，返回从选定路径读取并校验的最新配置。配置错误经 `ClientError::Config` 传递 |
+| `store.refresh_if_due().await` | `Result<Config, ClientError>`。按需持锁续期，返回从选定路径读取并校验的最新配置。配置错误经 `ClientErrorDetail::Config` 传递 |
 
 **路径选择。** 显式路径优先且唯一。默认依次检查启动目录的 `cloud139rc.toml` 和 `~/.config/cloud139/cloud139rc.toml`，只有缺失才继续。读取已有文件时先解析路径别名。文件尚不存在时规范化最近存在的祖先再拼回剩余路径。不得因配置损坏、类型错误、锁忙或权限错误改用另一份已有配置。
 

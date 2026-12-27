@@ -2,25 +2,45 @@
 //!
 //! ## 快速开始
 //!
-//! 使用 [`ConfigStore::load`] 读取已有的 TOML 配置，
-//! 或用 [`auth::login`] 验证 Token 并取得配置。异步接口在 Tokio 运行时中调用。
-//! 此示例使用 Tokio 的 `macros` 和 `rt` 特性。
+//! 在使用 CLI 登录的同一账号下运行。依赖示例使用当前工作区的库路径。
+//!
+//! ```toml
+//! [dependencies]
+//! cloud139 = { path = "packages/lib" }
+//! tokio = { version = "1", features = ["macros", "rt"] }
+//! futures-util = "0.3"
+//! ```
 //!
 //! ```no_run
 //! use cloud139::{Cloud139, ConfigStore};
 //!
 //! #[tokio::main(flavor = "current_thread")]
 //! async fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     let config = ConfigStore::new("cloud139.toml").load()?;
-//!     let client = Cloud139::new(config)?;
-//!     let cloud = client.personal();
-//!     let result = cloud.list("/").await?;
-//!     for item in result.items {
-//!         println!("{}", item.name);
+//!     let store = ConfigStore::default();
+//!     let client = Cloud139::new(store.refresh_if_due().await?)?;
+//!     let mut pages = client.personal().list_pages("/").await?;
+//!     while let Some(items) = pages.next_page().await? {
+//!         for entry in items {
+//!             println!("{}", entry.name);
+//!         }
 //!     }
 //!     Ok(())
 //! }
 //! ```
+//!
+//! [`PersonalDrive::list`] 默认只返回第一页至多 100 项，但为计算总数会读取全部分页。
+//! 遍历大目录请用上面的游标，空页仍可能有下一页，只有 `None` 表示结束。
+//! 请求失败后游标不会前进，可在同一游标上重试。无需续期写回时可只读加载。
+//!
+//! ```no_run
+//! # fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! let store = cloud139::ConfigStore::default();
+//! let client = cloud139::Cloud139::new(store.load()?)?;
+//! # Ok(()) }
+//! ```
+//!
+//! 客户端和克隆持有创建时的配置快照。长时间运行时按需再次调用
+//! [`ConfigStore::refresh_if_due`] 并创建新客户端。配置选择、扫码登录和并发写入见 [ConfigStore]。
 //!
 //! ## 定位文件和目录
 //!

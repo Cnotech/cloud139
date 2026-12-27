@@ -40,7 +40,7 @@ impl PersonalDrive<'_> {
 
     /// 永久删除 1 至 100 个不同的 [`crate::trash::TrashEntry::id`]。目录及其内容一并删除，无法恢复。
     ///
-    /// 提交前会分页核对整批标识，任一条目未找到时返回 [`ClientError::FileNotFound`]，整批不提交。
+    /// 提交前会分页核对整批标识，任一条目未找到时返回 [`crate::ClientErrorKind::NotFound`]，整批不提交。
     /// 核对和提交并非原子操作，
     /// 请勿同时还原这些条目。等待云端确认全部条目成功，列表可能稍后才更新。部分成功或等待超时会返回错误。
     pub async fn purge_from_trash(self, ids: &[String]) -> Result<(), ClientError> {

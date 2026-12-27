@@ -1,5 +1,25 @@
 //! 本地与个人云之间的文件同步。
 //!
+//! ## 默认行为
+//!
+//! 默认只扫描当前层，并发 4，不清理、不校验、不模拟。云端根目录须已存在。
+//! 启用递归才处理子目录。排除模式使用相对路径，`*` 不跨层，`**` 可跨层。
+//! 本地单文件上传不能清理目标端。普通上传按同路径同大小跳过，等长内容改变也会跳过。
+//! 下载比较大小和修改时间。大小相同时，时间差在 2 秒内或双方都缺时间则跳过，
+//! 仅一方缺时间会下载。执行前发现本地目标出现或版本改变时保留现有内容。
+//!
+//! 校验仅用于上传，需设置 `with_jobs(1)`。校验加清理至少需要一个源文件，且仅清理文件。
+//! 同名文件和目录默认冲突，清理选项不授予替换权限。只有递归上传显式启用
+//! [SyncOptions::with_replace_directories] 才会将已完整扫描并复核的目录及子项移入回收站。
+//! 被保护或排除的子项会阻止替换。预览时可用 [SyncPlan::replacement_descendants] 查看受影响子项。
+//!
+//! [SyncPlan::raw_actions] 包含可能被取消的清理。展示确认页用 [SyncPlan::preview_actions]
+//! 或 [SyncPlan::preview_report]。后者和正式结果都使用 [SyncOutcome]。发现冲突时停止清理，
+//! 仍可执行无冲突的传输。传输失败保留已完成的写入，停止清理。若预览后源或目标已变化，
+//! 放弃旧计划，重新扫描并确认。计划不是跨文件系统事务。
+//!
+//! ## 调用方式
+//!
 //! 两种调用方式都用 [`SyncRequest::new`] 校验源、目标和同步选项。
 //! 以下示例中的 `drive` 由 [`Cloud139::personal`](crate::Cloud139::personal) 返回。
 //! 两个示例都将本地 `./photos` 递归同步到已有的云端目录 `/backup`。
@@ -31,7 +51,7 @@
 //! ## 分阶段同步
 //!
 //! 需要用户确认时，先调用 [`PersonalDrive::plan_sync`](crate::PersonalDrive::plan_sync) 扫描两端。
-//! [`SyncPlan::preview_report`] 借用计划生成文件明细，不会传输或删除文件。
+//! [`SyncPlan::preview_report`] 借用计划生成文件和目录明细，不会传输或删除文件。
 //! 确认后调用同一计划的 [`SyncPlan::execute`]，无需再次扫描。示例用 `Ok(None)` 表示用户取消。
 //!
 //! ```no_run
@@ -54,6 +74,27 @@
 //!     let outcome = plan.execute().await?;
 //!     Ok(Some(outcome))
 //! }
+//! ```
+//!
+//! 需要逐项处理时，先检查失败列表。关闭路径明细不会影响计数或失败信息。
+//!
+//! ```no_run
+//! # async fn run(drive: cloud139::PersonalDrive<'_>, request: cloud139::sync::SyncRequest) -> Result<(), cloud139::ClientError> {
+//! use cloud139::sync::SyncPlanOptions;
+//! let options = SyncPlanOptions::default().with_path_details(true);
+//! let plan = drive.plan_sync_with_options(request, options).await?;
+//! let preview = plan.preview_report();
+//! if !preview.is_success() || preview.replaced_dirs > 0 {
+//!     return Ok(()); // 留给调用方处理冲突或确认整棵目录的替换。
+//! }
+//! let outcome = plan.execute().await?;
+//! for change in &outcome.changes {
+//!     println!("{:?} {}", change.action, change.path);
+//! }
+//! for failure in &outcome.failures {
+//!     eprintln!("{} {:?} 重试 {} 次", failure.path, failure.kind, failure.retries);
+//! }
+//! # Ok(()) }
 //! ```
 //!
 //! 大目录可用 [`SyncPlan::preview_actions`] 逐项展示，避免复制所有路径。

@@ -26,7 +26,9 @@ impl std::fmt::Debug for ActionCallback {
     }
 }
 
-/// 同步扫描及执行选项。默认使用四个并发任务。
+/// 同步扫描及执行选项。默认只处理当前层，并发 4，不删除、不校验、不模拟、不替换目录。
+/// 普通上传跳过同路径同大小文件。下载时间比较、排除规则和校验限制见 [crate::sync]。
+/// [SyncRequest::new] 检查方向、选项组合和模式。扫描时核实云端根目录和单文件限制。
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct SyncOptions {

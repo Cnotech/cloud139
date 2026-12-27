@@ -16,6 +16,41 @@ pub struct ConfigSnapshot {
 }
 
 /// 选择并管理一份账号配置文件。
+///
+/// 默认先看当前工作目录的 `cloud139rc.toml`，再看用户主目录下的
+/// `.config/cloud139/cloud139rc.toml`。已有文件读取或解析失败时返回错误。
+/// 均不存在时优先在用户目录创建。仅首次写入且尚未绑定路径时，无法新建用户配置可回退
+/// 到工作目录，回退不会覆盖其他进程刚创建的文件。[Self::path]、读取或写入会固定路径。
+/// 指定文件时使用 [Self::new]，不查其他候选位置。
+///
+/// ## 登录和首次保存
+///
+/// [crate::auth::parse_login_token] 只在本地解析，在线验证使用 [crate::auth::login]。
+/// 扫码时把临时 URL 交给可信界面展示二维码，不要记录 URL 或凭据。扫码后仍需手机确认。
+///
+/// ```no_run
+/// # async fn first_login(show_qr: impl FnOnce(&str)) -> Result<(), Box<dyn std::error::Error>> {
+/// let login = cloud139::auth::QrLogin::start().await?;
+/// show_qr(&login.url());
+/// let config = login.wait(|| println!("已扫码，请在手机上确认")).await?;
+/// cloud139::ConfigStore::default().create(&config)?;
+/// # Ok(()) }
+/// ```
+///
+/// [Self::create] 只新建。明确要替换已有配置时才调用 [Self::overwrite]。
+/// 对已有配置做局部修改时，用同一存储读快照并按版本写回。
+///
+/// ```no_run
+/// # fn update(store: &cloud139::ConfigStore) -> Result<(), cloud139::ConfigError> {
+/// let mut snapshot = store.load_snapshot()?;
+/// snapshot.config.custom_upload_part_size = 8 * 1024 * 1024;
+/// store.save_if_unchanged(&snapshot)?;
+/// # Ok(()) }
+/// ```
+///
+/// 遇到 [ConfigError::Busy] 可稍后重试，[ConfigError::Changed] 需重新读取并合并修改。
+/// [Self::refresh_if_due] 仅在需要续期时加锁、重读和检查版本，成功后原子写回并重新加载。
+/// 凭据失效时按 [crate::ClientErrorKind::Authentication] 提示重新登录。
 pub struct ConfigStore {
     candidates: Vec<PathBuf>,
     startup_error: Option<Arc<io::Error>>,
