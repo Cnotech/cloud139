@@ -533,6 +533,7 @@ for (const partial of [false, true]) {
         await term.press('Delete');
         await see(term, '暂无后台操作');
         await term.press('Escape');
+        await term.getByText('暂无后台操作').wait({ state: 'hidden' });
       } else {
         await see(term, '已永久删除 2 项');
         await see(term, '回收站为空');
@@ -737,8 +738,8 @@ test('TUI-A05.rename 保存一次即提交，云端完成后自动刷新', async
     await term.getByText('报告-001.txt').wait({ state: 'hidden' });
     await ui.quit();
     assert.equal(writes().length, 1);
-    // 核实新路径和刷新当前列表各读一次首页。
-    assert.deepEqual(fx.mock.cursors().slice(5), ['', '']);
+    // 重命名回执已包含实际路径，只需刷新当前列表一次。
+    assert.deepEqual(fx.mock.cursors().slice(5), ['']);
   });
 });
 
@@ -777,7 +778,9 @@ test('TUI-A01.reconnect 断线期间保留文件，在左下角持续提示，�
     const { term } = ui;
     await ui.run(bin, ['interactive', '--connect', service.address, '--token', service.token]);
     await see(term, '项目/');
-    await service.process.stop();
+    // 正常停服会通知客户端退出，通过中断本测试独占的模拟服务验证意外断线。
+    service.process.child.kill('SIGKILL');
+    await service.process.completed;
     await see(term, '连接已断开');
     const lost = await frame(term, 'disconnected');
     assert.match(lost.trimEnd().split('\n').at(-1), /连接已断开/);
@@ -1618,6 +1621,7 @@ test('TUI-A04.paste 成组路径直接预览上传，返回选择保留来源，
     await ui.term.press('Escape');
     await see(ui.term, 'y 上传 2 项');
     await ui.term.press('Escape');
+    await ui.term.getByText('确认上传').wait({ state: 'hidden' });
     await see(ui.term, '项目');
     await ui.quit();
     const reads = new Set(['/user/status/query', '/user/disk/quota/detail', '/file/list']);
@@ -1697,6 +1701,7 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
     await ui.term.press('Escape');
     await see(ui.term, 'y 上传 1 项');
     await ui.term.press('Escape');
+    await ui.term.getByText('确认上传').wait({ state: 'hidden' });
     await see(ui.term, '项目');
     await ui.quit();
     const reads = new Set(['/user/status/query', '/user/disk/quota/detail', '/file/list']);
