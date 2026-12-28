@@ -4,9 +4,12 @@
 
 缓存就绪后，用 `cargo test --workspace --locked --offline` 跑全量 Rust 回归，包含等待真实 90 秒空闲超时的本地 mock 用例。另运行下方的 Node.js 脚本测试和 13.23 的终端检查。定向回归可把用例表中的测试名作为 Cargo 过滤条件。仅报告实际运行并命中相关断言的用例。
 
-手动执行离线 CLI 用例时，通过[统一日志运行器](real-run.md#日志收集与分析)采集日志。运行器始终传入独立的 `--config`。需要省略该参数的用例 1.4 由 Cargo 测试直接启动 CLI 子进程，测试夹具负责隔离配置和输出。
+手动执行离线 CLI 用例时，通过[统一日志运行器](real-run.md#日志收集与分析)采集日志。运行器始终传入独立的 `--config`。需要省略该参数的用例 1.4 和 clean 恢复用例由 Cargo 或离线终端测试直接启动 CLI 子进程，测试夹具负责隔离配置和输出。
 
 ```bash
+cargo test --locked --offline -p cloud139-cli --test clean_test
+cargo test --locked --offline -p cloud139-interactive --lib paths::clean
+node --test --test-name-pattern='CLEAN[.]' .agents/skills/cloud139-e2e-test/scripts/tui/offline.test.mjs
 cargo test --locked --offline -p cloud139-cli --test commands_test
 cargo test --locked --offline --workspace search
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test
@@ -205,3 +208,11 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 使用[交互模式回归](interactive.md)中的 `offline-tui` 专用构建和回环模拟服务执行 A01–A15。执行前确认状态目录、配置和日志均属于本轮夹具。
 
 递归列表通过 `/file/search` 的递归游标按父 ID 分组，拒绝缺失父目录、目录循环、重复标识和同级重名，保留空目录。普通列表使用 `/file/search` 并关闭递归，校验总数与分页一致。覆盖短页拼接、首屏不预取、缺失总数报错。按需游标保持 `/file/list`。
+
+## 本地故障恢复
+
+每次变更配置格式、任务库或 CLI 初始化顺序时，按[独立启动约束](../../../../docs/specs/clean.md)运行上方 clean 用例。仅在隔离夹具内确认删除，严禁对真实用户目录运行清理。clean 不初始化文件日志，无需检查请求日志文件。
+
+- `clean_test` 禁用可用的 Tokio 工作线程，传入损坏的配置、无效日志路径和管道确认文本。检查退出码 2、未生成日志、原文件未变及帮助信息。
+- `paths::clean` 核对失效发现记录、服务锁、链接和确认前目标变化。
+- `CLEAN.recovery` 默认仅勾选运行数据，确认页回车返回。清理后两份配置原样保留，未发请求。`CLEAN.select` 验证默认不勾选配置、取消无写入及多选确认。`CLEAN.narrow` 检查窄屏逐项询问，末次确认默认取消。

@@ -1,3 +1,4 @@
+pub(crate) mod clean;
 mod cp;
 mod delete;
 mod download;
@@ -19,6 +20,12 @@ use crate::presentation::console::Console;
 use crate::presentation::progress::transfer::Transfers;
 use cloud139::{ClientError, Cloud139, Config, ConfigError, ConfigStore, ConflictPolicy};
 use std::path::Path;
+
+pub(crate) fn clean_local(format: OutputFormat, custom_config: bool) -> anyhow::Result<()> {
+    let result = clean::execute(format, custom_config)?;
+    let console = Console::new(format, "clean");
+    Box::new(result).present(console, &Transfers::idle(console))
+}
 
 fn conflict_policy(force: bool) -> ConflictPolicy {
     if force {
@@ -114,7 +121,9 @@ async fn dispatch(
                 sync::execute(args, request, client.await?.personal(), format, transfers).await?,
             )
         }
-        Commands::Login(_) | Commands::Interactive(_) => unreachable!("命令已单独处理"),
+        Commands::Clean | Commands::Login(_) | Commands::Interactive(_) => {
+            unreachable!("命令已单独处理")
+        }
     };
     Ok(result)
 }

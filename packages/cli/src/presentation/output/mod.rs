@@ -1,3 +1,4 @@
+pub(crate) mod clean;
 pub(crate) mod cp;
 pub(crate) mod delete;
 pub(crate) mod download;

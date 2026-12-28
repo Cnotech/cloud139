@@ -15,9 +15,25 @@ use presentation::console::Console;
 use presentation::progress::transfer::Transfers;
 use serde_json::json;
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
     let cli = parse_cli();
+    // 恢复入口必须早于运行时、日志、配置和进度初始化。
+    if matches!(cli.command, Commands::Clean) {
+        if let Err(error) = commands::clean_local(cli.format, cli.config.is_some()) {
+            eprintln!("{}", presentation::console::visible(&format!("{error:#}")));
+            std::process::exit(
+                error
+                    .downcast_ref::<CommandExit>()
+                    .map_or(1, CommandExit::code),
+            );
+        }
+        return Ok(());
+    }
+    run(cli)
+}
+
+#[tokio::main]
+async fn run(cli: Cli) -> anyhow::Result<()> {
     if let Commands::Interactive(args) = &cli.command
         && let Err(error) = commands::interactive::preflight(args, cli.format, cli.config.is_some())
     {

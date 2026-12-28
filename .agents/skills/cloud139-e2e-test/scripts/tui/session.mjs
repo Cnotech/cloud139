@@ -22,7 +22,7 @@ export function terminal(fx, id, role = 'client', expectedExit = 0, size = [100,
     term,
     log,
     async run(bin, argv) {
-      if (argv[0] === 'login') metadata.command = 'login';
+      if (['login', 'clean'].includes(argv[0])) metadata.command = argv[0];
       explicit = argv.includes('--connect');
       const args = argv.length ? [...argv, '--log-file', log] : [];
       return term.run(bin, args, {

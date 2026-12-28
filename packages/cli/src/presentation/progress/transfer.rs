@@ -129,6 +129,13 @@ impl Registry {
 }
 
 impl Transfers {
+    pub(crate) fn idle(console: Console) -> Self {
+        Self {
+            console,
+            registry: Arc::default(),
+        }
+    }
+
     /// 传输框由整次操作持有，在打印结果或错误前统一收起。
     pub(crate) async fn with_display<T>(&self, operation: impl Future<Output = T>) -> T {
         let result = operation.await;

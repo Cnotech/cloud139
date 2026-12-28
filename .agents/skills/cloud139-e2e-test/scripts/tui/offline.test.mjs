@@ -43,6 +43,80 @@ async function runCase(t, options, work) {
   }
 }
 
+test('CLEAN.recovery 损坏的配置和任务库不阻碍独立恢复，默认保留配置', async t => {
+  await runCase(t, { config: 'broken' }, async (fx, session) => {
+    const root = join(fx.state, 'cloud139', 'instances');
+    const dir = join(root, '0'.repeat(64));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'tasks.sqlite3'), 'not a database');
+    writeFileSync(join(dir, 'discovery.json'), '{');
+    const user = join(fx.home, '.config', 'cloud139');
+    mkdirSync(user, { recursive: true });
+    const other = join(user, 'cloud139rc.toml');
+    writeFileSync(other, 'old format');
+    const ui = session('CLEAN.recovery', 'client', 0, [80, 24]);
+    const { term } = ui;
+    await ui.run(bin, ['clean']);
+    await see(term, '已选择 1 项');
+    await see(term, '用户目录配置');
+    await see(term, '当前目录配置');
+    await term.press('F9');
+    await see(term, '将永久删除 1 项');
+    await term.press('Enter');
+    await see(term, '已选择 1 项');
+    await term.press('F9');
+    await see(term, '将永久删除 1 项');
+    await term.press('y');
+    await ui.waitExit();
+    assert.equal(existsSync(root), false);
+    assert.equal(readFileSync(fx.config, 'utf8'), '[');
+    assert.equal(readFileSync(other, 'utf8'), 'old format');
+    assert.equal(existsSync(ui.log), false);
+    assert.equal(existsSync(join(fx.cwd, 'logs')), false);
+    assert.deepEqual(fx.mock.requests, []);
+  });
+});
+
+test('CLEAN.select 默认不选配置，取消无写入，明确选择后可同时删除两份配置', async t => {
+  await runCase(t, { config: 'broken' }, async (fx, session) => {
+    const user = join(fx.home, '.config', 'cloud139');
+    mkdirSync(user, { recursive: true });
+    const other = join(user, 'cloud139rc.toml');
+    writeFileSync(other, '');
+    const ui = session('CLEAN.cancel');
+    await ui.run(bin, ['clean']);
+    await see(ui.term, '已选择 0 项');
+    await ui.term.press('Space', 'Down', 'Space');
+    await see(ui.term, '已选择 2 项');
+    await ui.term.press('Escape');
+    await ui.waitExit();
+    assert.ok(existsSync(other) && existsSync(fx.config));
+    const next = session('CLEAN.select');
+    await next.run(bin, ['clean']);
+    await see(next.term, '已选择 0 项');
+    await next.term.press('Space', 'Down', 'Space', 'F9');
+    await see(next.term, '将永久删除 2 项');
+    await next.term.press('y');
+    await next.waitExit();
+    assert.ok(!existsSync(other) && !existsSync(fx.config));
+    assert.deepEqual(readdirSync(fx.state), []);
+    assert.deepEqual(fx.mock.requests, []);
+  });
+});
+
+test('CLEAN.narrow 窄屏询问默认拒绝，保留配置', async t => {
+  await runCase(t, { config: 'broken' }, async (fx, session) => {
+    const ui = session('CLEAN.narrow', 'client', 0, [45, 12]);
+    await ui.run(bin, ['clean']);
+    await see(ui.term, '选择此项');
+    await ui.term.press('y', 'Enter');
+    await see(ui.term, '确认清理');
+    await ui.term.press('Enter');
+    await ui.waitExit();
+    assert.equal(readFileSync(fx.config, 'utf8'), '[');
+  });
+});
+
 test('TUI-A01.zero 零参数启动与退出', async t => {
   await runCase(t, {}, async (fx, session) => {
     const ui = session('TUI-A01.zero');
