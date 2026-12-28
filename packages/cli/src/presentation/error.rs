@@ -1,6 +1,6 @@
 //! 将命令错误转换为终端诊断，保留原始错误链供入口判断退出状态。
 use super::output::upload;
-use crate::error::CommandContext;
+use crate::error::{CommandContext, CommandExit};
 use cloud139::{ClientError, ConfigError};
 use std::io;
 use std::path::Path;
@@ -33,6 +33,12 @@ pub(crate) fn report(error: &anyhow::Error, config: Option<&Path>) {
         }
     } else {
         crate::error!("{error}");
+        if let Some(hint) = error
+            .downcast_ref::<CommandExit>()
+            .and_then(|exit| exit.hint)
+        {
+            crate::logger::hint(hint);
+        }
     }
 }
 

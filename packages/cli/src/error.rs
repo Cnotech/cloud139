@@ -7,8 +7,9 @@ use thiserror::Error;
 pub(crate) struct CommandExit {
     code: i32,
     message: Box<str>,
+    pub(crate) hint: Option<&'static str>,
     #[source]
-    source: Option<ClientError>,
+    source: Option<Box<dyn std::error::Error + Send + Sync>>,
 }
 
 impl CommandExit {
@@ -16,8 +17,14 @@ impl CommandExit {
         Self {
             code,
             message: message.into().into_boxed_str(),
+            hint: None,
             source: None,
         }
+    }
+
+    pub(crate) fn with_hint(mut self, hint: &'static str) -> Self {
+        self.hint = Some(hint);
+        self
     }
 
     pub(crate) fn invalid_arguments(error: ClientError) -> Self {
@@ -33,9 +40,8 @@ impl CommandExit {
         message: impl Into<String>,
     ) -> Self {
         Self {
-            code: 2,
-            message: message.into().into_boxed_str(),
-            source: Some(error),
+            source: Some(error.into()),
+            ..Self::new(2, message)
         }
     }
 

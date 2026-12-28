@@ -23,7 +23,9 @@ impl Present for InteractiveOutput {
                 match *self {
                     Self::Client(options) => match run_client(options).await? {
                         Exit::Quit => Ok(()),
-                        Exit::Interrupted => Err(CommandExit::new(130, "操作已中断").into()),
+                        Exit::Interrupted => Err(CommandExit::new(130, "客户端已被强制退出")
+                            .with_hint("后续可按 q 优雅退出")
+                            .into()),
                     },
                     Self::Server(server) => serve(server).await,
                 }

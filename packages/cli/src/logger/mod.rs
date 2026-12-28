@@ -108,7 +108,8 @@ pub(crate) fn status(color: &str, level: &str, message: std::fmt::Arguments<'_>)
         let suffix = cloud139_interactive::request_log_suffix(&message);
         writeln!(file, "ts_ms={timestamp} {level} {message}{suffix}")
     });
-    if !QUIET_STATUS.get().copied().unwrap_or(false) || level == "error" {
+    // 交互客户端恢复终端后，错误和对应的操作提示需一起显示。
+    if !QUIET_STATUS.get().copied().unwrap_or(false) || matches!(level, "error" | "hint") {
         write_status(color, level, message);
     }
 }

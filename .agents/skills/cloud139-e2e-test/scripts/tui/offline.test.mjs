@@ -241,6 +241,10 @@ test('TUI-A10.interrupt 终端缩放与 Ctrl+C', async t => {
     if (process.platform !== 'win32') await ui.term.resize(100, 30);
     await ui.term.press('Ctrl+C');
     await ui.waitExit();
+    const { text } = await ui.term.state();
+    assert.match(text, /错误 +客户端已被强制退出.*\r?\n.*提示 +后续可按 q 优雅退出/);
+    assert.equal(text.match(/客户端已被强制退出/g)?.length, 1);
+    assert.equal(text.match(/后续可按 q 优雅退出/g)?.length, 1);
   });
 });
 
@@ -1401,7 +1405,9 @@ test('TUI-A11.ready 终端启动提示与可复制命令', async t => {
       }
       await ui.term.press('Ctrl+C');
       await ui.waitExit();
-      assert.ok(!(await ui.term.state()).text.includes('服务端已被客户端主动关闭'));
+      const finalText = (await ui.term.state()).text;
+      assert.ok(finalText.includes('服务已中断'));
+      assert.ok(!/服务端已被客户端主动关闭|后续可按 q 优雅退出/.test(finalText));
       assert.ok(!readFileSync(ui.log, 'utf8').includes(token));
     }
   });
