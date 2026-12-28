@@ -206,6 +206,59 @@ fn malformed_paste_never_opens_a_preview_and_valid_file_uris_decode_once() {
 }
 
 #[test]
+fn sync_escape_steps_back_through_both_directions_without_directory_hints() {
+    for direction in ['u', 'd'] {
+        let mut app = remote();
+        keys(&mut app, &[Char('3'), Char('n')]);
+        assert!(cells(&render(&mut app, 80, 24)).contains("Esc取消"));
+        key(&mut app, Char(direction));
+        let local = View::Local(String::new());
+        let cloud = View::Directory("/".into());
+        let (source, target) = if direction == 'u' {
+            (local, cloud)
+        } else {
+            (cloud, local)
+        };
+        listing(&mut app, source, "/source", vec![]);
+        for (w, h) in [(80, 24), (100, 30)] {
+            let text = cells(&render(&mut app, w, h));
+            assert!(
+                text.contains("Esc上一步")
+                    && text.contains("F9下一步")
+                    && !text.contains("Enter")
+                    && !text.contains("退格"),
+                "{text}"
+            );
+        }
+        key(&mut app, Char('e'));
+        assert!(cells(&render(&mut app, 80, 24)).contains("Esc上一步"));
+        keys(&mut app, &[Esc, F(9)]);
+        listing(&mut app, target, "/target", vec![]);
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(
+            text.contains("Esc上一步") && text.contains("F9预览同步"),
+            "{text}"
+        );
+        key(&mut app, F(9));
+        assert!(cells(&render(&mut app, 80, 24)).contains("Esc上一步"));
+        app.take_requests();
+        key(&mut app, Esc);
+        assert!(matches!(
+            app.take_requests().as_slice(),
+            [Request::CancelPrepare]
+        ));
+        app.receive(Event::PrepareCancelled);
+        assert!(cells(&render(&mut app, 80, 24)).contains("/target"));
+        click(&mut app, Hit::Key(Esc));
+        assert!(cells(&render(&mut app, 80, 24)).contains("/source"));
+        key(&mut app, Esc);
+        assert!(cells(&render(&mut app, 80, 24)).contains("新建单向同步规则"));
+        key(&mut app, Esc);
+        assert!(app.dialogs.is_empty() && app.take_requests().is_empty());
+    }
+}
+
+#[test]
 fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
     let mut app = remote();
     keys(&mut app, &[Char('3'), Char('n'), Char('u')]);
@@ -228,7 +281,9 @@ fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
             "{text}"
         );
     }
+    assert!(cells(&render(&mut app, 80, 24)).contains("Esc上一步"));
     keys(&mut app, &[Right, Enter]);
+    assert!(cells(&render(&mut app, 80, 24)).contains("Esc上一步"));
     for _ in 0..5 {
         key(&mut app, Backspace);
     }

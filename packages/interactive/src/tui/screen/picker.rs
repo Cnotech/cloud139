@@ -120,7 +120,7 @@ impl Screen<'_, '_> {
         if let Some(cursor) = &mut picker.chosen {
             let divider = self.actions(
                 area,
-                &[Action::new("Esc", "返回", Hit::Key(KeyCode::Esc))],
+                &[Action::new("Esc", "上一步", Hit::Key(KeyCode::Esc))],
                 None,
             );
             let count = picker.selected.len();
@@ -200,7 +200,7 @@ impl Screen<'_, '_> {
                 self.center(
                     body,
                     &format!(
-                        "{} · Enter 重试",
+                        "{} · F5 重试",
                         super::clipped(error, (area.width - 16).into())
                     ),
                     super::RED,
@@ -222,12 +222,10 @@ impl Screen<'_, '_> {
         let status = if list.page == 0 && list.error.is_some() {
             String::new()
         } else if message.is_empty() {
-            if picker.button.is_some() {
-                String::new()
-            } else if source {
-                "Space 勾选   Enter 进入目录   退格 上一级".into()
+            if source && picker.button.is_none() {
+                "Space 勾选".into()
             } else {
-                "Enter 进入目录   退格 上一级".into()
+                String::new()
             }
         } else {
             message.into()

@@ -441,7 +441,7 @@ fn shortcut_help_keeps_navigation_and_only_current_page_hints() {
         let help = cells(&screen);
         assert!(help.contains("快捷键·我的文件"));
         assert!(help.contains("PgUpPgDn逐项移动/每次移动10项"));
-        assert!(help.contains("Tab进入操作栏，←→选择，Enter执行"));
+        assert!(help.contains("Tab进入操作栏，←→选择") && !help.contains("Enter"));
         assert!(help.contains("Space勾选多项后按F10批量操作"));
         assert!(help.contains("e输入路径跳转到云端目录"));
         assert!(help.contains("F8查看后台操作"));
@@ -479,7 +479,7 @@ fn shortcut_help_tracks_search_pagination_and_focus() {
     app.take_requests();
     key(&mut app, KeyCode::Char('?'));
     let help = cells(&render(&mut app, 80, 24));
-    assert!(help.contains("退格返回上级目录或上一视图"));
+    assert!(help.contains("Esc上一步") && !help.contains("退格"));
     assert!(help.contains("l打开搜索结果所在目录"));
     assert!(help.contains("End滚动到末尾自动加载"));
     key(&mut app, KeyCode::Enter);
@@ -496,7 +496,7 @@ fn shortcut_help_tracks_search_pagination_and_focus() {
     key(&mut app, KeyCode::Left);
     key(&mut app, KeyCode::Char('?'));
     let nav = cells(&render(&mut app, 80, 24));
-    assert!(nav.contains("Enter进入当前页面") && !nav.contains("批量操作"));
+    assert!(nav.contains("→进入当前页面") && !nav.contains("批量操作"));
     key(&mut app, KeyCode::Esc);
     assert!(app.nav);
     assert!(app.take_requests().is_empty());
@@ -996,7 +996,7 @@ fn settings_version_opens_a_read_only_dialog_and_preserves_focus() {
         let text = cells(&render(&mut app, w, h));
         let row = hit(&app, Hit::Row(4));
         assert!(text.lines().nth(row.y.into()).unwrap().contains(&current));
-        assert!(text.contains("Enter检查更新") && !text.contains("最新版本"));
+        assert!(text.contains("检查更新") && !text.contains("Enter") && !text.contains("最新版本"));
         key(&mut app, Enter);
         let text = cells(&render(&mut app, w, h));
         assert!(text.contains("版本更新") && text.contains("正在检查更新…"));
@@ -1166,7 +1166,7 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
         assert!(row > hit(&app, Hit::Row(3)).y && version.y > row && exit.y > version.y);
         assert!(exit.y < h - 4);
         assert!(text.lines().nth(exit.y as usize).unwrap().contains("退出"));
-        assert!(text.contains("Enter修改"));
+        assert!(text.contains("修改") && !text.contains("Enter"));
         assert!(
             !app.hits
                 .iter()

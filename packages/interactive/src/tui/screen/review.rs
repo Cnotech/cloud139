@@ -253,7 +253,7 @@ impl Screen<'_, '_> {
         self.divider(area, area.y + 2);
     }
 
-    pub(super) fn review(&mut self, area: Rect, dialog: &mut Dialog, failed: bool) {
+    pub(super) fn review(&mut self, area: Rect, dialog: &mut Dialog, failed: bool, escape: &str) {
         let Dialog::Review {
             draft,
             plan,
@@ -310,7 +310,7 @@ impl Screen<'_, '_> {
             .map(|(i, &choice)| {
                 let label = match choice {
                     ReviewAction::Advanced => "高级",
-                    ReviewAction::Cancel => "取消",
+                    ReviewAction::Cancel => escape,
                     ReviewAction::Back => "上一步",
                     ReviewAction::Retarget => "更改目标",
                     ReviewAction::Recheck => "重新检查",

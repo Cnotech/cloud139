@@ -7,9 +7,8 @@ use crate::protocol::Operation;
 use crossterm::event::KeyCode;
 
 impl PickPurpose {
-    fn actions(&self) -> Vec<(&'static str, &'static str, KeyCode)> {
-        let back = matches!(self, Self::Retarget(d) if d.op==Operation::Upload);
-        let mut actions = vec![(if back { "返回" } else { "取消" }, "Esc", KeyCode::Esc)];
+    fn actions(&self, back: bool) -> Vec<(&'static str, &'static str, KeyCode)> {
+        let mut actions = vec![(if back { "上一步" } else { "取消" }, "Esc", KeyCode::Esc)];
         if matches!(self, Self::Source) {
             actions.push(("查看已选", "v", KeyCode::Char('v')));
         }
@@ -150,7 +149,7 @@ impl App {
         self.dialogs.push(Dialog::Picker(Box::new(Picker {
             title,
             listing: Listing::new(id, query),
-            actions: purpose.actions(),
+            actions: purpose.actions(!self.dialogs.is_empty()),
             purpose,
             selected: Vec::new(),
             chosen: None,

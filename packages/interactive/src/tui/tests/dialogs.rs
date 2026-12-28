@@ -566,7 +566,7 @@ fn empty_picker_and_failed_first_page_keep_their_own_actions() {
         view: *view,
         message: "无权访问".into(),
     });
-    assert!(cells(&render(&mut app, 80, 24)).contains("Enter重试"));
+    assert!(cells(&render(&mut app, 80, 24)).contains("F5重试"));
     key(&mut app, Enter);
     assert!(
         matches!(app.take_requests().as_slice(),[Request::Browse{view:id,page:1,..}] if id==view)
@@ -730,7 +730,7 @@ fn quit_defaults_to_the_client_only_on_explicit_connections() {
     click(&mut remote, Hit::DialogButton(2));
     let text = cells(&render(&mut remote, 80, 24));
     assert!(text.contains("所有会话都会断开") && text.contains("排队3项"));
-    assert!(text.contains("Esc返回") && text.contains("y确认退出"));
+    assert!(text.contains("Esc上一步") && text.contains("y确认退出"));
     key(&mut remote, Char('s'));
     key(&mut remote, Enter);
     assert!(remote.quit.is_none() && remote.dialogs.len() == 1);

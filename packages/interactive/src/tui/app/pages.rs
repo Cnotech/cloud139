@@ -27,20 +27,20 @@ impl App {
                 if list.error.is_some()
                     && (list.page == 0 || list.stale || matches!(row, Some(Row::More)))
                 {
-                    tools.push((Enter, "Enter 重试"));
+                    tools.push((Enter, "重试"));
                 } else if let Some(row) = row {
                     match row {
-                        Row::Parent => tools.push((Enter, "Enter 上一级")),
+                        Row::Parent => tools.push((Enter, "上一级")),
                         Row::More => {}
                         Row::Entry(item) if !list.stale => {
                             tools.push((
                                 Enter,
                                 if trash {
-                                    "Enter 详情"
+                                    "详情"
                                 } else if item.dir {
-                                    "Enter 进入"
+                                    "进入"
                                 } else {
-                                    "Enter 操作"
+                                    "操作"
                                 },
                             ));
                             tools.push((Char(' '), "Space 勾选"));
@@ -50,7 +50,7 @@ impl App {
                 }
                 if list.page == 0 || list.stale {
                     if parent {
-                        tools.push((Backspace, "退格 上一级"));
+                        tools.push((Backspace, "上一级"));
                     }
                     return tools;
                 }
@@ -78,7 +78,7 @@ impl App {
             Page::Transfers if self.pending_tasks.is_some() => tools.push((Char('f'), "f 筛选")),
             Page::Transfers => {
                 if let Some(task) = self.filtered_tasks().nth(self.transfer.index) {
-                    tools.push((Enter, "Enter 详情"));
+                    tools.push((Enter, "详情"));
                     match task.status {
                         Status::Running | Status::Waiting => tools.push((Char(' '), "Space 暂停")),
                         Status::Paused => tools.push((Char(' '), "Space 继续")),
@@ -110,7 +110,7 @@ impl App {
             }
             Page::Sync => {
                 if !self.rules.is_empty() {
-                    tools.push((Enter, "Enter 详情"));
+                    tools.push((Enter, "详情"));
                 }
                 tools.push((Char('n'), "n 新建规则"));
             }
@@ -118,11 +118,11 @@ impl App {
                 tools.push((
                     Enter,
                     match self.settings.index {
-                        2 | 3 => "Enter 切换",
-                        4 => "Enter 检查更新",
-                        5 => "Enter 重新登录",
-                        6 => "Enter 退出",
-                        _ => "Enter 修改",
+                        2 | 3 => "切换",
+                        4 => "检查更新",
+                        5 => "重新登录",
+                        6 => "退出",
+                        _ => "修改",
                     },
                 ));
                 if self.settings.index == 0 {
@@ -499,14 +499,10 @@ impl App {
             return rows;
         }
         if self.nav {
-            return vec![("↑ ↓ / 1–5", "切换页面"), ("Enter", "进入当前页面")];
+            return vec![("↑ ↓ / 1–5", "切换页面"), ("→", "进入当前页面")];
         }
         if self.tools.is_some() {
-            return vec![
-                ("← →", "选择操作"),
-                ("Enter", "执行选中操作"),
-                ("Tab", "返回列表"),
-            ];
+            return vec![("← →", "选择操作"), ("Tab", "返回列表")];
         }
 
         // 操作栏和菜单已标明具体按键，这里只补充导航和容易遗漏的用法。
@@ -514,13 +510,15 @@ impl App {
             ("1–5", "切换页面"),
             ("← / →", "打开导航 / 返回内容区"),
             ("↑ ↓ / PgUp PgDn", "逐项移动 / 每次移动 10 项"),
-            ("Tab", "进入操作栏，← → 选择，Enter 执行"),
+            ("Tab", "进入操作栏，← → 选择"),
         ];
         match self.page {
             Page::Files => {
                 rows.push(("Space", "勾选多项后按 F10 批量操作"));
-                if self.has_parent() {
-                    rows.push(("退格", "返回上级目录或上一视图"));
+                if !self.files.checked.is_empty() {
+                    rows.push(("Esc", "清除选择"));
+                } else if self.has_parent() {
+                    rows.push(("Esc", "上一步"));
                 }
                 if matches!(self.files.query, View::Search { .. }) {
                     rows.push(("l", "打开搜索结果所在目录"));

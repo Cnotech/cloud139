@@ -126,6 +126,12 @@ impl Screen<'_, '_> {
         self.modal(rect, title, false);
         let interior = Rect::new(rect.x + 3, rect.y + 2, width - 6, height - 4);
         self.hit(interior, Hit::Body);
+        // Esc 会弹出当前层，按实际保留的上一步决定按钮文案。
+        let escape = if stack.is_empty() {
+            "取消"
+        } else {
+            "上一步"
+        };
         let mut error_y = interior.bottom() - 2;
         match dialog {
             Dialog::Advanced(editor) => self.rule_editor(
@@ -139,7 +145,7 @@ impl Screen<'_, '_> {
             Dialog::Background(view) => self.activity(interior, view, &app.totals.background),
             Dialog::Files(menu) => self.file_menu(rect, menu, h.saturating_sub(height)),
             Dialog::Sort(menu) => self.sort_menu(interior, menu, app.order, app.sorting.is_some()),
-            Dialog::Checking(check) => self.checking(interior, check),
+            Dialog::Checking(check) => self.checking(interior, check, escape),
             Dialog::Text {
                 title,
                 content,
@@ -153,10 +159,15 @@ impl Screen<'_, '_> {
                     .iter()
                     .enumerate()
                     .map(|(i, (label, choice))| {
-                        let (_, key) = choice.shortcut();
+                        let (code, key) = choice.shortcut();
+                        let label = if code == crossterm::event::KeyCode::Esc && !stack.is_empty() {
+                            escape
+                        } else {
+                            *label
+                        };
                         let destructive = (*danger && i != 0)
                             || matches!(
-                                *label,
+                                label,
                                 "永久删除"
                                     | "删除"
                                     | "取消任务"
@@ -207,10 +218,12 @@ impl Screen<'_, '_> {
                     Some(Dialog::Picker(picker)) => picker.listing.path.as_str(),
                     _ => &app.files.path,
                 };
-                self.form(interior, dialog, &app.message, base);
+                self.form(interior, dialog, &app.message, base, escape);
             }
             Dialog::Picker(picker) => self.picker(interior, picker, &app.message, app.local),
-            Dialog::Review { .. } => self.review(interior, dialog, app.dialog_error.is_some()),
+            Dialog::Review { .. } => {
+                self.review(interior, dialog, app.dialog_error.is_some(), escape)
+            }
         }
         if self.submitting {
             self.hits.clear();

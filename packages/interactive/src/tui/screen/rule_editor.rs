@@ -19,7 +19,7 @@ impl Screen<'_, '_> {
         let editing = editor.editing.is_some();
         let mut actions = vec![Action::new(
             "Esc",
-            if editing { "取消" } else { "返回" },
+            if editing { "取消" } else { "上一步" },
             Hit::Key(KeyCode::Esc),
         )];
         if editor.removable() {

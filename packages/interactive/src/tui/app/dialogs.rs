@@ -56,7 +56,7 @@ impl ReviewAction {
         match self {
             Self::Advanced => (KeyCode::Char('a'), "a"),
             Self::Cancel => Choice::Close.shortcut(),
-            Self::Back => (KeyCode::Backspace, "退格"),
+            Self::Back => (KeyCode::Char('b'), "b"),
             Self::Retarget => (KeyCode::Char('t'), "t"),
             Self::Recheck => (KeyCode::Char('r'), "r"),
             Self::Commit => (KeyCode::Char('y'), "y"),
@@ -200,7 +200,7 @@ impl App {
                 "选择退出范围",
                 lines,
                 vec![
-                    ("返回", Choice::Close),
+                    ("取消", Choice::Close),
                     ("仅退出客户端", Choice::ExitClient),
                     ("同时退出服务端", Choice::AskShutdown),
                 ],
@@ -224,7 +224,7 @@ impl App {
         self.dialog(
             "同时退出服务端",
             lines,
-            vec![("返回", Choice::Close), ("确认退出", Choice::Shutdown)],
+            vec![("取消", Choice::Close), ("确认退出", Choice::Shutdown)],
             true,
         );
     }
@@ -278,6 +278,7 @@ impl App {
         match choice {
             Choice::Close => self.close_dialog(),
             Choice::RuleRecord => self.rule_record(),
+            Choice::NewRule(upload) => self.new_rule(upload),
             Choice::EditRule => self.open_advanced(),
             Choice::CopyPath(path) => self.clipboard = Some(path),
             Choice::ExitClient => self.quit = Some(Quit::Client),
@@ -581,7 +582,6 @@ impl App {
 
     pub(super) fn special_choice(&mut self, choice: Choice) {
         match choice {
-            Choice::NewRule(upload) => self.new_rule(upload),
             Choice::Job(job) => self.job_info(job),
             Choice::JobTasks(job) => {
                 self.set_page(Page::Transfers);

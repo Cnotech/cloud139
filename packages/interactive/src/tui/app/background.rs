@@ -77,7 +77,7 @@ impl Activity {
     ) -> Vec<(KeyCode, &'static str, &'static str)> {
         use KeyCode::*;
         if let Some(job) = &self.detail {
-            let mut actions = vec![(Esc, "Esc", "返回")];
+            let mut actions = vec![(Esc, "Esc", "上一步")];
             if let Some(record) = records.iter().find(|r| &r.job == job)
                 && record.pending == 0
                 && record.unknown > 0
@@ -88,7 +88,7 @@ impl Activity {
         }
         let mut actions = vec![(Esc, "Esc", "关闭")];
         if let Some(current) = records.get(self.cursor.index) {
-            actions.push((Enter, "Enter", "详情"));
+            actions.push((Char('i'), "i", "详情"));
             if current.removable() {
                 actions.push((Delete, "Del", "移除记录"));
             }
@@ -238,10 +238,9 @@ impl App {
         if key.kind != KeyEventKind::Press || !key.modifiers.is_empty() {
             return;
         }
-        let code = if key.code == Enter
-            && let Some(index) = view.button
-        {
-            actions.get(index).map_or(Esc, |a| a.0)
+        let code = if key.code == Enter {
+            view.button
+                .map_or(Char('i'), |index| actions.get(index).map_or(Esc, |a| a.0))
         } else {
             key.code
         };
@@ -250,7 +249,7 @@ impl App {
         }
         match code {
             Esc => self.close_dialog(),
-            Enter => {
+            Char('i') => {
                 let job = records[view.cursor.index].job.clone();
                 self.outgoing
                     .push(Request::BackgroundPage(Some((job.clone(), 0))));

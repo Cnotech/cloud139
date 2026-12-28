@@ -26,9 +26,9 @@ pub(super) fn bounds(check: &Check, row_gap: u16) -> (u16, u16, &'static str) {
 }
 
 impl Screen<'_, '_> {
-    pub(super) fn checking(&mut self, area: Rect, check: &Check) {
+    pub(super) fn checking(&mut self, area: Rect, check: &Check, escape: &str) {
         let draft = &check.draft;
-        let mut actions = vec![Action::new("Esc", "取消", Hit::Key(KeyCode::Esc))];
+        let mut actions = vec![Action::new("Esc", escape, Hit::Key(KeyCode::Esc))];
         if matches!(draft.op, Operation::Sync(_)) {
             actions.push(Action::new("a", "高级", Hit::Key(KeyCode::Char('a'))));
         }

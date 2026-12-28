@@ -20,7 +20,14 @@ pub(super) fn tail(value: &str, room: u16) -> &str {
 }
 
 impl Screen<'_, '_> {
-    pub(super) fn form(&mut self, area: Rect, dialog: &Dialog, message: &str, base: &str) {
+    pub(super) fn form(
+        &mut self,
+        area: Rect,
+        dialog: &Dialog,
+        message: &str,
+        base: &str,
+        cancel: &str,
+    ) {
         let Dialog::Input {
             value,
             at,
@@ -51,11 +58,6 @@ impl Screen<'_, '_> {
             Field::RuleInterval => ("请输入正整数，单位为分钟", "保存"),
             Field::RuleName => ("为这条同步规则命名", "保存"),
             Field::DecisionName { .. } => ("另存为", "保存"),
-        };
-        let cancel = if matches!(field, Field::PickerPath | Field::UploadPath) {
-            "返回"
-        } else {
-            "取消"
         };
         let upload = matches!(field, Field::UploadPath);
         let mut buttons = vec![Action::new("Esc", cancel, Hit::Key(KeyCode::Esc))];

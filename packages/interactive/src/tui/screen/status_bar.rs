@@ -51,11 +51,7 @@ impl Screen<'_, '_> {
                 x += self.button(Rect::new(x, y, 7, 1), label, Hit::Key(key), false) + 2;
             }
             if app.nav {
-                self.text(
-                    Rect::new(x, y, right - x, 1),
-                    "↑↓ 切页   → / Enter 聚焦内容",
-                    GRAY,
-                );
+                self.text(Rect::new(x, y, right - x, 1), "↑↓ 切页   → 聚焦内容", GRAY);
             } else {
                 let tools = app.toolbar();
                 let checked = match app.page {

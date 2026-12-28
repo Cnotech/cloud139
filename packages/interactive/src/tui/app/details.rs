@@ -259,7 +259,7 @@ impl App {
     fn rule_buttons(rule: &Rule, log: bool) -> Vec<(&'static str, Choice)> {
         if log {
             let mut buttons = vec![
-                ("返回", Choice::Close),
+                ("上一步", Choice::Close),
                 ("查看传输任务", Choice::RuleTasks(rule.id.clone(), false)),
             ];
             if rule.issues > 0 {
