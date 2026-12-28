@@ -43,13 +43,18 @@ pub(super) fn execute(format: OutputFormat, custom_config: bool) -> anyhow::Resu
         result.cancelled = true;
         return Ok(result);
     };
-    for (item, _) in scan
+    let total = selected.iter().filter(|&&on| on).count();
+    for (index, (item, _)) in scan
         .items
         .iter()
         .zip(selected)
         .filter(|(_, chosen)| *chosen)
+        .enumerate()
     {
-        match item.remove() {
+        let bar = clean::progress(item, index + 1, total);
+        let outcome = item.remove();
+        bar.finish_and_clear();
+        match outcome {
             Ok(()) => {
                 result.removed += 1;
                 result.config_removed |= item.kind() != Kind::Instances;

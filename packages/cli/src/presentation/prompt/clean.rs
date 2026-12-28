@@ -3,7 +3,7 @@ use crate::{
     error::CommandExit,
     presentation::{
         console::{format_size, icon, visible},
-        progress::display::use_color,
+        progress::display::{message_bar, use_color},
     },
 };
 use cloud139_interactive::clean::{Item, Kind};
@@ -35,6 +35,13 @@ fn label(item: &Item) -> &'static str {
         Kind::User => "用户目录配置",
     }
 }
+/// 递归删除目录时无法准确获知字节进度，只报告已确认清单中的当前位置。
+pub(crate) fn progress(item: &Item, index: usize, total: usize) -> indicatif::ProgressBar {
+    let bar = message_bar();
+    bar.set_message(format!("正在清理 {} · {index}/{total}", label(item)));
+    bar
+}
+
 fn risks(items: &[Item], selected: &[bool]) -> Vec<&'static str> {
     let mut messages = Vec::new();
     let chosen = |kind| {
