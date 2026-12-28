@@ -1,4 +1,4 @@
-use super::super::app::{App, Content, Dialog, Field};
+use super::super::app::{App, Content, Dialog, Field, RuleEditor};
 use super::{FG, GRAY, Hit, STRONG, Screen, actions::Action, files::wrapped, review, safe};
 use crate::protocol::Operation;
 use ratatui::layout::Rect;
@@ -9,8 +9,16 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
         count + count.saturating_sub(1) * row_gap
     };
     match dialog {
-        Dialog::Advanced(e) if e.editing.is_some() => (76, 22, "编辑同步规则"),
-        Dialog::Advanced(_) => (76, 22, "新建同步规则 · 高级"),
+        Dialog::Advanced(editor) => {
+            // 用最长的固定选项列表计算高度，切换菜单时保持弹窗位置不变。
+            let height = 14 + list_height(RuleEditor::STABILITY.len() + 1) - row_gap;
+            let title = if editor.editing.is_some() {
+                "编辑同步规则"
+            } else {
+                "新建同步规则 · 高级"
+            };
+            (76, height, title)
+        }
         Dialog::Login(login) => (
             62,
             11,

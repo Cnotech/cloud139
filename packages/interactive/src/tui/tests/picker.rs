@@ -309,21 +309,13 @@ fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
     keys(&mut app, &[Backspace, Char('7'), Enter]);
     assert!(app.take_requests().is_empty());
     keys(&mut app, &[Left, Down]);
-    for (width, height) in [(80, 24), (100, 30)] {
-        let text = cells(&render(&mut app, width, height));
-        let mut lines = text
-            .lines()
-            .skip_while(|line| !line.contains("在文件持续一段时间未变更后再同步，"));
-        assert!(lines.next().is_some(), "{text}");
-        assert!(
-            lines
-                .next()
-                .unwrap()
-                .contains("以避免将正在写入中不完整的文件同步到云端。"),
-            "{text}"
-        );
-        assert!(!lines.next().unwrap().contains("关闭"), "{text}");
-        for value in [
+    assert_row_spacing(
+        &mut app,
+        &["基本设置", "运行计划", "文件稳定性", "排除规则"],
+    );
+    assert_row_spacing(
+        &mut app,
+        &[
             "关闭",
             "10秒",
             "30秒",
@@ -332,11 +324,37 @@ fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
             "5分钟",
             "10分钟",
             "自定义…",
-        ] {
-            assert!(
-                lines.next().is_some_and(|line| line.contains(value)),
-                "{text}"
-            );
+        ],
+    );
+    for (width, height) in [(80, 24), (100, 30), (120, 36)] {
+        let text = cells(&render(&mut app, width, height));
+        let mut lines = text
+            .lines()
+            .skip_while(|line| !line.contains("在文件持续一段时间未变更后再同步，"));
+        assert!(lines.next().is_some(), "{text}");
+        assert!(
+            lines
+                .next()
+                .is_some_and(|line| line.contains("以避免将正在写入中不完整的文件同步到云端。")),
+            "{text}"
+        );
+        assert!(
+            lines.nth(1).is_some_and(|line| line.contains("关闭")),
+            "{text}"
+        );
+        assert!(text.contains("自定义…"), "{text}");
+        if height >= 30 {
+            for (menu, option) in [
+                ("运行计划", "关闭"),
+                ("文件稳定性", "10秒"),
+                ("排除规则", "30秒"),
+            ] {
+                assert!(
+                    text.lines()
+                        .any(|line| line.contains(menu) && line.contains(option)),
+                    "{text}"
+                );
+            }
         }
     }
     keys(

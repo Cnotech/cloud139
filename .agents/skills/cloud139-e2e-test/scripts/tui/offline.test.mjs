@@ -435,13 +435,14 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
   });
 });
 
+function checkRows(text, first, second, stride) {
+  const rows = text.split('\n');
+  const y = rows.findIndex(row => row.includes(first));
+  assert.ok(y >= 0 && rows[y + stride]?.includes(second), `${first} 与 ${second} 的起始行应相差 ${stride} 行`);
+}
+
 test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
   await runCase(t, {}, async (fx, session) => {
-    const checkRows = (text, first, second, stride) => {
-      const rows = text.split('\n');
-      const y = rows.findIndex(row => row.includes(first));
-      assert.ok(y >= 0 && rows[y + stride]?.includes(second), `${first} 与 ${second} 的起始行应相差 ${stride} 行`);
-    };
     const ui = session('TUI-A10.layout');
     const { term } = ui;
     await ui.run(bin, ['interactive', '-c', fx.config]);
@@ -607,7 +608,12 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await see(term, '在文件持续一段时间未变更后再同步，');
     await see(term, '以避免将正在写入中不完整的文件同步到云端。');
     await see(term, '✓ 60 秒（推荐）');
-    await see(term, '10 分钟');
+    await see(term, '自定义…');
+    const stability = await frame(term, 'sync-stability-menu');
+    checkRows(stability, '基本设置', '运行计划', 2);
+    checkRows(stability, '文件稳定性', '10 秒', 0);
+    checkRows(stability, '10 秒', '30 秒', 2);
+    checkRows(stability, '10 分钟', '自定义…', 2);
     await term.getByText('30 秒').click();
     await see(term, '✓ 30 秒');
     await see(term, 'F9 立即创建');
@@ -658,7 +664,10 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await see(term, '在文件持续一段时间未变更后再同步，');
     await see(term, '以避免将正在写入中不完整的文件同步到云端。');
     await see(term, 'F9 保存');
-    await frame(term, 'sync-edit');
+    const edited = await frame(term, 'sync-edit');
+    checkRows(edited, '文件稳定性', '排除规则', 2);
+    checkRows(edited, '文件稳定性', '10 秒', 0);
+    checkRows(edited, '30 秒', '60 秒（推荐）', 2);
     await term.press('F9');
     await see(term, '已保存同步规则');
     await see(term, '文件稳定期 10 秒');

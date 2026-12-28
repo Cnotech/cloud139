@@ -95,11 +95,16 @@ impl Screen<'_, '_> {
             );
             self.hit(row, Hit::RuleMenu(i));
         }
-        for y in area.y..divider - 3 {
+        // 两行说明后留一行。隔行显示时借用顶部留白，让首项与左侧第二项同高。
+        let mut options_y = if editor.section == 2 {
+            area.y - self.row_gap
+        } else {
+            area.y
+        };
+        for y in options_y..divider - 3 {
             self.text(Rect::new(area.x + 14, y, 1, 1), "│", super::SOFT);
         }
         let host = if local { "本地" } else { "服务主机" };
-        let mut options_y = area.y;
         let rows: Vec<String> = match editor.section {
             0 => vec![
                 format!("规则名称    {}", rule.name),
@@ -189,7 +194,6 @@ impl Screen<'_, '_> {
                 rows
             }
         };
-        let stride = if editor.section == 2 { 1 } else { stride };
         let warning = editor.editing.as_ref().and_then(|(_, old)| {
             if !old.same_roots(rule) {
                 Some("保存后重建同步基线，旧冲突处理和失败重试将失效")
