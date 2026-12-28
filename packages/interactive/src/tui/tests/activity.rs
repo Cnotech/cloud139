@@ -140,9 +140,9 @@ fn double_click_opens_selected_detail_and_ignores_stale_pages() {
     assert!(text.contains("核对失败条目") && text.contains("第一项"));
     key(&mut app, PageDown);
     key(&mut app, PageUp);
-    key(&mut app, Char(']'));
+    key(&mut app, KeyCode::End);
     let waiting = cells(&render(&mut app, 80, 24));
-    assert!(waiting.contains("正在读取详情") && !waiting.contains("第一项"));
+    assert!(waiting.contains("正在加载更多") && waiting.contains("第一项"));
     update(
         &mut app,
         vec![Background {
@@ -152,13 +152,10 @@ fn double_click_opens_selected_detail_and_ignores_stale_pages() {
         }],
     );
     assert!(cells(&render(&mut app, 80, 24)).contains("末项"));
-    key(&mut app, Char('['));
+    key(&mut app, KeyCode::Home);
     assert!(matches!(
         app.take_requests().as_slice(),
-        [
-            Request::BackgroundPage(Some((_, 128))),
-            Request::BackgroundPage(Some((_, 0)))
-        ]
+        [Request::BackgroundPage(Some((_, 128)))]
     ));
     update(&mut app, vec![]);
     assert!(cells(&render(&mut app, 80, 24)).contains("记录已移除"));

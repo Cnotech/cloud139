@@ -106,7 +106,7 @@ test('TUI-A10.interrupt 终端缩放与 Ctrl+C', async t => {
 });
 
 // 在独立的本机测试服务和客户端之间暂停回传，逐帧检查等待态，不解析或记录协议内容。
-test('TUI-A10.paging 预览、传输翻页与筛选使用各自的等待态', async t => {
+test('TUI-A10.paging 预览、传输追加与筛选使用各自的等待态', async t => {
   await runCase(t, { directoryEntries: 129, holdDownloads: true }, async (fx, session) => {
     const service = await headless(bin, fx);
     const host = '127.0.0.1';
@@ -143,18 +143,14 @@ test('TUI-A10.paging 预览、传输翻页与筛选使用各自的等待态', as
         upstream.resume();
       }
     }
-    assert.match(await waiting(']', '正在翻页…', 'preview-paging'), /确认下载/);
-    await see(term, '129–');
-    await term.press('[');
-    await see(term, '1–128');
+    assert.match(await waiting('End', '正在加载更多…', 'preview-paging'), /确认下载/);
     await see(term, 'y 开始下载');
     await term.press('y');
     await until(() => fx.mock.activeDownloads() > 0, '下载正文在途');
     await term.press('2');
-    await see(term, '第 1 页');
     await see(term, '报告-');
-    assert.match(await waiting(']', '正在翻页…', 'transfer-paging'), /报告-/);
-    await see(term, '第 2 页');
+    assert.match(await waiting('End', '正在加载更多…', 'transfer-paging'), /报告-/);
+    assert.doesNotMatch((await term.state()).text, /第 \d+ 页/);
     await see(term, 'Space 暂停');
     await term.press('Space');
     await see(term, '已提交暂停请求');
@@ -162,8 +158,6 @@ test('TUI-A10.paging 预览、传输翻页与筛选使用各自的等待态', as
     await term.press('Space');
     await see(term, '已提交继续请求');
     await see(term, 'Space 暂停');
-    await term.press('[');
-    await see(term, '第 1 页');
     const loading = await waiting('f', '正在加载…', 'transfer-filter');
     assert.doesNotMatch(loading, /报告-/);
     await see(term, '暂无传输任务');
@@ -1505,7 +1499,7 @@ test('TUI-A13.directory 逐层按标识进入，临时故障和手动重试都�
     await see(term, '报告-001.txt');
     await see(term, '/项目/114/一个');
     assert.doesNotMatch((await term.state()).text, /没有访问权限|暂时不可用|Enter 重试/);
-    await term.press('Down', 'Space', 'End', 'Enter');
+    await term.press('Down', 'Space', 'End');
     await see(term, '报告-002.txt');
     await see(term, '已选 1');
     assert.deepEqual(lists().slice(7).map(r => [r.parent, r.cursor]),
@@ -1541,7 +1535,7 @@ test('TUI-A13.sort 目录排序使用独立游标并保留各页方向', async t
     await term.getByText('名称降序').click();
     await see(term, '报告-230.txt');
     await see(term, '名称 ↓');
-    await term.press('End', 'Enter');
+    await term.press('End');
     await see(term, '报告-130.txt');
     await term.getByText('名称 ↓').click();
     await see(term, '名称 ↑');
@@ -1567,11 +1561,7 @@ for (const mouse of [false, true]) {
       await see(term, '报告-001.txt');
       await term.press('Home', 'Down', 'Space', 'End');
       await see(term, '已选 1');
-      await see(term, '加载更多');
-      assert.deepEqual(fx.mock.cursors(), ['']);
-      if (mouse) await term.getByText('加载更多').click();
-      else {
-        await term.press('Enter', 'Enter');
+      if (!mouse) {
         await see(term, '重试加载更多');
         const failure = await frame(term, 'append-error');
         assert.match(failure, /报告-100.txt[\s\S]*重试加载更多.*\]  [^ ]/);
@@ -1581,7 +1571,7 @@ for (const mouse of [false, true]) {
       await see(term, '报告-101.txt');
       await see(term, '已加载 200 项');
       await see(term, '已选 1');
-      await term.press('End', 'Enter');
+      await term.press('End');
       await see(term, '报告-201.txt');
       await see(term, '230 项');
       assert.deepEqual(fx.mock.cursors(), mouse ? ['', 'page-2', 'page-3'] : ['', 'page-2', 'page-2', 'page-3']);

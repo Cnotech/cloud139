@@ -62,12 +62,14 @@ fn fill_page(
     entry.offset = Some(offset);
     let mut query = conn.prepare(
         "SELECT ordinal,step,state,detail,actual FROM items WHERE account=?1 AND job=?2
-         ORDER BY state NOT IN ('failed','unknown','cancelled','released'),ordinal LIMIT ?3 OFFSET ?4")?;
+         ORDER BY state NOT IN ('failed','unknown','cancelled','released'),ordinal LIMIT ?3",
+    )?;
     let mut rows = query.query(params![
         account,
         entry.job,
-        crate::protocol::TASK_PAGE,
         offset
+            .saturating_add(crate::protocol::TASK_PAGE)
+            .min(entry.total)
     ])?;
     while let Some(row) = rows.next()? {
         let step: Step = serde_json::from_str(&row.get::<_, String>(1)?)?;
@@ -175,8 +177,8 @@ mod tests {
         assert!(first.issues[0].contains("文件129"));
         assert_eq!(first.objects.len(), 127);
         let second = page("甲", 128)?.totals.background.remove(0);
-        assert_eq!(second.objects.len(), 1);
-        assert!(second.objects[0].contains("文件128"));
+        assert_eq!(second.objects.len(), 128);
+        assert!(second.objects.last().unwrap().contains("文件128"));
         assert!(page("乙", 0)?.totals.background.is_empty());
         Ok(())
     }

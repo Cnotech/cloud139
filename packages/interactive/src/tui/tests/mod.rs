@@ -155,7 +155,7 @@ fn page(app: &mut App, view: u64, page: u32, items: Vec<Item>, more: bool) {
 }
 
 #[test]
-fn pagination_retains_selection_and_only_submits_explicit_next_page() {
+fn scrolling_retains_selection_and_coalesces_next_page() {
     let mut app = online(true);
     let view = app.files.id;
     let startup = app.take_requests();
@@ -166,9 +166,7 @@ fn pagination_retains_selection_and_only_submits_explicit_next_page() {
     page(&mut app, view, 1, (0..100).map(item).collect(), true);
     key(&mut app, KeyCode::Char(' '));
     key(&mut app, KeyCode::End);
-    assert!(app.take_requests().is_empty());
-    key(&mut app, KeyCode::Enter);
-    key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::Down);
     assert!(
         matches!(&app.take_requests()[..], [Request::Browse { view: request_view, page: 2, .. }] if *request_view == view)
     );
@@ -481,7 +479,7 @@ fn background_progress_yields_to_feedback_and_never_merges_records() {
     ]));
     assert_row_spacing(&mut app, &["3.丙", "4.丁"]);
     assert_row_spacing(&mut app, &["1.甲", "2.乙"]);
-    key(&mut app, KeyCode::Char(']'));
+    key(&mut app, KeyCode::End);
     assert!(matches!(app.take_requests().as_slice(),[
         Request::BackgroundPage(Some((id,0))),Request::BackgroundPage(Some((next,128)))
     ] if id=="first" && id==next));

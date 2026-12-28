@@ -703,24 +703,20 @@ fn download_hint_only_appears_for_actionable_conflicts_on_this_page() {
     rows[0] = locked;
     rows.push(conflict.clone());
     let preview = plan(rows);
-    let first_page = preview.rows.clone();
     app.receive(Event::Preview(preview));
     assert!(!cells(&render(&mut app, 80, 24)).contains("Space"));
-    for (keycode, offset, page, hint) in [
-        (']', PLAN_PAGE, vec![conflict], true),
-        ('[', 0, first_page, false),
-    ] {
-        key(&mut app, Char(keycode));
-        app.receive(Event::PreviewPage {
-            plan: "plan".into(),
-            offset,
-            rows: page,
-        });
-        let text = cells(&render(&mut app, 80, 24));
-        assert_eq!(text.contains("Space切换冲突处理"), hint);
-        assert!(!text.contains("Space跳过"));
-        key(&mut app, Char(' '));
-    }
+    key(&mut app, KeyCode::End);
+    app.receive(Event::PreviewPage {
+        plan: "plan".into(),
+        offset: PLAN_PAGE,
+        rows: vec![conflict],
+    });
+    key(&mut app, KeyCode::Down);
+    assert!(cells(&render(&mut app, 80, 24)).contains("Space切换冲突处理"));
+    key(&mut app, Char(' '));
+    key(&mut app, KeyCode::Home);
+    assert!(!cells(&render(&mut app, 80, 24)).contains("Space"));
+    key(&mut app, Char(' '));
     app.take_requests();
     key(&mut app, Char('y'));
     assert!(matches!(app.take_requests().as_slice(),

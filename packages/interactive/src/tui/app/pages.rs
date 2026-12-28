@@ -31,7 +31,7 @@ impl App {
                 } else if let Some(row) = row {
                     match row {
                         Row::Parent => tools.push((Enter, "Enter 上一级")),
-                        Row::More => tools.push((Enter, "Enter 加载更多")),
+                        Row::More => {}
                         Row::Entry(item) if !list.stale => {
                             tools.push((
                                 Enter,
@@ -86,11 +86,8 @@ impl App {
                     }
                 }
                 tools.push((Char('f'), "f 筛选"));
-                if self.totals.query.page > 0 {
-                    tools.push((Char('['), "[ 上页"));
-                }
-                if self.totals.more {
-                    tools.push((Char(']'), "] 下页"));
+                if self.rule_scope.is_some() {
+                    return tools;
                 }
                 let active = self.active_transfers();
                 if active
@@ -145,6 +142,12 @@ impl App {
     }
 
     pub(super) fn set_page(&mut self, page: Page) {
+        if self.page == Page::Transfers && self.rule_scope.is_some() {
+            self.rule_scope = None;
+            self.transfer_scope = None;
+            self.filter = Filter::All;
+            self.task_page(0);
+        }
         self.sorting = None;
         self.page = page;
         self.tools = None;
@@ -165,7 +168,29 @@ impl App {
             Page::Settings => 7,
         };
         if let Some(delta) = movement(key) {
-            self.page_cursor().shift(delta, count);
+            if self.page == Page::Transfers {
+                if self.pending_tasks.is_none() {
+                    self.transfer.shift(delta, count);
+                    let page = self.totals.query.page;
+                    if delta > 0 && self.totals.more && self.transfer.index + 6 >= count {
+                        self.task_page(page + 1);
+                    } else if delta < 0 && page > 0 && self.transfer.index < 6 {
+                        self.task_page(page - 1);
+                    }
+                }
+                return;
+            }
+            let next = match self.page {
+                Page::Files => self.files.advance(delta, self.has_parent()),
+                Page::Trash => self.trash.advance(delta, false),
+                _ => {
+                    self.page_cursor().shift(delta, count);
+                    None
+                }
+            };
+            if let Some((id, page)) = next {
+                self.browse(id, page);
+            }
             return;
         }
         match self.page {
@@ -263,6 +288,9 @@ impl App {
         if self.pending_tasks.is_some() && !matches!(key, KeyCode::Char('f') | KeyCode::Esc) {
             return;
         }
+        if self.rule_scope.is_some() && matches!(key, KeyCode::Char('p' | 'x' | 'c')) {
+            return;
+        }
         let task = self.filtered_tasks().nth(self.transfer.index).cloned();
         match key {
             KeyCode::Enter => {
@@ -270,10 +298,6 @@ impl App {
                     self.task_info(task);
                 }
             }
-            KeyCode::Char('[') if self.totals.query.page > 0 => {
-                self.task_page(self.totals.query.page - 1)
-            }
-            KeyCode::Char(']') if self.totals.more => self.task_page(self.totals.query.page + 1),
             KeyCode::Char('f') => {
                 self.filter = self.filter.next();
                 self.task_page(0);
@@ -485,9 +509,6 @@ impl App {
                 }
             }
             Page::Transfers => {
-                if self.totals.query.page > 0 || self.totals.more {
-                    rows.push(("[ / ]", "上一页 / 下一页"));
-                }
                 rows.push(("Esc", "清除筛选，查看全部任务"));
             }
             Page::Trash => rows.push(("Space", "勾选多项，按 Esc 清除选择")),
@@ -496,7 +517,7 @@ impl App {
         if (self.page == Page::Files && self.files.more)
             || (self.page == Page::Trash && self.trash.more)
         {
-            rows.push(("End → Enter", "跳到末尾并加载更多"));
+            rows.push(("End", "滚动到末尾自动加载"));
         }
         rows
     }

@@ -68,6 +68,29 @@ impl Screen<'_, '_> {
         );
         self.text(Rect::new(x, area.y, room, 1), &title, STRONG);
         self.text(Rect::new(x + width(&title), area.y, n, 1), &count, GRAY);
+        if app.page == Page::Transfers
+            && let Some(id) = &app.rule_scope
+        {
+            let name = app
+                .rules
+                .iter()
+                .find(|r| &r.id == id)
+                .map_or("已删除", |r| r.spec.name.as_str());
+            let suffix = if app.filter == crate::protocol::Filter::Unknown {
+                " 规则 · 待处理 "
+            } else {
+                " 规则 "
+            };
+            let pos = x + width(&title);
+            self.text(Rect::new(pos, area.y, 2, 1), "· ", GRAY);
+            let available = right.saturating_sub(pos + 2);
+            let name = clipped(&safe(name), available.saturating_sub(width(suffix)).into());
+            self.text(
+                Rect::new(pos + 2, area.y, available, 1),
+                &format!("{name}{suffix}"),
+                GOLD,
+            );
+        }
         match app.page {
             Page::Files | Page::Trash => self.files(area, app),
             Page::Transfers => self.transfers(area, app),

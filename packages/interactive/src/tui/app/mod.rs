@@ -218,6 +218,17 @@ impl Listing {
         }
     }
 
+    fn advance(&mut self, delta: isize, parent: bool) -> Option<(u64, u32)> {
+        self.cursor.shift(delta, self.count(parent));
+        (delta > 0
+            && self.more
+            && !self.stale
+            && self.pending.is_none()
+            && self.error.is_none()
+            && self.cursor.index + 5 >= self.count(parent))
+        .then_some((self.id, self.page + 1))
+    }
+
     fn focused(&self, parent: bool) -> Option<&Item> {
         match self.row(self.cursor.index, parent) {
             Some(Row::Entry(item)) => Some(item),

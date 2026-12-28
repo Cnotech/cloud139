@@ -149,7 +149,8 @@ fn snapshot(
         view.job,
         view.rule,
         TASK_PAGE + 1,
-        i64::from(view.page) * TASK_PAGE as i64
+        // 相邻窗口重叠一半，滚动加载时保留光标附近的任务。
+        i64::from(view.page) * (TASK_PAGE / 2) as i64
     ])?;
     let mut tasks = Vec::new();
     while let Some(row) = rows.next()? {
@@ -319,7 +320,7 @@ mod tests {
             "a",
             &TaskQuery {
                 filter: Filter::Done,
-                page: 1,
+                page: 2,
                 ..Default::default()
             },
         )?;

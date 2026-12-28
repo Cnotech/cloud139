@@ -461,7 +461,7 @@ impl App {
         }
     }
 
-    pub(super) fn preview_page(&mut self, forward: bool) {
+    pub(super) fn preview_more(&mut self) {
         if self.dialog_error.is_some() {
             return;
         }
@@ -474,13 +474,8 @@ impl App {
         else {
             return;
         };
-        let page = crate::protocol::PLAN_PAGE;
-        let offset = if forward {
-            plan.offset + page
-        } else {
-            plan.offset.saturating_sub(page)
-        };
-        if loading.is_none() && offset != plan.offset && offset < plan.metrics.len() {
+        let offset = plan.rows.len();
+        if loading.is_none() && offset < plan.metrics.len() {
             *loading = Some(offset);
             *button = 0;
             self.outgoing.push(Request::PreviewPage {

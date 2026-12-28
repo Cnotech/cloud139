@@ -19,7 +19,7 @@ impl Screen<'_, '_> {
                 self.center(body, "记录已移除", GRAY);
                 return;
             };
-            if record.offset != Some(view.offset) {
+            if record.offset.is_none() {
                 self.center(body, "正在读取详情…", GRAY);
                 return;
             }
@@ -33,13 +33,6 @@ impl Screen<'_, '_> {
                 record.summary(),
                 String::new(),
             ];
-            if record.total > crate::protocol::TASK_PAGE {
-                lines.push(format!(
-                    "第 {} / {} 页",
-                    view.offset / crate::protocol::TASK_PAGE + 1,
-                    record.total.div_ceil(crate::protocol::TASK_PAGE)
-                ));
-            }
             let separator = if self.row_gap == 0 { "\n" } else { "\n\n" };
             if !record.issues.is_empty() {
                 lines.push(record.issues.join(separator));
@@ -51,7 +44,10 @@ impl Screen<'_, '_> {
                 }
             }
             lines.push(record.objects.join(separator));
-            self.message(body, &lines, &mut view.scroll, true, false);
+            if record.offset != Some(view.offset) {
+                lines.push("正在加载更多…".into());
+            }
+            view.max_scroll = self.message(body, &lines, &mut view.scroll, true, false);
             return;
         }
         if records.is_empty() {

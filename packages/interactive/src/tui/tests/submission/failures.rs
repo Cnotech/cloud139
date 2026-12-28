@@ -52,7 +52,7 @@ fn incomplete_or_unsent_preview_page_requires_new_check_before_commit() {
                 .collect(),
         );
         app.receive(Event::Preview(preview));
-        key(&mut app, Char(']'));
+        key(&mut app, KeyCode::End);
         let page = only_request(&mut app);
         assert!(matches!(
             page,

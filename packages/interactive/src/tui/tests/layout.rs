@@ -477,7 +477,7 @@ fn shortcut_help_tracks_search_pagination_and_focus() {
     let help = cells(&render(&mut app, 80, 24));
     assert!(help.contains("退格返回上级目录或上一视图"));
     assert!(help.contains("l打开搜索结果所在目录"));
-    assert!(help.contains("End→Enter跳到末尾并加载更多"));
+    assert!(help.contains("End滚动到末尾自动加载"));
     key(&mut app, KeyCode::Enter);
     assert!(app.dialogs.is_empty());
     assert_eq!(app.files.cursor.index, 1);

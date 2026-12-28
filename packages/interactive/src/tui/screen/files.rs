@@ -305,8 +305,6 @@ impl Screen<'_, '_> {
             && let Some(error) = &list.error
         {
             self.text(area, &format!("[重试加载更多]  {error}"), super::RED);
-        } else {
-            self.text(area, "[加载更多]", STRONG);
         }
     }
 

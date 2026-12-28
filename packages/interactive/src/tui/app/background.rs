@@ -9,6 +9,7 @@ pub(in crate::tui) struct Activity {
     pub detail: Option<String>,
     pub scroll: usize,
     pub offset: usize,
+    pub max_scroll: usize,
     pub button: Option<usize>,
 }
 
@@ -78,12 +79,6 @@ impl Activity {
         if let Some(job) = &self.detail {
             let mut actions = vec![(Esc, "Esc", "返回")];
             if let Some(record) = records.iter().find(|r| &r.job == job) {
-                if self.offset > 0 {
-                    actions.push((Char('['), "[", "上一页"));
-                }
-                if self.offset + TASK_PAGE < record.total {
-                    actions.push((Char(']'), "]", "下一页"));
-                }
                 if record.pending == 0 && record.unknown > 0 {
                     actions.push((Char('r'), "r", "重新查询"));
                 }
@@ -216,7 +211,24 @@ impl App {
         let delta = super::input::movement(key.code).unwrap_or(0);
         if delta != 0 {
             if view.detail.is_some() {
-                view.scroll = view.scroll.saturating_add_signed(delta);
+                view.scroll = view
+                    .scroll
+                    .saturating_add_signed(delta)
+                    .min(view.max_scroll);
+                if delta > 0
+                    && view.scroll + 4 >= view.max_scroll
+                    && let Some(record) = records
+                        .iter()
+                        .find(|r| Some(&r.job) == view.detail.as_ref())
+                    && record.offset == Some(view.offset)
+                    && view.offset + TASK_PAGE < record.total
+                {
+                    view.offset += TASK_PAGE;
+                    self.outgoing.push(Request::BackgroundPage(Some((
+                        record.job.clone(),
+                        view.offset,
+                    ))));
+                }
             } else {
                 view.cursor.shift(delta, records.len());
             }
@@ -258,18 +270,6 @@ impl App {
                 };
                 self.background_notice = None;
                 self.write(Write::ClearBackground { jobs });
-            }
-            Char('[' | ']') => {
-                let job = view.detail.clone().unwrap();
-                view.offset = if code == Char('[') {
-                    view.offset.saturating_sub(TASK_PAGE)
-                } else {
-                    view.offset + TASK_PAGE
-                };
-                view.scroll = 0;
-                view.button = None;
-                self.outgoing
-                    .push(Request::BackgroundPage(Some((job, view.offset))));
             }
             Char('r') => {
                 let job = view.detail.clone().unwrap();

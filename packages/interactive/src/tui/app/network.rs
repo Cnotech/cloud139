@@ -128,9 +128,6 @@ impl App {
                 listing.page = page;
                 listing.total = total;
                 let extra = usize::from(parent);
-                if page > 1 && !items.is_empty() {
-                    listing.cursor.index = listing.items.len() + extra;
-                }
                 if picker == Some(false) {
                     items.retain(|item| item.dir);
                 }
@@ -154,7 +151,18 @@ impl App {
                         listing.anchor = None;
                     }
                 }
+                let empty = items.is_empty();
                 listing.items.append(&mut items);
+                if empty
+                    && more
+                    && !listing
+                        .anchor
+                        .as_ref()
+                        .is_some_and(|v| v.starts_with("path:"))
+                {
+                    self.browse(view, page + 1);
+                    return;
+                }
                 if view == files_id
                     && listing
                         .anchor
@@ -219,9 +227,12 @@ impl App {
                         self.dialog_error = Some("预览页不完整，请重新检查".into());
                         return;
                     }
-                    plan.rows = rows;
-                    plan.offset = offset;
-                    *cursor = Default::default();
+                    if offset != plan.rows.len() {
+                        self.dialog_error = Some("预览不连续，请重新检查".into());
+                        return;
+                    }
+                    plan.rows.extend(rows);
+                    cursor.shift(0, plan.rows.len());
                     *button = 0;
                 }
             }
@@ -257,9 +268,13 @@ impl App {
             if &state.totals.query != query {
                 return;
             }
+            if self.loading_filter() {
+                self.tasks.clear();
+                self.transfer = Default::default();
+            }
             self.pending_tasks = None;
-            self.tasks.clear();
-            self.transfer = Default::default();
+        } else if state.totals.query != self.totals.query {
+            return;
         }
         let saved = self.dialogs.iter().find_map(|dialog| match dialog {
             Dialog::Login(login) if login.committing && login.pending.is_none() => {

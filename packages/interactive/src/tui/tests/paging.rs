@@ -43,9 +43,9 @@ fn removal_pages_keep_the_selected_scope_and_submit_all_items() {
         offset: 0,
     }));
     let first = cells(&render(&mut app, 80, 24));
-    assert!(first.contains("确认全部页") && !first.contains("Space"));
+    assert!(first.contains("确认全部") && !first.contains("Space"));
     key(&mut app, KeyCode::Char(' '));
-    key(&mut app, KeyCode::Char(']'));
+    key(&mut app, KeyCode::End);
     assert!(matches!(
         app.take_requests().as_slice(),
         [Request::PreviewPage {
@@ -55,7 +55,7 @@ fn removal_pages_keep_the_selected_scope_and_submit_all_items() {
     ));
     let screen = cells(&render(&mut app, 80, 24));
     assert!(
-        screen.contains("正在翻页") && !screen.contains("确认全部页"),
+        screen.contains("正在加载更多") && !screen.contains("确认全部"),
         "{screen}"
     );
     for code in [']', ' ', 'y'] {
@@ -68,7 +68,7 @@ fn removal_pages_keep_the_selected_scope_and_submit_all_items() {
         offset: PLAN_PAGE,
         rows: vec![],
     });
-    assert!(cells(&render(&mut app, 80, 24)).contains("正在翻页"));
+    assert!(cells(&render(&mut app, 80, 24)).contains("正在加载更多"));
     app.receive(Event::PreviewPage {
         plan: "p".into(),
         offset: PLAN_PAGE,
@@ -90,7 +90,7 @@ fn hidden_filter_and_exit_use_queue_wide_totals() {
     app.totals.more = true;
     app.totals.waiting = 300;
     key(&mut app, KeyCode::Char('2'));
-    key(&mut app, KeyCode::Char(']'));
+    key(&mut app, KeyCode::End);
     assert!(matches!(app.take_requests().as_slice(),[Request::Tasks(q)] if q.page==1));
     for _ in 0..6 {
         key(&mut app, KeyCode::Char('f'));
@@ -324,12 +324,12 @@ fn stale_transfer_snapshots_do_not_end_filter_loading_or_enable_old_rows() {
     app.totals.more = true;
     app.take_requests();
     key(&mut app, KeyCode::Char('2'));
-    key(&mut app, KeyCode::Char(']'));
+    key(&mut app, KeyCode::End);
     key(&mut app, KeyCode::Enter);
     key(&mut app, KeyCode::Char(' '));
     let text = cells(&render(&mut app, 80, 24));
     assert!(
-        text.contains("正在翻页") && text.contains("工程目录"),
+        text.contains("正在加载更多") && text.contains("工程目录"),
         "{text}"
     );
     assert_eq!(app.take_requests().len(), 1);

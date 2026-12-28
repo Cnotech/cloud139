@@ -165,9 +165,8 @@ fn page_info(plan: &Plan) -> String {
         return String::new();
     }
     format!(
-        "[ ] 翻页  {}–{} / {} · 确认全部页",
-        plan.offset + 1,
-        plan.offset + plan.rows.len(),
+        "已加载 {} / {} 项 · 确认全部",
+        plan.rows.len(),
         plan.metrics.len()
     )
 }
@@ -317,10 +316,13 @@ impl Screen<'_, '_> {
             draft.op,
             Operation::Purge | Operation::Restore | Operation::Remove
         );
-        let can_change = !trash && plan.has_conflict_choices();
+        let page = crate::protocol::PLAN_PAGE;
+        let first = cursor.index / page * page;
+        let can_change = !trash
+            && (first..(first + page).min(plan.rows.len())).any(|i| plan.can_change_conflict(i));
         if !self.submitting && !failed {
             let hint = if paging {
-                "正在翻页…"
+                "正在加载更多…"
             } else if !can_change {
                 ""
             } else if conflict {

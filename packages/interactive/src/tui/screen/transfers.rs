@@ -16,8 +16,6 @@ impl Screen<'_, '_> {
         let bottom = area.bottom() - 2;
         let scope = if app.transfer_scope.is_some() {
             " · 当前批次"
-        } else if app.rule_scope.is_some() {
-            " · 规则轮次"
         } else {
             ""
         };
@@ -30,9 +28,7 @@ impl Screen<'_, '_> {
         }
         let filtering = app.loading_filter();
         if app.pending_tasks.is_some() && !filtering {
-            parts.insert(0, "正在翻页…".into());
-        } else if !filtering && (app.totals.more || app.totals.query.page > 0) {
-            parts.push(format!("第 {} 页", u64::from(app.totals.query.page) + 1));
+            parts.insert(0, "正在加载更多…".into());
         }
         let label = parts.join(" · ");
         self.text(

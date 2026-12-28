@@ -217,7 +217,7 @@ impl Screen<'_, '_> {
         scroll: &mut usize,
         confirm: bool,
         danger: bool,
-    ) {
+    ) -> usize {
         let text: Vec<_> = lines.iter().flat_map(|s| s.lines()).map(safe).collect();
         let lines: Vec<_> = text.iter().flat_map(|s| wrapped(s, body.width)).collect();
         let more = lines.len() > body.height as usize;
@@ -246,5 +246,6 @@ impl Screen<'_, '_> {
                 GRAY,
             );
         }
+        lines.len().saturating_sub(capacity)
     }
 }

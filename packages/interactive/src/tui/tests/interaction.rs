@@ -211,9 +211,9 @@ fn batch_scope_and_filter_reset_on_escape_while_page_is_loading() {
     app.totals.query.page = 2;
     app.totals.more = true;
     for k in ['[', ']'] {
-        assert!(app.toolbar().iter().any(|(code, _)| *code == Char(k)));
+        assert!(!app.toolbar().iter().any(|(code, _)| *code == Char(k)));
     }
-    keys(&mut app, &[Char('?'), Esc, Char('['), Char('[')]);
+    keys(&mut app, &[Char('?'), Esc, KeyCode::Home, KeyCode::Home]);
     assert!(matches!(app.take_requests().as_slice(),[Request::Tasks(q)] if q.page==1));
 }
 
@@ -234,7 +234,7 @@ fn trash_paging_and_restore_use_only_the_selection_in_the_original_list() {
     );
     page(&mut app, id, 1, vec![item(0), item(1)], true);
     keys(&mut app, &[Char('?'), Esc, KeyCode::End]);
-    assert!(app.toolbar().iter().any(|(_, s)| s.contains("加载更多")));
+    assert!(!app.toolbar().iter().any(|(_, s)| s.contains("加载更多")));
     render(&mut app, 100, 30);
     click(&mut app, Hit::Row(2));
     assert!(matches!(

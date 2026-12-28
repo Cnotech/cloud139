@@ -310,8 +310,9 @@ impl App {
                     {
                         return;
                     }
-                    let count = picker.listing.count(picker_parent(picker));
-                    picker.listing.cursor.shift(delta, count);
+                    if let Some((id, page)) = picker.listing.advance(delta, picker_parent(picker)) {
+                        self.browse(id, page);
+                    }
                     return;
                 }
                 if key.kind == KeyEventKind::Repeat {
@@ -370,6 +371,9 @@ impl App {
                 }
                 if let Some(delta) = movement(code) {
                     cursor.shift(delta, plan.rows.len());
+                    if delta > 0 && cursor.index + 5 >= plan.rows.len() {
+                        self.preview_more();
+                    }
                     return;
                 }
                 let actions = super::ReviewAction::buttons(
@@ -384,8 +388,6 @@ impl App {
                     return;
                 }
                 match code {
-                    KeyCode::Char('[') => self.preview_page(false),
-                    KeyCode::Char(']') => self.preview_page(true),
                     KeyCode::Left | KeyCode::BackTab | KeyCode::Right | KeyCode::Tab => {
                         let back = matches!(code, KeyCode::Left | KeyCode::BackTab)
                             || (code == KeyCode::Tab
