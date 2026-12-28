@@ -66,6 +66,19 @@ fn submitted_notice(dialog: &Dialog) -> Option<String> {
     })
 }
 
+impl Check {
+    pub(super) fn request(&self) -> Request {
+        match (&self.editing, &self.conflict, &self.draft.op) {
+            (Some(id), _, Operation::Sync(spec)) => Request::PrepareRuleEdit {
+                id: id.clone(),
+                spec: spec.clone(),
+            },
+            (_, Some(task), _) => Request::PrepareConflict { task: task.clone() },
+            _ => Request::Prepare(self.draft.clone()),
+        }
+    }
+}
+
 impl App {
     pub(super) fn reset_submission(&mut self) {
         self.cancelling = false;
@@ -117,6 +130,7 @@ impl App {
         self.dialogs.push(Dialog::Checking(Box::new(Check {
             draft,
             conflict,
+            editing: None,
             error: None,
             verifying: None,
             review_only,
@@ -131,10 +145,7 @@ impl App {
         check.error = None;
         self.dialog_error = None;
         self.message.clear();
-        self.outgoing.push(match &check.conflict {
-            Some(task) => Request::PrepareConflict { task: task.clone() },
-            None => Request::Prepare(check.draft.clone()),
-        });
+        self.outgoing.push(check.request());
     }
 
     pub(super) fn check_failed(&mut self, message: String) {
@@ -288,6 +299,9 @@ impl App {
         let id = uuid::Uuid::new_v4().to_string();
         if let Some(dialog) = self.dialogs.last() {
             let close = match (&write, dialog) {
+                (Write::EditRule { plan, .. }, Dialog::Advanced(_)) => {
+                    1 + usize::from(plan.is_some())
+                }
                 (
                     Write::Control {
                         scope: crate::protocol::Scope::Rule(_),
@@ -369,7 +383,10 @@ impl App {
                 {
                     *button = 0;
                     self.dialog_error = Some(message.clone());
-                } else if matches!(self.dialogs.last(), Some(Dialog::Background(_))) {
+                } else if matches!(
+                    self.dialogs.last(),
+                    Some(Dialog::Background(_) | Dialog::Advanced(_))
+                ) {
                     self.dialog_error = Some(message.clone());
                 }
             }

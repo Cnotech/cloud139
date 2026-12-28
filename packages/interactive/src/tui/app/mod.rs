@@ -364,6 +364,7 @@ pub(super) enum Quit {
 pub(super) enum Choice {
     Close,
     RuleRecord,
+    EditRule,
     ExitClient,
     AskShutdown,
     Shutdown,
@@ -489,6 +490,7 @@ impl Filter {
 }
 
 pub(super) struct Check {
+    editing: Option<String>,
     pub draft: Draft,
     pub conflict: Option<String>,
     pub error: Option<String>,

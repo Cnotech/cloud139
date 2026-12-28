@@ -1,5 +1,5 @@
 use super::{
-    App, Dialog, Draft, Field, PickPurpose, Request, RuleSpec, View,
+    App, Dialog, Draft, Field, PickPurpose, RuleSpec, View,
     input::{move_focus, movement},
     service_parent,
     service_path::service_name,
@@ -12,6 +12,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 
 pub(in crate::tui) struct RuleEditor {
     pub rule: RuleSpec,
+    pub editing: Option<(String, RuleSpec)>,
     pub section: usize,
     pub row: Option<usize>,
     pub button: Option<usize>,
@@ -74,16 +75,28 @@ impl App {
         });
     }
     pub(super) fn open_advanced(&mut self) {
-        let draft = match self.dialogs.last() {
-            Some(Dialog::Review { draft, .. }) => draft,
-            Some(Dialog::Checking(check)) => &check.draft,
+        let (rule, editing) = match self.dialogs.last() {
+            Some(Dialog::Text {
+                content: super::Content::Rule(current),
+                ..
+            }) => (
+                current.spec.clone(),
+                Some((current.id.clone(), current.spec.clone())),
+            ),
+            Some(Dialog::Review { draft, .. }) => match &draft.op {
+                Operation::Sync(spec) => (spec.clone(), None),
+                _ => return,
+            },
+            Some(Dialog::Checking(check)) => match &check.draft.op {
+                Operation::Sync(spec) => (spec.clone(), None),
+                _ => return,
+            },
             _ => return,
         };
-        let Operation::Sync(rule) = &draft.op else {
-            return;
-        };
+        self.dialog_error = None;
         self.dialogs.push(Dialog::Advanced(Box::new(RuleEditor {
-            rule: rule.clone(),
+            rule,
+            editing,
             section: 0,
             row: None,
             button: None,
@@ -116,17 +129,20 @@ impl App {
         let [.., parent, Dialog::Advanced(editor)] = self.dialogs.as_mut_slice() else {
             return;
         };
-        if !self.manual_rule_name {
+        if editor.editing.is_none() && !self.manual_rule_name {
             rule.name = rule_name(&rule, &self.rules);
         }
-        let old = &editor.rule;
-        let scan = old.local != rule.local
-            || old.cloud != rule.cloud
-            || old.upload != rule.upload
-            || old.stable_for != rule.stable_for
-            || old.excludes != rule.excludes;
+        let rescan = !editor.rule.same_scan(&rule)
+            || (self.dialog_error.is_some() && matches!(parent, Dialog::Review { .. }));
+        let edit = editor.editing.as_ref().map(|(id, _)| id.clone());
+        let original_scope = editor
+            .editing
+            .as_ref()
+            .is_some_and(|(_, original)| original.same_scan(&rule));
         editor.rule = rule.clone();
         editor.button = None;
+        self.message.clear();
+        self.dialog_error = None;
         let target = if rule.upload {
             rule.cloud.clone()
         } else {
@@ -137,8 +153,7 @@ impl App {
             target,
             sources: vec![],
         };
-        self.message.clear();
-        if !scan {
+        if !rescan {
             match parent {
                 Dialog::Checking(c) => c.draft = draft,
                 Dialog::Review { draft: d, .. } => *d = draft,
@@ -146,26 +161,65 @@ impl App {
             }
             return;
         }
-        // 替换扫描期间等待服务端的取消回执。旧结果无法变成新范围的可提交计划。
-        match parent {
-            Dialog::Review { plan, .. } => self.outgoing.push(Request::Discard(plan.id.clone())),
-            Dialog::Checking(c) if c.error.is_none() && !self.cancelling => {
-                self.cancelling = true;
-                self.outgoing.push(Request::CancelPrepare);
-            }
-            _ => {}
+        // 编辑时可直接从详情进入。只有范围改变才在高级配置下方插入检查页。
+        let has_preview = matches!(parent, Dialog::Review { .. } | Dialog::Checking(_));
+        if has_preview {
+            let advanced = self.dialogs.pop().unwrap();
+            self.close_dialog();
+            self.dialogs.push(advanced);
         }
-        self.dialog_error = None;
-        *parent = Dialog::Checking(Box::new(super::Check {
-            draft: draft.clone(),
+        if original_scope {
+            return;
+        }
+        let check = Box::new(super::Check {
+            draft,
+            editing: edit,
             conflict: None,
             error: None,
             verifying: None,
             review_only: true,
-        }));
+        });
         if !self.cancelling {
-            self.outgoing.push(Request::Prepare(draft));
+            self.outgoing.push(check.request());
         }
+        self.dialogs
+            .insert(self.dialogs.len() - 1, Dialog::Checking(check));
+    }
+
+    fn save_existing_rule(&mut self) {
+        let [.., parent, Dialog::Advanced(editor)] = self.dialogs.as_slice() else {
+            return;
+        };
+        let Some((id, original)) = &editor.editing else {
+            return;
+        };
+        if &editor.rule == original {
+            self.close_dialog();
+            return;
+        }
+        let Some(current) = self.rules.iter().find(|r| r.id == *id) else {
+            self.dialog_error = Some("规则已删除，请返回同步列表".into());
+            return;
+        };
+        if &current.spec != original {
+            self.dialog_error = Some("规则已被其他会话修改，请返回详情后重新编辑".into());
+            return;
+        }
+        let plan = match parent {
+            Dialog::Review { plan, .. } if self.dialog_error.is_none() => Some(plan.id.clone()),
+            Dialog::Review { .. } => {
+                self.update_rule(editor.rule.clone());
+                return;
+            }
+            Dialog::Text { .. } if original.same_scan(&editor.rule) => None,
+            _ => return,
+        };
+        self.write(Write::EditRule {
+            id: id.clone(),
+            revision: current.revision,
+            spec: Box::new(editor.rule.clone()),
+            plan,
+        });
     }
 
     pub(super) fn save_rule_field(&mut self, field: Field, value: String) {
@@ -280,6 +334,7 @@ impl App {
                 return;
             }
             F(9) => {
+                let editing = editor.editing.is_some();
                 let parent = self.dialogs.iter().rev().nth(1);
                 if let Some(Dialog::Checking(c)) = parent {
                     if c.error.is_some() && !self.cancelling {
@@ -287,6 +342,10 @@ impl App {
                         self.retry_check();
                         self.dialogs.push(editor);
                     }
+                    return;
+                }
+                if editing {
+                    self.save_existing_rule();
                     return;
                 }
                 // 涉及冲突时回到清单逐项核对，避免在配置页盲目覆盖。

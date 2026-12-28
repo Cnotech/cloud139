@@ -120,6 +120,15 @@ impl App {
             self.message.clear();
         }
         match self.dialogs.pop() {
+            Some(Dialog::Advanced(editor))
+                if editor.editing.is_some()
+                    && matches!(
+                        self.dialogs.last(),
+                        Some(Dialog::Review { .. } | Dialog::Checking(_))
+                    ) =>
+            {
+                self.close_dialog();
+            }
             Some(Dialog::Sort(_)) => self.sorting = None,
             Some(Dialog::Login(login)) if login.pending.is_some() => {
                 self.outgoing.push(Request::LoginCancel);
@@ -128,7 +137,7 @@ impl App {
                 self.outgoing.push(Request::BackgroundPage(None))
             }
             Some(Dialog::Review { plan, .. }) => self.outgoing.push(Request::Discard(plan.id)),
-            Some(Dialog::Checking(check)) if check.error.is_none() => {
+            Some(Dialog::Checking(check)) if check.error.is_none() && !self.cancelling => {
                 self.cancelling = true;
                 self.outgoing.push(Request::CancelPrepare);
                 if self.dialogs.is_empty() {
@@ -269,6 +278,7 @@ impl App {
         match choice {
             Choice::Close => self.close_dialog(),
             Choice::RuleRecord => self.rule_record(),
+            Choice::EditRule => self.open_advanced(),
             Choice::CopyPath(path) => self.clipboard = Some(path),
             Choice::ExitClient => self.quit = Some(Quit::Client),
             Choice::AskShutdown => self.confirm_shutdown(self.exit_activity()),

@@ -283,8 +283,7 @@ fn task_details_expose_batch_and_rule_actions_without_hiding_status() {
     }
 }
 
-#[test]
-fn rule_detail_and_log_keep_actions_in_scope() {
+fn app_with_rule() -> App {
     let mut app = online(true);
     app.rules.push(Rule {
         id: "rule".into(),
@@ -310,13 +309,120 @@ fn rule_detail_and_log_keep_actions_in_scope() {
         },
     });
     key(&mut app, Char('3'));
+    app
+}
+
+#[test]
+fn rule_edit_rescans_only_changed_scope_and_rejects_stale_drafts() {
+    use KeyCode::Right;
+    let mut app = app_with_rule();
+    key(&mut app, Enter);
+    app.take_requests();
+    for k in [Char('e'), Down, Right, Enter, F(9), F(9)] {
+        key(&mut app, k);
+    }
+    let writes = app.take_requests();
+    let [
+        Request::Write {
+            id,
+            write:
+                Write::EditRule {
+                    id: rule,
+                    revision: 3,
+                    spec,
+                    plan: None,
+                },
+        },
+    ] = writes.as_slice()
+    else {
+        panic!("只改间隔应直接提交一次");
+    };
+    assert_eq!(rule, "rule");
+    assert_eq!(spec.interval_minutes, 5);
+    assert_eq!(spec.name, "资料");
+    app.receive(Event::Receipt {
+        id: id.clone(),
+        background: None,
+        accepted: false,
+        message: "保存失败".into(),
+    });
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(
+        text.contains("保存失败") && text.contains("✓每5分钟"),
+        "{text}"
+    );
+    app.rules[0].spec.name = "另一会话".into();
+    key(&mut app, F(9));
+    assert!(app.take_requests().is_empty());
+    assert!(cells(&render(&mut app, 80, 24)).contains("已被其他会话修改"));
+    key(&mut app, Esc);
+    assert_eq!(app.dialogs.len(), 1);
+}
+
+#[test]
+fn rule_edit_cancels_checks_and_saves_only_the_current_preview() {
+    use KeyCode::Right;
+    let mut app = app_with_rule();
+    key(&mut app, Enter);
+    app.take_requests();
+    for k in [Char('e'), Right, Down, Enter, F(9)] {
+        key(&mut app, k);
+    }
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::PrepareRuleEdit{id,spec}] if id=="rule" && !spec.upload)
+    );
+    assert!(cells(&render(&mut app, 80, 24)).contains("重建同步基线"));
+    key(&mut app, Esc);
+    assert_eq!(app.dialogs.len(), 1);
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::CancelPrepare]
+    ));
+    app.receive(Event::PrepareCancelled);
+    for k in [Char('e'), Down, Down, Right, Down, Enter, F(9)] {
+        key(&mut app, k);
+    }
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::PrepareRuleEdit{id,spec}] if id=="rule" && spec.stable_for==10 && spec.upload)
+    );
+    let preview = |id: &str| {
+        Event::Preview(Plan {
+            id: id.into(),
+            metrics: vec![],
+            rows: vec![],
+            offset: 0,
+            summary: "空目录".into(),
+            available: None,
+        })
+    };
+    app.receive(preview("A"));
+    key(&mut app, Down);
+    key(&mut app, Enter);
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Discard(plan),Request::PrepareRuleEdit{spec,..}] if plan=="A" && spec.stable_for==30)
+    );
+    app.receive(preview("B"));
+    app.rules[0].revision += 1;
+    key(&mut app, F(9));
+    let writes = app.take_requests();
+    assert!(
+        matches!(writes.as_slice(),[Request::Write{write:Write::EditRule{id,revision:4,spec,plan:Some(plan)},..}] if id=="rule" && spec.stable_for==30 && plan=="B")
+    );
+    acknowledge(&mut app, &writes);
+    assert_eq!(app.dialogs.len(), 1);
+    assert!(cells(&render(&mut app, 80, 24)).contains("e编辑"));
+}
+
+#[test]
+fn rule_detail_and_log_keep_actions_in_scope() {
+    let mut app = app_with_rule();
     for (w, h) in [(80, 24), (100, 30), (120, 36)] {
         assert!(cells(&render(&mut app, w, h)).contains("/tmp→cloud:/同步"));
     }
     key(&mut app, Enter);
     check_bounds(&mut app, 76, 22);
     let text = cells(&render(&mut app, 80, 24));
-    assert!(text.contains("g立即同步i日志p暂停Del删除"), "{text}");
+    assert!(text.contains("g立即同步i日志e编辑p暂停Del删除"), "{text}");
     key(&mut app, Char('i'));
     let text = cells(&render(&mut app, 80, 24));
     assert!(

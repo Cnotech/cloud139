@@ -13,13 +13,28 @@ impl Screen<'_, '_> {
         editor: &RuleEditor,
         parent: Option<&Dialog>,
         local: bool,
+        failed: bool,
     ) {
         let rule = &editor.rule;
-        let mut actions = vec![Action::new("Esc", "返回", Hit::Key(KeyCode::Esc))];
+        let editing = editor.editing.is_some();
+        let mut actions = vec![Action::new(
+            "Esc",
+            if editing { "取消" } else { "返回" },
+            Hit::Key(KeyCode::Esc),
+        )];
         if editor.removable() {
             actions.push(Action::new("Del", "移除", Hit::Key(KeyCode::Delete)));
         }
         let (summary, ink, action) = match parent {
+            Some(Dialog::Text { .. }) if editing => (
+                format!(
+                    "{} · 文件稳定期 {}",
+                    interval(rule.interval_minutes),
+                    super::details::stability(rule.stable_for)
+                ),
+                GRAY,
+                "保存",
+            ),
             Some(Dialog::Review {
                 plan,
                 decisions,
@@ -31,7 +46,11 @@ impl Screen<'_, '_> {
                 (
                     super::review::preview_summary(plan, decisions, &draft.op).0,
                     if conflict { GOLD } else { FG },
-                    if conflict {
+                    if editing && failed {
+                        "重新检查"
+                    } else if editing {
+                        "保存"
+                    } else if conflict {
                         "核对冲突"
                     } else {
                         "立即创建"
@@ -155,7 +174,24 @@ impl Screen<'_, '_> {
             }
         };
         let stride = if editor.section == 2 { 1 } else { stride };
-        let capacity = (divider - 3 - area.y).div_ceil(stride) as usize;
+        let warning = editor.editing.as_ref().and_then(|(_, old)| {
+            if !old.same_roots(rule) {
+                Some("方向或目录已变更，保存后将重建同步基线，旧冲突操作失效")
+            } else if old.excludes != rule.excludes {
+                Some("排除范围已变更，保存后旧冲突操作失效")
+            } else {
+                None
+            }
+        });
+        if let Some(message) = warning {
+            self.text(
+                Rect::new(area.x + 17, divider - 4, area.width - 17, 1),
+                message,
+                GOLD,
+            );
+        }
+        let capacity =
+            (divider - 3 - area.y - u16::from(warning.is_some())).div_ceil(stride) as usize;
         let top = (editor.row.unwrap_or(0) + 1).saturating_sub(capacity);
         for (i, value) in rows.iter().enumerate().skip(top).take(capacity) {
             let row = Rect::new(

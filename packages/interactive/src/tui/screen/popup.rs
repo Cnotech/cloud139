@@ -9,6 +9,7 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
         count + count.saturating_sub(1) * row_gap
     };
     match dialog {
+        Dialog::Advanced(e) if e.editing.is_some() => (76, 22, "编辑同步规则"),
         Dialog::Advanced(_) => (76, 22, "新建同步规则 · 高级"),
         Dialog::Login(login) => (
             62,
@@ -127,7 +128,13 @@ impl Screen<'_, '_> {
         self.hit(interior, Hit::Body);
         let mut error_y = interior.bottom() - 2;
         match dialog {
-            Dialog::Advanced(editor) => self.rule_editor(interior, editor, stack.last(), app.local),
+            Dialog::Advanced(editor) => self.rule_editor(
+                interior,
+                editor,
+                stack.last(),
+                app.local,
+                app.dialog_error.is_some(),
+            ),
             Dialog::Login(login) => self.login(rect, login),
             Dialog::Background(view) => self.activity(interior, view, &app.totals.background),
             Dialog::Files(menu) => self.file_menu(rect, menu, h.saturating_sub(height)),

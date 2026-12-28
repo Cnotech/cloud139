@@ -25,6 +25,7 @@ impl Choice {
         const CONFIRM: (KeyCode, &str) = (Char('y'), "y");
         match self {
             Self::RuleRecord => (Char('i'), "i"),
+            Self::EditRule => (Char('e'), "e"),
             Self::Close => (Esc, "Esc"),
             Self::ExitClient => (Char('c'), "c"),
             Self::AskShutdown => (Char('s'), "s"),
@@ -278,6 +279,7 @@ impl App {
             buttons.push(("立即同步", control(Action::RunNow)));
         }
         buttons.push(("日志", Choice::RuleRecord));
+        buttons.push(("编辑", Choice::EditRule));
         buttons.push(if rule.paused {
             ("恢复", control(Action::Resume))
         } else {
