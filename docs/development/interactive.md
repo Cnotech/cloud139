@@ -10,7 +10,9 @@
 
 ## 单向同步的文件稳定性
 
-按[文件稳定性规范](../specs/sync-file-stability.md)验证。用 `cargo test --locked -p cloud139-interactive sync_stability` 检查上传、下载覆盖、重启、暂停、恢复、持续暂缓、到期复查和同大小改写。Unix 另运行 `cargo test --locked -p cloud139-interactive sync_busy_file` 检查 60、120、300 秒退避和正常项派发。终端用例 `TUI-A08.layout` 核对鼠标选择与详情持久化，`TUI-A08.stability` 在 80×24 核对首次预览、日志倒计时与规则任务范围。
+按[文件稳定性规范](../specs/sync-file-stability.md)验证。用 `cargo test --locked -p cloud139-interactive sync_stability` 检查上传、下载覆盖、重启、暂停、恢复、持续暂缓、到期复查和同大小改写。Unix 另运行 `cargo test --locked -p cloud139-interactive sync_busy_file` 检查 60、120、300 秒退避和正常项派发。用 `cargo test --locked -p cloud139-interactive rule_edit` 核对编辑草稿、取消、过期预览重试和多会话冲突。用 `cargo test --locked -p cloud139-interactive edit_rule_preserves` 检查原规则标识、暂停状态、基线、暂缓时间及重启后的配置。
+
+终端用例 `TUI-A08.layout` 从规则详情按 e 编辑运行计划后取消，再用鼠标在暂停状态下修改间隔和稳定期，按 F9 保存并核对原详情、回执与启停状态。`TUI-A08.stability` 在 80×24 核对首次预览、日志倒计时与规则任务范围。
 
 ## 连续浏览
 

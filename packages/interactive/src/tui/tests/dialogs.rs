@@ -371,7 +371,7 @@ fn rule_edit_cancels_checks_and_saves_only_the_current_preview() {
     assert!(
         matches!(app.take_requests().as_slice(),[Request::PrepareRuleEdit{id,spec}] if id=="rule" && !spec.upload)
     );
-    assert!(cells(&render(&mut app, 80, 24)).contains("重建同步基线"));
+    assert!(cells(&render(&mut app, 80, 24)).contains("重建同步基线，旧冲突处理和失败重试将失效"));
     key(&mut app, Esc);
     assert_eq!(app.dialogs.len(), 1);
     assert!(matches!(
@@ -408,7 +408,31 @@ fn rule_edit_cancels_checks_and_saves_only_the_current_preview() {
     assert!(
         matches!(writes.as_slice(),[Request::Write{write:Write::EditRule{id,revision:4,spec,plan:Some(plan)},..}] if id=="rule" && spec.stable_for==30 && plan=="B")
     );
-    acknowledge(&mut app, &writes);
+    let [Request::Write { id, .. }] = writes.as_slice() else {
+        unreachable!()
+    };
+    app.receive(Event::Receipt {
+        id: id.clone(),
+        background: None,
+        accepted: false,
+        message: "编辑预览已失效".into(),
+    });
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(
+        text.contains("F9重新检查") && text.contains("✓30秒"),
+        "{text}"
+    );
+    key(&mut app, F(9));
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Discard(plan), Request::PrepareRuleEdit {spec,..}] if plan=="B" && spec.stable_for==30)
+    );
+    app.receive(preview("C"));
+    key(&mut app, F(9));
+    let retry = app.take_requests();
+    assert!(
+        matches!(retry.as_slice(), [Request::Write{write:Write::EditRule{plan:Some(plan),..},..}] if plan=="C")
+    );
+    acknowledge(&mut app, &retry);
     assert_eq!(app.dialogs.len(), 1);
     assert!(cells(&render(&mut app, 80, 24)).contains("e编辑"));
 }

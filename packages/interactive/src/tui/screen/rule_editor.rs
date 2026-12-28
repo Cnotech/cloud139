@@ -176,9 +176,9 @@ impl Screen<'_, '_> {
         let stride = if editor.section == 2 { 1 } else { stride };
         let warning = editor.editing.as_ref().and_then(|(_, old)| {
             if !old.same_roots(rule) {
-                Some("方向或目录已变更，保存后将重建同步基线，旧冲突操作失效")
+                Some("保存后重建同步基线，旧冲突处理和失败重试将失效")
             } else if old.excludes != rule.excludes {
-                Some("排除范围已变更，保存后旧冲突操作失效")
+                Some("排除范围已变更，旧冲突处理和失败重试将失效")
             } else {
                 None
             }
