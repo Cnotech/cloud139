@@ -604,7 +604,9 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await see(term, '基本设置');
     await see(term, '运行计划');
     await term.getByText('文件稳定性').click();
-    await see(term, '60 秒（默认）');
+    await see(term, '在文件持续一段时间未变更后再同步，');
+    await see(term, '以避免将正在写入中不完整的文件同步到云端。');
+    await see(term, '✓ 60 秒（推荐）');
     await see(term, '10 分钟');
     await term.getByText('30 秒').click();
     await see(term, '✓ 30 秒');
@@ -652,6 +654,9 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await see(term, '✓ 30 秒');
     await term.getByText('10 秒').click();
     await see(term, '✓ 10 秒');
+    await see(term, '60 秒（推荐）');
+    await see(term, '在文件持续一段时间未变更后再同步，');
+    await see(term, '以避免将正在写入中不完整的文件同步到云端。');
     await see(term, 'F9 保存');
     await frame(term, 'sync-edit');
     await term.press('F9');

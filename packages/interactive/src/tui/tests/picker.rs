@@ -309,11 +309,36 @@ fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
     keys(&mut app, &[Backspace, Char('7'), Enter]);
     assert!(app.take_requests().is_empty());
     keys(&mut app, &[Left, Down]);
-    let text = cells(&render(&mut app, 80, 24));
-    assert!(
-        text.contains("60秒（默认）") && text.contains("关闭") && text.contains("自定义"),
-        "{text}"
-    );
+    for (width, height) in [(80, 24), (100, 30)] {
+        let text = cells(&render(&mut app, width, height));
+        let mut lines = text
+            .lines()
+            .skip_while(|line| !line.contains("在文件持续一段时间未变更后再同步，"));
+        assert!(lines.next().is_some(), "{text}");
+        assert!(
+            lines
+                .next()
+                .unwrap()
+                .contains("以避免将正在写入中不完整的文件同步到云端。"),
+            "{text}"
+        );
+        assert!(!lines.next().unwrap().contains("关闭"), "{text}");
+        for value in [
+            "关闭",
+            "10秒",
+            "30秒",
+            "✓60秒（推荐）",
+            "2分钟",
+            "5分钟",
+            "10分钟",
+            "自定义…",
+        ] {
+            assert!(
+                lines.next().is_some_and(|line| line.contains(value)),
+                "{text}"
+            );
+        }
+    }
     keys(
         &mut app,
         &[

@@ -99,6 +99,7 @@ impl Screen<'_, '_> {
             self.text(Rect::new(area.x + 14, y, 1, 1), "│", super::SOFT);
         }
         let host = if local { "本地" } else { "服务主机" };
+        let mut options_y = area.y;
         let rows: Vec<String> = match editor.section {
             0 => vec![
                 format!("规则名称    {}", rule.name),
@@ -131,16 +132,31 @@ impl Screen<'_, '_> {
                 rows
             }
             2 => {
+                for line in [
+                    "在文件持续一段时间未变更后再同步，",
+                    "以避免将正在写入中不完整的文件同步到云端。",
+                ] {
+                    self.text(
+                        Rect::new(area.x + 17, options_y, area.width - 17, 1),
+                        line,
+                        GRAY,
+                    );
+                    options_y += 1;
+                }
+                options_y += 1;
                 let mut rows: Vec<_> = RuleEditor::STABILITY
                     .iter()
                     .map(|&value| {
                         let mark = if value == rule.stable_for { "✓" } else { " " };
-                        let default = if value == crate::protocol::default_stability() {
-                            "（默认）"
+                        let recommendation = if value == crate::protocol::default_stability() {
+                            "（推荐）"
                         } else {
                             ""
                         };
-                        format!("{mark} {}{default}", super::details::stability(value))
+                        format!(
+                            "{mark} {}{recommendation}",
+                            super::details::stability(value)
+                        )
                     })
                     .collect();
                 rows.push(if RuleEditor::STABILITY.contains(&rule.stable_for) {
@@ -191,12 +207,12 @@ impl Screen<'_, '_> {
             );
         }
         let capacity =
-            (divider - 3 - area.y - u16::from(warning.is_some())).div_ceil(stride) as usize;
+            (divider - 3 - options_y - u16::from(warning.is_some())).div_ceil(stride) as usize;
         let top = (editor.row.unwrap_or(0) + 1).saturating_sub(capacity);
         for (i, value) in rows.iter().enumerate().skip(top).take(capacity) {
             let row = Rect::new(
                 area.x + 17,
-                area.y + (i - top) as u16 * stride,
+                options_y + (i - top) as u16 * stride,
                 area.width - 17,
                 1,
             );
