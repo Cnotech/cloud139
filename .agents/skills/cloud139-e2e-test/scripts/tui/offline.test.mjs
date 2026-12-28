@@ -1732,7 +1732,7 @@ test('TUI-A03.filter 选择器直接输入、跨页拼音和清除过滤', async
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(term, '文档-0');
     await term.press('c');
-    await see(term, '直接输入名称或拼音');
+    await see(term, '直接输入名称或拼音过滤');
     await term.type('zl20');
     await see(term, '资料2026');
     await see(term, 'Esc 清除过滤');
@@ -1749,13 +1749,14 @@ test('TUI-A03.filter 选择器直接输入、跨页拼音和清除过滤', async
     await see(term, '音乐2026.txt');
     await term.press('Space');
     await see(term, '已选 1 项');
-    await frame(term, 'local-filter');
+    const filtered = await frame(term, 'local-filter');
+    assert.match(filtered, /Esc 清除过滤 +Space 勾选 +F7 查看已选 +F8 输入路径 +F9 下一步/);
     await term.press('Escape');
-    await see(term, '直接输入名称或拼音');
+    await see(term, '直接输入名称或拼音过滤');
     await term.type('音乐');
     await see(term, '音乐2026.txt');
     await term.press('Backspace', 'Backspace');
-    await see(term, '直接输入名称或拼音');
+    await see(term, '直接输入名称或拼音过滤');
     await see(term, '已选 1 项');
     await term.press('Escape');
     await see(term, '文档-0');
@@ -1994,7 +1995,8 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
       await ui.term.getByText(name).click();
     }
     await see(ui.term, '已选 2 项');
-    await frame(ui.term, 'picker');
+    const picker = await frame(ui.term, 'picker');
+    assert.match(picker, /Esc 取消 +Space 勾选 +F7 查看已选 +F8 输入路径 +F9 下一步/);
     await ui.term.press('F7');
     await see(ui.term, '已选来源');
     await frame(ui.term, 'chosen');

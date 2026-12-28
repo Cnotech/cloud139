@@ -63,7 +63,7 @@ fn click(app: &mut App, target: Hit) {
 
 fn render(app: &mut App, width: u16, height: u16) -> Terminal<TestBackend> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-    terminal.draw(|frame| screen::draw(frame, app)).unwrap();
+    screen::draw(&mut terminal, app).unwrap();
     terminal
 }
 

@@ -57,7 +57,6 @@ impl Session {
     }
 
     pub(super) fn draw(&mut self, app: &mut App) -> io::Result<()> {
-        self.terminal.draw(|frame| screen::draw(frame, app))?;
-        Ok(())
+        screen::draw(&mut self.terminal, app)
     }
 }

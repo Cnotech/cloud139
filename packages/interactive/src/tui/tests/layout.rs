@@ -511,6 +511,57 @@ fn shortcut_help_tracks_search_pagination_and_focus() {
 }
 
 #[test]
+fn picker_filter_keeps_the_list_in_place_and_only_shows_a_cursor_while_typing() {
+    for emoji in [true, false] {
+        let mut app = online(true);
+        app.emoji = emoji;
+        app.color = true;
+        app.take_requests();
+        key(&mut app, KeyCode::Char('u'));
+        let [Request::Browse { view, .. }] = app.take_requests()[..] else {
+            panic!("应列出上传来源")
+        };
+        page(&mut app, view, 1, vec![item(1)], false);
+        let idle = render(&mut app, 80, 24);
+        let first = hit(&app, Hit::PickerRow(0));
+        let y = first.y - 2;
+        let icon = if emoji { "🔍" } else { "过滤" };
+        assert!(
+            cells(&idle)
+                .lines()
+                .nth(y as usize)
+                .unwrap()
+                .contains(&format!("{icon}直接输入名称或拼音过滤"))
+        );
+        assert!(!idle.backend().cursor_visible());
+        let start = idle.backend().cursor_position();
+        assert_eq!((start.x, start.y), (first.x + if emoji { 3 } else { 5 }, y));
+        key(&mut app, KeyCode::Char('文'));
+        let active = render(&mut app, 80, 24);
+        let text = cells(&active);
+        assert!(text.contains("Esc清除过滤Space勾选F7查看已选F8输入路径F9下一步"));
+        assert!(
+            text.lines()
+                .nth(y as usize)
+                .unwrap()
+                .contains(&format!("{icon}文匹配1项"))
+        );
+        assert_eq!(first, hit(&app, Hit::PickerRow(0)));
+        assert!(active.backend().cursor_visible());
+        let pos = active.backend().cursor_position();
+        assert_eq!((pos.x, pos.y), (start.x + 2, y));
+        for x in [first.x, first.right() - 1] {
+            assert_ne!(
+                active.backend().buffer()[(x, y)].bg,
+                idle.backend().buffer()[(x, y)].bg
+            );
+        }
+        key(&mut app, KeyCode::Tab);
+        assert!(!render(&mut app, 80, 24).backend().cursor_visible());
+    }
+}
+
+#[test]
 fn source_picker_preserves_its_tools_and_resolves_relative_paths() {
     for local in [true, false] {
         let mut app = online(local);
@@ -536,17 +587,17 @@ fn source_picker_preserves_its_tools_and_resolves_relative_paths() {
                 "选择服务主机上的来源"
             }));
             let row = hit(&app, Hit::Key(KeyCode::F(9))).y;
-            let hint = text
-                .lines()
-                .find(|line| line.contains("Space勾选"))
-                .unwrap();
-            assert!(!hint.contains("Enter") && !hint.contains("退格"));
-            for code in [KeyCode::F(8), KeyCode::F(7), KeyCode::Esc] {
-                assert!(
-                    app.hits
-                        .iter()
-                        .any(|(r, h)| *h == Hit::Key(code) && r.y == row)
-                );
+            let footer = text.lines().nth(row as usize).unwrap();
+            assert!(footer.contains("Esc取消Space勾选F7查看已选F8输入路径F9下一步"));
+            assert_eq!(text.matches("Space勾选").count(), 1);
+            assert!(!footer.contains("Enter") && !footer.contains("退格"));
+            for code in [
+                KeyCode::F(8),
+                KeyCode::F(7),
+                KeyCode::Char(' '),
+                KeyCode::Esc,
+            ] {
+                assert_eq!(hit(&app, Hit::Key(code)).y, row);
             }
             assert!(
                 !text.contains("添加来源")
@@ -554,8 +605,20 @@ fn source_picker_preserves_its_tools_and_resolves_relative_paths() {
                     && !text.contains("更改目标")
             );
         }
+        key(&mut app, KeyCode::Char('1'));
         key(&mut app, KeyCode::Tab);
+        key(&mut app, KeyCode::Right);
+        key(&mut app, KeyCode::Enter);
+        assert!(matches!(app.dialogs.last(), Some(Dialog::Picker(p))
+            if p.button.is_none() && p.selected == [item(1)]));
         key(&mut app, KeyCode::Tab);
+        render(&mut app, 80, 24);
+        click(&mut app, Hit::Key(KeyCode::Char(' ')));
+        assert!(matches!(app.dialogs.last(), Some(Dialog::Picker(p)) if p.selected.is_empty()));
+        key(&mut app, KeyCode::Esc);
+        for _ in 0..3 {
+            key(&mut app, KeyCode::Tab);
+        }
         key(&mut app, KeyCode::Enter);
         assert!(cells(&render(&mut app, 80, 24)).contains("已选来源"));
         app.take_requests();

@@ -18,8 +18,9 @@ mod transfers;
 use chrono::{DateTime, FixedOffset};
 use crossterm::event::KeyCode;
 use ratatui::{
-    Frame,
-    layout::{Alignment, Rect},
+    Frame, Terminal,
+    backend::Backend,
+    layout::{Alignment, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType},
@@ -49,7 +50,17 @@ const GOLD: Color = Color::Rgb(226, 185, 124);
 const RED: Color = Color::Rgb(230, 161, 148);
 const GREEN: Color = Color::Rgb(98, 205, 138);
 
-pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
+pub(super) fn draw<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<(), B::Error> {
+    let mut hidden_cursor = None;
+    terminal.draw(|frame| hidden_cursor = draw_frame(frame, app))?;
+    // Frame 设置位置会同时显示光标。绘制后仅移动隐藏光标，给输入法候选窗保留定位点。
+    if let Some(position) = hidden_cursor {
+        terminal.set_cursor_position(position)?;
+    }
+    Ok(())
+}
+
+fn draw_frame(frame: &mut Frame<'_>, app: &mut App) -> Option<Position> {
     let area = frame.area();
     app.wide = area.width >= 100;
     app.small = area.width < 80 || area.height < 24;
@@ -60,6 +71,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
     }
     let mut screen = Screen {
         frame,
+        hidden_cursor: None,
         color: app.color,
         submitting: app.submitting.is_some(),
         emoji: app.emoji,
@@ -101,10 +113,12 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
         screen.popup(area, app);
     }
     app.hits = screen.hits;
+    screen.hidden_cursor
 }
 
 struct Screen<'a, 'b> {
     frame: &'a mut Frame<'b>,
+    hidden_cursor: Option<Position>,
     color: bool,
     submitting: bool,
     emoji: bool,

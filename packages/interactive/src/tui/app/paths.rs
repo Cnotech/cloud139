@@ -9,6 +9,7 @@ impl PickPurpose {
     fn actions(&self, back: bool) -> Vec<(&'static str, &'static str, KeyCode)> {
         let mut actions = vec![(if back { "上一步" } else { "取消" }, "Esc", KeyCode::Esc)];
         if matches!(self, Self::Source) {
+            actions.push(("勾选", "Space", KeyCode::Char(' ')));
             actions.push(("查看已选", "F7", KeyCode::F(7)));
         }
         actions.push(("输入路径", "F8", KeyCode::F(8)));

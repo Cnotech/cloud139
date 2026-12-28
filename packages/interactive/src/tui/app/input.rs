@@ -350,14 +350,17 @@ impl App {
                 }
                 let code = match (picker.button, code) {
                     (Some(i), KeyCode::Enter) => picker.actions[i].2,
-                    (Some(_), KeyCode::Char(' ')) => return,
+                    (Some(i), KeyCode::Char(' ')) if picker.actions[i].2 != code => return,
                     _ => code,
                 };
                 match code {
                     KeyCode::Esc => self.escape_dialog(),
                     KeyCode::Enter => self.picker_open(),
                     KeyCode::Left | KeyCode::Backspace => self.picker_up(),
-                    KeyCode::Char(' ') => self.picker_check(),
+                    KeyCode::Char(' ') if plain_press && picker.is_source() => {
+                        picker.button = None;
+                        self.picker_check();
+                    }
                     KeyCode::F(8) if plain_press => self.picker_path(),
                     KeyCode::F(7) if plain_press && picker.is_source() => {
                         picker.chosen = Some(Default::default());
@@ -512,6 +515,11 @@ impl App {
                     }
                     if let Some(Dialog::Background(view)) = self.dialogs.last_mut() {
                         view.button = None;
+                    }
+                    if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut()
+                        && matches!(hit, Hit::Key(KeyCode::Char(' ')))
+                    {
+                        picker.button = None;
                     }
                     // 点击表单快捷键时按输入区的绑定执行。
                     if let Some(Dialog::Input { button, .. }) = self.dialogs.last_mut() {

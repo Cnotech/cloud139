@@ -4,7 +4,7 @@ use super::{
 };
 use crate::protocol::View;
 use crossterm::event::KeyCode;
-use ratatui::layout::Rect;
+use ratatui::{layout::Rect, style::Color};
 
 impl Screen<'_, '_> {
     fn picker_heading(&mut self, area: Rect, picker: &Picker, local: bool) -> u16 {
@@ -115,6 +115,47 @@ impl Screen<'_, '_> {
         area.y + 3
     }
 
+    fn picker_filter(&mut self, area: Rect, picker: &Picker) {
+        let icon = if self.emoji { "🔍" } else { "过滤" };
+        let x = area.x + width(icon) + 1;
+        let focused = picker.button.is_none() && !self.submitting;
+        if picker.filtering() {
+            self.shade(area, Color::Rgb(38, 38, 38));
+        }
+        self.text(area, icon, GRAY);
+        if !picker.filtering() {
+            if focused {
+                self.hidden_cursor = Some((x, area.y).into());
+            }
+            self.text(
+                Rect::new(x, area.y, area.right() - x, 1),
+                "直接输入名称或拼音过滤",
+                GRAY,
+            );
+            return;
+        }
+        let list = picker.visible_list();
+        let status = if picker.listing.page == 0 {
+            String::new()
+        } else if list.error.is_some() {
+            format!("已匹配 {} 项 · 加载失败", picker.match_count())
+        } else if let Some(total) = list.total.filter(|_| list.id != picker.listing.id) {
+            format!("匹配 {total} 项")
+        } else if list.more {
+            format!("已匹配 {} 项 · 继续查找中…", picker.match_count())
+        } else {
+            format!("匹配 {} 项", picker.match_count())
+        };
+        self.right(area.right() - 1, area.y, &status, GRAY);
+        let room = area.right().saturating_sub(x + width(&status) + 3);
+        let text = super::safe(&picker.filter.text);
+        let text = super::form::tail(&text, room);
+        self.text(Rect::new(x, area.y, room, 1), text, STRONG);
+        if focused {
+            self.frame.set_cursor_position((x + width(text), area.y));
+        }
+    }
+
     pub(super) fn picker(&mut self, area: Rect, picker: &mut Picker, message: &str, local: bool) {
         let stride = 1 + self.row_gap;
         if let Some(cursor) = &mut picker.chosen {
@@ -182,54 +223,16 @@ impl Screen<'_, '_> {
             })
             .collect();
         let controls_y = self.actions(area, &tools, picker.button);
-        let y = rule + 2;
-        let available = controls_y.saturating_sub(y + 1);
+        self.picker_filter(Rect::new(area.x, rule + 1, area.width, 1), picker);
+        let y = rule + 3;
+        let hint_y = controls_y - 1 - u16::from(source);
+        let body = Rect::new(area.x, y, area.width, hint_y.saturating_sub(y));
+        let viewport = body.height.div_ceil(stride);
         let count = picker.row_count();
-        let viewport = available
-            .saturating_sub(if source { 2 } else { 0 })
-            .div_ceil(stride);
         let cursor = picker.cursor_mut();
         cursor.fit(count, viewport as usize);
         let (top, focus) = (cursor.top, cursor.index);
-        let hint = Rect::new(area.x, controls_y - 1, area.width, 1);
         let list = picker.visible_list();
-        let filter_y = rule + 1;
-        let x = area.x + 6;
-        let status = if !picker.filtering() || picker.listing.page == 0 {
-            String::new()
-        } else if list.error.is_some() {
-            format!("已匹配 {} 项 · 加载失败", picker.match_count())
-        } else if let Some(total) = list.total.filter(|_| list.id != picker.listing.id) {
-            format!("匹配 {total} 项")
-        } else if list.more {
-            format!("已匹配 {} 项 · 继续查找中…", picker.match_count())
-        } else {
-            format!("匹配 {} 项", picker.match_count())
-        };
-        self.text(Rect::new(area.x, filter_y, 6, 1), "过滤", GRAY);
-        self.right(area.right(), filter_y, &status, GRAY);
-        let room = area.width.saturating_sub(8 + width(&status));
-        let text = super::safe(&picker.filter.text);
-        let text = super::form::tail(&text, room);
-        let field = Rect::new(x, filter_y, room + 1, 1);
-        if picker.filtering() {
-            self.text(field, text, STRONG);
-        } else {
-            self.text(field, " 直接输入名称或拼音", GRAY);
-        }
-        if picker.button.is_none() && !self.submitting {
-            self.frame.set_cursor_position((x + width(text), filter_y));
-        }
-        let body = Rect::new(
-            area.x,
-            y,
-            area.width,
-            if source {
-                controls_y - 3 - y
-            } else {
-                controls_y - 1 - y
-            },
-        );
         if picker.listing.page == 0 {
             if let Some(error) = &list.error {
                 self.center(
@@ -256,23 +259,18 @@ impl Screen<'_, '_> {
                 GRAY,
             );
         }
-        let status = if picker.listing.page == 0 && list.error.is_some() {
-            String::new()
-        } else if message.is_empty() {
-            if source && picker.button.is_none() {
-                "Space 勾选".into()
-            } else {
-                String::new()
-            }
-        } else {
-            message.into()
-        };
-        self.text(hint, &status, GRAY);
+        if !message.is_empty() && !(picker.listing.page == 0 && list.error.is_some()) {
+            self.text(Rect::new(area.x, hint_y, area.width, 1), message, GRAY);
+        }
         for (offset, index) in (top..count).take(viewport as usize).enumerate() {
             let line = Rect::new(area.x, y + offset as u16 * stride, area.width, 1);
-            if picker.button.is_none() && focus == index {
-                self.highlight(Rect::new(line.x - 1, line.y, line.width + 2, 1));
-                self.text(line, "›", STRONG);
+            if focus == index {
+                if picker.button.is_none() {
+                    self.highlight(Rect::new(line.x - 1, line.y, line.width + 2, 1));
+                    self.text(line, "›", STRONG);
+                } else if source {
+                    self.text(line, "›", GRAY);
+                }
             }
             self.hit(line, Hit::PickerRow(index));
             let line = Rect::new(line.x + 2, line.y, line.width.saturating_sub(2), 1);
@@ -323,9 +321,8 @@ impl Screen<'_, '_> {
             }
         }
         if source {
-            self.divider(area, controls_y - 3);
             self.text(
-                Rect::new(area.x, controls_y - 2, area.width, 1),
+                Rect::new(area.x, controls_y - 1, area.width, 1),
                 &format!("已选 {} 项", picker.selected.len()),
                 GRAY,
             );
