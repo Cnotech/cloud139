@@ -333,6 +333,24 @@ fn rule_detail_and_log_keep_actions_in_scope() {
         matches!(app.take_requests().as_slice(),[Request::Tasks(q)] if q.rule.as_deref()==Some("rule") && q.filter==crate::protocol::Filter::Unknown)
     );
     assert!(cells(&render(&mut app, 80, 24)).contains("传输·资料规则·待处理"));
+    snapshot(
+        &mut app,
+        1,
+        Account::Ready,
+        vec![Task {
+            rule: Some("rule".into()),
+            ..recovery::task(Status::Failed)
+        }],
+    );
+    assert!(app.pending_tasks.is_none());
+    app.totals.waiting = 1;
+    app.totals.has_done = true;
+    for code in [Char('p'), Char('x'), Char('c')] {
+        assert!(!app.toolbar().iter().any(|(k, _)| *k == code));
+        key(&mut app, code);
+        assert!(app.take_requests().is_empty());
+        assert!(app.dialogs.is_empty());
+    }
     key(&mut app, Char('3'));
     key(&mut app, Char('2'));
     assert!(app.rule_scope.is_none());
