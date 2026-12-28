@@ -5,13 +5,21 @@ use std::time::{Duration, Instant};
 fn unbound_escape_shows_a_temporary_exit_hint_on_every_page() {
     for number in '1'..='5' {
         let mut app = online(true);
+        app.color = true;
         key(&mut app, KeyCode::Char(number));
         app.take_requests();
         let now = Instant::now();
         for _ in 0..2 {
             key(&mut app, KeyCode::Esc);
-            let text = cells(&render(&mut app, 80, 24));
+            let screen = render(&mut app, 80, 24);
+            let text = cells(&screen);
             assert_eq!(text.lines().last(), Some("按q退出"));
+            for x in [2, 5, 7, 9] {
+                assert_eq!(
+                    screen.backend().buffer()[(x, 23)].fg,
+                    Color::Rgb(226, 185, 124)
+                );
+            }
             assert!(app.quit.is_none() && app.dialogs.is_empty());
             assert!(app.take_requests().is_empty());
         }

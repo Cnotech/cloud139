@@ -153,7 +153,7 @@ impl Screen<'_, '_> {
     }
     pub(super) fn notice(&mut self, line: Rect, notice: &super::super::app::Notice) {
         let (icon, color) = match notice.kind {
-            NoticeKind::Hint => return self.text(line, &notice.text, super::FG),
+            NoticeKind::Hint => return self.text(line, &notice.text, GOLD),
             NoticeKind::Success => ("✓", super::GREEN),
             NoticeKind::Warning => ("!", GOLD),
             NoticeKind::Error => ("×", RED),
