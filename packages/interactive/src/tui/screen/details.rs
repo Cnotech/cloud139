@@ -261,18 +261,12 @@ impl Screen<'_, '_> {
     }
 
     pub(super) fn rule_title(&mut self, area: Rect, rule: &Rule) {
-        let state = match (rule.paused, self.emoji) {
-            (true, true) => "⏸️ 已暂停",
-            (false, true) => "🟢 已启用",
-            (true, false) => "已暂停",
-            (false, false) => "已启用",
+        let (state, color) = if rule.paused {
+            ("○ 已暂停", GOLD)
+        } else {
+            ("● 已启用", super::GREEN)
         };
-        self.right(
-            area.right(),
-            area.y,
-            state,
-            if rule.paused { GRAY } else { super::GREEN },
-        );
+        self.right(area.right(), area.y, state, color);
         let sub = format!(" · {}", interval(rule.spec.interval_minutes));
         let room = area.width.saturating_sub(width(state) + width(&sub) + 2);
         let name = super::clipped(&safe(&rule.spec.name), room.into());

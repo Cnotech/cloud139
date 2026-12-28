@@ -640,7 +640,7 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     assert.match(review, /源目录没有待传输条目/);
     assert.doesNotMatch(review, /同步来源\/.*跳过/);
     await term.press('y');
-    await see(term, '已启用');
+    await see(term, '● 已启用');
     await see(term, 'cloud:/项目');
     const sync = await frame(term, 'sync');
     assert.match(sync, /同步来源 → cloud:\/项目/);
@@ -662,6 +662,7 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await see(term, '每 15 分钟');
     await term.press('p');
     await see(term, '已暂停同步');
+    await see(term, '○ 已暂停');
     await see(term, 'p 恢复');
     await term.getByText('e 编辑').click();
     await see(term, '编辑同步规则');
@@ -688,6 +689,7 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await see(term, 'p 恢复');
     await term.press('p');
     await see(term, '已恢复同步');
+    await see(term, '● 已启用');
     await see(term, 'p 暂停');
     await term.press('i');
     await see(term, '同步日志');
@@ -728,7 +730,7 @@ test('TUI-A08.stability 未稳定的来源暂缓，日志与规则筛选列出�
     await see(term, '等待文件稳定');
     await frame(term, 'sync-deferred');
     await term.press('y');
-    await see(term, '已启用');
+    await see(term, '● 已启用');
     await term.press('Enter');
     await see(term, '文件稳定期 60 秒');
     await term.press('i');
