@@ -554,6 +554,10 @@ impl App {
     }
 
     pub(super) fn browse(&mut self, view: u64, page: u32) {
+        let folders_only = self.dialogs.iter().any(|dialog| {
+            matches!(dialog,
+            Dialog::Picker(p) if p.listing.id == view && !p.is_source())
+        });
         let order = if view == self.files.id && matches!(self.files.query, View::Directory(_)) {
             self.order
         } else {
@@ -571,6 +575,8 @@ impl App {
             let query = listing.query.clone();
             let directory_id = listing.directory_id.clone();
             self.outgoing.push(Request::Browse {
+                folders_only,
+                local_filter: None,
                 view,
                 query,
                 page,

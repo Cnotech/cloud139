@@ -5,7 +5,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 const MAX_FRAME: usize = 1024 * 1024;
 const MAX_MESSAGE: usize = 32 * MAX_FRAME;
-pub const VERSION: u16 = 6;
+pub const VERSION: u16 = 7;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -126,6 +126,8 @@ mod tests {
         let receipt = json!({"Receipt":{"id":"write","message":"已接收"}});
         assert!(from_value::<Event>(receipt).is_err());
         let browse = Request::Browse {
+            folders_only: false,
+            local_filter: None,
             view: 1,
             query: View::Directory("/".into()),
             page: 1,

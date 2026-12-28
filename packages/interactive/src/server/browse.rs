@@ -1,6 +1,6 @@
 use crate::{
     paths::Guard,
-    protocol::{Event, Item, View},
+    protocol::{Event, Item, LocalFilter, View},
 };
 use anyhow::{Context, Result, ensure};
 use cloud139::{
@@ -12,10 +12,16 @@ use tokio::sync::mpsc;
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Directory {
     pub id: Option<String>,
+    pub folders_only: bool,
     pub order: cloud139::list::ListOrder,
 }
 
-pub(super) type Pages = mpsc::Receiver<u32>;
+pub(super) struct PageRequest {
+    pub page: u32,
+    pub local_filter: Option<LocalFilter>,
+}
+
+pub(super) type Pages = mpsc::Receiver<PageRequest>;
 pub(super) type Events = mpsc::Sender<Event>;
 
 // 固定视图的排序与范围，只在读取页面时构造完整路径和详情。
@@ -25,7 +31,7 @@ struct LocalName {
     dir: bool,
 }
 
-fn local(guard: &Guard, path: &str) -> Result<(String, Vec<LocalName>)> {
+fn local(guard: &Guard, path: &str, folders_only: bool) -> Result<(String, Vec<LocalName>)> {
     let dir = if path.is_empty() {
         guard.home()?
     } else {
@@ -39,7 +45,9 @@ fn local(guard: &Guard, path: &str) -> Result<(String, Vec<LocalName>)> {
         let Ok(kind) = entry.file_type() else {
             continue;
         };
-        if (!kind.is_dir() && !kind.is_file()) || guard.check(&path, false).is_err() {
+        if (!kind.is_dir() && (folders_only || !kind.is_file()))
+            || guard.check(&path, false).is_err()
+        {
             continue;
         }
         let Ok(name) = entry.file_name().into_string() else {
@@ -106,9 +114,25 @@ pub(super) async fn serve(
     let mut trash = TrashListOptions::default();
     let mut seen = HashSet::new();
     let mut files = None;
+    let mut filtered = None;
     let mut next = 1;
     let mut more = true;
-    while let Some(page) = rx.recv().await {
+    while let Some(PageRequest { page, local_filter }) = rx.recv().await {
+        if let Some(filter) = local_filter {
+            let reply = filter.view;
+            let event =
+                match filtered_page(&guard, files.as_ref(), &mut filtered, filter, page).await {
+                    Ok(event) => event,
+                    Err(e) => Event::PageError {
+                        view: reply,
+                        message: format!("读取失败，请重试。{e}"),
+                    },
+                };
+            if tx.send(event).await.is_err() {
+                return;
+            }
+            continue;
+        }
         if page == next - 1
             && let Some(event) = &last
         {
@@ -133,7 +157,9 @@ pub(super) async fn serve(
                         &mut pages,
                         view,
                         page,
-                        directory.order,
+                        cloud139::list::ListPagesOptions::default()
+                            .with_order(directory.order)
+                            .with_folders_only(directory.folders_only),
                     )
                     .await?
                     .context("已经到达目录末尾")?;
@@ -204,10 +230,14 @@ pub(super) async fn serve(
                     if files.is_none() {
                         let guard = guard.clone();
                         let path = path.clone();
-                        files =
-                            Some(tokio::task::spawn_blocking(move || local(&guard, &path)).await??);
+                        files = Some(std::sync::Arc::new(
+                            tokio::task::spawn_blocking(move || {
+                                local(&guard, &path, directory.folders_only)
+                            })
+                            .await??,
+                        ));
                     }
-                    let (path, rows) = files.as_ref().unwrap();
+                    let (path, rows) = files.as_deref().unwrap();
                     let start = 100 * (page as usize - 1);
                     let end = (start + 100).min(rows.len());
                     let names = rows[start..end].to_vec();
@@ -258,6 +288,70 @@ pub(super) async fn serve(
     }
 }
 
+// 筛选只索引当前视图已核实的名称。保留原列表分页位置，换词时只替换这一份索引。
+type LocalSnapshot = std::sync::Arc<(String, Vec<LocalName>)>;
+
+struct Matches {
+    filter: LocalFilter,
+    indices: Vec<usize>,
+}
+
+async fn filtered_page(
+    guard: &Guard,
+    files: Option<&LocalSnapshot>,
+    cached: &mut Option<Matches>,
+    filter: LocalFilter,
+    page: u32,
+) -> Result<Event> {
+    use crate::name_filter::{MAX_FILTER_CHARS, name_filter};
+    let files = files.context("请先加载目录")?;
+    ensure!(
+        (1..1000000).contains(&page)
+            && !filter.keyword.is_empty()
+            && filter.keyword.chars().count() <= MAX_FILTER_CHARS,
+        "过滤参数无效"
+    );
+    let view = filter.view;
+    if cached
+        .as_ref()
+        .is_none_or(|m| m.filter.view != view || m.filter.keyword != filter.keyword)
+    {
+        ensure!(page == 1, "请重新过滤");
+        let snapshot = files.clone();
+        let indices = tokio::task::spawn_blocking(move || {
+            let matches = name_filter(&filter.keyword);
+            let indices = snapshot
+                .1
+                .iter()
+                .enumerate()
+                .filter_map(|(i, row)| matches(&row.name).then_some(i))
+                .collect();
+            Matches { filter, indices }
+        })
+        .await?;
+        *cached = Some(indices);
+    }
+    let indices = &cached.as_ref().unwrap().indices;
+    let start = 100 * (page as usize - 1);
+    ensure!(start == 0 || start < indices.len(), "页码无效");
+    let end = (start + 100).min(indices.len());
+    let names: Vec<_> = indices[start..end]
+        .iter()
+        .map(|&i| files.1[i].clone())
+        .collect();
+    let guard = guard.clone();
+    let dir = files.0.clone();
+    let items = tokio::task::spawn_blocking(move || local_page(&guard, &dir, &names)).await??;
+    Ok(Event::Page {
+        view,
+        path: files.0.clone(),
+        page,
+        items,
+        more: end < indices.len(),
+        total: Some(indices.len() as u64),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,8 +363,11 @@ mod tests {
         std::fs::write(&secret, "private")?;
         std::fs::write(tmp.path().join("a"), "hello")?;
         let guard = Guard::new(vec![secret])?;
-        let (dir, rows) = local(&guard, tmp.path().to_str().unwrap())?;
+        let (dir, rows) = local(&guard, tmp.path().to_str().unwrap(), false)?;
         assert_eq!(rows.len(), 2);
+        let (_, folders) = local(&guard, &dir, true)?;
+        assert_eq!(folders.len(), 1);
+        assert!(folders[0].dir);
         assert!(rows[0].dir);
         assert_eq!(local_page(&guard, &dir, &rows)?[1].size, Some(5));
         std::fs::write(tmp.path().join("a"), "new")?;

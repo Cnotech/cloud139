@@ -74,6 +74,8 @@ impl Session {
 
     pub(super) async fn browse(&mut self, view: u64, query: View, page: u32) -> Result<Event> {
         self.request(Request::Browse {
+            folders_only: false,
+            local_filter: None,
             view,
             query,
             page,
@@ -121,6 +123,64 @@ async fn local_pages_are_sorted_filtered_and_bound_to_the_original_view() -> Res
     std::fs::write(&s.backend.config, b"protected")?;
     assert!(
         matches!(s.browse(2,View::Local(root.to_string_lossy().into_owned()),1).await?,Event::Page{items,..} if !items.iter().any(|i|i.name=="config") && items.iter().any(|i|i.name=="files"))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn local_picker_filters_snapshot_before_paging_and_keeps_original_cursor() -> Result<()> {
+    let server = MockServer::start();
+    let mut s = Session::open(&server).await?;
+    let dir = s
+        .backend
+        .config
+        .parent()
+        .unwrap()
+        .canonicalize()?
+        .join("source");
+    std::fs::create_dir(&dir)?;
+    for i in 0..103 {
+        std::fs::create_dir(dir.join(format!("资料-{i:03}")))?;
+    }
+    std::fs::write(dir.join("资料.txt"), b"file")?;
+    let browse = |page, filter: Option<(u64, &str)>| Request::Browse {
+        view: 1,
+        page,
+        query: View::Local(dir.to_string_lossy().into_owned()),
+        directory_id: None,
+        folders_only: true,
+        order: Default::default(),
+        local_filter: filter.map(|(view, keyword)| crate::protocol::LocalFilter {
+            view,
+            keyword: keyword.into(),
+        }),
+    };
+    assert!(matches!(
+        s.request(browse(1, None)).await?,
+        Event::Page {
+            total: Some(103),
+            more: true,
+            ..
+        }
+    ));
+    std::fs::create_dir(dir.join("资料-103"))?;
+    assert!(
+        matches!(s.request(browse(1,Some((2,"zl-10")))).await?,Event::Page{view:2,total:Some(3),items,..} if items[2].name=="资料-102")
+    );
+    assert!(matches!(
+        s.request(browse(1, Some((3, "ziliao")))).await?,
+        Event::Page {
+            view: 3,
+            total: Some(103),
+            more: true,
+            ..
+        }
+    ));
+    assert!(
+        matches!(s.request(browse(2,Some((3,"ziliao")))).await?,Event::Page{view:3,more:false,items,..} if items.len()==3)
+    );
+    assert!(
+        matches!(s.request(browse(2,None)).await?,Event::Page{view:1,more:false,items,..} if items.len()==3)
     );
     Ok(())
 }

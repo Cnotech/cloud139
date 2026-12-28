@@ -254,14 +254,22 @@ async fn cursor_retries_failed_page_and_replays_only_cached_response() -> Result
         tx,
     ));
     for _ in 0..2 {
-        send.send(1).await?;
+        send.send(browse::PageRequest {
+            page: 1,
+            local_filter: None,
+        })
+        .await?;
         assert!(
             matches!(events.recv().await,Some(Event::Page{page:1,items,more:true,..}) if items.len()==100)
         );
     }
     first.assert_calls(1);
     failure.assert_calls(0);
-    send.send(2).await?;
+    send.send(browse::PageRequest {
+        page: 2,
+        local_filter: None,
+    })
+    .await?;
     assert!(matches!(events.recv().await, Some(Event::PageError { .. })));
     failure.assert_calls(1);
     failure.delete();
@@ -271,7 +279,11 @@ async fn cursor_retries_failed_page_and_replays_only_cached_response() -> Result
         then.json_body(page(101, 100, "c3"));
     });
     for (page, n) in [(2, 100), (2, 100), (3, 30)] {
-        send.send(page).await?;
+        send.send(browse::PageRequest {
+            page,
+            local_filter: None,
+        })
+        .await?;
         let event = events.recv().await;
         assert!(
             matches!(event,Some(Event::Page{page:p,items,more,..}) if p==page && items.len()==n && more==(page<3))

@@ -58,6 +58,8 @@ impl App {
         let view = self.next_id();
         self.sorting = Some((view, order));
         self.outgoing.push(Request::Browse {
+            folders_only: false,
+            local_filter: None,
             view,
             query: self.files.query.clone(),
             directory_id: self.files.directory_id.clone(),

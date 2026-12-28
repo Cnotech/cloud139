@@ -336,6 +336,12 @@ pub enum LoginStatus {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LocalFilter {
+    pub view: u64,
+    pub keyword: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
     Shutdown,
     LoginCancel,
@@ -351,6 +357,8 @@ pub enum Request {
         page: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
         directory_id: Option<String>,
+        folders_only: bool,
+        local_filter: Option<LocalFilter>,
         order: cloud139::list::ListOrder,
     },
     Prepare(Draft),

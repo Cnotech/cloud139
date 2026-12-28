@@ -20,7 +20,7 @@ use tokio::{
 struct ActiveView {
     query: View,
     directory: browse::Directory,
-    pages: mpsc::Sender<u32>,
+    pages: mpsc::Sender<browse::PageRequest>,
     handle: tokio::task::AbortHandle,
 }
 
@@ -391,10 +391,13 @@ fn dispatch(
             query,
             page,
             directory_id,
+            folders_only,
+            local_filter,
             order,
         } => {
             let directory = browse::Directory {
                 id: directory_id,
+                folders_only,
                 order,
             };
             if !views.contains_key(&view) {
@@ -424,13 +427,19 @@ fn dispatch(
                 );
             }
             let active = &views[&view];
-            if active.query != query || active.directory != directory || active.pages.is_closed() {
+            let reply = local_filter.as_ref().map_or(view, |filter| filter.view);
+            if active.query != query
+                || active.directory != directory
+                || (local_filter.is_some() && !matches!(query, View::Local(_)))
+                || active
+                    .pages
+                    .try_send(browse::PageRequest { page, local_filter })
+                    .is_err()
+            {
                 tx.try_send(Event::PageError {
-                    view,
-                    message: "目录视图已变化，请刷新".into(),
+                    view: reply,
+                    message: "目录视图已变化或忙碌，请重试".into(),
                 })?;
-            } else {
-                let _ = active.pages.try_send(page);
             }
         }
         Request::Quota => {

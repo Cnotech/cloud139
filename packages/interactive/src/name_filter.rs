@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 pub(crate) const MAX_FILTER_CHARS: usize = 256;
 
-pub(crate) fn name_filter(text: &str) -> impl Fn(&str) -> bool {
+pub(crate) fn name_filter(text: &str) -> impl Fn(&str) -> bool + use<> {
     static PINYIN: LazyLock<PinyinMatchConfig> = LazyLock::new(PinyinMatchConfig::default);
     let pattern = text.replace(' ', "").to_ascii_lowercase();
     let matcher = IbMatcher::builder(pattern.as_str())
