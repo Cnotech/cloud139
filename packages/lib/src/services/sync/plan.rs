@@ -253,13 +253,19 @@ impl SyncRequest {
         };
         let (diff, cloud, local) = match (self.source, self.destination) {
             (SyncEndpoint::Local(local_root), SyncEndpoint::Cloud(cloud_root)) => {
-                let (patterns, local_root, source) = tokio::task::spawn_blocking(move || {
-                    let result =
-                        scan_local_source(local_root, self.recursive, &self.exclude, self.delete);
-                    result.map(|(root, source)| (self.exclude, root, source))
-                })
-                .await
-                .map_err(ClientError::background)??;
+                let (patterns, local_root, source, scanned) =
+                    tokio::task::spawn_blocking(move || {
+                        let result = scan_local_source(
+                            local_root,
+                            self.recursive,
+                            &self.exclude,
+                            self.delete,
+                            &mut checks,
+                        );
+                        result.map(|(root, source)| (self.exclude, root, source, checks))
+                    })
+                    .await
+                    .map_err(ClientError::background)??;
                 if self.verify
                     && self.delete
                     && !source.iter().any(|entry| entry.kind == SyncEntryKind::File)
@@ -268,7 +274,7 @@ impl SyncRequest {
                         crate::ClientErrorDetail::VerifyDeleteRequiresSourceFile,
                     ));
                 }
-                checks.uploads(&local_root, &source);
+                checks = scanned;
                 let cloud = scan_personal_cloud(
                     config.as_ref(),
                     &client,

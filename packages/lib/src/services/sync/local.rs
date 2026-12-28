@@ -1,7 +1,7 @@
 //! 同步源路径校验和本地目标快照。
 use crate::error::ClientError;
 use crate::models::sync_item::{FileEntry, SyncEntryKind};
-use crate::services::local_scan::{scan_directory, scan_source};
+use crate::services::local_scan::{scan_directory, scan_source_with};
 use crate::utils::{
     path::{check_destination_collisions, local_parent_directory, safe_local},
     path_filter::path_and_ancestors,
@@ -20,8 +20,17 @@ pub(super) fn scan_local_source(
     recursive: bool,
     patterns: &[Pattern],
     delete: bool,
+    checks: &mut super::readiness::Checks,
 ) -> Result<(PathBuf, Vec<FileEntry>), ClientError> {
-    let scan = scan_source(&path, recursive, patterns).map_err(ClientError::from_anyhow)?;
+    let scan = scan_source_with(&path, recursive, patterns, |local, key, metadata| {
+        checks.register(
+            &key,
+            local.to_owned(),
+            super::LocalStamp::from_metadata(&metadata),
+            false,
+        );
+    })
+    .map_err(ClientError::from_anyhow)?;
     if scan.single_file && delete {
         return Err(ClientError::new(
             crate::ClientErrorDetail::DeleteRequiresDirectory,

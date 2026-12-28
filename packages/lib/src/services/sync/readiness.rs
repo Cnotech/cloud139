@@ -1,13 +1,7 @@
 //! 保留完整源清单及原扫描证据，把暂缓项隔离在传输并发窗口之外。
-use super::{LocalStamp, SyncAction, SyncFailure, local::LocalSyncScan, paths::rel_to_local};
-use crate::{
-    ClientError, ClientErrorDetail, ClientErrorKind,
-    models::sync_item::{FileEntry, SyncEntryKind},
-};
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-};
+use super::{LocalStamp, SyncAction, SyncFailure, local::LocalSyncScan};
+use crate::{ClientError, ClientErrorDetail, ClientErrorKind};
+use std::{collections::BTreeMap, path::PathBuf};
 
 #[derive(Clone, Default)]
 pub(super) struct Checks {
@@ -25,24 +19,6 @@ impl Checks {
             ..Self::default()
         }
     }
-    pub(super) fn uploads(&mut self, root: &Path, items: &[FileEntry]) {
-        for entry in items.iter().filter(|f| f.kind == SyncEntryKind::File) {
-            let path = rel_to_local(root, &entry.rel_path);
-            let result = path
-                .symlink_metadata()
-                .map_err(ClientError::from)
-                .and_then(|meta| LocalStamp::from_metadata(&meta))
-                .and_then(|stamp| {
-                    if stamp.size_matches(entry.size) {
-                        Ok(stamp)
-                    } else {
-                        Err(ClientError::new(ClientErrorDetail::FileChanging))
-                    }
-                });
-            self.register(&entry.rel_path, path, result, false);
-        }
-    }
-
     pub(super) fn register(
         &mut self,
         key: &str,

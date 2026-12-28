@@ -19,9 +19,6 @@ pub struct LocalStamp {
 }
 
 impl LocalStamp {
-    pub(super) fn size_matches(&self, size: u64) -> bool {
-        self.size == size
-    }
     pub(super) fn from_metadata(meta: &Metadata) -> Result<Self, ClientError> {
         Ok(Self {
             identity: FileIdentity::from_metadata(meta)?,
@@ -184,6 +181,75 @@ mod tests {
             Detail::FileChanging
         ));
     }
+    #[cfg(unix)]
+    #[test]
+    fn detects_record_lock_from_another_process() {
+        const PATH: &str = "CLOUD139_TEST_RECORD_LOCK";
+        if let Some(path) = std::env::var_os(PATH) {
+            for replace in [false, true] {
+                assert!(matches!(
+                    LocalStamp::inspect(Path::new(&path), replace, 0)
+                        .unwrap_err()
+                        .detail(),
+                    Detail::FileBusy
+                ));
+            }
+            return;
+        }
+        use std::os::fd::AsRawFd;
+        let f = tempfile::NamedTempFile::new().unwrap();
+        // SAFETY: 整型字段全部清零后设置字节范围，调用期间文件保持打开。
+        let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+        lock.l_type = libc::F_WRLCK as _;
+        lock.l_whence = libc::SEEK_SET as _;
+        lock.l_start = 7;
+        lock.l_len = 3;
+        // SAFETY: 非阻塞设置本测试进程的记录锁。
+        assert_eq!(
+            unsafe { libc::fcntl(f.as_file().as_raw_fd(), libc::F_SETLK, &lock) },
+            0
+        );
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "services::sync::stability::tests::detects_record_lock_from_another_process",
+            ])
+            .env(PATH, f.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_checks_sharing_and_byte_ranges() {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::LockFile;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shared");
+        std::fs::write(&path, b"12345678").unwrap();
+        let exclusive = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(matches!(
+            LocalStamp::inspect(&path, false, 0).unwrap_err().detail(),
+            Detail::FileBusy
+        ));
+        drop(exclusive);
+        let shared = File::open(&path).unwrap();
+        LocalStamp::inspect(&path, false, 0).unwrap();
+        // SAFETY: 有效同步句柄，锁住偏移量 3 处的单个字节。
+        assert_ne!(unsafe { LockFile(shared.as_raw_handle(), 3, 0, 1, 0) }, 0);
+        assert!(matches!(
+            LocalStamp::inspect(&path, false, 0).unwrap_err().detail(),
+            Detail::FileBusy
+        ));
+        drop(shared);
+        LocalStamp::inspect(&path, true, 0).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn occupied_then_remaining_age() {

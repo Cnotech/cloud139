@@ -17,6 +17,15 @@ pub(super) fn scan_source(
     recursive: bool,
     patterns: &[Pattern],
 ) -> Result<LocalSource> {
+    scan_source_with(root, recursive, patterns, |_, _, _| {})
+}
+
+pub(super) fn scan_source_with(
+    root: &Path,
+    recursive: bool,
+    patterns: &[Pattern],
+    mut visit: impl FnMut(&Path, String, fs::Metadata),
+) -> Result<LocalSource> {
     safe_local(root)?;
     let metadata =
         fs::symlink_metadata(root).map_err(|err| ClientError::local_io("本地源路径", root, err))?;
@@ -28,10 +37,15 @@ pub(super) fn scan_source(
         if is_excluded(name, patterns) {
             Vec::new()
         } else {
+            visit(root, name.to_owned(), metadata.clone());
             vec![local_entry(name.to_owned(), &metadata)]
         }
     } else {
-        scan_directory(root, recursive, patterns, |_, _, _| {})?
+        scan_directory(root, recursive, patterns, |name, meta, excluded| {
+            if !excluded && meta.is_file() {
+                visit(&root.join(&name), name, meta);
+            }
+        })?
     };
     Ok(LocalSource {
         single_file: metadata.is_file(),
