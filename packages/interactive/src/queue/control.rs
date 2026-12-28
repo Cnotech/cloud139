@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{OptionalExtension, Transaction, params};
 
 use super::request::revision_of;
-use crate::protocol::{Action, Scope};
+use crate::protocol::{Action, Filter, Scope};
 
 pub(super) fn control(
     tx: &Transaction<'_>,
@@ -27,10 +27,26 @@ pub(super) fn control(
     } else {
         ensure!(revision_of(tx)? == revision, "队列已变化，请刷新");
     }
+    let predicate = if let Scope::Filtered(filter) = scope {
+        ensure!(
+            match filter {
+                Filter::Manual | Filter::Upload | Filter::Download | Filter::Sync => matches!(
+                    action,
+                    Action::Pause | Action::Resume | Action::Cancel | Action::Clear
+                ),
+                Filter::Done => action == Action::Clear,
+                _ => false,
+            },
+            "此操作不适用于当前筛选"
+        );
+        super::snapshot::transfer_filter(*filter)
+    } else {
+        "1"
+    };
     let (job, item) = match scope {
         Scope::Job(id) => (Some(id.as_str()), None),
         Scope::Task(id) => (None, Some(id.as_str())),
-        Scope::All => (None, None),
+        Scope::All | Scope::Filtered(_) => (None, None),
         Scope::Rule(_) => unreachable!(),
     };
     if matches!(action, Action::Up | Action::Down) {
@@ -91,34 +107,35 @@ pub(super) fn control(
         };
         if let Some((next, current)) = job_update {
             tx.execute(
-                "UPDATE jobs SET control=?3,revision=revision+1
-                WHERE account=?1 AND (?2 IS NULL OR id=?2) AND control=?4 AND background=0
-                    AND EXISTS(SELECT 1 FROM items i WHERE i.account=jobs.account AND i.job=jobs.id
-                        AND i.state IN ('waiting','running','blocked','paused','failed'))",
+                &format!("UPDATE jobs AS j SET control=?3,revision=revision+1
+                WHERE j.account=?1 AND (?2 IS NULL OR j.id=?2) AND j.control=?4 AND j.background=0
+                    AND EXISTS(SELECT 1 FROM items i WHERE i.account=j.account AND i.job=j.id
+                        AND i.state IN ('waiting','running','blocked','paused','failed') AND {predicate})"),
                 params![account, job, next, current],
             )?;
         }
     }
-    let filter = " WHERE account=?1 AND (?2 IS NULL OR job=?2) AND (?3 IS NULL OR id=?3) AND job IN (SELECT id FROM jobs WHERE account=?1 AND background=0)";
+    let filter = format!(" WHERE i.account=?1 AND (?2 IS NULL OR i.job=?2) AND (?3 IS NULL OR i.id=?3)
+        AND EXISTS (SELECT 1 FROM jobs j WHERE j.account=i.account AND j.id=i.job AND j.background=0 AND {predicate})");
     let update = match action {
         Action::Pause => (
-            "UPDATE items SET control='pause',state=CASE WHEN state='waiting' THEN 'paused' ELSE state END,revision=revision+1",
+            "UPDATE items AS i SET control='pause',state=CASE WHEN state='waiting' THEN 'paused' ELSE state END,revision=revision+1",
             " AND state IN ('waiting','running','blocked') AND control!='cancel'",
         ),
         Action::Resume => (
-            "UPDATE items SET control='run',state=CASE WHEN state='paused' THEN 'waiting' ELSE state END,revision=revision+1",
+            "UPDATE items AS i SET control='run',state=CASE WHEN state='paused' THEN 'waiting' ELSE state END,revision=revision+1",
             " AND state IN ('paused','running','blocked') AND control='pause'",
         ),
         Action::Cancel => (
-            "UPDATE items SET control='cancel',state=CASE WHEN state IN ('waiting','paused','blocked') THEN 'cancelled' ELSE state END,revision=revision+1",
+            "UPDATE items AS i SET control='cancel',state=CASE WHEN state IN ('waiting','paused','blocked') THEN 'cancelled' ELSE state END,revision=revision+1",
             " AND state IN ('waiting','paused','running','blocked')",
         ),
         Action::Retry => (
-            "UPDATE items SET state='waiting',control='run',detail=NULL,checks=0,retry_at=0,revision=revision+1",
+            "UPDATE items AS i SET state='waiting',control='run',detail=NULL,checks=0,retry_at=0,revision=revision+1",
             " AND state='failed'",
         ),
         Action::Recheck => (
-            "UPDATE items SET state='recheck',tracking=1,checks=0,retry_at=0,detail='正在只读核查',revision=revision+1",
+            "UPDATE items AS i SET state='recheck',tracking=1,checks=0,retry_at=0,detail='正在只读核查',revision=revision+1",
             " AND state='unknown'",
         ),
         Action::Release => {
@@ -132,12 +149,12 @@ pub(super) fn control(
             return Ok(());
         }
         Action::Forget => (
-            "UPDATE items SET tracking=0,revision=revision+1",
+            "UPDATE items AS i SET tracking=0,revision=revision+1",
             " AND state='unknown'",
         ),
         Action::Clear => (
-            "UPDATE items SET tracking=0,revision=revision+1",
-            " AND state='done'",
+            "UPDATE items AS i SET tracking=0,revision=revision+1",
+            " AND tracking=1 AND state='done'",
         ),
         _ => bail!("此操作不适用于传输任务"),
     };

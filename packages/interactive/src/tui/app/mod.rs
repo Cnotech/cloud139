@@ -456,9 +456,10 @@ impl Filter {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::All => "全部",
-            Self::Upload => "上传",
-            Self::Download => "下载",
-            Self::Sync => "同步",
+            Self::Manual => "手动传输",
+            Self::Upload => "手动上传",
+            Self::Download => "手动下载",
+            Self::Sync => "同步传输",
             Self::Unknown => "待处理",
             Self::Done => "已完成",
             Self::Hidden => "已结束跟踪",
@@ -467,7 +468,8 @@ impl Filter {
 
     fn next(self) -> Self {
         match self {
-            Self::All => Self::Upload,
+            Self::All => Self::Manual,
+            Self::Manual => Self::Upload,
             Self::Upload => Self::Download,
             Self::Download => Self::Sync,
             Self::Sync => Self::Unknown,
@@ -480,6 +482,7 @@ impl Filter {
     fn matches(self, task: &Task) -> bool {
         match self {
             Self::All => true,
+            Self::Manual => task.rule.is_none(),
             Self::Upload => {
                 matches!(task.op, crate::protocol::Operation::Upload) && task.rule.is_none()
             }

@@ -110,6 +110,7 @@ pub const TASK_PAGE: usize = 128;
 pub enum Filter {
     #[default]
     All,
+    Manual,
     Upload,
     Download,
     Sync,
@@ -131,6 +132,9 @@ pub struct Totals {
     pub waiting: usize,
     pub paused: usize,
     pub background: Vec<Background>,
+    // 工具栏按筛选结果跨页判断，退出提示仍使用整个队列的计数。
+    pub has_active: bool,
+    pub has_paused: bool,
     pub has_done: bool,
     pub more: bool,
     pub files_changed: u64,
@@ -257,6 +261,7 @@ pub enum Action {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Scope {
     All,
+    Filtered(Filter),
     Job(String),
     Task(String),
     Rule(String),

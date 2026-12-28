@@ -287,3 +287,90 @@ fn initial_login_help_switches_modes_and_validates_manual_entry() {
     ));
     assert!(cells(&render(&mut app, 100, 32)).contains("无法显示二维码"));
 }
+
+#[test]
+fn transfer_sources_share_status_groups_and_scope_toolbar_actions() {
+    let mut app = online(true);
+    let manual = Task {
+        op: Operation::Download,
+        name: "手动.txt".into(),
+        ..recovery::task(Status::Done)
+    };
+    let synced = Task {
+        op: Operation::Upload,
+        id: "sync".into(),
+        rule: Some("rule".into()),
+        name: "同步文件.txt".into(),
+        ..recovery::task(Status::Done)
+    };
+    snapshot(
+        &mut app,
+        1,
+        Account::Ready,
+        vec![manual.clone(), synced.clone()],
+    );
+    app.take_requests();
+    key(&mut app, Char('2'));
+    for (w, h) in [(80, 24), (100, 30)] {
+        let text = cells(&render(&mut app, w, h));
+        assert!(
+            text.contains("已完成2")
+                && text.contains("↓手动.txt")
+                && text.contains("↑[同步]同步文件.txt"),
+            "{text}"
+        );
+    }
+    for (filter, label) in [
+        (Filter::Manual, "手动传输"),
+        (Filter::Upload, "手动上传"),
+        (Filter::Download, "手动下载"),
+        (Filter::Sync, "同步传输"),
+    ] {
+        key(&mut app, Char('f'));
+        assert!(
+            matches!(app.take_requests().as_slice(),[Request::Tasks(query)] if query.filter==filter)
+        );
+        snapshot(
+            &mut app,
+            1,
+            Account::Ready,
+            vec![manual.clone(), synced.clone()],
+        );
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(text.contains(&format!("筛选：{label}")), "{text}");
+        assert_eq!(
+            text.contains("手动.txt"),
+            matches!(filter, Filter::Manual | Filter::Download)
+        );
+        assert_eq!(text.contains("[同步]同步文件.txt"), filter == Filter::Sync);
+    }
+    app.totals.has_paused = true;
+    app.totals.running = 5;
+    app.take_requests();
+    key(&mut app, Char('p'));
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::Write {
+            write: Write::Control {
+                scope: Scope::Filtered(Filter::Sync),
+                action: Action::Resume,
+                ..
+            },
+            ..
+        }]
+    ));
+    for (code, expected) in [(Char('x'), Action::Cancel), (Char('c'), Action::Clear)] {
+        key(&mut app, code);
+        assert!(cells(&render(&mut app, 80, 24)).contains("「同步传输」"));
+        key(&mut app, Esc);
+        assert!(app.take_requests().is_empty());
+        keys(&mut app, &[code, Char('y')]);
+        let requests = app.take_requests();
+        assert!(
+            matches!(requests.as_slice(),[Request::Write{write:Write::Control{scope:Scope::Filtered(Filter::Sync), action,..},..}] if *action==expected)
+        );
+        acknowledge(&mut app, &requests);
+    }
+    app.rule_scope = Some("rule".into());
+    assert!(!cells(&render(&mut app, 80, 24)).contains("[同步]"));
+}

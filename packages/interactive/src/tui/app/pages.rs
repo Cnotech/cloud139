@@ -86,25 +86,35 @@ impl App {
                     }
                 }
                 tools.push((Char('f'), "f 筛选"));
-                if self.rule_scope.is_some() {
+                if self.rule_scope.is_some()
+                    || matches!(self.filter, Filter::Unknown | Filter::Hidden)
+                {
                     return tools;
                 }
                 let active = self.active_transfers();
                 if active
-                    || self.totals.paused > 0
-                    || self.tasks.iter().any(|t| t.status == Status::Paused)
+                    || self.totals.has_paused
+                    || self.filtered_tasks().any(|t| t.status == Status::Paused)
                 {
                     tools.push((
                         Char('p'),
-                        if active {
-                            "p 全部暂停"
-                        } else {
-                            "p 全部继续"
+                        match (self.filter == Filter::All, active) {
+                            (true, true) => "p 全部暂停",
+                            (true, false) => "p 全部继续",
+                            (false, true) => "p 批量暂停",
+                            (false, false) => "p 批量继续",
                         },
                     ));
-                    tools.push((Char('x'), "x 取消全部"));
+                    tools.push((
+                        Char('x'),
+                        if self.filter == Filter::All {
+                            "x 取消全部"
+                        } else {
+                            "x 批量取消"
+                        },
+                    ));
                 }
-                if self.totals.has_done || self.tasks.iter().any(|t| t.status == Status::Done) {
+                if self.totals.has_done || self.filtered_tasks().any(|t| t.status == Status::Done) {
                     tools.push((Char('c'), "c 清除已完成"));
                 }
             }
@@ -134,10 +144,9 @@ impl App {
     }
 
     fn active_transfers(&self) -> bool {
-        self.totals.running + self.totals.waiting > 0
+        self.totals.has_active
             || self
-                .tasks
-                .iter()
+                .filtered_tasks()
                 .any(|t| matches!(t.status, Status::Running | Status::Waiting))
     }
 
@@ -306,9 +315,16 @@ impl App {
         if self.pending_tasks.is_some() && key != KeyCode::Char('f') {
             return;
         }
-        if self.rule_scope.is_some() && matches!(key, KeyCode::Char('p' | 'x' | 'c')) {
+        if matches!(key, KeyCode::Char('p' | 'x' | 'c'))
+            && !self.toolbar().iter().any(|(code, _)| *code == key)
+        {
             return;
         }
+        let scope = if self.filter == Filter::All {
+            Scope::All
+        } else {
+            Scope::Filtered(self.filter)
+        };
         let task = self.filtered_tasks().nth(self.transfer.index).cloned();
         match key {
             KeyCode::Enter => {
@@ -336,7 +352,7 @@ impl App {
                     Action::Resume
                 };
                 self.write(Write::Control {
-                    scope: Scope::All,
+                    scope,
                     action,
                     revision: self.revision,
                 });
@@ -355,30 +371,33 @@ impl App {
                     });
                 }
             }
-            KeyCode::Char('x')
-                if self
-                    .toolbar()
-                    .iter()
-                    .any(|(key, _)| *key == KeyCode::Char('x')) =>
-            {
+            KeyCode::Char('x') => {
+                let range = if self.filter == Filter::All {
+                    "整个队列"
+                } else {
+                    self.filter.label()
+                };
                 self.confirm_control(
-                    "取消全部传输",
-                    "取消整个队列中尚未结束的传输。服务会核查已提交的步骤。".into(),
-                    Scope::All,
+                    "取消传输",
+                    format!("取消「{range}」中所有尚未结束的传输。服务会核查已提交的步骤。"),
+                    scope,
                     Action::Cancel,
                     self.revision,
                 )
             }
-            KeyCode::Char('c')
-                if self
-                    .toolbar()
-                    .iter()
-                    .any(|(key, _)| *key == KeyCode::Char('c')) =>
-            {
+            KeyCode::Char('c') => {
+                let message = if matches!(self.filter, Filter::All | Filter::Done) {
+                    "清除所有已完成的记录，保留文件与未确认任务。".into()
+                } else {
+                    format!(
+                        "清除「{}」中所有已完成的记录，保留文件与未确认任务。",
+                        self.filter.label()
+                    )
+                };
                 self.confirm_control(
                     "清除已完成记录",
-                    "清除已完成的记录，保留文件与未确认任务。".into(),
-                    Scope::All,
+                    message,
+                    scope,
                     Action::Clear,
                     self.revision,
                 )

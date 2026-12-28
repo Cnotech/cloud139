@@ -92,7 +92,7 @@ fn hidden_filter_and_exit_use_queue_wide_totals() {
     key(&mut app, KeyCode::Char('2'));
     key(&mut app, KeyCode::End);
     assert!(matches!(app.take_requests().as_slice(),[Request::Tasks(q)] if q.page==1));
-    for _ in 0..6 {
+    for _ in 0..7 {
         key(&mut app, KeyCode::Char('f'));
     }
     assert!(
@@ -340,7 +340,7 @@ fn stale_transfer_snapshots_do_not_end_filter_loading_or_enable_old_rows() {
         let Request::Tasks(query) = request else {
             panic!()
         };
-        let latest = query.filter == Filter::Download;
+        let latest = query.filter == Filter::Upload;
         let totals = crate::protocol::Totals {
             query,
             ..Default::default()

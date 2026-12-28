@@ -409,3 +409,90 @@ fn refresh_paths_are_account_scoped_and_never_expose_upload_sources() -> Result<
     assert_eq!(state.totals.files_changed, 2);
     Ok(())
 }
+
+#[test]
+fn transfer_filters_apply_across_pages_without_touching_other_sources() -> Result<()> {
+    use crate::protocol::{Filter, TASK_PAGE, TaskQuery};
+    let directory = tempfile::tempdir()?;
+    let queue = open(directory.path())?;
+    let upload = step("手动上传", None);
+    let mut download = step("手动下载", None);
+    download.op = Operation::Download;
+    let uploads = seed(&queue, ACCOUNT, &[upload.clone(), upload.clone()])?;
+    let downloads = seed(&queue, ACCOUNT, &vec![download.clone(); TASK_PAGE + 2])?;
+    let sync = queue
+        .store
+        .write(|tx| insert_job(tx, ACCOUNT, Some("规则"), &[upload, download]))?;
+    for job in [&uploads, &downloads, &sync] {
+        set_phase(&queue, job, 0, "done", "run")?;
+    }
+    let view = |filter| {
+        queue.page_for_test(
+            ACCOUNT,
+            &TaskQuery {
+                filter,
+                ..Default::default()
+            },
+        )
+    };
+    let manual = view(Filter::Manual)?;
+    assert!(manual.totals.more && manual.tasks.iter().all(|task| task.rule.is_none()));
+    assert_eq!(view(Filter::Sync)?.tasks.len(), 2);
+    assert_eq!(view(Filter::Upload)?.tasks.len(), 2);
+
+    control(
+        &queue,
+        "暂停下载",
+        Scope::Filtered(Filter::Download),
+        Action::Pause,
+    )?;
+    let paused = view(Filter::Download)?;
+    assert!(paused.totals.has_paused && paused.totals.has_done && !paused.totals.has_active);
+    assert_eq!(paused.totals.waiting, 2);
+    assert_eq!(paused.totals.paused, TASK_PAGE + 1);
+    assert!(
+        item_phases(&queue, &downloads)?[1..]
+            .iter()
+            .all(|(s, _)| s == "paused")
+    );
+    for job in [&uploads, &sync] {
+        assert_eq!(item_phases(&queue, job)?[1].0, "waiting");
+    }
+    control(
+        &queue,
+        "继续下载",
+        Scope::Filtered(Filter::Download),
+        Action::Resume,
+    )?;
+    assert!(view(Filter::Download)?.totals.has_active);
+    control(
+        &queue,
+        "取消手动",
+        Scope::Filtered(Filter::Manual),
+        Action::Cancel,
+    )?;
+    assert_eq!(
+        item_phases(&queue, &downloads)?[TASK_PAGE + 1].0,
+        "cancelled"
+    );
+    assert_eq!(item_phases(&queue, &uploads)?[1].0, "cancelled");
+    assert_eq!(item_phases(&queue, &sync)?[1].0, "waiting");
+    control(
+        &queue,
+        "清除同步",
+        Scope::Filtered(Filter::Sync),
+        Action::Clear,
+    )?;
+    assert!(!view(Filter::Sync)?.totals.has_done);
+    assert!(view(Filter::Manual)?.totals.has_done);
+    assert!(
+        control(
+            &queue,
+            "无效筛选",
+            Scope::Filtered(Filter::Done),
+            Action::Cancel
+        )
+        .is_err()
+    );
+    Ok(())
+}

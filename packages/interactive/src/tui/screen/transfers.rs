@@ -150,7 +150,21 @@ impl Screen<'_, '_> {
             } else {
                 FG
             };
-            self.text(Rect::new(x + 3, y, end - x - 3, 1), &task.name, color);
+            let mut name_x = x + 3;
+            if task.rule.is_some() && app.rule_scope.is_none() {
+                let tag = "[同步]";
+                self.text(
+                    Rect::new(name_x, y, width(tag), 1),
+                    tag,
+                    Color::Rgb(137, 185, 201),
+                );
+                name_x += width(tag) + 1;
+            }
+            self.text(
+                Rect::new(name_x, y, end.saturating_sub(name_x), 1),
+                &task.name,
+                color,
+            );
             if height > 1 {
                 let line = Rect::new(x + 3, y + 1, right - x - 3, 1);
                 if app.rule_scope.is_some()

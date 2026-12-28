@@ -58,6 +58,22 @@ impl Queue {
     }
 }
 
+// 列表、跨页统计和写入使用同一条件，i 为传输项，j 为所属任务批次。
+pub(super) fn transfer_filter(filter: Filter) -> &'static str {
+    match filter {
+        Filter::All => "1",
+        Filter::Manual => "j.rule IS NULL",
+        Filter::Upload => "j.rule IS NULL AND json_extract(i.step,'$.op')='Upload'",
+        Filter::Download => "j.rule IS NULL AND json_extract(i.step,'$.op')='Download'",
+        Filter::Sync => "j.rule IS NOT NULL",
+        Filter::Done => "i.state='done'",
+        Filter::Unknown => {
+            "(i.state='unknown' OR (i.state='skipped' AND j.rule IS NOT NULL AND (i.detail LIKE '目标已存在%' OR i.detail LIKE '目标端已变化%')))"
+        }
+        Filter::Hidden => "i.state='unknown'",
+    }
+}
+
 fn snapshot(
     conn: &rusqlite::Connection,
     account: &str,
@@ -70,24 +86,43 @@ fn snapshot(
         ..Default::default()
     };
     totals.background = super::background::records(conn, account, None, detail)?;
-    let mut counts = conn.prepare(
-        "SELECT state,count(*) FROM items WHERE account=?1 AND tracking=1
-        AND state IN ('waiting','running','paused','checking','recheck')
-        AND job IN (SELECT id FROM jobs WHERE account=?1 AND background=0) GROUP BY state",
-    )?;
-    for row in counts.query_map([account], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, usize>(1)?))
+    let filter = if view.rule.is_some() && view.filter == Filter::Unknown {
+        crate::sync::ISSUE_SQL
+    } else {
+        transfer_filter(view.filter)
+    };
+    let mut counts = conn.prepare(&format!(
+        "SELECT i.state,count(*),max(({filter}) AND (?2 IS NULL OR j.rule=?2))
+        FROM items i JOIN jobs j ON j.account=i.account AND j.id=i.job
+        WHERE i.account=?1 AND i.tracking=1 AND j.background=0
+        AND i.state IN ('waiting','running','paused','checking','recheck') GROUP BY i.state"
+    ))?;
+    for row in counts.query_map(params![account, view.rule], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, usize>(1)?,
+            r.get::<_, bool>(2)?,
+        ))
     })? {
-        let (state, n) = row?;
+        let (state, n, matches) = row?;
         match state.as_str() {
             "waiting" => totals.waiting = n,
             "paused" => totals.paused = n,
             _ => totals.running += n,
         }
+        if state == "paused" {
+            totals.has_paused |= matches;
+        } else {
+            totals.has_active |= matches;
+        }
     }
     totals.has_done = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM items WHERE account=?1 AND tracking=1 AND state='done' AND job IN (SELECT id FROM jobs WHERE account=?1 AND background=0))",
-        [account],
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM items i JOIN jobs j ON j.account=i.account AND j.id=i.job
+            WHERE i.account=?1 AND i.tracking=1 AND i.state='done' AND j.background=0
+            AND (?2 IS NULL OR j.rule=?2) AND {filter})"
+        ),
+        params![account, view.rule],
         |r| r.get(0),
     )?;
     (totals.files_changed, totals.trash_changed) = conn
@@ -113,18 +148,6 @@ fn snapshot(
             .optional()?
             .unwrap_or_default();
     }
-    let filter = match view.filter {
-        Filter::All => "1",
-        Filter::Upload => "j.rule IS NULL AND json_extract(i.step,'$.op')='Upload'",
-        Filter::Download => "j.rule IS NULL AND json_extract(i.step,'$.op')='Download'",
-        Filter::Sync => "j.rule IS NOT NULL",
-        Filter::Done => "i.state='done'",
-        Filter::Unknown if view.rule.is_some() => crate::sync::ISSUE_SQL,
-        Filter::Unknown => {
-            "(i.state='unknown' OR (i.state='skipped' AND j.rule IS NOT NULL AND (i.detail LIKE '目标已存在%' OR i.detail LIKE '目标端已变化%')))"
-        }
-        Filter::Hidden => "i.state='unknown'",
-    };
     // 活动项保留优先级，历史从新到旧走部分索引。先限定行号，再读取步骤和回执。
     let tracking = if view.rule.is_some() && view.filter == Filter::Unknown {
         "?2=1"
