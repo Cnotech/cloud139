@@ -10,6 +10,7 @@
 
 | 用例 | 操作 | 预期 |
 | --- | --- | --- |
+| 11.0 | 用独立空目标执行 `c139 sync --stable-for 3600 --wait 0 -n --format json "$FIX/stability" "cloud:$REMOTE"`，再去掉 -n。 | 确保夹具刚生成。预览 0，执行 1，ready.txt 正常上传，recent.txt 的 failures.kind 为 file_unstable，retries 为 0。默认稳定期 0，默认等待 15 秒。 |
 | 11.1 | `c139 sync "$SYNCSRC" "cloud:$REMOTE"`，再加 `-r`。 | 均为 0，先上传根下两个文件，再补齐子目录文件和空目录。最终清单一致。 |
 | 11.2 | 重复递归同步。 | 0，无新增传输，完整清单不变。文本显示“跳过 5 项”，包含 3 个文件和 2 个目录。若另用 JSON 或 NDJSON 核对，报告的 `skipped` 只计源文件，为 3。 |
 | 11.3 | 将本地 `file1.txt` 改为不同大小，执行 `c139 sync -r -n "$SYNCSRC" "cloud:$REMOTE"`。 | 0，计划显示更新。下载核对云端内容未变。 |

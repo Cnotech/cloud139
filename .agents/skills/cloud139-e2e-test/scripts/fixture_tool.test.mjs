@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+  mkdirSync, statSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,8 +26,10 @@ test('夹具包含分页文件、空目录、二进制和空文件，拒绝覆�
   run(1, 'init', 'fixtures');
   run(0, 'manifest', 'fixtures', '--output', 'out/manifest.json');
   const { files, directories } = JSON.parse(readFileSync(join(cwd, 'out/manifest.json'), 'utf8'));
-  assert.equal(Object.keys(files).length, 268);
-  assert.equal(directories.length, 23);
+  assert.equal(Object.keys(files).length, 270);
+  assert.equal(directories.length, 24);
+  const modified = name => statSync(join(cwd, 'fixtures/stability', name)).mtimeMs;
+  assert.ok(modified('recent.txt') - modified('ready.txt') >= 86399000);
   assert.ok(directories.includes('tree/nested/empty'));
   assert.ok(files['paged/child/page-121.txt']);
   assert.ok(files['tree/nested/note with spaces.txt']);

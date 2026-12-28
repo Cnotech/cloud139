@@ -23,6 +23,8 @@ cargo test --locked --offline -p cloud139 --lib download_dir_paging_test
 cargo test --locked --offline -p cloud139 --test open_file_test
 cargo test --locked --offline -p cloud139 --lib personal_pc_test
 cargo test --locked --offline -p cloud139 --test sync_executor_test
+cargo test --locked --offline -p cloud139 --lib stability::
+cargo test --locked --offline -p cloud139-cli --test directory_operations_test sync_stability
 ```
 
 ## 控制台输出分流

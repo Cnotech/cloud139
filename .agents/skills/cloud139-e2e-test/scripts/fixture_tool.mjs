@@ -2,7 +2,7 @@
 // 只操作本地夹具，独立核对目录、文件大小和内容。
 import { createHash } from 'node:crypto';
 import {
-  createReadStream, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync,
+  createReadStream, lstatSync, utimesSync, mkdirSync, readdirSync, readFileSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
@@ -43,6 +43,10 @@ function initialize(root) {
   write('sync-source/file1.txt', 'first\n');
   write('sync-source/file2.txt', 'second\n');
   write('sync-source/subdir/sub.txt', 'sub\n');
+  write('stability/ready.txt', 'ready');
+  const old = new Date(Date.now() - 86400000);
+  utimesSync(join(root, 'stability/ready.txt'), old, old);
+  write('stability/recent.txt', 'recent');
   write('zero/empty.bin', '');
   for (let i = 1; i <= 10; i++) {
     write(`jobs/${String(i).padStart(2, '0')}.bin`, Buffer.alloc(4096, i));
