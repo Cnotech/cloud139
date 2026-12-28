@@ -16,6 +16,11 @@ use trace::{SyncPhase, trace_sync};
 mod baseline;
 mod scheduler;
 
+// 统计与规则异常列表必须使用完全相同的可操作范围。
+pub(crate) const ISSUE_SQL: &str = "(i.tracking=1 OR i.state='unknown') AND
+ (i.state IN ('failed','unknown','blocked') OR (i.state='skipped' AND
+ (i.detail LIKE '目标端已变化%' OR i.detail LIKE '目标已存在%')))";
+
 pub(crate) use baseline::{confirmation, save_baseline};
 pub(crate) use scheduler::{control, insert, rules, tick};
 

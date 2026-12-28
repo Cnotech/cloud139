@@ -368,7 +368,8 @@ pub(super) enum Choice {
     Job(String),
     JobTasks(String),
     LocateRule(String),
-    RuleTasks(String),
+    RuleTasks(String, bool),
+    FailedParent(Box<Task>),
     RuleDelete(Rule),
     TaskCancel(Task),
     ClearTask {
@@ -714,7 +715,12 @@ impl App {
 
     pub(super) fn filtered_tasks(&self) -> impl Iterator<Item = &Task> {
         self.tasks.iter().filter(|task| {
-            self.filter.matches(task)
+            (self.filter.matches(task)
+                || (self.rule_scope.is_some()
+                    && self.filter == Filter::Unknown
+                    && (task.status == Status::Failed
+                        || task.evidence.failed_parent.is_some()
+                        || task.detail == "父目录未完成")))
                 && self
                     .transfer_scope
                     .as_ref()

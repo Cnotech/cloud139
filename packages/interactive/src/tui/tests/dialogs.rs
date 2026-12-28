@@ -284,7 +284,7 @@ fn task_details_expose_batch_and_rule_actions_without_hiding_status() {
 }
 
 #[test]
-fn rule_detail_keeps_secondary_actions_in_record() {
+fn rule_detail_and_log_keep_actions_in_scope() {
     let mut app = online(true);
     app.rules.push(Rule {
         id: "rule".into(),
@@ -294,6 +294,7 @@ fn rule_detail_keeps_secondary_actions_in_record() {
         next_run: 0,
         last_error: None,
         issues: 1,
+        breakdown: [1, 0, 0, 0],
         detail: String::new(),
         paused: false,
         spec: RuleSpec {
@@ -310,17 +311,32 @@ fn rule_detail_keeps_secondary_actions_in_record() {
         assert!(cells(&render(&mut app, w, h)).contains("/tmp→cloud:/同步"));
     }
     key(&mut app, Enter);
-    check_bounds(&mut app, 62, 19);
+    check_bounds(&mut app, 76, 22);
     let text = cells(&render(&mut app, 80, 24));
-    assert!(text.contains("p暂停规则") && !text.contains("立即运行"));
+    assert!(text.contains("g立即同步i日志p暂停Del删除"), "{text}");
     key(&mut app, Char('i'));
     let text = cells(&render(&mut app, 80, 24));
-    assert!(text.contains("传输批次") && text.contains("立即运行") && text.contains("Del删除规则"));
+    assert!(
+        text.contains("b查看传输任务") && text.contains("e处理异常") && !text.contains("Del删除")
+    );
     app.take_requests();
     for code in [Esc, Delete, Delete, Enter] {
         key(&mut app, code);
     }
-    assert!(app.dialogs.is_empty() && app.take_requests().is_empty());
+    assert_eq!(app.dialogs.len(), 1);
+    assert!(app.take_requests().is_empty());
+    for code in [Char('i'), Char('e')] {
+        key(&mut app, code);
+    }
+    assert!(app.dialogs.is_empty());
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Tasks(q)] if q.rule.as_deref()==Some("rule") && q.filter==crate::protocol::Filter::Unknown)
+    );
+    assert!(cells(&render(&mut app, 80, 24)).contains("传输·资料规则·待处理"));
+    key(&mut app, Char('3'));
+    key(&mut app, Char('2'));
+    assert!(app.rule_scope.is_none());
+    assert!(matches!(app.take_requests().as_slice(),[Request::Tasks(q)] if *q==Default::default()));
 }
 
 #[test]

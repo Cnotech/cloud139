@@ -343,13 +343,15 @@ impl App {
                 Paused => 2,
                 Unknown => 3,
                 Failed => 4,
+                Skipped if task.evidence.failed_parent.is_some() => 6,
                 Skipped => 5,
-                Done => 6,
-                Cancelled => 7,
+                Done => 7,
+                Cancelled => 8,
             }
         });
         self.rules = state.rules;
         self.rules.sort_by_key(|rule| rule.paused);
+        self.refresh_rules();
         if let Some(id) = old_task {
             let index = self.filtered_tasks().position(|task| task.id == id);
             if let Some(index) = index {

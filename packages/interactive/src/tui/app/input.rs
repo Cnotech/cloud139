@@ -248,14 +248,6 @@ impl App {
                 }
             }
             Some(Dialog::Text {
-                content: super::Content::Rule(rule),
-                ..
-            }) if code == KeyCode::Delete && key.kind != KeyEventKind::Repeat => {
-                let choice = super::Choice::RuleDelete(*rule.clone());
-                self.close_dialog();
-                self.special_choice(choice);
-            }
-            Some(Dialog::Text {
                 buttons,
                 button,
                 scroll,

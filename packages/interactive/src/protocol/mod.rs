@@ -175,6 +175,7 @@ pub struct Evidence {
     pub existing_hash: Option<String>,
     pub receipts: usize,
     pub hidden: bool,
+    pub failed_parent: Option<Box<Task>>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Status {
@@ -210,6 +211,7 @@ pub struct Rule {
     pub last_success: Option<i64>,
     pub next_run: i64,
     pub issues: usize,
+    pub breakdown: [usize; 4],
     pub last_error: Option<String>,
     pub id: String,
     pub spec: RuleSpec,

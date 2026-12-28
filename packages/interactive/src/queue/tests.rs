@@ -573,6 +573,17 @@ async fn sync_uses_content_baselines_and_preserves_independent_target_changes() 
         })
         .await??;
     assert_eq!(std::fs::read(&file)?, b"dddd");
+    let issues = queue.page_for_test(
+        "甲",
+        &crate::protocol::TaskQuery {
+            filter: crate::protocol::Filter::Unknown,
+            rule: conflict.rule.clone(),
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(issues.rules[0].breakdown, [1, 0, 0, 0]);
+    assert_eq!(issues.rules[0].issues, issues.tasks.len());
+    assert_eq!(issues.tasks[0].id, conflict.id);
     let conflict_plan = queue
         .prepare_conflict("甲", "会话", cloud.clone(), &conflict.id)
         .await?;

@@ -155,7 +155,8 @@ impl Screen<'_, '_> {
                 }
             }
             Content::Task(task) => self.task_detail(area, task, speed, local),
-            Content::Rule(rule) => self.rule_detail(area, rule, local),
+            Content::Rule(rule) => self.rule_detail(area, rule, local, false),
+            Content::Log(rule) => self.rule_detail(area, rule, local, true),
             Content::Message(_) => {}
         }
     }
@@ -257,51 +258,168 @@ impl Screen<'_, '_> {
         }
     }
 
-    fn rule_detail(&mut self, area: Rect, rule: &Rule, local: bool) {
-        self.text(area, &rule.spec.name, STRONG);
-        let direction = match (local, rule.spec.upload) {
-            (true, true) => "本地 → 个人云",
-            (true, false) => "个人云 → 本地",
-            (false, true) => "服务主机 → 个人云",
-            (false, false) => "个人云 → 服务主机",
+    pub(super) fn rule_title(&mut self, area: Rect, rule: &Rule) {
+        let state = match (rule.paused, self.emoji) {
+            (true, true) => "⏸️ 已暂停",
+            (false, true) => "🟢 已启用",
+            (true, false) => "已暂停",
+            (false, false) => "已启用",
         };
+        self.right(
+            area.right(),
+            area.y,
+            state,
+            if rule.paused { GRAY } else { super::GREEN },
+        );
+        let sub = format!(" · {}", interval(rule.spec.interval_minutes));
+        let room = area.width.saturating_sub(width(state) + width(&sub) + 2);
+        let name = super::clipped(&safe(&rule.spec.name), room.into());
+        self.text(Rect::new(area.x, area.y, room, 1), &name, STRONG);
         self.text(
-            Rect::new(area.x, area.y + 1, area.width, 1),
-            direction,
+            Rect::new(area.x + width(&name), area.y, width(&sub), 1),
+            &sub,
             GRAY,
         );
-        self.info(
-            area,
-            3,
-            if local {
-                "本地目录"
+    }
+
+    fn rule_detail(&mut self, area: Rect, rule: &Rule, local: bool, log: bool) {
+        self.rule_title(area, rule);
+        let mut y = 2;
+        if !log {
+            let host = if local { "本地" } else { "服务主机" };
+            let direction = if rule.spec.upload {
+                format!("{host} → 个人云")
             } else {
-                "服务主机目录"
-            },
-            &rule.spec.local,
-        );
-        self.info(area, 5, "云端目录", &format!("cloud:{}", rule.spec.cloud));
-        self.info(
-            area,
-            7,
-            "运行间隔",
-            &format!("每 {} 分钟", rule.spec.interval_minutes),
-        );
-        self.info(area, 9, "上次执行", &datetime(rule.last_attempt));
-        let state = if rule.paused {
-            "已暂停"
-        } else {
-            "已启用"
-        };
-        if rule.issues > 0 {
+                format!("个人云 → {host}")
+            };
+            self.text(
+                Rect::new(area.x, area.y + 1, area.width, 1),
+                &direction,
+                GRAY,
+            );
             self.info(
                 area,
-                11,
-                "状态",
-                &format!("{state} · 未解决 {} 项", rule.issues),
+                3,
+                if local {
+                    "本地目录"
+                } else {
+                    "服务主机目录"
+                },
+                &rule.spec.local,
             );
-        } else {
-            self.info(area, 11, "状态", state);
+            self.info(area, 5, "云端目录", &format!("cloud:{}", rule.spec.cloud));
+            self.info(area, 7, "排除规则", &exclusions(&rule.spec.excludes));
+            y = 9;
+        }
+        let now = chrono::Utc::now().timestamp();
+        for (label, time, empty) in [
+            ("上次执行", rule.last_attempt, "尚未执行"),
+            ("最近成功", rule.last_success, "尚无成功记录"),
+            (
+                "下次执行",
+                (!rule.paused).then_some(rule.next_run),
+                "已暂停",
+            ),
+        ] {
+            if !log && label == "最近成功" {
+                continue;
+            }
+            let Some(t) = time else {
+                self.info(area, y, label, empty);
+                y += 2;
+                continue;
+            };
+            let relative = relative_time(now, t, label == "下次执行");
+            self.info(area, y, label, &relative);
+            let stamp = format!("（{}）", datetime(time));
+            let wrap = 16 + width(&relative) + width(&stamp) > area.width;
+            let x = area.x + 16 + if wrap { 0 } else { width(&relative) };
+            self.text(
+                Rect::new(x, area.y + y + u16::from(wrap), area.right() - x, 1),
+                &stamp,
+                GRAY,
+            );
+            y += 2;
+        }
+        if log {
+            self.divider(area, area.y + y - 1);
+            if let Some(error) = &rule.last_error {
+                for line in super::files::wrapped(&safe(error), area.width)
+                    .into_iter()
+                    .take(2)
+                {
+                    self.text(
+                        Rect::new(area.x, area.y + y, area.width, 1),
+                        &line,
+                        super::RED,
+                    );
+                    y += 1;
+                }
+            }
+            let label = if rule.issues > 0 {
+                format!("⚠ {} 项待处理", rule.issues)
+            } else if rule.last_error.is_none() {
+                "暂无待处理项".into()
+            } else {
+                return;
+            };
+            self.text(
+                Rect::new(area.x, area.y + y, area.width, 1),
+                &label,
+                if rule.issues > 0 { GOLD } else { GRAY },
+            );
+            let stats = ["同步冲突", "传输失败", "结果未确认", "依赖受阻"]
+                .into_iter()
+                .zip(rule.breakdown)
+                .filter(|(_, count)| *count > 0)
+                .map(|(key, count)| format!("{key} {count}"))
+                .collect::<Vec<_>>();
+            for (i, chunk) in stats.chunks(2).enumerate() {
+                self.text(
+                    Rect::new(area.x, area.y + y + 1 + i as u16, area.width, 1),
+                    &chunk.join("   "),
+                    FG,
+                );
+            }
         }
     }
+}
+pub(super) fn interval(minutes: u32) -> String {
+    if minutes.is_multiple_of(1440) {
+        format!("每 {} 天", minutes / 1440)
+    } else if minutes.is_multiple_of(60) {
+        format!("每 {} 小时", minutes / 60)
+    } else {
+        format!("每 {minutes} 分钟")
+    }
+}
+pub(super) fn exclusions(items: &[String]) -> String {
+    if items.is_empty() {
+        return "无".into();
+    }
+    items
+        .iter()
+        .map(|s| match s.as_str() {
+            crate::sync::MAC => "macOS 系统文件",
+            crate::sync::WINDOWS => "Windows 系统文件",
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join("、")
+}
+fn relative_time(now: i64, time: i64, next: bool) -> String {
+    if next && time <= now {
+        return "等待执行".into();
+    }
+    let seconds = now.abs_diff(time);
+    if seconds < 5 && time <= now {
+        return "刚刚".into();
+    }
+    let (value, unit) = match seconds {
+        0..60 => (seconds, "秒"),
+        60..3600 => (seconds / 60, "分钟"),
+        3600..86400 => (seconds / 3600, "小时"),
+        _ => (seconds / 86400, "天"),
+    };
+    format!("{value} {unit}{}", if time > now { "后" } else { "前" })
 }

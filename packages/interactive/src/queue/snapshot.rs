@@ -119,14 +119,20 @@ fn snapshot(
         Filter::Download => "j.rule IS NULL AND json_extract(i.step,'$.op')='Download'",
         Filter::Sync => "j.rule IS NOT NULL",
         Filter::Done => "i.state='done'",
+        Filter::Unknown if view.rule.is_some() => crate::sync::ISSUE_SQL,
         Filter::Unknown => {
             "(i.state='unknown' OR (i.state='skipped' AND j.rule IS NOT NULL AND (i.detail LIKE '目标已存在%' OR i.detail LIKE '目标端已变化%')))"
         }
         Filter::Hidden => "i.state='unknown'",
     };
     // 活动项保留优先级，历史从新到旧走部分索引。先限定行号，再读取步骤和回执。
+    let tracking = if view.rule.is_some() && view.filter == Filter::Unknown {
+        "?2=1"
+    } else {
+        "i.tracking=?2"
+    };
     let scope = format!(
-        "WHERE i.account=?1 AND i.tracking=?2 AND (?3 IS NULL OR j.id=?3) AND (?4 IS NULL OR j.rule=?4) AND j.background=0 AND {filter}"
+        "WHERE i.account=?1 AND {tracking} AND (?3 IS NULL OR j.id=?3) AND (?4 IS NULL OR j.rule=?4) AND j.background=0 AND {filter}"
     );
     let sql = format!("WITH page AS MATERIALIZED (
         SELECT * FROM (SELECT i.rowid AS n FROM items i INDEXED BY items_active
@@ -140,7 +146,7 @@ fn snapshot(
         SELECT i.id,i.job,j.rule,i.step,i.state,i.detail,i.actual,i.revision,
             j.created,i.attempt,(SELECT count(*) FROM effects e WHERE e.account=i.account AND e.job=i.job AND e.item=i.id AND e.attempt=i.attempt AND e.receipt IS NOT NULL),
             EXISTS(SELECT 1 FROM items peer WHERE peer.account=i.account AND peer.job=i.job
-                AND peer.tracking=1 AND peer.id<>i.id)
+                AND peer.tracking=1 AND peer.id<>i.id),i.tracking,i.parent
         FROM page CROSS JOIN items i ON i.rowid=page.n CROSS JOIN jobs j ON j.account=i.account AND j.id=i.job");
     let mut query = conn.prepare(&sql)?;
     let mut rows = query.query(params![
@@ -195,7 +201,12 @@ fn snapshot(
                 hash: step.hash,
                 existing_hash: step.existing_hash,
                 receipts: row.get(10)?,
-                hidden: view.filter == Filter::Hidden,
+                hidden: !row.get::<_, bool>(12)?,
+                failed_parent: if row.get::<_, String>(4)? == "blocked" {
+                    failed_parent(conn, account, row.get(1)?, row.get(13)?, row.get(2)?)?
+                } else {
+                    None
+                },
             },
             id,
             job: row.get(1)?,
@@ -223,6 +234,41 @@ fn snapshot(
         tasks,
         rules: crate::sync::rules(conn, account)?,
     })
+}
+
+// 逐级定位真正失败的目录，避免让用户重试尚未执行的子项。
+fn failed_parent(
+    conn: &rusqlite::Connection,
+    account: &str,
+    job: String,
+    parent: String,
+    rule: Option<String>,
+) -> Result<Option<Box<Task>>> {
+    let failed=conn.query_row("WITH RECURSIVE parents(id,parent,state) AS (
+        SELECT id,parent,state FROM items WHERE account=?1 AND job=?2 AND id=?3
+        UNION SELECT i.id,i.parent,i.state FROM items i JOIN parents p ON i.id=p.parent WHERE i.account=?1 AND i.job=?2)
+        SELECT i.id,i.step,i.detail,i.revision FROM items i JOIN parents p ON i.id=p.id WHERE i.account=?1 AND i.job=?2 AND p.state='failed' LIMIT 1",
+        params![account,job,parent], |r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get(3)?))).optional()?;
+    let Some((id, raw, detail, revision)) = failed else {
+        return Ok(None);
+    };
+    let step: Step = serde_json::from_str(&raw)?;
+    Ok(Some(Box::new(Task {
+        evidence: Evidence::default(),
+        id,
+        job,
+        has_job_peers: true,
+        rule,
+        op: step.op,
+        name: step.source.name,
+        source: step.source.path,
+        target: step.target,
+        status: Status::Failed,
+        bytes: 0,
+        total: None,
+        detail: detail.unwrap_or_default(),
+        revision,
+    })))
 }
 
 fn status(state: &str) -> Status {

@@ -271,11 +271,15 @@ impl App {
             other => {
                 if !matches!(
                     other,
-                    Choice::TaskTarget(_) | Choice::TaskForget(_) | Choice::Release(_)
+                    Choice::TaskTarget(_)
+                        | Choice::TaskForget(_)
+                        | Choice::Release(_)
+                        | Choice::RuleDelete(_)
+                        | Choice::FailedParent(_)
                 ) {
                     self.close_dialog();
                 }
-                if matches!(other, Choice::RuleTasks(_) | Choice::RuleDelete(_))
+                if matches!(other, Choice::RuleTasks(..))
                     && matches!(
                         self.dialogs.last(),
                         Some(Dialog::Text {
@@ -597,11 +601,12 @@ impl App {
                 self.filter = Filter::All;
                 self.task_page(0);
             }
-            Choice::RuleTasks(rule) => {
+            Choice::FailedParent(task)=>self.task_info(*task),
+            Choice::RuleTasks(rule,issues) => {
                 self.set_page(Page::Transfers);
                 self.rule_scope = Some(rule);
                 self.transfer_scope = None;
-                self.filter = Filter::All;
+                self.filter = if issues {Filter::Unknown}else{Filter::All};
                 self.task_page(0);
             }
             Choice::LocateRule(rule) => {
@@ -612,7 +617,7 @@ impl App {
             }
             Choice::RuleDelete(rule) => self.confirm_control(
                 "删除同步规则",
-                "删除后停止调度，已存在的文件和待核查记录保留。".into(),
+                format!("删除「{}」后停止调度及当前轮次，保留两端文件和待核查记录。",rule.spec.name),
                 Scope::Rule(rule.id),
                 Action::Delete,
                 rule.revision,

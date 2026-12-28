@@ -29,6 +29,7 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
     let mut link = client::connect(options);
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
+    let mut last_time = std::time::Instant::now();
     let mut tick = tokio::time::interval(Duration::from_millis(16));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     #[cfg(windows)]
@@ -61,6 +62,10 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                 dirty = true;
             }
             _ = tick.tick() => {
+                if last_time.elapsed()>=Duration::from_secs(1) {
+                    last_time=std::time::Instant::now();
+                    dirty|=matches!(app.dialogs.last(),Some(app::Dialog::Text{content:app::Content::Rule(_)|app::Content::Log(_),..}));
+                }
                 dirty |= app.expire_notice(std::time::Instant::now());
                 // 每轮限制输入数量，使连续滚动时网络与绘制也能及时运行。
                 for _ in 0..32 {

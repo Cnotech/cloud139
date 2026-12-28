@@ -8,6 +8,7 @@ pub(in crate::tui) enum Content {
     File { item: Item, trash: bool },
     Task(Box<Task>),
     Rule(Box<Rule>),
+    Log(Box<Rule>),
     Help(Vec<(&'static str, &'static str)>),
     Message(Vec<String>),
 }
@@ -55,7 +56,9 @@ impl Choice {
             },
             Self::NewRule(true) => (Char('u'), "u"),
             Self::NewRule(false) => (Char('d'), "d"),
-            Self::Job(_) | Self::RuleTasks(_) => (Char('b'), "b"),
+            Self::FailedParent(_) => (Char('d'), "d"),
+            Self::RuleTasks(_, true) => (Char('e'), "e"),
+            Self::Job(_) | Self::RuleTasks(_, false) => (Char('b'), "b"),
             Self::JobTasks(_) | Self::TaskTarget(_) => (Char('t'), "t"),
             Self::LocateRule(_) => (Char('s'), "s"),
             Self::RuleDelete(_)
@@ -107,6 +110,9 @@ fn task_buttons(task: &Task) -> Vec<(&'static str, Choice)> {
     }
     if let Some(rule) = &task.rule {
         buttons.push(("同步规则", Choice::LocateRule(rule.clone())));
+    }
+    if let Some(parent) = &task.evidence.failed_parent {
+        buttons.push(("查看失败目录", Choice::FailedParent(parent.clone())));
     }
     match task.status {
         Status::Done => {
@@ -249,96 +255,88 @@ impl App {
         self.dialog("任务详情", Content::Task(Box::new(task)), buttons, false);
     }
 
-    pub(super) fn rule_info(&mut self, rule: Rule) {
-        let (label, action) = if rule.paused {
-            ("启用规则", Action::Resume)
-        } else {
-            ("暂停规则", Action::Pause)
-        };
-        let toggle = Choice::Write(Write::Control {
-            scope: Scope::Rule(rule.id.clone()),
-            action,
-            revision: rule.revision,
-        });
-        self.dialog(
-            "同步规则",
-            Content::Rule(Box::new(rule)),
-            vec![
-                ("关闭", Choice::Close),
-                ("记录", Choice::RuleRecord),
-                (label, toggle),
-            ],
-            false,
-        );
-    }
-
-    pub(super) fn rule_record(&mut self) {
-        let Some(Dialog::Text {
-            content: Content::Rule(rule),
-            ..
-        }) = self.dialogs.last()
-        else {
-            return;
-        };
-        let rule = *rule.clone();
-        let scope = Scope::Rule(rule.id.clone());
+    fn rule_buttons(rule: &Rule, log: bool) -> Vec<(&'static str, Choice)> {
+        if log {
+            let mut buttons = vec![
+                ("返回", Choice::Close),
+                ("查看传输任务", Choice::RuleTasks(rule.id.clone(), false)),
+            ];
+            if rule.issues > 0 {
+                buttons.push(("处理异常", Choice::RuleTasks(rule.id.clone(), true)));
+            }
+            return buttons;
+        }
         let control = |action| {
             Choice::Write(Write::Control {
-                scope: scope.clone(),
+                scope: Scope::Rule(rule.id.clone()),
                 action,
                 revision: rule.revision,
             })
         };
-        let direction = if rule.spec.upload {
-            "服务主机 → 云端"
-        } else {
-            "云端 → 服务主机"
-        };
-        let phase = if rule.paused {
-            "已暂停"
-        } else {
-            "已启用"
-        };
-        let lines = vec![
-            format!(
-                "{phase}  {direction}  每 {} 分钟",
-                rule.spec.interval_minutes
-            ),
-            format!("服务主机：{}", cloud139::display_path(&rule.spec.local)),
-            format!("云端：cloud:{}", rule.spec.cloud),
-            format!(
-                "排除项：{}",
-                if rule.spec.excludes.is_empty() {
-                    "无".into()
-                } else {
-                    rule.spec.excludes.join("、")
-                }
-            ),
-            rule.detail.clone(),
-            format!(
-                "最近尝试 {} · 成功 {}",
-                super::super::screen::datetime(rule.last_attempt),
-                super::super::screen::datetime(rule.last_success)
-            ),
-            format!(
-                "下次执行 {} · 未解决 {} 项",
-                if rule.paused {
-                    "已暂停".into()
-                } else {
-                    super::super::screen::datetime(Some(rule.next_run))
-                },
-                rule.issues
-            ),
-        ];
-        let mut buttons = vec![
-            ("关闭", Choice::Close),
-            ("传输批次", Choice::RuleTasks(rule.id.clone())),
-        ];
+        let mut buttons = vec![("关闭", Choice::Close)];
         if !rule.paused {
-            buttons.push(("立即运行", control(Action::RunNow)));
+            buttons.push(("立即同步", control(Action::RunNow)));
         }
-        buttons.push(("删除规则", Choice::RuleDelete(rule)));
-        self.dialog("记录", lines, buttons, false);
+        buttons.push(("日志", Choice::RuleRecord));
+        buttons.push(if rule.paused {
+            ("恢复", control(Action::Resume))
+        } else {
+            ("暂停", control(Action::Pause))
+        });
+        buttons.push(("删除", Choice::RuleDelete(rule.clone())));
+        buttons
+    }
+
+    pub(super) fn rule_info(&mut self, rule: Rule) {
+        let buttons = Self::rule_buttons(&rule, false);
+        self.dialog(
+            "同步规则详情",
+            Content::Rule(Box::new(rule)),
+            buttons,
+            false,
+        );
+    }
+    pub(super) fn rule_record(&mut self) {
+        if let Some(Dialog::Text {
+            content: Content::Rule(rule),
+            ..
+        }) = self.dialogs.last()
+        {
+            self.dialog(
+                "同步日志",
+                Content::Log(rule.clone()),
+                Self::rule_buttons(rule, true),
+                false,
+            );
+        }
+    }
+    pub(super) fn refresh_rules(&mut self) {
+        for dialog in &mut self.dialogs {
+            let Dialog::Text {
+                content,
+                buttons,
+                button,
+                ..
+            } = dialog
+            else {
+                continue;
+            };
+            let log = matches!(content, Content::Log(_));
+            let (Content::Rule(rule) | Content::Log(rule)) = content else {
+                continue;
+            };
+            if let Some(new) = self.rules.iter().find(|r| r.id == rule.id) {
+                if rule.paused != new.paused || (rule.issues == 0) != (new.issues == 0) {
+                    *button = 0;
+                }
+                **rule = new.clone();
+                *buttons = Self::rule_buttons(new, log);
+            } else {
+                *buttons = vec![("关闭", Choice::Close)];
+                *content = Content::Message(vec!["规则已删除".into()]);
+                *button = 0;
+            }
+        }
     }
 
     pub(super) fn job_info(&mut self, job: String) {

@@ -125,15 +125,13 @@ impl Screen<'_, '_> {
         let x = area.x + 3;
         let right = area.right() - 3;
         let stride = 2 + self.row_gap;
-        // 预留上下边距、两个组标题和组间空行，最后一项不需要尾部空行。
-        let capacity = (area.height - 6) / stride;
+        let capacity = (area.height - 4) / stride;
         app.sync.fit(app.rules.len(), capacity.into());
         if app.rules.is_empty() {
             self.center(area, "没有同步规则", GRAY);
             return;
         }
         let mut y = area.y + 2;
-        let mut previous = None;
         for (index, rule) in app
             .rules
             .iter()
@@ -141,45 +139,22 @@ impl Screen<'_, '_> {
             .skip(app.sync.top)
             .take(capacity.into())
         {
-            if previous != Some(rule.paused) {
-                if previous.is_some() && self.row_gap == 0 {
-                    y += 1;
-                }
-                self.group(
-                    area,
-                    y,
-                    if rule.paused {
-                        "已暂停"
-                    } else {
-                        "已启用"
-                    },
-                    "",
-                );
-                previous = Some(rule.paused);
-                y += 1 + self.row_gap;
-            }
             let focused = !app.nav && app.tools.is_none() && index == app.sync.index;
             self.entry(Rect::new(x - 1, y, area.width - 4, 2), index, focused);
             if focused {
                 self.text(Rect::new(x, y, 1, 1), "›", STRONG);
             }
+            self.rule_title(Rect::new(x + 3, y, right - x - 3, 1), rule);
+            let (source, target) = super::rule_paths(&rule.spec);
             let label = if rule.issues > 0 {
-                format!("! 待处理 {}", rule.issues)
+                format!("待处理 {}", rule.issues)
+            } else if rule.last_error.is_some() {
+                "扫描失败".into()
             } else {
                 String::new()
             };
-            self.right(right, y, &label, GOLD);
-            let interval = format!("每 {} 分钟", rule.spec.interval_minutes);
-            let room = right - x - 9 - width(&interval) - width(&label);
-            let name = clipped(&safe(&rule.spec.name), room.into());
-            self.text(Rect::new(x + 3, y, room, 1), &name, STRONG);
-            self.text(
-                Rect::new(x + 6 + width(&name), y, width(&interval), 1),
-                &interval,
-                GRAY,
-            );
-            let (source, target) = super::rule_paths(&rule.spec);
-            let room = right - x - 7;
+            self.right(right, y + 1, &label, GOLD);
+            let room = right - x - 8 - width(&label);
             let left_room = width(&source).min(room - width(&target).min(room / 2));
             let source = rule_path(&source, left_room);
             let target = rule_path(&target, room - width(&source));

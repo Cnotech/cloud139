@@ -20,7 +20,9 @@ impl Screen<'_, '_> {
             ""
         };
         let mut parts = Vec::new();
-        if app.filter != crate::protocol::Filter::All {
+        if app.filter != crate::protocol::Filter::All
+            && !(app.rule_scope.is_some() && app.filter == crate::protocol::Filter::Unknown)
+        {
             parts.push(format!("筛选：{}", app.filter.label()));
         }
         if !scope.is_empty() {
@@ -61,16 +63,17 @@ impl Screen<'_, '_> {
             let mut previous = None;
             let mut y = area.y + 2;
             for (index, task) in tasks.iter().enumerate().skip(start) {
-                let header = if previous != Some(task.status) {
-                    if previous.is_some() && self.row_gap == 0 {
-                        y += 1;
-                    }
-                    let line = y;
-                    y += 1 + self.row_gap;
-                    Some(line)
-                } else {
-                    None
-                };
+                let header =
+                    if previous != Some((task.status, task.evidence.failed_parent.is_some())) {
+                        if previous.is_some() && self.row_gap == 0 {
+                            y += 1;
+                        }
+                        let line = y;
+                        y += 1 + self.row_gap;
+                        Some(line)
+                    } else {
+                        None
+                    };
                 let compact = matches!(task.status, Status::Done | Status::Cancelled);
                 let height = if compact { 1 } else { 2 };
                 if y + height > bottom {
@@ -78,7 +81,7 @@ impl Screen<'_, '_> {
                 }
                 rows.push((index, header, y, height));
                 y += height + self.row_gap;
-                previous = Some(task.status);
+                previous = Some((task.status, task.evidence.failed_parent.is_some()));
             }
             rows
         };
@@ -91,8 +94,28 @@ impl Screen<'_, '_> {
         for (index, header, y, height) in rows {
             let task = tasks[index];
             if let Some(line) = header {
-                let total = tasks.iter().filter(|t| t.status == task.status).count();
-                let group = status(task.status);
+                let total = tasks
+                    .iter()
+                    .filter(|t| {
+                        t.status == task.status
+                            && t.evidence.failed_parent.is_some()
+                                == task.evidence.failed_parent.is_some()
+                    })
+                    .count();
+                let group =
+                    if app.rule_scope.is_some() && app.filter == crate::protocol::Filter::Unknown {
+                        if task.evidence.failed_parent.is_some() {
+                            "依赖受阻"
+                        } else if task.status == Status::Skipped {
+                            "同步冲突"
+                        } else if task.status == Status::Unknown {
+                            "结果未确认"
+                        } else {
+                            "传输失败"
+                        }
+                    } else {
+                        status(task.status)
+                    };
                 self.group(area, line, &format!("{group}  {total}"), "");
             }
             let row = Rect::new(x - 1, y, area.width - 4, height);

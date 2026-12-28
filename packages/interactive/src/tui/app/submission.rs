@@ -288,6 +288,21 @@ impl App {
         let id = uuid::Uuid::new_v4().to_string();
         if let Some(dialog) = self.dialogs.last() {
             let close = match (&write, dialog) {
+                (
+                    Write::Control {
+                        scope: crate::protocol::Scope::Rule(_),
+                        action: Action::Delete,
+                        ..
+                    },
+                    _,
+                ) => 2,
+                (
+                    _,
+                    Dialog::Text {
+                        content: super::Content::Rule(_),
+                        ..
+                    },
+                ) => 0,
                 (_, Dialog::Background(_)) => 0,
                 (
                     Write::Control {
@@ -349,7 +364,17 @@ impl App {
         }
         if accepted {
             if !message.is_empty() && !matches!(self.dialogs.last(), Some(Dialog::Background(_))) {
-                self.notify(super::NoticeKind::Success, message);
+                if matches!(
+                    self.dialogs.last(),
+                    Some(Dialog::Text {
+                        content: super::Content::Rule(_),
+                        ..
+                    })
+                ) {
+                    self.copy_notice(super::NoticeKind::Success, &message);
+                } else {
+                    self.notify(super::NoticeKind::Success, message);
+                }
             }
         } else if self.dialogs.is_empty() {
             self.notify(super::NoticeKind::Error, message);

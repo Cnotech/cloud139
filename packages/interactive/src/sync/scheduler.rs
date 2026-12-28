@@ -26,19 +26,31 @@ pub(crate) fn insert(
 }
 
 pub(crate) fn rules(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
-    let mut query = conn.prepare("SELECT id,definition,enabled,active_job,last_success,revision,last_attempt,next_run,last_error,
-            (SELECT count(*) FROM jobs j JOIN items i ON j.account=i.account AND j.id=i.job
-             WHERE j.account=rules.account AND j.rule=rules.id
-             AND i.state IN ('failed','unknown','blocked','skipped') AND (i.tracking=1 OR i.state='unknown') AND
-             (i.state IN ('failed','unknown','blocked') OR (i.state='skipped' AND (i.detail LIKE '目标端已变化%' OR i.detail LIKE '目标已存在%'))))
-            FROM rules WHERE account=?1 ORDER BY rowid")?;
+    let mut counts = conn.prepare(&format!(
+        "SELECT i.state,count(*) FROM jobs j JOIN items i ON j.account=i.account AND j.id=i.job
+        WHERE j.account=?1 AND j.rule=?2 AND j.background=0 AND {} GROUP BY i.state",
+        super::ISSUE_SQL
+    ))?;
+    let mut query=conn.prepare("SELECT id,definition,enabled,active_job,last_success,revision,last_attempt,next_run,last_error FROM rules WHERE account=?1 ORDER BY rowid")?;
     let mut rows = query.query([account])?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
         let active: Option<String> = row.get(3)?;
         let success: Option<i64> = row.get(4)?;
         let last_error: Option<String> = row.get(8)?;
-        let issues: usize = row.get(9)?;
+        let mut breakdown = [0usize; 4];
+        let mut grouped = counts.query(params![account, row.get::<_, String>(0)?])?;
+        while let Some(group) = grouped.next()? {
+            let index = match group.get::<_, String>(0)?.as_str() {
+                "skipped" => 0,
+                "failed" => 1,
+                "unknown" => 2,
+                "blocked" => 3,
+                _ => continue,
+            };
+            breakdown[index] = group.get(1)?;
+        }
+        let issues = breakdown.iter().sum::<usize>();
         let detail = if let Some(message) = &last_error {
             message.clone()
         } else if let Some(job) = active {
@@ -60,6 +72,7 @@ pub(crate) fn rules(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
             last_success: success,
             next_run: row.get(7)?,
             issues,
+            breakdown,
             last_error,
             id: row.get(0)?,
             spec: serde_json::from_str(&row.get::<_, String>(1)?)?,

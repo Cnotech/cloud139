@@ -52,7 +52,8 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
             // 多个批次和规则操作可能使按钮换行，保留最后一行说明或传输速度。
             Content::Task(_) if buttons.len() >= 5 => (74, 20, title),
             Content::Task(_) if buttons.len() >= 4 => (74, 19, title),
-            Content::Task(_) | Content::Rule(_) => (62, 19, title),
+            Content::Task(_) => (62, 19, title),
+            Content::Rule(_) | Content::Log(_) => (76, 22, title),
             Content::Message(lines) if *danger || title == "选择退出范围" => {
                 let rows = lines
                     .iter()
@@ -65,7 +66,7 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
                     title,
                 )
             }
-            Content::Message(_) if title == "记录" => (74, 22, title),
+
             Content::Message(_) if title == "传输批次" => (74, 12, title),
             Content::Message(_) => (62, 12, title),
         },
@@ -148,7 +149,7 @@ impl Screen<'_, '_> {
                             || matches!(
                                 *label,
                                 "永久删除"
-                                    | "删除规则"
+                                    | "删除"
                                     | "取消任务"
                                     | "移除任务"
                                     | "取消批次"

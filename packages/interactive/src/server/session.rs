@@ -495,8 +495,8 @@ fn write_feedback(write: &Write) -> Option<String> {
         Write::SetLimit { limit, .. } => Some(format!("并行任务数已调整为 {limit}")),
         Write::Control { scope, action, .. } => Some(
             match action {
-                Action::Pause if matches!(scope, Scope::Rule(_)) => "已暂停同步规则",
-                Action::Resume if matches!(scope, Scope::Rule(_)) => "已启用同步规则",
+                Action::Pause if matches!(scope, Scope::Rule(_)) => "已暂停同步",
+                Action::Resume if matches!(scope, Scope::Rule(_)) => "已恢复同步",
                 Action::Pause => "已提交暂停请求",
                 Action::Resume => "已提交继续请求",
                 Action::Cancel => "已提交取消请求",
@@ -508,7 +508,7 @@ fn write_feedback(write: &Write) -> Option<String> {
                 Action::Release => "已解除占用",
                 Action::Clear if matches!(scope, Scope::Task(_)) => "已移除任务记录",
                 Action::Clear => "已清除已完成记录",
-                Action::RunNow => "已提交同步请求",
+                Action::RunNow => "已安排立即同步",
                 Action::Delete => "已删除同步规则",
             }
             .into(),
