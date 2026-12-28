@@ -21,6 +21,7 @@ pub(crate) enum ListMode {
 #[derive(Clone, Copy)]
 pub(crate) struct ListPageOptions {
     pub size: i32,
+    pub folders_only: bool,
     pub order: ListOrder,
     pub mode: ListMode,
     pub thumbnails: Option<&'static [&'static str]>,
@@ -30,6 +31,7 @@ impl Default for ListPageOptions {
     fn default() -> Self {
         Self {
             size: 100,
+            folders_only: false,
             mode: ListMode::Children,
             order: ListOrder::default(),
             thumbnails: None,
@@ -371,6 +373,9 @@ impl PersonalClient<'_> {
             "pageInfo": { "pageCursor": cursor, "pageSize": options.size },
             "parentFileId": parent_id,
         });
+        if options.folders_only {
+            body["type"] = protocol::FILE_TYPE_FOLDER.into();
+        }
         if let Some(styles) = options.thumbnails {
             body["imageThumbnailStyleList"] = serde_json::json!(styles);
         }

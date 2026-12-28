@@ -113,6 +113,8 @@ impl Default for ListOptions {
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct ListPagesOptions {
+    /// 仅请求直属文件夹，默认同时返回文件和文件夹。
+    pub folders_only: bool,
     /// 每页请求的条目数，必须大于零。实际条数由服务端决定。
     pub page_size: i32,
     /// 各页使用的云端排序方式，默认按修改时间降序。
@@ -125,6 +127,7 @@ impl Default for ListPagesOptions {
     fn default() -> Self {
         Self {
             order: ListOrder::default(),
+            folders_only: false,
             page_size: DEFAULT_PAGE_SIZE,
             thumbnails: ThumbnailMode::default(),
         }
@@ -132,6 +135,13 @@ impl Default for ListPagesOptions {
 }
 
 impl ListPagesOptions {
+    /// 在云端分页前限定为直属文件夹。
+    #[must_use]
+    pub fn with_folders_only(mut self, folders_only: bool) -> Self {
+        self.folders_only = folders_only;
+        self
+    }
+
     /// 指定目录排序方式。更换排序时需从第一页重新读取。
     #[must_use]
     pub fn with_order(mut self, order: ListOrder) -> Self {
@@ -172,6 +182,7 @@ impl<'a> ListPages<'a> {
         options: ListPagesOptions,
     ) -> Result<Self, ClientError> {
         let ListPagesOptions {
+            folders_only,
             page_size: size,
             thumbnails: mode,
             order,
@@ -208,6 +219,7 @@ impl<'a> ListPages<'a> {
             options: ListPageOptions {
                 size,
                 mode: ListMode::Children,
+                folders_only,
                 thumbnails,
                 order,
             },

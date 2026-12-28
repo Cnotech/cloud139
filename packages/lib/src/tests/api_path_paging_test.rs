@@ -205,3 +205,43 @@ async fn listing_preserves_page_size_and_thumbnails_across_partial_wire_pages() 
     second.assert_calls(1);
     last.assert_calls(1);
 }
+
+#[tokio::test]
+async fn folder_pages_apply_type_on_every_cursor_but_not_path_resolution() {
+    let server = MockServer::start();
+    let root = server.mock(|when, then| {
+        when.path("/file/list")
+            .body_excludes("\"type\"")
+            .json_body_includes(r#"{"parentFileId":"/"}"#);
+        then.body(page(vec![folder("parent", "项目")], ""));
+    });
+    let pages = [("", "more"), ("more", "")].map(|(cursor, next)| {
+        server.mock(|when, then| {
+            when.path("/file/list").json_body_includes(
+                json!({
+                    "parentFileId":"parent","type":"folder","pageInfo":{"pageCursor":cursor}
+                })
+                .to_string(),
+            );
+            then.body(page(vec![folder("child", "目录")], next));
+        })
+    });
+    let cloud = Cloud139::new(config_for(&server)).unwrap();
+    let mut listing = cloud
+        .personal()
+        .list_pages_with_options(
+            "/项目",
+            crate::list::ListPagesOptions::default().with_folders_only(true),
+        )
+        .await
+        .unwrap();
+    for more in [true, false] {
+        let result = listing.next_page_with_info().await.unwrap().unwrap();
+        assert_eq!(result.has_more, more);
+        assert_eq!(result.items.len(), 1);
+    }
+    root.assert_calls(1);
+    for request in pages {
+        request.assert_calls(1);
+    }
+}
