@@ -203,11 +203,10 @@ impl App {
     }
 
     fn has_transfer_filter(&self) -> bool {
-        self.filter != Filter::All || self.transfer_scope.is_some() || self.rule_scope.is_some()
+        self.filter != Filter::All || self.rule_scope.is_some()
     }
 
     fn clear_transfer_filter(&mut self) {
-        self.transfer_scope = None;
         self.rule_scope = None;
         self.filter = Filter::All;
         self.task_page(0);

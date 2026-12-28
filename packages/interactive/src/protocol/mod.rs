@@ -120,7 +120,6 @@ pub enum Filter {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TaskQuery {
     pub filter: Filter,
-    pub job: Option<String>,
     pub rule: Option<String>,
     pub page: u32,
 }
@@ -214,7 +213,6 @@ pub struct Task {
     pub op: Operation,
     pub id: String,
     pub job: String,
-    pub has_job_peers: bool,
     pub rule: Option<String>,
     pub name: String,
     pub source: String,

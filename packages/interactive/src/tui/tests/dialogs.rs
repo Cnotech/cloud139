@@ -206,8 +206,8 @@ fn more_menu_without_selected_items_does_not_copy_the_current_directory() {
 #[test]
 fn transfer_actions_keep_pause_and_cancel_separate() {
     for (status, label, action) in [
-        (Status::Running, "p暂停任务", Action::Pause),
-        (Status::Paused, "p继续任务", Action::Resume),
+        (Status::Running, "p暂停", Action::Pause),
+        (Status::Paused, "p继续", Action::Resume),
     ] {
         let mut app = online(true);
         snapshot(
@@ -228,7 +228,7 @@ fn transfer_actions_keep_pause_and_cancel_separate() {
         assert!(
             text.contains("目标目录/tmp") && text.contains(label) && text.contains("Del取消任务")
         );
-        assert!(!text.contains("移除任务") && !text.contains("批次"));
+        assert!(!text.contains("移除记录") && !text.contains("批次"));
         assert!(!text.contains("i记录") && !text.contains("回执步骤"));
         key(&mut app, Char('i'));
         assert_eq!(app.dialogs.len(), 1);
@@ -242,41 +242,48 @@ fn transfer_actions_keep_pause_and_cancel_separate() {
 }
 
 #[test]
-fn task_details_expose_batch_and_rule_actions_without_hiding_status() {
+fn task_details_keep_the_rule_visible_and_group_only_multiple_secondary_actions() {
     for (status, label) in [
-        (Status::Waiting, "d延后"),
-        (Status::Running, "p暂停任务"),
-        (Status::Paused, "p继续任务"),
+        (Status::Waiting, "F10更多"),
+        (Status::Running, "p暂停"),
+        (Status::Paused, "p继续"),
         (Status::Unknown, "x结束跟踪"),
-        (Status::Done, "c复制路径"),
+        (Status::Done, "Del移除记录"),
     ] {
         let mut app = online(true);
         let task = Task {
             op: Operation::Download,
             rule: Some("rule".into()),
-            has_job_peers: true,
             ..recovery::task(status)
         };
         snapshot(&mut app, 1, Account::Ready, vec![task]);
+        app.rules = app_with_rule().rules;
         app.take_requests();
         key(&mut app, Char('2'));
         key(&mut app, Enter);
-        let text = cells(&render(&mut app, 80, 24));
-        for hint in ["Esc关闭", "b管理同批任务", "s同步规则", label] {
-            assert!(text.contains(hint), "{hint} {text}");
-        }
-        assert!(!text.contains("i记录") && !text.contains("回执步骤"));
-        assert_eq!(text.contains("c复制路径"), status == Status::Done);
-        match status {
-            Status::Running => assert!(text.contains("传输速度")),
-            Status::Waiting | Status::Unknown => assert!(text.contains("写入结果待核实")),
-            _ => {}
+        for (w, h) in [(80, 24), (100, 30)] {
+            let text = cells(&render(&mut app, w, h));
+            for hint in ["Esc关闭", "同步规则资料", label] {
+                assert!(text.contains(hint), "{hint} {text}");
+            }
+            assert!(!text.contains("复制路径") && !text.contains("批次"));
+            assert_eq!(text.contains("s同步规则"), status != Status::Waiting);
+            assert_eq!(text.contains("F10更多"), status == Status::Waiting);
+            match status {
+                Status::Running => assert!(text.contains("传输速度")),
+                Status::Waiting | Status::Unknown => assert!(text.contains("写入结果待核实")),
+                _ => {}
+            }
         }
         key(&mut app, Char('b'));
-        assert!(cells(&render(&mut app, 80, 24)).contains("传输批次"));
-        key(&mut app, Esc);
-        assert!(app.dialogs.is_empty());
-        key(&mut app, Enter);
+        if status == Status::Waiting {
+            key(&mut app, Char('s'));
+            key(&mut app, F(10));
+            let text = cells(&render(&mut app, 80, 24));
+            for hint in ["提前u", "延后d", "同步规则s", "Esc上一步"] {
+                assert!(text.contains(hint), "{hint} {text}");
+            }
+        }
         key(&mut app, Char('s'));
         assert_eq!(app.page, Page::Sync);
         assert!(app.dialogs.is_empty() && app.take_requests().is_empty());
@@ -679,50 +686,53 @@ fn single_failed_task_has_no_batch_shortcut_and_retries_only_itself() {
 }
 
 #[test]
-fn batch_buttons_show_distinct_bindings_and_cancel_requires_confirmation() {
+fn waiting_menu_preserves_detail_and_never_reorders_a_completed_task() {
     let mut app = online(true);
     snapshot(
         &mut app,
         1,
         Account::Ready,
-        vec![Task {
-            has_job_peers: true,
-            ..recovery::task(Status::Waiting)
-        }],
+        vec![recovery::task(Status::Waiting)],
     );
     key(&mut app, Char('2'));
     app.take_requests();
     key(&mut app, Enter);
     let text = cells(&render(&mut app, 80, 24));
-    for label in ["b管理同批任务", "p暂停", "u提前", "d延后", "Del取消任务"] {
+    for label in ["F10更多", "p暂停", "Del取消任务"] {
         assert!(text.contains(label), "{label} {text}");
     }
-    key(&mut app, Char('b'));
-    let text = cells(&render(&mut app, 80, 24));
-    for label in [
-        "Esc关闭",
-        "t查看子项",
-        "p暂停",
-        "s恢复批次",
-        "r重试失败项",
-        "u提前批次",
-        "d延后批次",
-        "Del取消批次",
-    ] {
-        assert!(text.contains(label), "{label} {text}");
-    }
-    key(&mut app, Delete);
-    let text = cells(&render(&mut app, 80, 24));
-    assert!(text.contains("Esc取消") && text.contains("y确认取消"));
-    for code in [Delete, F(9), Char('q')] {
+    for code in [Char('u'), Char('d'), KeyCode::Right, Enter, Down, Esc] {
         key(&mut app, code);
     }
-    assert!(app.take_requests().is_empty() && app.quit.is_none());
-    key(&mut app, Char('y'));
-    key(&mut app, Char('y'));
-    assert!(matches!(app.take_requests().as_slice(),[Request::Write{
-        write:Write::Control{scope:Scope::Job(id),action:Action::Cancel,..},..
-    }] if id=="job"));
+    assert!(matches!(
+        app.dialogs.last(),
+        Some(Dialog::Text { button: 1, .. })
+    ));
+    key(&mut app, F(10));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("提前u") && !text.contains("同步规则"));
+    snapshot(
+        &mut app,
+        1,
+        Account::Ready,
+        vec![recovery::task(Status::Done)],
+    );
+    assert!(matches!(
+        app.dialogs.as_slice(),
+        [Dialog::Text { button: 0, .. }]
+    ));
+    key(&mut app, Char('u'));
+    assert!(
+        !app.take_requests()
+            .iter()
+            .any(|r| matches!(r, Request::Write { .. }))
+    );
+    key(&mut app, Delete);
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("仅移除记录，保留文件") && text.contains("Esc取消"));
+    key(&mut app, Delete);
+    key(&mut app, Enter);
+    assert!(app.take_requests().is_empty());
 }
 
 #[test]

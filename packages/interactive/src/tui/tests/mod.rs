@@ -572,7 +572,6 @@ fn display_handles_size_layout_and_100_percent_without_confirmed_status() {
         op: Operation::Upload,
         id: "t".into(),
         job: "j".into(),
-        has_job_peers: false,
         rule: None,
         name: "测试任务".into(),
         source: "/来源".into(),
@@ -675,7 +674,6 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
         op: Operation::Download,
         id: "conflict".into(),
         job: "sync-job".into(),
-        has_job_peers: false,
         rule: Some("rule".into()),
         name: "冲突文件.txt".into(),
         source: "/同步/冲突文件.txt".into(),
@@ -694,7 +692,7 @@ fn sync_conflict_details_request_fresh_evidence_and_explicit_resolution() {
     let visible = cells(&screen);
     assert!(visible.contains("来源：/同步/冲突文件.txt"));
     assert!(visible.contains("目标：C:\\同步\\冲突文件.txt"));
-    assert!(visible.contains("处理同步冲突"));
+    assert!(visible.contains("c处理冲突"));
     click(&mut app, Hit::DialogButton(2));
     assert!(
         matches!(&app.take_requests()[..], [Request::PrepareConflict { task }] if task == "conflict")

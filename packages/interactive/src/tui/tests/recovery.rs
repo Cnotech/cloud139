@@ -7,7 +7,6 @@ pub(super) fn task(status: Status) -> Task {
         op: Operation::Remove,
         id: "task".into(),
         job: "job".into(),
-        has_job_peers: false,
         rule: None,
         name: "工程目录".into(),
         source: "/工程目录".into(),
@@ -133,12 +132,9 @@ fn folder_removal_confirms_scope_and_invalidates_older_views_after_completion() 
 }
 
 #[test]
-fn queue_toolbar_controls_all_and_waiting_batch_reorders_by_batch_id() {
+fn queue_toolbar_controls_all_and_waiting_menu_reorders_only_selected_item() {
     let mut app = online(true);
-    let waiting = Task {
-        has_job_peers: true,
-        ..task(Status::Waiting)
-    };
+    let waiting = task(Status::Waiting);
     snapshot(&mut app, 1, Account::Ready, vec![waiting]);
     app.take_requests();
     key(&mut app, KeyCode::Char('2'));
@@ -167,11 +163,11 @@ fn queue_toolbar_controls_all_and_waiting_batch_reorders_by_batch_id() {
     render(&mut app, 80, 24);
     click(&mut app, Hit::DialogButton(1));
     let terminal = render(&mut app, 80, 24);
-    assert!(cells(&terminal).contains("提前批次"));
-    click(&mut app, Hit::DialogButton(5));
+    assert!(cells(&terminal).contains("提前u"));
+    click(&mut app, Hit::DialogButton(0));
     assert!(matches!(app.take_requests().as_slice(),
-        [Request::Write { write: Write::Control { scope: Scope::Job(id), action: Action::Up, .. }, .. }]
-        if id == "job"
+        [Request::Write { write: Write::Control { scope: Scope::Task(id), action: Action::Up, .. }, .. }]
+        if id == "task"
     ));
 }
 

@@ -132,7 +132,7 @@ fn snapshot(
         "i.tracking=?2"
     };
     let scope = format!(
-        "WHERE i.account=?1 AND {tracking} AND (?3 IS NULL OR j.id=?3) AND (?4 IS NULL OR j.rule=?4) AND j.background=0 AND {filter}"
+        "WHERE i.account=?1 AND {tracking} AND (?3 IS NULL OR j.rule=?3) AND j.background=0 AND {filter}"
     );
     let sql = format!("WITH page AS MATERIALIZED (
         SELECT * FROM (SELECT i.rowid AS n FROM items i INDEXED BY items_active
@@ -148,17 +148,15 @@ fn snapshot(
         SELECT * FROM (SELECT i.rowid AS n FROM items i INDEXED BY items_recent
             JOIN jobs j ON j.account=i.account AND j.id=i.job {scope}
             AND i.state IN ('done','cancelled') AND i.state='cancelled' ORDER BY i.rowid DESC)
-        LIMIT ?5 OFFSET ?6)
+        LIMIT ?4 OFFSET ?5)
         SELECT i.id,i.job,j.rule,i.step,i.state,i.detail,i.actual,i.revision,
             j.created,i.attempt,(SELECT count(*) FROM effects e WHERE e.account=i.account AND e.job=i.job AND e.item=i.id AND e.attempt=i.attempt AND e.receipt IS NOT NULL),
-            EXISTS(SELECT 1 FROM items peer WHERE peer.account=i.account AND peer.job=i.job
-                AND peer.tracking=1 AND peer.id<>i.id),i.tracking,i.parent
+            i.tracking,i.parent
         FROM page CROSS JOIN items i ON i.rowid=page.n CROSS JOIN jobs j ON j.account=i.account AND j.id=i.job");
     let mut query = conn.prepare(&sql)?;
     let mut rows = query.query(params![
         account,
         view.filter != Filter::Hidden,
-        view.job,
         view.rule,
         TASK_PAGE + 1,
         // 相邻窗口重叠一半，滚动加载时保留光标附近的任务。
@@ -208,17 +206,16 @@ fn snapshot(
                 hash: step.hash,
                 existing_hash: step.existing_hash,
                 receipts: row.get(10)?,
-                hidden: !row.get::<_, bool>(12)?,
+                hidden: !row.get::<_, bool>(11)?,
                 blocked: state == "blocked",
                 failed_parent: if state == "blocked" {
-                    failed_parent(conn, account, row.get(1)?, row.get(13)?, row.get(2)?)?
+                    failed_parent(conn, account, row.get(1)?, row.get(12)?, row.get(2)?)?
                 } else {
                     None
                 },
             },
             id,
             job: row.get(1)?,
-            has_job_peers: row.get(11)?,
             rule: row.get(2)?,
             op: step.op.clone(),
             name: step.source.name,
@@ -265,7 +262,6 @@ fn failed_parent(
         evidence: Evidence::default(),
         id,
         job,
-        has_job_peers: true,
         rule,
         op: step.op,
         name: step.source.name,
@@ -299,7 +295,7 @@ mod tests {
     use crate::queue::{plan, tests::fixture};
 
     #[test]
-    fn job_peers_include_filtered_tasks_but_exclude_removed_records() -> Result<()> {
+    fn removed_records_are_excluded_from_transfers() -> Result<()> {
         let (_temp, queue) = fixture();
         let step = plan::basic(
             Operation::Download,
@@ -320,14 +316,14 @@ mod tests {
             },
         )?;
         assert_eq!(done.tasks.len(), 1);
-        assert!(done.tasks[0].has_job_peers);
+        assert_eq!(done.tasks[0].status, Status::Done);
         queue.store.write(|tx| {
             tx.execute("UPDATE items SET tracking=0 WHERE state='done'", [])?;
             Ok(())
         })?;
         let remaining = queue.state_for_test("a")?;
         assert_eq!(remaining.tasks.len(), 1);
-        assert!(!remaining.tasks[0].has_job_peers);
+        assert_eq!(remaining.tasks[0].status, Status::Waiting);
         Ok(())
     }
 
@@ -368,8 +364,6 @@ mod tests {
         assert!(encoded < 1024 * 1024);
         assert_eq!(first.tasks.len(), TASK_PAGE);
         assert_eq!(first.tasks[0].status, Status::Waiting);
-        assert!(!first.tasks[0].has_job_peers);
-        assert!(first.tasks[1].has_job_peers);
         assert!(first.totals.more);
         let next = queue.page_for_test(
             "a",

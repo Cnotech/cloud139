@@ -343,7 +343,6 @@ impl App {
             self.trash_due = false;
             self.quota_due = false;
             self.refresh_due = None;
-            self.transfer_scope = None;
             self.rule_scope = None;
             self.tasks.clear();
             self.rates = Default::default();
@@ -379,7 +378,7 @@ impl App {
         self.limit = state.limit;
         self.rates.update(&state.tasks, std::time::Instant::now());
         self.tasks = state.tasks;
-        self.refresh_completed_detail();
+        self.refresh_task_detail();
         if self.tasks.is_empty() && self.totals.query.page > 0 && self.ready() {
             self.task_page(0);
         }
@@ -521,7 +520,6 @@ impl App {
                 self.pending_tasks = None;
                 let previous = self.totals.query.clone();
                 self.filter = previous.filter;
-                self.transfer_scope = previous.job;
                 self.rule_scope = previous.rule;
             }
             Request::Write { id, .. } => {

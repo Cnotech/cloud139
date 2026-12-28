@@ -14,19 +14,11 @@ impl Screen<'_, '_> {
         let x = area.x + 3;
         let right = area.right() - 3;
         let bottom = area.bottom() - 2;
-        let scope = if app.transfer_scope.is_some() {
-            " · 当前批次"
-        } else {
-            ""
-        };
         let mut parts = Vec::new();
         if app.filter != crate::protocol::Filter::All
             && !(app.rule_scope.is_some() && app.filter == crate::protocol::Filter::Unknown)
         {
             parts.push(format!("筛选：{}", app.filter.label()));
-        }
-        if !scope.is_empty() {
-            parts.push(scope.trim_start_matches(" · ").to_owned());
         }
         let filtering = app.loading_filter();
         if app.pending_tasks.is_some() && !filtering {

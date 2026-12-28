@@ -318,6 +318,7 @@ impl App {
                     },
                 ) => 0,
                 (_, Dialog::Background(_)) => 0,
+                (_, Dialog::TaskMenu { .. }) => 2,
                 (
                     Write::Control {
                         action: Action::Forget | Action::Release,
@@ -385,7 +386,7 @@ impl App {
                     self.dialog_error = Some(message.clone());
                 } else if matches!(
                     self.dialogs.last(),
-                    Some(Dialog::Background(_) | Dialog::Advanced(_))
+                    Some(Dialog::Background(_) | Dialog::Advanced(_) | Dialog::TaskMenu { .. })
                 ) {
                     self.dialog_error = Some(message.clone());
                 }

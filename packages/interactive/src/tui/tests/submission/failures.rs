@@ -189,7 +189,7 @@ fn only_the_latest_filter_send_failure_restores_the_last_confirmed_scope() {
     let mut app = files(1);
     app.totals.query = TaskQuery {
         filter: Filter::Done,
-        job: Some("job".into()),
+        rule: Some("rule".into()),
         ..Default::default()
     };
     key(&mut app, Char('2'));
@@ -202,7 +202,7 @@ fn only_the_latest_filter_send_failure_restores_the_last_confirmed_scope() {
     app.send_failed(second);
     assert!(app.pending_tasks.is_none());
     assert_eq!(app.filter, Filter::Done);
-    assert_eq!(app.transfer_scope.as_deref(), Some("job"));
+    assert_eq!(app.rule_scope.as_deref(), Some("rule"));
     assert!(app.notice.unwrap().text.contains("未发送"));
 }
 

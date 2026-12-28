@@ -30,8 +30,7 @@ impl Choice {
             Self::ExitClient => (Char('c'), "c"),
             Self::AskShutdown => (Char('s'), "s"),
             Self::Shutdown => CONFIRM,
-            Self::Write(Write::Control { action, scope, .. }) => match action {
-                Action::Resume if matches!(scope, Scope::Job(_)) => (Char('s'), "s"),
+            Self::Write(Write::Control { action, .. }) => match action {
                 Action::Pause | Action::Resume => (Char('p'), "p"),
                 Action::Retry | Action::Recheck => (Char('r'), "r"),
                 Action::Up => (Char('u'), "u"),
@@ -59,13 +58,11 @@ impl Choice {
             Self::NewRule(false) => (Char('d'), "d"),
             Self::FailedParent(_) => (Char('d'), "d"),
             Self::RuleTasks(_, true) => (Char('e'), "e"),
-            Self::Job(_) | Self::RuleTasks(_, false) => (Char('b'), "b"),
-            Self::JobTasks(_) | Self::TaskTarget(_) => (Char('t'), "t"),
+            Self::RuleTasks(_, false) => (Char('b'), "b"),
+            Self::TaskMore(_) => (KeyCode::F(10), "F10"),
+            Self::TaskTarget(_) => (Char('t'), "t"),
             Self::LocateRule(_) => (Char('s'), "s"),
-            Self::RuleDelete(_)
-            | Self::TaskCancel(_)
-            | Self::ClearTask { .. }
-            | Self::JobCancel(_) => (Delete, "Del"),
+            Self::RuleDelete(_) | Self::TaskCancel(_) | Self::ClearTask { .. } => (Delete, "Del"),
             Self::TaskForget(_) | Self::Release(_) => (Char('x'), "x"),
             Self::CopyPath(_) | Self::ReviewConflict(_) => (Char('c'), "c"),
         }
@@ -106,22 +103,28 @@ fn task_buttons(task: &Task) -> Vec<(&'static str, Choice)> {
         })
     };
     let mut buttons = vec![("关闭", Choice::Close)];
-    if task.has_job_peers {
-        buttons.push(("管理同批任务", Choice::Job(task.job.clone())));
+    let mut secondary = Vec::new();
+    if task.status == Status::Waiting {
+        secondary.extend([
+            ("提前", control(Action::Up)),
+            ("延后", control(Action::Down)),
+        ]);
     }
     if let Some(rule) = &task.rule {
-        buttons.push(("同步规则", Choice::LocateRule(rule.clone())));
+        secondary.push(("同步规则", Choice::LocateRule(rule.clone())));
+    }
+    if secondary.len() > 1 {
+        buttons.push(("更多", Choice::TaskMore(secondary)));
+    } else {
+        buttons.extend(secondary);
     }
     if let Some(parent) = &task.evidence.failed_parent {
         buttons.push(("查看失败目录", Choice::FailedParent(parent.clone())));
     }
     match task.status {
         Status::Done => {
-            if !task.target.is_empty() {
-                buttons.push(("复制路径", Choice::CopyPath(task.target.clone())));
-            }
             buttons.push((
-                "移除任务",
+                "移除记录",
                 Choice::ClearTask {
                     id: task.id.clone(),
                     name: task.name.clone(),
@@ -129,24 +132,18 @@ fn task_buttons(task: &Task) -> Vec<(&'static str, Choice)> {
                 },
             ));
         }
-        Status::Waiting => buttons.extend([
+        Status::Waiting | Status::Running => buttons.extend([
             ("暂停", control(Action::Pause)),
-            ("提前", control(Action::Up)),
-            ("延后", control(Action::Down)),
-            ("取消任务", Choice::TaskCancel(task.clone())),
-        ]),
-        Status::Running => buttons.extend([
-            ("暂停任务", control(Action::Pause)),
             ("取消任务", Choice::TaskCancel(task.clone())),
         ]),
         Status::Paused => buttons.extend([
-            ("继续任务", control(Action::Resume)),
+            ("继续", control(Action::Resume)),
             ("取消任务", Choice::TaskCancel(task.clone())),
         ]),
         Status::Skipped if super::sync_conflict(task) => {
-            buttons.push(("处理同步冲突", Choice::ReviewConflict(task.clone())));
+            buttons.push(("处理冲突", Choice::ReviewConflict(task.clone())));
         }
-        Status::Failed => buttons.push(("重试失败项", control(Action::Retry))),
+        Status::Failed => buttons.push(("重试", control(Action::Retry))),
         Status::Unknown => {
             buttons.extend([
                 ("查看目标", Choice::TaskTarget(task.clone())),
@@ -164,8 +161,9 @@ fn task_buttons(task: &Task) -> Vec<(&'static str, Choice)> {
 }
 
 impl App {
-    // 传输完成时只替换同一任务的详情，避免把原先的暂停焦点留在移除按钮上。
-    pub(super) fn refresh_completed_detail(&mut self) {
+    // 状态变化时只替换同一任务的详情，避免把原先的暂停焦点留在移除按钮上。
+    pub(super) fn refresh_task_detail(&mut self) {
+        let mut changed = false;
         for dialog in &mut self.dialogs {
             if let Dialog::Text {
                 content: Content::Task(previous),
@@ -173,17 +171,23 @@ impl App {
                 button,
                 ..
             } = dialog
-                && previous.status != Status::Done
-                && let Some(task) = self
-                    .tasks
-                    .iter()
-                    .find(|t| t.id == previous.id && t.status == Status::Done)
+                && let Some(task) = self.tasks.iter().find(|t| {
+                    t.id == previous.id
+                        && (t.status != previous.status || t.revision != previous.revision)
+                })
             {
                 log_task_detail(task);
                 *buttons = task_buttons(task);
                 *button = 0;
                 **previous = task.clone();
+                changed = true;
             }
+        }
+        if changed
+            && matches!(self.dialogs.last(), Some(Dialog::TaskMenu { .. }))
+            && self.submitting.is_none()
+        {
+            self.close_dialog();
         }
     }
 
@@ -339,39 +343,5 @@ impl App {
                 *button = 0;
             }
         }
-    }
-
-    pub(super) fn job_info(&mut self, job: String) {
-        let scopes = Scope::Job(job.clone());
-        let control = |action| {
-            Choice::Write(Write::Control {
-                scope: scopes.clone(),
-                action,
-                revision: self.revision,
-            })
-        };
-        let members = self.tasks.iter().filter(|task| task.job == job);
-        let waiting = members.clone().any(|task| task.status == Status::Waiting);
-        let count = members.count();
-        let mut buttons = vec![
-            ("关闭", Choice::Close),
-            ("查看子项", Choice::JobTasks(job.clone())),
-            ("暂停", control(Action::Pause)),
-            ("恢复批次", control(Action::Resume)),
-            ("重试失败项", control(Action::Retry)),
-        ];
-        if waiting {
-            buttons.extend([
-                ("提前批次", control(Action::Up)),
-                ("延后批次", control(Action::Down)),
-            ]);
-        }
-        buttons.push(("取消批次", Choice::JobCancel(job.clone())));
-        self.dialog(
-            "传输批次",
-            vec![format!("{job}  ·  本页 {count} 个子项")],
-            buttons,
-            false,
-        );
     }
 }

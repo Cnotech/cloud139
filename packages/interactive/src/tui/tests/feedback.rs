@@ -179,22 +179,23 @@ fn more_menu_keeps_copy_failure_for_retry_then_closes_with_a_footer_notice() {
 }
 
 #[test]
-fn copy_feedback_expires_inside_task_details_without_closing_them() {
+fn copy_feedback_expires_inside_task_target_without_closing_them() {
     let mut app = online(true);
     snapshot(
         &mut app,
         1,
         Account::Ready,
-        vec![recovery::task(Status::Done)],
+        vec![recovery::task(Status::Unknown)],
     );
     key(&mut app, KeyCode::Char('2'));
     key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::Char('t'));
     key(&mut app, KeyCode::Char('c'));
     assert_eq!(app.clipboard.take().as_deref(), Some("/旧工程目录"));
     app.copy_notice(super::super::app::NoticeKind::Error, "复制失败");
     let text = cells(&render(&mut app, 80, 24));
     assert!(
-        text.contains("任务详情") && text.contains("复制失败") && text.contains("复制路径"),
+        text.contains("任务目标") && text.contains("复制失败") && text.contains("复制路径"),
         "{text}"
     );
     assert!(app.notice.is_none());

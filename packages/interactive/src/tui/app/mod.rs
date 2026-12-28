@@ -374,8 +374,7 @@ pub(super) enum Choice {
     Write(crate::protocol::Write),
     Operation(crate::protocol::Operation, Vec<Item>),
     NewRule(bool),
-    Job(String),
-    JobTasks(String),
+    TaskMore(Vec<(&'static str, Choice)>),
     LocateRule(String),
     RuleTasks(String, bool),
     FailedParent(Box<Task>),
@@ -391,7 +390,6 @@ pub(super) enum Choice {
     ReviewConflict(Task),
     TaskTarget(Task),
     CopyPath(String),
-    JobCancel(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -410,6 +408,10 @@ pub(super) enum Dialog {
     Background(Activity),
     Files(FileMenu),
     Sort(SortMenu),
+    TaskMenu {
+        actions: Vec<(&'static str, Choice)>,
+        selected: usize,
+    },
     Text {
         title: String,
         content: Content,
@@ -570,7 +572,6 @@ pub(super) struct App {
     pub sync: Cursor,
     pub settings: Cursor,
     pub filter: Filter,
-    pub transfer_scope: Option<String>,
     pub rule_scope: Option<String>,
     pub revision: u64,
     pub limit: u8,
@@ -632,7 +633,6 @@ impl App {
             sync: Cursor::default(),
             settings: Cursor::default(),
             filter: Filter::All,
-            transfer_scope: None,
             rule_scope: None,
             revision: 0,
             limit: 5,
@@ -712,7 +712,6 @@ impl App {
     fn task_page(&mut self, page: u32) {
         let query = TaskQuery {
             filter: self.filter,
-            job: self.transfer_scope.clone(),
             rule: self.rule_scope.clone(),
             page,
         };
@@ -723,10 +722,7 @@ impl App {
     pub(super) fn loading_filter(&self) -> bool {
         self.pending_tasks.as_ref().is_some_and(|next| {
             let current = &self.totals.query;
-            next.page == current.page
-                || next.filter != current.filter
-                || next.job != current.job
-                || next.rule != current.rule
+            next.page == current.page || next.filter != current.filter || next.rule != current.rule
         })
     }
 
@@ -736,10 +732,6 @@ impl App {
                 || (self.rule_scope.is_some()
                     && self.filter == Filter::Unknown
                     && (task.status == Status::Failed || task.evidence.blocked)))
-                && self
-                    .transfer_scope
-                    .as_ref()
-                    .is_none_or(|job| task.job == *job)
                 && self
                     .rule_scope
                     .as_ref()

@@ -37,6 +37,7 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
                 "后台操作"
             },
         ),
+        Dialog::TaskMenu { actions, .. } => (44, 8 + list_height(actions.len()), "更多操作"),
         Dialog::Sort(_) => (
             44,
             8 + list_height(super::super::app::SORTS.len()),
@@ -59,10 +60,11 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
             Content::Version(_) => (50, 13, title),
             Content::Help(rows) => (60, 7 + list_height(rows.len()), title),
             Content::File { .. } => (62, 15, title),
-            // 多个批次和规则操作可能使按钮换行，保留最后一行说明或传输速度。
-            Content::Task(_) if buttons.len() >= 5 => (74, 20, title),
-            Content::Task(_) if buttons.len() >= 4 => (74, 19, title),
-            Content::Task(_) => (62, 19, title),
+            Content::Task(task) => (
+                62,
+                19 + 2 * u16::from(task.rule.is_some()) + u16::from(buttons.len() >= 5),
+                title,
+            ),
             Content::Rule(_) | Content::Log(_) => (76, 22, title),
             Content::Message(lines) if *danger || title == "选择退出范围" => {
                 let rows = lines
@@ -77,7 +79,6 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
                 )
             }
 
-            Content::Message(_) if title == "传输批次" => (74, 12, title),
             Content::Message(_) => (62, 12, title),
         },
         Dialog::Input { field, title, .. } => match field {
@@ -151,6 +152,28 @@ impl Screen<'_, '_> {
             ),
             Dialog::Login(login) => self.login(rect, login),
             Dialog::Background(view) => self.activity(interior, view, &app.totals.background),
+            Dialog::TaskMenu { actions, selected } => {
+                for (index, (label, choice)) in actions.iter().enumerate() {
+                    let y = interior.y + index as u16 * (1 + self.row_gap);
+                    self.menu_row(
+                        Rect::new(interior.x, y, interior.width, 1),
+                        index,
+                        *selected,
+                        label,
+                        choice.shortcut().1,
+                        false,
+                    );
+                }
+                self.actions(
+                    interior,
+                    &[Action::new(
+                        "Esc",
+                        "上一步",
+                        Hit::Key(crossterm::event::KeyCode::Esc),
+                    )],
+                    (*selected == actions.len()).then_some(0),
+                );
+            }
             Dialog::Files(menu) => self.file_menu(rect, menu, h.saturating_sub(height)),
             Dialog::Sort(menu) => self.sort_menu(interior, menu, app.order, app.sorting.is_some()),
             Dialog::Checking(check) => self.checking(interior, check, escape),
@@ -179,8 +202,7 @@ impl Screen<'_, '_> {
                                 "永久删除"
                                     | "删除"
                                     | "取消任务"
-                                    | "移除任务"
-                                    | "取消批次"
+                                    | "移除记录"
                                     | "解除占用"
                                     | "结束跟踪"
                                     | "离开"
@@ -219,6 +241,16 @@ impl Screen<'_, '_> {
                         None
                     };
                     self.detail(body, content, speed, app.local, app.server_version.as_ref());
+                    if let Content::Task(task) = content
+                        && let Some(id) = &task.rule
+                    {
+                        let name = app
+                            .rules
+                            .iter()
+                            .find(|rule| &rule.id == id)
+                            .map_or("已删除", |rule| rule.spec.name.as_str());
+                        self.info(body, 13, "同步规则", name);
+                    }
                 }
             }
             Dialog::Input { .. } => {

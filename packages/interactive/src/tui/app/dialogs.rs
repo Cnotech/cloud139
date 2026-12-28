@@ -233,6 +233,11 @@ impl App {
         match self.dialogs.last() {
             Some(Dialog::Files(_)) => self.activate_file(index),
             Some(Dialog::Sort(_)) => self.activate_sort(index),
+            Some(Dialog::TaskMenu { actions, .. }) => {
+                if let Some((_, choice)) = actions.get(index) {
+                    self.choose(choice.clone());
+                }
+            }
             Some(Dialog::Text { buttons, .. }) => {
                 if let Some((_, choice)) = buttons.get(index) {
                     let choice = choice.clone();
@@ -277,6 +282,20 @@ impl App {
     fn choose(&mut self, choice: Choice) {
         match choice {
             Choice::Close => self.close_dialog(),
+            Choice::TaskMore(actions) => self.dialogs.push(Dialog::TaskMenu {
+                actions,
+                selected: 0,
+            }),
+            Choice::LocateRule(rule) => {
+                if let Some(index) = self.rules.iter().position(|item| item.id == rule) {
+                    self.dialogs.clear();
+                    self.dialog_error = None;
+                    self.set_page(Page::Sync);
+                    self.sync.index = index;
+                } else {
+                    self.dialog_error = Some("同步规则已删除".into());
+                }
+            }
             Choice::RuleRecord => self.rule_record(),
             Choice::NewRule(upload) => self.new_rule(upload),
             Choice::EditRule => self.open_advanced(),
@@ -582,27 +601,12 @@ impl App {
 
     pub(super) fn special_choice(&mut self, choice: Choice) {
         match choice {
-            Choice::Job(job) => self.job_info(job),
-            Choice::JobTasks(job) => {
-                self.set_page(Page::Transfers);
-                self.transfer_scope = Some(job);
-                self.rule_scope = None;
-                self.filter = Filter::All;
-                self.task_page(0);
-            }
             Choice::FailedParent(task)=>self.task_info(*task),
             Choice::RuleTasks(rule,issues) => {
                 self.set_page(Page::Transfers);
                 self.rule_scope = Some(rule);
-                self.transfer_scope = None;
                 self.filter = if issues {Filter::Unknown}else{Filter::All};
                 self.task_page(0);
-            }
-            Choice::LocateRule(rule) => {
-                self.set_page(Page::Sync);
-                if let Some(index) = self.rules.iter().position(|item| item.id == rule) {
-                    self.sync.index = index;
-                }
             }
             Choice::RuleDelete(rule) => self.confirm_control(
                 "删除同步规则",
@@ -612,7 +616,7 @@ impl App {
                 rule.revision,
             ),
             Choice::ClearTask{id,name,revision}=>self.dialog(
-                "移除任务",
+                "移除记录",
                 vec![format!("{name} · 仅移除记录，保留文件。")],
                 vec![("取消",Choice::Close),("移除",Choice::Write(Write::Control{scope:Scope::Task(id),action:Action::Clear,revision}))],
                 true,
@@ -635,13 +639,6 @@ impl App {
                 Scope::Task(task.id),
                 Action::Forget,
                 task.revision,
-            ),
-            Choice::JobCancel(job) => self.confirm_control(
-                "取消批次",
-                format!("批次：{job}。服务会核查已提交的步骤。"),
-                Scope::Job(job),
-                Action::Cancel,
-                self.revision,
             ),
             Choice::TaskTarget(task) => {
                 let mut buttons = vec![("关闭", Choice::Close)];

@@ -184,26 +184,16 @@ fn transfer_controls_distinguish_task_and_queue_and_confirm_clear() {
 }
 
 #[test]
-fn batch_scope_and_filter_reset_on_escape_while_page_is_loading() {
+fn filter_resets_on_escape_while_page_is_loading() {
     let mut app = online(true);
-    snapshot(
-        &mut app,
-        1,
-        Account::Ready,
-        vec![Task {
-            op: Operation::Download,
-            has_job_peers: true,
-            ..recovery::task(Status::Running)
-        }],
-    );
     app.take_requests();
-    keys(&mut app, &[Char('2'), Enter, Char('b'), Char('t')]);
+    keys(&mut app, &[Char('2'), Char('f')]);
     assert!(
-        matches!(app.take_requests().as_slice(),[Request::Tasks(q)] if q.job.as_deref()==Some("job"))
+        matches!(app.take_requests().as_slice(),[Request::Tasks(q)] if q.filter != Filter::All)
     );
     key(&mut app, Esc);
     assert!(
-        matches!(app.take_requests().as_slice(),[Request::Tasks(q)] if q.job.is_none() && q.rule.is_none() && q.filter==Filter::All && q.page==0)
+        matches!(app.take_requests().as_slice(),[Request::Tasks(q)] if q.rule.is_none() && q.filter==Filter::All && q.page==0)
     );
     let mut app = online(true);
     key(&mut app, Char('2'));

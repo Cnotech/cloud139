@@ -226,8 +226,14 @@ impl App {
                 }
             }
             Some(Dialog::Background(_)) => self.background_key(key),
-            Some(dialog @ (Dialog::Files(_) | Dialog::Sort(_))) => {
+            Some(dialog @ (Dialog::Files(_) | Dialog::Sort(_) | Dialog::TaskMenu { .. })) => {
                 let (selected, count, shortcut) = match dialog {
+                    Dialog::TaskMenu { actions, selected } => {
+                        let shortcut = actions
+                            .iter()
+                            .position(|(_, choice)| choice.shortcut().0 == code);
+                        (selected, actions.len(), shortcut)
+                    }
                     Dialog::Files(menu) => {
                         let code = if code == KeyCode::Char('M') {
                             KeyCode::Char('m')

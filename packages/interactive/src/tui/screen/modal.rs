@@ -171,7 +171,7 @@ impl Screen<'_, '_> {
         }
     }
 
-    fn menu_row(
+    pub(super) fn menu_row(
         &mut self,
         line: Rect,
         index: usize,

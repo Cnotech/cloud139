@@ -707,7 +707,7 @@ fn running_detail_updates_bytes_and_speed_without_resizing_the_meter() {
         assert!(rows.next().unwrap().contains("下载到本地已传输512KB·50%"));
         let meter = format!("[{}>{}]", "=".repeat(26), "-".repeat(27));
         assert!(rows.nth(1).unwrap().contains(&meter));
-        assert!(text.contains("/s·剩余") && text.contains("p暂停任务"));
+        assert!(text.contains("/s·剩余") && text.contains("p暂停"));
         let b = terminal.backend().buffer();
         assert_eq!(b[(67, 4)].symbol(), "B");
         assert_eq!(b[(67, 5)].symbol(), "%");
@@ -741,7 +741,7 @@ fn task_detail_distinguishes_waiting_paused_failed_and_unknown_size() {
         match status {
             Status::Waiting => {
                 assert!(subtitle.contains("上传到个人云0%"));
-                assert!(meter.contains(&format!("[{}]", "-".repeat(66))));
+                assert!(meter.contains(&format!("[{}]", "-".repeat(54))));
             }
             Status::Paused | Status::Failed => {
                 assert!(subtitle.contains("上传到个人云已传输4B·50%"));
@@ -795,23 +795,23 @@ fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
         assert_eq!(b[(x + 3, y + 9)].symbol(), "当");
         assert_eq!(b[(x + 3, y + 14)].symbol(), "─");
         assert_eq!(hit(&app, Hit::DialogButton(0)).x, x + 3);
-        assert_eq!(hit(&app, Hit::DialogButton(2)).right(), x + 59);
-        assert!(!app.hits.iter().any(|(_, h)| *h == Hit::DialogButton(3)));
+        assert_eq!(hit(&app, Hit::DialogButton(1)).right(), x + 59);
+        assert!(!app.hits.iter().any(|(_, h)| *h == Hit::DialogButton(2)));
         let text = cells(&terminal);
         assert!(text.contains(r"目标目录C:\下载"));
         assert!(!text.contains(r"\\?\") && !text.contains(r"C:\下载\会议记录.txt"));
         assert!(text.contains("会议记录.txt8B") && text.contains("下载到本地100%"));
         assert!(text.contains(&format!("[{}]", "=".repeat(54))));
         assert!(!text.contains("已传输") && !text.contains("传输速度"));
-        assert!(text.contains("当前状态已完成") && text.contains("Del移除任务"));
-        assert!(text.contains("c复制路径") && !text.contains("i记录"));
+        assert!(text.contains("当前状态已完成") && text.contains("Del移除记录"));
+        assert!(!text.contains("c复制路径") && !text.contains("i记录"));
     }
     assert!(matches!(
         app.dialogs.last(),
         Some(Dialog::Text { button: 0, .. })
     ));
-    click(&mut app, Hit::DialogButton(1));
-    assert_eq!(app.clipboard.take(), Some(task.target.clone()));
+    key(&mut app, KeyCode::Char('c'));
+    assert!(app.clipboard.is_none());
     assert_eq!(app.dialogs.len(), 1);
     key(&mut app, KeyCode::Char('p'));
     key(&mut app, KeyCode::Delete);

@@ -44,7 +44,7 @@ impl Screen<'_, '_> {
         }
     }
 
-    fn info(&mut self, area: Rect, offset: u16, label: &str, value: &str) {
+    pub(super) fn info(&mut self, area: Rect, offset: u16, label: &str, value: &str) {
         if offset >= area.height {
             return;
         }
