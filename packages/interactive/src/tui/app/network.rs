@@ -119,10 +119,16 @@ impl App {
                 let files_id = self.files.id;
                 let invalidated = (view == files_id && self.files_due)
                     || (view == self.trash.id && self.trash_due);
-                let picker = self.dialogs.iter().find_map(|dialog| match dialog {
-                    Dialog::Picker(picker) if picker.listing.id == view => Some(picker.is_source()),
-                    _ => None,
-                });
+                let picker = self
+                    .dialogs
+                    .iter()
+                    .enumerate()
+                    .find_map(|(i, dialog)| match dialog {
+                        Dialog::Picker(picker) if picker.listing.id == view => {
+                            Some((i, picker.is_source()))
+                        }
+                        _ => None,
+                    });
                 let mut parent = files_parent;
                 let Some(listing) = self.find_view(view) else {
                     return;
@@ -152,7 +158,7 @@ impl App {
                 listing.page = page;
                 listing.total = total;
                 let extra = usize::from(parent);
-                if picker == Some(false) {
+                if matches!(picker, Some((_, false))) {
                     items.retain(|item| item.dir);
                 }
                 if page == 1 && picker.is_some() && !items.is_empty() {
@@ -177,6 +183,15 @@ impl App {
                 }
                 let empty = items.is_empty();
                 listing.items.append(&mut items);
+                if let Some((index, _)) = picker {
+                    if let Dialog::Picker(p) = &mut self.dialogs[index] {
+                        p.filter_appended(start);
+                        if empty && more && !p.filtering() {
+                            self.browse(view, page + 1);
+                        }
+                    }
+                    return;
+                }
                 if empty
                     && more
                     && !listing
@@ -480,9 +495,11 @@ impl App {
 
     pub(in crate::tui) fn send_failed(&mut self, request: Request) {
         match request {
-            Request::Browse { view, .. } => {
+            Request::Browse {
+                view, local_filter, ..
+            } => {
                 self.receive(Event::PageError {
-                    view,
+                    view: local_filter.map_or(view, |filter| filter.view),
                     message: "请求暂未发送，请重试".into(),
                 });
                 return;
@@ -542,7 +559,13 @@ impl App {
             return Some(&mut self.trash);
         }
         self.dialogs.iter_mut().find_map(|dialog| match dialog {
-            Dialog::Picker(picker) if picker.listing.id == id => Some(&mut picker.listing),
+            Dialog::Picker(picker) => {
+                if picker.listing.id == id {
+                    Some(&mut picker.listing)
+                } else {
+                    picker.filter.local.as_mut().filter(|list| list.id == id)
+                }
+            }
             _ => None,
         })
     }
@@ -554,10 +577,24 @@ impl App {
     }
 
     pub(super) fn browse(&mut self, view: u64, page: u32) {
-        let folders_only = self.dialogs.iter().any(|dialog| {
-            matches!(dialog,
-            Dialog::Picker(p) if p.listing.id == view && !p.is_source())
-        });
+        let mut folders_only = false;
+        let mut local_filter = None;
+        let mut source = view;
+        for dialog in &self.dialogs {
+            if let Dialog::Picker(p) = dialog {
+                if p.filter.local.as_ref().is_some_and(|list| list.id == view) {
+                    local_filter = Some(crate::protocol::LocalFilter {
+                        view,
+                        keyword: p.filter.text.clone(),
+                    });
+                    source = p.listing.id;
+                }
+                if p.listing.id == source {
+                    folders_only = !p.is_source();
+                    break;
+                }
+            }
+        }
         let order = if view == self.files.id && matches!(self.files.query, View::Directory(_)) {
             self.order
         } else {
@@ -576,8 +613,8 @@ impl App {
             let directory_id = listing.directory_id.clone();
             self.outgoing.push(Request::Browse {
                 folders_only,
-                local_filter: None,
-                view,
+                local_filter,
+                view: source,
                 query,
                 page,
                 directory_id,

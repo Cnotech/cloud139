@@ -33,6 +33,10 @@ impl App {
                     *button = None;
                     field.insert_str(*at, &value);
                     *at += value.len();
+                } else if let Some(Dialog::Picker(p)) = self.dialogs.last_mut()
+                    && p.chosen.is_none()
+                {
+                    p.append_filter(value.chars());
                 } else if self.ready()
                     && self.dialogs.is_empty()
                     && !self.small
@@ -51,7 +55,7 @@ impl App {
         }
         if self.small {
             if key.code == KeyCode::Esc && !self.dialogs.is_empty() {
-                self.close_dialog();
+                self.escape_dialog();
             } else if key.code == KeyCode::Char('q') && self.dialogs.is_empty() {
                 self.request_exit();
             }
@@ -144,12 +148,23 @@ impl App {
         }
     }
 
+    fn escape_dialog(&mut self) {
+        if let Some(Dialog::Picker(p)) = self.dialogs.last_mut()
+            && p.chosen.is_none()
+            && p.filtering()
+        {
+            p.clear_filter();
+        } else {
+            self.close_dialog();
+        }
+    }
+
     fn dialog_key(&mut self, key: KeyEvent) {
         let code = key.code;
         let plain_press = key.kind == KeyEventKind::Press && key.modifiers.is_empty();
         if matches!(code, KeyCode::Esc) {
             if key.kind != KeyEventKind::Repeat {
-                self.close_dialog();
+                self.escape_dialog();
             }
             return;
         }
@@ -310,9 +325,21 @@ impl App {
                     {
                         return;
                     }
-                    if let Some((id, page)) = picker.listing.advance(delta, picker_parent(picker)) {
+                    if let Some((id, page)) = picker.advance(delta) {
                         self.browse(id, page);
                     }
+                    return;
+                }
+                if let KeyCode::Char(ch) = code
+                    && ch != ' '
+                    && !ch.is_control()
+                    && (key.modifiers - KeyModifiers::SHIFT).is_empty()
+                {
+                    picker.append_filter(std::iter::once(ch));
+                    return;
+                }
+                if code == KeyCode::Backspace && picker.filtering() {
+                    picker.erase_filter_char();
                     return;
                 }
                 if key.kind == KeyEventKind::Repeat {
@@ -327,17 +354,17 @@ impl App {
                     _ => code,
                 };
                 match code {
-                    KeyCode::Esc => self.close_dialog(),
+                    KeyCode::Esc => self.escape_dialog(),
                     KeyCode::Enter => self.picker_open(),
                     KeyCode::Left | KeyCode::Backspace => self.picker_up(),
                     KeyCode::Char(' ') => self.picker_check(),
-                    KeyCode::Char('e') => self.picker_path(),
-                    KeyCode::Char('v') if picker.is_source() => {
+                    KeyCode::F(8) if plain_press => self.picker_path(),
+                    KeyCode::F(7) if plain_press && picker.is_source() => {
                         picker.chosen = Some(Default::default());
                         picker.button = None;
                         self.message.clear();
                     }
-                    KeyCode::F(9) => self.picker_confirm(),
+                    KeyCode::F(9) if plain_press => self.picker_confirm(),
                     _ => {}
                 }
             }
@@ -520,7 +547,7 @@ impl App {
                             }
                             return;
                         }
-                        picker.listing.cursor.index = index;
+                        picker.cursor_mut().index = index;
                         if matches!(hit, Hit::PickerCheck(_)) {
                             self.picker_check();
                         } else if index == 0 && picker_parent(picker) {

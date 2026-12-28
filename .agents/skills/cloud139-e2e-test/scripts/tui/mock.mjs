@@ -47,7 +47,7 @@ export async function startMock({
     try { body = JSON.parse(Buffer.concat(bytes)); } catch { body = {}; }
     const parent = body.parentFileId;
     const cursor = body.pageInfo?.pageCursor;
-    requests.push({ method, endpoint: url, parent, cursor, orderBy: body.orderBy, orderDirection: body.orderDirection });
+    requests.push({ method, endpoint: url, parent, cursor, ...(body.type === 'folder' ? { foldersOnly: true } : {}), orderBy: body.orderBy, orderDirection: body.orderDirection });
     function send(data, status = 200) {
       res.statusCode = status;
       res.setHeader('Content-Type', 'application/json');
@@ -130,6 +130,11 @@ export async function startMock({
               if (folderAttempts === 3) return timeout();
               return send(page(children));
             }
+          }
+          if (body.type === 'folder' && (parent === '/' || parent === 'project')) {
+            const dirs = (parent === '/' ? root : listing).filter(item => item.type === 'folder');
+            const start = cursor === '' ? 0 : (Number(cursor.slice(5)) - 1) * 100;
+            return send(page(dirs.slice(start, start + 100), start + 100 < dirs.length ? 'page-' + (start / 100 + 2) : ''));
           }
           if (parent === '/' && cursor === '') return send(page(root));
           if (nestedRead) {

@@ -561,9 +561,9 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.press('Down', 'Enter');
     await see(term, '仅更改本次会话的默认下载目录');
     await see(term, '保存位置');
-    await see(term, 'e 输入路径');
+    await see(term, 'F8 输入路径');
     await see(term, 'F9 保存');
-    await term.press('e');
+    await term.press('F8');
     await see(term, 'F9 定位');
     await term.type('保存位置');
     await term.press('Enter');
@@ -1719,6 +1719,51 @@ test('TUI-A03.tab 下载目录的列表与底部操作可用键盘切换', async
   });
 });
 
+test('TUI-A03.filter 选择器直接输入、跨页拼音和清除过滤', async t => {
+  const rootEntries = Array.from({ length: 100 }, (_, i) => ({
+    fileId: 'dir-' + i, name: '文档-' + i, type: 'folder',
+  }));
+  rootEntries.push({ fileId: 'last', name: '资料2026', type: 'folder' });
+  await runCase(t, { rootEntries }, async (fx, session) => {
+    for (let i = 0; i < 102; i++) writeFileSync(join(fx.cwd, 'a' + i), 'fixture');
+    writeFileSync(join(fx.cwd, '音乐2026.txt'), 'fixture');
+    const ui = session('TUI-A03.filter', 'client', 0, [80, 24]);
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '文档-0');
+    await term.press('c');
+    await see(term, '直接输入名称或拼音');
+    await term.type('zl20');
+    await see(term, '资料2026');
+    await see(term, 'Esc 清除过滤');
+    await see(term, '匹配 1 项');
+    await frame(term, 'cloud-filter');
+    assert.deepEqual(fx.mock.requests.filter(r => r.foldersOnly).map(r => r.cursor), ['', 'page-2']);
+    await term.press('Escape');
+    await see(term, 'Esc 取消');
+    await term.press('Escape');
+    await term.getByText('F9 复制到此处').wait({ state: 'hidden' });
+    await term.press('u');
+    await see(term, 'F7 查看已选');
+    await term.type('yy2026');
+    await see(term, '音乐2026.txt');
+    await term.press('Space');
+    await see(term, '已选 1 项');
+    await frame(term, 'local-filter');
+    await term.press('Escape');
+    await see(term, '直接输入名称或拼音');
+    await term.type('音乐');
+    await see(term, '音乐2026.txt');
+    await term.press('Backspace', 'Backspace');
+    await see(term, '直接输入名称或拼音');
+    await see(term, '已选 1 项');
+    await term.press('Escape');
+    await see(term, '文档-0');
+    assert.ok(!fx.mock.requests.some(r => r.endpoint === '/search/SearchFile'));
+    await ui.quit();
+  });
+});
+
 test('TUI-A03.read 搜索与服务主机来源选择', async t => {
   await runCase(t, {}, async (fx, session) => {
     writeFileSync(join(fx.cwd, '选择此文件.txt'), 'fixture');
@@ -1739,8 +1784,8 @@ test('TUI-A03.read 搜索与服务主机来源选择', async t => {
     await see(ui.term, '选择此文件.txt');
     await see(ui.term, '..  上一级');
     await see(ui.term, 'F9 下一步');
-    await see(ui.term, 'v 查看已选');
-    await ui.term.press('e');
+    await see(ui.term, 'F7 查看已选');
+    await ui.term.press('F8');
     await see(ui.term, 'F8 定位目录');
     await see(ui.term, 'F9 添加到已选');
     await ui.term.press('Escape');
@@ -1950,7 +1995,7 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
     }
     await see(ui.term, '已选 2 项');
     await frame(ui.term, 'picker');
-    await ui.term.press('v');
+    await ui.term.press('F7');
     await see(ui.term, '已选来源');
     await frame(ui.term, 'chosen');
     await ui.term.press('Space');

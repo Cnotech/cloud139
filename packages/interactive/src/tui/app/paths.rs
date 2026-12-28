@@ -1,6 +1,5 @@
 use super::{
     App, Dialog, Draft, Field, Item, Listing, PickPurpose, Picker, Row, RuleSpec, View,
-    picker_parent,
     service_path::{insert_source, service_name, service_parent, service_resolve},
 };
 use crate::protocol::Operation;
@@ -10,9 +9,9 @@ impl PickPurpose {
     fn actions(&self, back: bool) -> Vec<(&'static str, &'static str, KeyCode)> {
         let mut actions = vec![(if back { "上一步" } else { "取消" }, "Esc", KeyCode::Esc)];
         if matches!(self, Self::Source) {
-            actions.push(("查看已选", "v", KeyCode::Char('v')));
+            actions.push(("查看已选", "F7", KeyCode::F(7)));
         }
-        actions.push(("输入路径", "e", KeyCode::Char('e')));
+        actions.push(("输入路径", "F8", KeyCode::F(8)));
         let confirm = match self {
             PickPurpose::Source => "下一步",
             PickPurpose::RuleLocal(r) | PickPurpose::RuleCloud(r) if !r.name.is_empty() => {
@@ -149,6 +148,7 @@ impl App {
         self.dialogs.push(Dialog::Picker(Box::new(Picker {
             title,
             listing: Listing::new(id, query),
+            filter: Default::default(),
             actions: purpose.actions(!self.dialogs.is_empty()),
             purpose,
             selected: Vec::new(),
@@ -164,6 +164,7 @@ impl App {
         let id = self.next_id();
         if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
             picker.button = None;
+            picker.filter = Default::default();
             picker.listing = Listing::new(id, query);
             self.browse(id, 1);
         }
@@ -179,25 +180,28 @@ impl App {
             }
             return;
         }
-        match picker
-            .listing
-            .row(picker.listing.cursor.index, picker_parent(picker))
-        {
+        let list = picker.visible_list();
+        match picker.focused_row() {
             Some(Row::Parent) => self.picker_up(),
-            Some(Row::More) => self.browse(picker.listing.id, picker.listing.page + 1),
+            Some(Row::More)
+                if !picker.filtering()
+                    || !matches!(list.query, View::Local(_))
+                    || picker.filter.local.is_some() =>
+            {
+                self.browse(list.id, list.page + 1)
+            }
             Some(Row::Entry(item)) if item.dir => {
                 let item = item.clone();
                 let id = self.next_id();
                 if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
+                    picker.filter = Default::default();
                     picker.listing = picker.listing.child(id, &item);
                     self.message.clear();
                     self.browse(id, 1);
                 }
             }
             Some(Row::Entry(_)) => self.picker_check(),
-            None if picker.listing.error.is_some() => {
-                self.browse(picker.listing.id, picker.listing.page + 1)
-            }
+            None if list.error.is_some() => self.browse(list.id, list.page + 1),
             _ => {}
         }
     }
@@ -249,9 +253,10 @@ impl App {
         if !matches!(picker.purpose, PickPurpose::Source) {
             return;
         }
-        let Some(item) = picker.listing.focused(picker_parent(picker)).cloned() else {
+        let Some(Row::Entry(item)) = picker.focused_row() else {
             return;
         };
+        let item = item.clone();
         self.message.clear();
         if let Some(index) = picker
             .selected

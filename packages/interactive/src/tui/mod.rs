@@ -103,6 +103,7 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                 }
             }
         }
+        app.flush_picker_filter(std::time::Instant::now());
         for request in app.take_requests() {
             if let Err(error) = link.commands.try_send(request) {
                 app.send_failed(error.into_inner());

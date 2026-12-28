@@ -541,7 +541,7 @@ fn source_picker_preserves_its_tools_and_resolves_relative_paths() {
                 .find(|line| line.contains("Space勾选"))
                 .unwrap();
             assert!(!hint.contains("Enter") && !hint.contains("退格"));
-            for code in [KeyCode::Char('e'), KeyCode::Char('v'), KeyCode::Esc] {
+            for code in [KeyCode::F(8), KeyCode::F(7), KeyCode::Esc] {
                 assert!(
                     app.hits
                         .iter()
@@ -565,7 +565,7 @@ fn source_picker_preserves_its_tools_and_resolves_relative_paths() {
         assert!(matches!(app.dialogs.last(), Some(Dialog::Picker(p))
             if p.button.is_none() && p.selected == [item(1)]));
         render(&mut app, 80, 24);
-        click(&mut app, Hit::Key(KeyCode::Char('e')));
+        click(&mut app, Hit::Key(KeyCode::F(8)));
         assert!(matches!(app.dialogs.last(),Some(Dialog::Input{value,..}) if value.is_empty()));
         let manual = cells(&render(&mut app, 80, 24));
         assert!(
@@ -825,11 +825,11 @@ fn download_picker_tabs_between_rows_and_visible_buttons() {
         assert_eq!(list.backend().buffer()[(row.x, row.y)].symbol(), "›");
         for (code, action) in [
             (Tab, Esc),
-            (Tab, Char('e')),
+            (Tab, F(8)),
             (Right, F(9)),
-            (Left, Char('e')),
+            (Left, F(8)),
             (BackTab, Esc),
-            (Right, Char('e')),
+            (Right, F(8)),
         ] {
             key(&mut app, code);
             let screen = render(&mut app, w, h);
@@ -1144,7 +1144,7 @@ fn settings_opens_the_picker_at_the_displayed_download_directory() {
             matches!(app.dialogs.as_slice(), [Dialog::Picker(p)] if p.listing.path == app.download_dir() && p.button.is_none())
         );
         let text = cells(&render(app, 80, 24));
-        assert!(text.contains("Esc取消") && text.contains("e输入路径") && text.contains("F9保存"));
+        assert!(text.contains("Esc取消") && text.contains("F8输入路径") && text.contains("F9保存"));
     }
 }
 

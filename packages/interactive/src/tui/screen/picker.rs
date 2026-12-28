@@ -1,4 +1,4 @@
-use super::super::app::{PickPurpose, Picker, Row, picker_parent};
+use super::super::app::{PickPurpose, Picker, Row};
 use super::{
     FG, GRAY, Hit, STRONG, Screen, actions::Action, details::parent, files::icon, size, width,
 };
@@ -172,19 +172,54 @@ impl Screen<'_, '_> {
         let tools: Vec<_> = picker
             .actions
             .iter()
-            .map(|&(label, key, code)| Action::new(key, label, Hit::Key(code)))
+            .map(|&(label, key, code)| {
+                let label = if code == KeyCode::Esc && picker.filtering() {
+                    "清除过滤"
+                } else {
+                    label
+                };
+                Action::new(key, label, Hit::Key(code))
+            })
             .collect();
         let controls_y = self.actions(area, &tools, picker.button);
         let y = rule + 2;
         let available = controls_y.saturating_sub(y + 1);
-        let parent = picker_parent(picker);
-        let count = picker.listing.count(parent);
+        let count = picker.row_count();
         let viewport = available
             .saturating_sub(if source { 2 } else { 0 })
             .div_ceil(stride);
-        picker.listing.cursor.fit(count, viewport as usize);
+        let cursor = picker.cursor_mut();
+        cursor.fit(count, viewport as usize);
+        let (top, focus) = (cursor.top, cursor.index);
         let hint = Rect::new(area.x, controls_y - 1, area.width, 1);
-        let list = &picker.listing;
+        let list = picker.visible_list();
+        let filter_y = rule + 1;
+        let x = area.x + 6;
+        let status = if !picker.filtering() || picker.listing.page == 0 {
+            String::new()
+        } else if list.error.is_some() {
+            format!("已匹配 {} 项 · 加载失败", picker.match_count())
+        } else if let Some(total) = list.total.filter(|_| list.id != picker.listing.id) {
+            format!("匹配 {total} 项")
+        } else if list.more {
+            format!("已匹配 {} 项 · 继续查找中…", picker.match_count())
+        } else {
+            format!("匹配 {} 项", picker.match_count())
+        };
+        self.text(Rect::new(area.x, filter_y, 6, 1), "过滤", GRAY);
+        self.right(area.right(), filter_y, &status, GRAY);
+        let room = area.width.saturating_sub(8 + width(&status));
+        let text = super::safe(&picker.filter.text);
+        let text = super::form::tail(&text, room);
+        let field = Rect::new(x, filter_y, room + 1, 1);
+        if picker.filtering() {
+            self.text(field, text, STRONG);
+        } else {
+            self.text(field, " 直接输入名称或拼音", GRAY);
+        }
+        if picker.button.is_none() && !self.submitting {
+            self.frame.set_cursor_position((x + width(text), filter_y));
+        }
         let body = Rect::new(
             area.x,
             y,
@@ -195,7 +230,7 @@ impl Screen<'_, '_> {
                 controls_y - 1 - y
             },
         );
-        if list.page == 0 {
+        if picker.listing.page == 0 {
             if let Some(error) = &list.error {
                 self.center(
                     body,
@@ -208,7 +243,9 @@ impl Screen<'_, '_> {
             } else if list.pending.is_some() {
                 self.center(body, "正在加载…", GRAY);
             }
-        } else if list.items.is_empty() && !list.more {
+        } else if picker.filtering() && picker.match_count() == 0 && !list.more {
+            self.center(body, "没有匹配的项目", GRAY);
+        } else if !picker.filtering() && list.items.is_empty() && !list.more {
             self.center(
                 body,
                 if source {
@@ -219,7 +256,7 @@ impl Screen<'_, '_> {
                 GRAY,
             );
         }
-        let status = if list.page == 0 && list.error.is_some() {
+        let status = if picker.listing.page == 0 && list.error.is_some() {
             String::new()
         } else if message.is_empty() {
             if source && picker.button.is_none() {
@@ -231,21 +268,18 @@ impl Screen<'_, '_> {
             message.into()
         };
         self.text(hint, &status, GRAY);
-        for (offset, index) in (picker.listing.cursor.top..count)
-            .take(viewport as usize)
-            .enumerate()
-        {
+        for (offset, index) in (top..count).take(viewport as usize).enumerate() {
             let line = Rect::new(area.x, y + offset as u16 * stride, area.width, 1);
-            if picker.button.is_none() && picker.listing.cursor.index == index {
+            if picker.button.is_none() && focus == index {
                 self.highlight(Rect::new(line.x - 1, line.y, line.width + 2, 1));
                 self.text(line, "›", STRONG);
             }
             self.hit(line, Hit::PickerRow(index));
             let line = Rect::new(line.x + 2, line.y, line.width.saturating_sub(2), 1);
-            match picker.listing.row(index, parent) {
+            match picker.row(index) {
                 Some(Row::Parent) => self.parent_row(line),
                 Some(Row::More) => {
-                    self.more_row(line, &picker.listing);
+                    self.more_row(line, list);
                 }
                 Some(Row::Entry(item)) => {
                     let mut inset = if source { 4 } else { 0 };

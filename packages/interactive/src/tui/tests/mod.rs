@@ -531,7 +531,7 @@ fn remote_paste_never_resolves_client_paths_and_forms_treat_text_as_data() {
     assert!(
         matches!(&app.take_requests()[..], [Request::Browse { query: View::Local(path), .. }] if path.is_empty())
     );
-    key(&mut app, KeyCode::Char('e'));
+    key(&mut app, KeyCode::F(8));
     app.input(Input::Paste("qpr中文".into()));
     assert!(
         matches!(app.dialogs.last(), Some(Dialog::Input { value, .. }) if value.ends_with("qpr中文"))

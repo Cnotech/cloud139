@@ -123,16 +123,16 @@ fn multiline_source_entry_separates_locating_from_selecting_and_deduplicates() {
     let mut app = remote();
     key(&mut app, Char('u'));
     listing(&mut app, View::Local(String::new()), "/home", vec![]);
-    key(&mut app, Char('e'));
+    key(&mut app, F(8));
     app.input(Input::Paste("a".into()));
     app.input(Input::Key(KeyEvent::new(Enter, KeyModifiers::SHIFT)));
     app.input(Input::Paste("b\nc\nb".into()));
     key(&mut app, F(8));
     assert!(app.message.contains("只能输入一条") && app.take_requests().is_empty());
-    keys(&mut app, &[Enter, Char('v'), Down, Char(' ')]);
+    keys(&mut app, &[Enter, F(7), Down, Char(' ')]);
     render(&mut app, 100, 30);
     click(&mut app, Hit::PickerCheck(0));
-    keys(&mut app, &[Enter, Char('e')]);
+    keys(&mut app, &[Enter, F(8)]);
     app.input(Input::Paste("sub".into()));
     keys(&mut app, &[Tab, Right, Enter]);
     listing(
@@ -157,7 +157,7 @@ fn remote_input_rejects_client_uris_and_paths_for_the_wrong_host() {
         (r"C:\local", "绝对路径"),
         ("", "至少输入"),
     ] {
-        key(&mut app, Char('e'));
+        key(&mut app, F(8));
         app.input(Input::Paste(value.into()));
         key(&mut app, Enter);
         assert!(app.message.contains(error) && app.take_requests().is_empty());
@@ -230,7 +230,7 @@ fn sync_escape_steps_back_through_both_directions_without_directory_hints() {
                 "{text}"
             );
         }
-        key(&mut app, Char('e'));
+        key(&mut app, F(8));
         assert!(cells(&render(&mut app, 80, 24)).contains("Esc上一步"));
         keys(&mut app, &[Esc, F(9)]);
         listing(&mut app, target, "/target", vec![]);
@@ -400,5 +400,183 @@ fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
     key(&mut app, F(9));
     assert!(
         matches!(app.take_requests().as_slice(),[Request::Write{write:Write::CreateRule{interval_minutes:7,name,..},..}] if name=="yudpic123")
+    );
+}
+
+fn folder(name: &str) -> Item {
+    Item {
+        id: name.into(),
+        path: format!("/{name}"),
+        name: name.into(),
+        dir: true,
+        ..Default::default()
+    }
+}
+
+fn flush_filter(app: &mut App) -> Vec<Request> {
+    app.flush_picker_filter(std::time::Instant::now() + std::time::Duration::from_secs(1));
+    app.take_requests()
+}
+
+#[test]
+fn picker_filter_cloud_pages_keep_scope_retry_and_stop_on_escape() {
+    let mut app = online(true);
+    let root = app.files.id;
+    page(&mut app, root, 1, vec![item(0)], false);
+    app.take_requests();
+    key(&mut app, Char('c'));
+    let first = app.take_requests();
+    let [
+        Request::Browse {
+            view,
+            folders_only: true,
+            local_filter: None,
+            ..
+        },
+    ] = first.as_slice()
+    else {
+        panic!("应只取目录")
+    };
+    // 目录尚未返回也能开始输入，空白、换行不能触发勾选或提交。
+    app.input(Input::Paste(" ZL\n".into()));
+    page(&mut app, *view, 1, vec![folder("项目")], true);
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("继续查找中") && !text.contains("没有匹配"));
+    assert!(
+        matches!(&flush_filter(&mut app)[..],[Request::Browse{view:id,page:2, folders_only:true,local_filter:None,..}] if id==view)
+    );
+    assert!(flush_filter(&mut app).is_empty());
+    app.receive(Event::PageError {
+        view: *view,
+        message: "读取超时".into(),
+    });
+    assert!(flush_filter(&mut app).is_empty());
+    assert!(cells(&render(&mut app, 80, 24)).contains("重试加载更多"));
+    key(&mut app, Enter);
+    assert!(matches!(
+        &app.take_requests()[..],
+        [Request::Browse { page: 2, .. }]
+    ));
+    key(&mut app, Char('2'));
+    page(
+        &mut app,
+        *view,
+        2,
+        vec![folder("资料1"), folder("资料2")],
+        true,
+    );
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("资料2/") && !text.contains("资料1/") && !text.contains("读取超时"));
+    assert!(matches!(
+        &flush_filter(&mut app)[..],
+        [Request::Browse { page: 3, .. }]
+    ));
+    click(&mut app, Hit::Key(Esc));
+    page(&mut app, *view, 3, vec![folder("资料21")], true);
+    assert!(flush_filter(&mut app).is_empty());
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if !p.filtering() && p.listing.cursor.index==2)
+    );
+    keys(&mut app, &[Char('资'), Char('料'), Char('2'), Enter]);
+    assert!(
+        matches!(&app.take_requests()[..],[Request::Browse{directory_id:Some(id),page:1,folders_only:true,..}] if id=="资料2")
+    );
+    assert!(matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if !p.filtering()));
+}
+
+#[test]
+fn picker_filter_local_ignores_late_results_and_keeps_checks_across_overlays() {
+    let mut app = remote();
+    key(&mut app, Char('u'));
+    let requests = app.take_requests();
+    let [
+        Request::Browse {
+            view,
+            folders_only: false,
+            ..
+        },
+    ] = requests.as_slice()
+    else {
+        panic!("应保留文件")
+    };
+    page(&mut app, *view, 1, vec![item(1)], true);
+    let request = |app: &mut App, keyword: &str| {
+        let requests = flush_filter(app);
+        let [
+            Request::Browse {
+                view: source,
+                local_filter: Some(filter),
+                page: 1,
+                ..
+            },
+        ] = requests.as_slice()
+        else {
+            panic!("应请求服务主机过滤")
+        };
+        assert_eq!(view, source);
+        assert_eq!(filter.keyword, keyword);
+        filter.view
+    };
+    key(&mut app, Char('e'));
+    let old = request(&mut app, "e");
+    key(&mut app, Char('v'));
+    let new = request(&mut app, "ev");
+    page(&mut app, old, 1, vec![folder("旧结果")], false);
+    let matched = Item {
+        name: "Event.txt".into(),
+        path: "/Event.txt".into(),
+        ..item(200)
+    };
+    page(&mut app, new, 1, vec![matched.clone()], false);
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("Event.txt") && !text.contains("旧结果") && text.contains("Esc清除过滤"));
+    click(&mut app, Hit::PickerCheck(0));
+    keys(&mut app, &[F(7), Esc, F(8), Esc]);
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.filter.text=="ev" && p.selected==[matched.clone()])
+    );
+    key(&mut app, Backspace);
+    let late = request(&mut app, "e");
+    key(&mut app, Backspace);
+    page(&mut app, late, 1, vec![folder("迟到")], false);
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if !p.filtering() && p.listing.items==[item(1)] && p.selected==[matched.clone()])
+    );
+    assert!(flush_filter(&mut app).is_empty());
+    key(&mut app, Esc);
+    assert!(app.dialogs.is_empty());
+}
+
+#[test]
+fn picker_filter_characters_and_empty_results_never_trigger_actions() {
+    let mut app = remote();
+    key(&mut app, Char('u'));
+    listing(
+        &mut app,
+        View::Local(String::new()),
+        "/home",
+        vec![item(1), item(2)],
+    );
+    key(&mut app, Down);
+    let input = "abcdefghijklmnopqrstuvwxyz0123456789中文";
+    for ch in input.chars() {
+        key(&mut app, Char(ch));
+    }
+    keys(&mut app, &[Enter, Char(' ')]);
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("没有匹配的项目") && !text.contains("..上一级"));
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.filter.text==input && p.selected.is_empty())
+    );
+    assert!(flush_filter(&mut app).is_empty());
+    keys(&mut app, &[Tab, Enter]);
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if !p.filtering() && p.listing.cursor.index==2)
+    );
+    keys(&mut app, &[Char('我'), Char('1'), Char(' ')]);
+    assert!(matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.selected.is_empty()));
+    keys(&mut app, &[Backspace, Char(' '), Backspace]);
+    assert!(
+        matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if !p.filtering() && p.selected==[item(1)] && p.listing.cursor.index==1)
     );
 }

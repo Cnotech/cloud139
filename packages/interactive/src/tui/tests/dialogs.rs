@@ -520,7 +520,7 @@ fn default_download_validates_current_service_path_and_ignores_cancelled_request
     assert!(app.download_dir().is_empty() && app.take_requests().is_empty());
     key(&mut app, Enter);
     browse(&mut app, "");
-    key(&mut app, Char('e'));
+    key(&mut app, F(8));
     app.input(Input::Paste("/service".into()));
     key(&mut app, Enter);
     let current = browse(&mut app, "/service");
@@ -599,7 +599,7 @@ fn pasted_upload_sources_are_visible_together() {
         more: false,
         total: Some(0),
     });
-    key(&mut app, Char('e'));
+    key(&mut app, F(8));
     app.input(Input::Paste("/目录/一.txt\n/目录/二.txt".into()));
     check_bounds(&mut app, 74, 15);
     let text = cells(&render(&mut app, 80, 24));
@@ -607,7 +607,7 @@ fn pasted_upload_sources_are_visible_together() {
     key(&mut app, F(8));
     assert!(cells(&render(&mut app, 80, 24)).contains("只能输入一条路径"));
     key(&mut app, F(9));
-    key(&mut app, Char('v'));
+    key(&mut app, F(7));
     let text = cells(&render(&mut app, 80, 24));
     assert!(text.contains("已选2项") && text.contains("/目录/一.txt"));
     click(&mut app, Hit::PickerCheck(0));

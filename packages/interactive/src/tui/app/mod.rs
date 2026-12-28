@@ -8,6 +8,7 @@ mod menu;
 mod network;
 mod pages;
 mod paths;
+mod picker_filter;
 mod rates;
 mod rule_editor;
 pub(super) use rule_editor::RuleEditor;
@@ -320,6 +321,7 @@ pub(super) enum Hit {
 pub(super) struct Picker {
     pub title: &'static str,
     pub listing: Listing,
+    pub filter: picker_filter::PickerFilter,
     pub purpose: PickPurpose,
     pub selected: Vec<Item>,
     pub chosen: Option<Cursor>,
@@ -753,6 +755,9 @@ impl Picker {
 }
 
 pub(super) fn picker_parent(picker: &Picker) -> bool {
+    if picker.filtering() {
+        return false;
+    }
     let path = &picker.listing.path;
     if matches!(picker.listing.query, View::Local(_)) {
         service_path::service_parent(path).is_some()

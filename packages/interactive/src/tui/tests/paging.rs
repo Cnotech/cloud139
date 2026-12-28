@@ -305,7 +305,7 @@ fn cloud_picker_uses_directory_id_and_manual_location_drops_it() {
     key(&mut app, KeyCode::Enter);
     assert!(matches!(app.take_requests().as_slice(),
         [Request::Browse{directory_id:Some(id),query:View::Directory(path),..}] if id=="project" && path=="/项目"));
-    key(&mut app, KeyCode::Char('e'));
+    key(&mut app, KeyCode::F(8));
     app.input(Input::Paste("/其他".into()));
     key(&mut app, KeyCode::Enter);
     assert!(matches!(app.take_requests().as_slice(),
