@@ -768,3 +768,61 @@ fn quit_defaults_to_the_client_only_on_explicit_connections() {
     key(&mut remote, Char('y'));
     assert_eq!(remote.quit, Some(Quit::Server));
 }
+
+#[test]
+fn task_menu_keeps_the_failed_action_focused_until_retry_succeeds() {
+    let mut app = online(true);
+    snapshot(
+        &mut app,
+        1,
+        Account::Ready,
+        vec![recovery::task(Status::Waiting)],
+    );
+    app.take_requests();
+    for code in [Char('2'), Enter, F(10), Char('d')] {
+        key(&mut app, code);
+    }
+    let requests = app.take_requests();
+    let [
+        Request::Write {
+            id,
+            write:
+                Write::Control {
+                    action: Action::Down,
+                    ..
+                },
+        },
+    ] = requests.as_slice()
+    else {
+        panic!("预期延后请求")
+    };
+    app.receive(Event::Receipt {
+        id: id.clone(),
+        accepted: false,
+        background: None,
+        message: "延后失败".into(),
+    });
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(
+        text.contains("›延后d") && text.contains("延后失败"),
+        "{text}"
+    );
+    key(&mut app, Enter);
+    let retry = app.take_requests();
+    assert!(matches!(
+        retry.as_slice(),
+        [Request::Write {
+            write: Write::Control {
+                action: Action::Down,
+                ..
+            },
+            ..
+        }]
+    ));
+    acknowledge(&mut app, &retry);
+    assert!(app.dialogs.is_empty());
+    assert_eq!(
+        cells(&render(&mut app, 80, 24)).matches("已接收").count(),
+        1
+    );
+}

@@ -230,14 +230,17 @@ impl App {
     }
 
     pub(super) fn activate(&mut self, index: usize) {
+        if let Some(Dialog::TaskMenu { actions, selected }) = self.dialogs.last_mut() {
+            if let Some((_, choice)) = actions.get(index) {
+                *selected = index;
+                let choice = choice.clone();
+                self.choose(choice);
+            }
+            return;
+        }
         match self.dialogs.last() {
             Some(Dialog::Files(_)) => self.activate_file(index),
             Some(Dialog::Sort(_)) => self.activate_sort(index),
-            Some(Dialog::TaskMenu { actions, .. }) => {
-                if let Some((_, choice)) = actions.get(index) {
-                    self.choose(choice.clone());
-                }
-            }
             Some(Dialog::Text { buttons, .. }) => {
                 if let Some((_, choice)) = buttons.get(index) {
                     let choice = choice.clone();
