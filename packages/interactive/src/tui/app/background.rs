@@ -78,10 +78,11 @@ impl Activity {
         use KeyCode::*;
         if let Some(job) = &self.detail {
             let mut actions = vec![(Esc, "Esc", "返回")];
-            if let Some(record) = records.iter().find(|r| &r.job == job) {
-                if record.pending == 0 && record.unknown > 0 {
-                    actions.push((Char('r'), "r", "重新查询"));
-                }
+            if let Some(record) = records.iter().find(|r| &r.job == job)
+                && record.pending == 0
+                && record.unknown > 0
+            {
+                actions.push((Char('r'), "r", "重新查询"));
             }
             return actions;
         }

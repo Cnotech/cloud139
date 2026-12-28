@@ -484,7 +484,7 @@ impl App {
                 return;
             }
             Request::Prepare(_) | Request::PrepareConflict { .. } | Request::PreviewPage { .. } => {
-                return self.check_failed("请求暂未发送，请重试".into());
+                return self.receive(Event::Error("请求暂未发送，请重试".into()));
             }
             Request::CancelPrepare => {
                 // 取消未送达，原预览仍在运行，不能把它的响应交给下一次检查。

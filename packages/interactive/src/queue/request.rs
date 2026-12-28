@@ -238,7 +238,7 @@ impl Queue {
                     let step = plan::rename(source, name)?;
                     (None, insert_job(tx, account, None, &[step])?)
                 }
-                Write::Commit { plan, decisions } | Write::CreateRule {plan,decisions,..} => {
+                Write::Commit { plan, decisions } | Write::CreateRule { plan, decisions, .. } => {
                     let preview = runtime.plans.get(plan).context("预览不存在或已失效")?;
                     ensure!(
                         preview.account == account
@@ -246,8 +246,8 @@ impl Queue {
                             && preview.expires >= now(),
                         "预览已失效"
                     );
-                    if matches!(write,Write::CreateRule{..}){
-                        ensure!(preview.rule.is_some() && preview.conflict.is_none(),"需要新建规则预览");
+                    if matches!(write, Write::CreateRule { .. }) {
+                        ensure!(preview.rule.is_some() && preview.conflict.is_none(), "需要新建规则预览");
                     }
                     let steps = decide(&preview.rows, decisions)?;
                     if steps.first().is_some_and(|step| step.op == Operation::Purge) {
@@ -279,12 +279,12 @@ impl Queue {
                         job
                     } else if let Some(spec) = &preview.rule {
                         // 只允许改名和周期复用已核实的范围，目录、方向、排除项来自服务端预览。
-                        let mut settings=spec.clone();
-                        if let Write::CreateRule{name,interval_minutes,..}=&write{
-                            settings.name=name.clone();
-                            settings.interval_minutes=*interval_minutes;
+                        let mut settings = spec.clone();
+                        if let Write::CreateRule { name, interval_minutes, .. } = &write {
+                            settings.name.clone_from(name);
+                            settings.interval_minutes = *interval_minutes;
                         }
-                        let spec=&settings;
+                        let spec = &settings;
                         crate::sync::validate_tx(tx, account, spec)?;
                         let rule = Uuid::new_v4().to_string();
                         let job = insert_job(tx, account, Some(&rule), &steps)?;

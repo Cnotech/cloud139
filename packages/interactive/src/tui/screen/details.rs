@@ -350,7 +350,7 @@ impl Screen<'_, '_> {
                 {
                     self.text(
                         Rect::new(area.x, area.y + y, area.width, 1),
-                        &line,
+                        line,
                         super::RED,
                     );
                     y += 1;

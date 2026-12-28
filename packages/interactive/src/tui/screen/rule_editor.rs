@@ -50,7 +50,14 @@ impl Screen<'_, '_> {
         let line = |y| Rect::new(area.x, y, area.width, 1);
         self.text(line(divider - 1), &summary, ink);
         let (from, to) = super::rule_paths(rule);
-        self.tail_text(line(divider - 2), &format!("{from} → {to}"), GRAY);
+        let room = (area.width - 4) / 2;
+        self.tail_text(Rect::new(area.x, divider - 2, room, 1), &from, GRAY);
+        self.text(Rect::new(area.x + room + 1, divider - 2, 2, 1), "→", GRAY);
+        self.tail_text(
+            Rect::new(area.x + room + 4, divider - 2, room, 1),
+            &to,
+            GRAY,
+        );
         self.divider(area, divider - 3);
         let stride = 1 + self.row_gap;
         for (i, title) in ["基本设置", "运行计划", "排除规则"].iter().enumerate() {
@@ -112,7 +119,7 @@ impl Screen<'_, '_> {
                             } else {
                                 " "
                             },
-                            &key[7..]
+                            key.trim_start_matches("system:")
                         )
                     })
                     .collect();

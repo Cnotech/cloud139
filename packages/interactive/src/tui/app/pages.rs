@@ -378,8 +378,22 @@ impl App {
                 vec!["选择规则方向与要修改的一侧。".into()],
                 vec![
                     ("取消", Choice::Close),
-                    ("本机 → 云端", Choice::NewRule(true)),
-                    ("云端 → 本机", Choice::NewRule(false)),
+                    (
+                        if self.local {
+                            "本机 → 云端"
+                        } else {
+                            "服务主机 → 云端"
+                        },
+                        Choice::NewRule(true),
+                    ),
+                    (
+                        if self.local {
+                            "云端 → 本机"
+                        } else {
+                            "云端 → 服务主机"
+                        },
+                        Choice::NewRule(false),
+                    ),
                 ],
                 false,
             ),

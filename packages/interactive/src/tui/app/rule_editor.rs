@@ -227,11 +227,12 @@ impl App {
 
     pub(super) fn advanced_key(&mut self, key: KeyEvent) {
         use KeyCode::*;
+        let scanning = matches!(self.dialogs.iter().rev().nth(1),Some(Dialog::Checking(c)) if c.error.is_none());
         let Some(Dialog::Advanced(editor)) = self.dialogs.last_mut() else {
             return;
         };
         let remove = editor.removable();
-        let buttons = if remove { 3 } else { 2 };
+        let buttons = 1 + usize::from(remove) + usize::from(!scanning);
         if move_focus(&mut editor.button, buttons, key) {
             return;
         }
