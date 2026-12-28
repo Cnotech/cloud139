@@ -10,8 +10,7 @@
 /cloud139_e2e*
 /tarpaulin-report.html
 /cobertura.xml
-/node_modules
-/.agents/skills/cloud139-e2e-test/scripts/tui/node_modules/
+node_modules/
 /docs/superpowers
 /review_tmp_target
 /target_review*.worktrees/
