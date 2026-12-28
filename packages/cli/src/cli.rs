@@ -45,6 +45,7 @@ pub(crate) enum Commands {
     ///
     /// 默认选择全部实例的任务记录、同步规则及基线。两处默认配置需手动勾选。
     /// 仅支持交互式文本终端，删除前再次确认。不会删除云端文件或本地同步文件。
+    /// 不接受 --config，不写入 --log-file。
     Clean,
     /// 浏览个人云，或启动独立交互服务
     Interactive(InteractiveArgs),

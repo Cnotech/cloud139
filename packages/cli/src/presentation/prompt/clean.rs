@@ -337,19 +337,22 @@ fn choose(
         .collect();
     let mut row = 0;
     let mut confirm = false;
+    let mut previous_submit = None;
     let mut focus = Focus::Row(rows[row]);
     loop {
         panel.autoresize()?;
-        let area = panel.get_frame().area();
+        let mut area = panel.get_frame().area();
         if area.width < 56 || area.height < 10 {
             return Ok(None);
         }
+        let enabled = chosen.contains(&true);
+        let mut page = Page::new(items, chosen, focus, confirm, area.width - 6);
+        // 清单较短时收起多余空白。
+        area.height = area.height.min((page.lines.len() + 6) as u16);
         let inner = area.inner(ratatui::layout::Margin {
             horizontal: 3,
             vertical: 2,
         });
-        let enabled = chosen.contains(&true);
-        let mut page = Page::new(items, chosen, focus, confirm, inner.width);
         if page.lines.len() >= inner.height as usize {
             return Ok(None);
         }
@@ -380,6 +383,16 @@ fn choose(
                 if m.kind == MouseEventKind::Down(MouseButton::Left)
                     && inner.contains((m.column, m.row).into()) =>
             {
+                // 两页的主按钮可能重叠，防止双击「下一步」直接执行。
+                if confirm
+                    && previous_submit.is_some_and(|(pos, time): (_, std::time::Instant)| {
+                        pos == (m.column, m.row)
+                            && time.elapsed() < std::time::Duration::from_millis(500)
+                    })
+                {
+                    continue;
+                }
+                previous_submit = Some(((m.column, m.row), std::time::Instant::now()));
                 let pos = (m.column - inner.x, m.row - inner.y).into();
                 page.hits
                     .iter()
