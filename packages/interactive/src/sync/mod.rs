@@ -31,13 +31,7 @@ pub(crate) fn validate_tx(conn: &Connection, account: &str, spec: &RuleSpec) -> 
         "选择服务主机上的绝对路径"
     );
     plan::cloud_path(&spec.cloud)?;
-    ensure!(
-        spec.excludes.len() <= 100
-            && spec.excludes.iter().all(|pattern| !pattern.is_empty()
-                && pattern.len() <= 256
-                && !pattern.split('/').any(|segment| segment == "..")),
-        "排除规则无效"
-    );
+    Exclusions::new(&spec.excludes)?;
     let local = Path::new(&spec.local)
         .canonicalize()
         .context("同步本地根不可用")?;
@@ -172,24 +166,125 @@ fn wildcard(pattern: &str, path: &str) -> bool {
     previous[input.len()]
 }
 
-pub(crate) fn excluded(patterns: &[String], relative: &str) -> bool {
-    relative
-        .split('/')
-        .any(|name| name.starts_with(".cloud139-upload-") || name.starts_with(".cloud139-backup-"))
-        || patterns.iter().any(|pattern| {
-            wildcard(pattern, relative)
-                || (!pattern.contains('/')
-                    && relative.split('/').any(|part| wildcard(pattern, part)))
-                || relative
-                    .match_indices('/')
-                    .any(|(index, _)| wildcard(pattern, &relative[..index]))
+// 预设独立于自定义项，规则定义沿用字符串列表，扫描时只编译一次。
+pub(crate) const MAC: &str = "system:macOS";
+pub(crate) const WINDOWS: &str = "system:Windows";
+pub(crate) const REGEX: &str = "regex:";
+
+pub(crate) struct Exclusions {
+    mac: bool,
+    windows: bool,
+    patterns: Vec<String>,
+    regex: regex::RegexSet,
+}
+impl Exclusions {
+    pub(crate) fn new(items: &[String]) -> Result<Self> {
+        ensure!(items.len() <= 102, "排除项过多");
+        let mut patterns = Vec::new();
+        let mut expressions = Vec::new();
+        for item in items {
+            ensure!(
+                !item.is_empty() && item.len() <= 256,
+                "排除项需为 1 到 256 字节"
+            );
+            match item.as_str() {
+                MAC | WINDOWS => (),
+                value if value.starts_with(REGEX) => {
+                    let expr = &value[REGEX.len()..];
+                    ensure!(!expr.is_empty(), "请输入正则表达式");
+                    expressions.push(expr);
+                }
+                value => {
+                    ensure!(
+                        !value.split('/').any(|part| part == ".."),
+                        "排除规则不能包含上级目录"
+                    );
+                    patterns.push(item.clone());
+                }
+            }
+        }
+        ensure!(
+            patterns.len() + expressions.len() <= 100,
+            "最多添加 100 条自定义规则"
+        );
+        Ok(Self {
+            mac: items.iter().any(|p| p == MAC),
+            windows: items.iter().any(|p| p == WINDOWS),
+            patterns,
+            regex: regex::RegexSet::new(expressions).context("正则表达式无效或过于复杂")?,
         })
+    }
+    pub(crate) fn matches(&self, relative: &str) -> bool {
+        relative.split('/').any(|name| {
+            name.starts_with(".cloud139-upload-")
+                || name.starts_with(".cloud139-backup-")
+                || self.mac
+                    && (name.starts_with("._")
+                        || matches!(
+                            name,
+                            ".DS_Store" | ".Spotlight-V100" | ".Trashes" | ".fseventsd"
+                        ))
+                || self.windows
+                    && [
+                        "Thumbs.db",
+                        "desktop.ini",
+                        "$RECYCLE.BIN",
+                        "System Volume Information",
+                    ]
+                    .iter()
+                    .any(|n| name.eq_ignore_ascii_case(n))
+        }) || self.regex.is_match(relative)
+            || relative
+                .match_indices('/')
+                .any(|(i, _)| self.regex.is_match(&relative[..i]))
+            || self.patterns.iter().any(|pattern| {
+                wildcard(pattern, relative)
+                    || (!pattern.contains('/')
+                        && relative.split('/').any(|part| wildcard(pattern, part)))
+                    || relative
+                        .match_indices('/')
+                        .any(|(index, _)| wildcard(pattern, &relative[..index]))
+            })
+    }
+}
+
+#[test]
+fn system_and_custom_exclusions_are_independent() {
+    let rules = Exclusions::new(&[
+        MAC.into(),
+        WINDOWS.into(),
+        "*.bak".into(),
+        "regex:(?i)^a/[^/]+[.]tmp$".into(),
+    ])
+    .unwrap();
+    for path in [
+        "a/.DS_Store",
+        "._照片",
+        "x/.Trashes/a",
+        "a/Desktop.INI",
+        "thumbs.db",
+        "x/a.bak",
+        "a/b.TMP",
+    ] {
+        assert!(rules.matches(path), "{path}");
+    }
+    for path in [
+        ".git/config",
+        "a/b/c.tmp",
+        "desktop.ini.txt",
+        "node_modules/a",
+    ] {
+        assert!(!rules.matches(path));
+    }
+    assert!(!Exclusions::new(&[]).unwrap().matches(".DS_Store"));
+    assert!(Exclusions::new(&["regex:[".into()]).is_err());
 }
 
 // 只在本次预览内复用，不能作为执行或写入基线的证据。
 pub(crate) struct Scan<'a> {
     pub local: &'a Path,
     pub spec: &'a RuleSpec,
+    pub exclusions: Exclusions,
     pub root: Entry,
     pub entries: HashMap<String, Entry>,
 }
@@ -223,6 +318,7 @@ async fn prepare_plan(
     let mut scan = Scan {
         local: &local,
         spec,
+        exclusions: Exclusions::new(&spec.excludes)?,
         root: cloud,
         entries: HashMap::new(),
     };
@@ -258,7 +354,7 @@ async fn prepare_plan(
     };
     let sources: Vec<_> = sources
         .into_iter()
-        .filter(|entry| !excluded(&spec.excludes, &entry.name))
+        .filter(|entry| !scan.exclusions.matches(&entry.name))
         .collect();
     let target = if spec.upload {
         spec.cloud.as_str()
@@ -340,7 +436,7 @@ async fn prepare_plan(
         step.root_cloud = Some(spec.cloud.clone());
         step.root_cloud_id = Some(scan.root.id.clone());
         step.relative = Some(relative.clone());
-        if excluded(&spec.excludes, &relative) {
+        if scan.exclusions.matches(&relative) {
             row.decision = Decision::Skip;
             row.choices = vec![Decision::Skip];
             row.note = "排除项".into();

@@ -154,7 +154,7 @@ pub(crate) async fn build_filtered(
                         .to_str()
                         .context("本地相对路径不可表示")?
                         .replace('\\', "/");
-                    if crate::sync::excluded(&scan.spec.excludes, &relative) {
+                    if scan.exclusions.matches(&relative) {
                         continue;
                     }
                 }
@@ -302,7 +302,7 @@ pub(crate) async fn build_filtered(
                         .strip_prefix(scan.spec.cloud.trim_end_matches('/'))
                         .context("源超出同步根边界")?
                         .trim_start_matches('/');
-                    if crate::sync::excluded(&scan.spec.excludes, relative) {
+                    if scan.exclusions.matches(relative) {
                         continue;
                     }
                 }

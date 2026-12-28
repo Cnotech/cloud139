@@ -13,6 +13,7 @@ offline-tui = ["cloud139/test-support"]
 
 [dependencies]
 same-file = "1"
+regex = "1"
 cloud139.workspace = true
 anyhow = "1"
 chrono = "0.4"
