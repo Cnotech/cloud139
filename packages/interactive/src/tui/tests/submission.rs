@@ -470,11 +470,6 @@ fn sync_preview_failure_and_cancel_return_to_the_rule_draft() {
     for code in [Char('3'), Char('n'), Right, Enter] {
         key(&mut app, code);
     }
-    app.input(Input::Paste("归档".into()));
-    key(&mut app, Enter);
-    key(&mut app, Enter);
-    app.input(Input::Paste("*.tmp".into()));
-    key(&mut app, Enter);
     for _ in 0..2 {
         let requests = app.take_requests();
         let [Request::Browse { view, .. }] = requests.as_slice() else {
@@ -488,7 +483,7 @@ fn sync_preview_failure_and_cancel_return_to_the_rule_draft() {
         panic!("应先预览规则")
     };
     assert!(
-        matches!(&draft.op, Operation::Sync(rule) if rule.name=="归档" && rule.excludes==["*.tmp"])
+        matches!(&draft.op, Operation::Sync(rule) if rule.name=="本地到云端" && rule.excludes==[crate::sync::MAC,crate::sync::WINDOWS])
     );
     assert!(cells(&render(&mut app, 80, 24)).contains("正在比较本地与云端"));
     app.receive(Event::Error("目录不可读".into()));
@@ -500,9 +495,20 @@ fn sync_preview_failure_and_cancel_return_to_the_rule_draft() {
         );
         app.receive(Event::Preview(plan(vec![row(item(0), item(0).path)])));
         if submit {
-            key(&mut app, Right);
-            key(&mut app, Enter);
+            let text = cells(&render(&mut app, 80, 24));
+            assert!(
+                text.contains("a高级") && text.contains("y立即创建"),
+                "{text}"
+            );
+            key(&mut app, Char('y'));
             let requests = app.take_requests();
+            assert!(matches!(
+                requests.as_slice(),
+                [Request::Write {
+                    write: Write::CreateRule { .. },
+                    ..
+                }]
+            ));
             acknowledge(&mut app, &requests);
             assert!(app.dialogs.is_empty());
         } else {
@@ -648,7 +654,7 @@ fn review_only_changes_actionable_conflicts() {
         key(&mut app, Char('y'));
         assert!(
             matches!(app.take_requests().as_slice(),
-            [Request::Write { write: Write::Commit { decisions, .. }, .. }]
+            [Request::Write { write: Write::Commit { decisions, .. }|Write::CreateRule{decisions,..}, .. }]
             if decisions == &[Decision::Apply]),
             "{op:?}"
         );

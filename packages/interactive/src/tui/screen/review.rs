@@ -3,7 +3,11 @@ use super::{FG, GOLD, GRAY, Hit, RED, STRONG, Screen, actions::Action};
 use crate::protocol::{Decision, Draft, Operation, Plan, PlanKind};
 use ratatui::layout::Rect;
 
-fn preview_summary(plan: &Plan, decisions: &[Decision], operation: &Operation) -> (String, usize) {
+pub(super) fn preview_summary(
+    plan: &Plan,
+    decisions: &[Decision],
+    operation: &Operation,
+) -> (String, usize) {
     if plan.metrics.is_empty()
         || !matches!(
             operation,
@@ -117,7 +121,7 @@ pub(super) fn bounds(
             }
         }
         Operation::Mkdir => "确认新建文件夹",
-        Operation::Sync(_) => "同步预览",
+        Operation::Sync(_) => return (76, 22, "新建同步规则"),
         Operation::Remove | Operation::Purge | Operation::Restore => return trash_bounds(draft),
     };
     (74, 14 + 2 * plan.rows.len().clamp(2, 6) as u16, title)
@@ -292,7 +296,7 @@ impl Screen<'_, '_> {
             Operation::Move => "确认移动",
             Operation::Mkdir => "确认创建",
             Operation::Rename => label(&decisions[0]),
-            Operation::Sync(_) => "确认同步",
+            Operation::Sync(_) => "立即创建",
         };
         let paging = loading.is_some();
         let actions: Vec<_> = ReviewAction::buttons(draft, conflict, failed, paging)
@@ -300,6 +304,7 @@ impl Screen<'_, '_> {
             .enumerate()
             .map(|(i, &choice)| {
                 let label = match choice {
+                    ReviewAction::Advanced => "高级",
                     ReviewAction::Cancel => "取消",
                     ReviewAction::Back => "上一步",
                     ReviewAction::Retarget => "更改目标",
@@ -401,11 +406,23 @@ impl Screen<'_, '_> {
             area.height -= 1;
         } else if let Operation::Sync(rule) = &draft.op {
             let (from, to) = super::rule_paths(rule);
-            self.tail_text(
+            self.text(
                 area,
-                &format!("{from} → {to}  ·  每 {} 分钟", rule.interval_minutes),
+                &format!(
+                    "{} · {}",
+                    rule.name,
+                    super::details::interval(rule.interval_minutes)
+                ),
                 ink,
             );
+            for (i, (label, path)) in [("来源", from), ("目标", to)].into_iter().enumerate() {
+                let y = area.y + 1 + i as u16;
+                self.text(Rect::new(area.x, y, 5, 1), label, GRAY);
+                self.tail_text(Rect::new(area.x + 6, y, area.width - 6, 1), &path, FG);
+            }
+            area.y += 3;
+            area.height -= 3;
+            self.text(area, "首次同步", STRONG);
         } else {
             let (label, inset) = ("目标", 6);
             self.text(area, label, GRAY);
@@ -433,7 +450,10 @@ impl Screen<'_, '_> {
         if let Operation::Sync(rule) = &draft.op
             && !rule.excludes.is_empty()
         {
-            info.push_str(&format!("  排除 {}", rule.excludes.join("、")));
+            info.push_str(&format!(
+                "  排除 {}",
+                super::details::exclusions(&rule.excludes)
+            ));
         }
         let mut y = area.y + 2;
         if !info.is_empty() {

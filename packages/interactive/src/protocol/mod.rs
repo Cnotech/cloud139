@@ -253,6 +253,12 @@ pub enum Write {
         source: Item,
         name: String,
     },
+    CreateRule {
+        plan: String,
+        decisions: Vec<Decision>,
+        name: String,
+        interval_minutes: u32,
+    },
     Commit {
         plan: String,
         decisions: Vec<Decision>,

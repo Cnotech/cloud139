@@ -155,7 +155,7 @@ impl App {
             }
             // 选择器和名称输入框留在检查页下面，失败后可以直接修改并重试。
             check.error = Some(message);
-            if self.dialogs.len() > 1 {
+            if !matches!(check.draft.op, Operation::Sync(_)) && self.dialogs.len() > 1 {
                 self.dialogs.pop();
             }
         }
@@ -344,6 +344,18 @@ impl App {
                     && let Some(text) = self.dialogs.last().and_then(submitted_notice)
                 {
                     message = text;
+                }
+                if let Some(Dialog::Review {
+                    draft:
+                        Draft {
+                            op: Operation::Sync(rule),
+                            ..
+                        },
+                    conflict_task: None,
+                    ..
+                }) = self.dialogs.last()
+                {
+                    self.created_rule = Some(rule.name.clone());
                 }
                 self.dialogs
                     .truncate(self.dialogs.len().saturating_sub(pending.close));

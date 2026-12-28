@@ -21,7 +21,7 @@ pub(super) fn bounds(check: &Check, row_gap: u16) -> (u16, u16, &'static str) {
         Operation::Remove | Operation::Purge | Operation::Restore => {
             super::review::trash_bounds(&check.draft)
         }
-        Operation::Sync(_) => (74, 18, "同步预览"),
+        Operation::Sync(_) => (76, 22, "新建同步规则"),
     }
 }
 
@@ -29,6 +29,9 @@ impl Screen<'_, '_> {
     pub(super) fn checking(&mut self, area: Rect, check: &Check) {
         let draft = &check.draft;
         let mut actions = vec![Action::new("Esc", "取消", Hit::Key(KeyCode::Esc))];
+        if matches!(draft.op, Operation::Sync(_)) {
+            actions.push(Action::new("a", "高级", Hit::Key(KeyCode::Char('a'))));
+        }
         if check.error.is_some() {
             actions.push(Action::new("F9", "重试", Hit::Key(KeyCode::F(9))));
         }

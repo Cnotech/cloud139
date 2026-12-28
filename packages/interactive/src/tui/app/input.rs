@@ -25,7 +25,7 @@ impl App {
                     ..
                 }) = self.dialogs.last_mut()
                 {
-                    let multiline = matches!(kind, Field::UploadPath | Field::RuleExcludes(_));
+                    let multiline = matches!(kind, Field::UploadPath);
                     let value: String = value
                         .chars()
                         .filter(|&c| !c.is_control() || (multiline && c == '\n'))
@@ -154,6 +154,7 @@ impl App {
             return;
         }
         match self.dialogs.last_mut() {
+            Some(Dialog::Advanced(_)) => self.advanced_key(key),
             Some(Dialog::Login(_)) => self.login_key(key),
             Some(Dialog::Input {
                 value,
@@ -188,7 +189,7 @@ impl App {
                     KeyCode::Enter
                         if button.is_none()
                             && key.modifiers.contains(KeyModifiers::SHIFT)
-                            && matches!(field, Field::UploadPath | Field::RuleExcludes(_)) =>
+                            && matches!(field, Field::UploadPath) =>
                     {
                         value.insert(*at, '\n');
                         *at += 1;
@@ -274,6 +275,13 @@ impl App {
                 _ => {}
             },
             Some(Dialog::Checking(check)) => {
+                if code == KeyCode::Char('a')
+                    && plain_press
+                    && matches!(check.draft.op, crate::protocol::Operation::Sync(_))
+                {
+                    self.open_advanced();
+                    return;
+                }
                 if check.error.is_some()
                     && key.kind != KeyEventKind::Repeat
                     && matches!(code, KeyCode::Enter | KeyCode::F(9))
@@ -436,7 +444,9 @@ impl App {
                     }
                 } else if matches!(
                     target,
-                    Hit::PickerRow(_)
+                    Hit::RuleMenu(_)
+                        | Hit::RuleField(_)
+                        | Hit::PickerRow(_)
                         | Hit::PickerCheck(_)
                         | Hit::PlanRow(_)
                         | Hit::BackgroundRow(_)
@@ -482,6 +492,18 @@ impl App {
                     }
                     if let Hit::Key(key) = hit {
                         self.dialog_key(KeyEvent::new(key, KeyModifiers::NONE));
+                    }
+                }
+                Hit::RuleMenu(i) | Hit::RuleField(i) => {
+                    if let Some(Dialog::Advanced(e)) = self.dialogs.last_mut() {
+                        e.button = None;
+                        if matches!(hit, Hit::RuleMenu(_)) {
+                            e.section = i;
+                            e.row = None;
+                        } else {
+                            e.row = Some(i);
+                            self.advanced_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                        }
                     }
                 }
                 Hit::DialogButton(index) => self.activate(index),

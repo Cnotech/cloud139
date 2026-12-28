@@ -1,0 +1,148 @@
+use super::{FG, GOLD, GRAY, Hit, RED, STRONG, Screen, actions::Action, details::interval};
+use crate::{
+    sync::{MAC, REGEX, WINDOWS},
+    tui::app::{Dialog, RuleEditor},
+};
+use crossterm::event::KeyCode;
+use ratatui::layout::Rect;
+
+impl Screen<'_, '_> {
+    pub(super) fn rule_editor(
+        &mut self,
+        area: Rect,
+        editor: &RuleEditor,
+        parent: Option<&Dialog>,
+        local: bool,
+    ) {
+        let rule = &editor.rule;
+        let mut actions = vec![Action::new("Esc", "返回", Hit::Key(KeyCode::Esc))];
+        if editor.removable() {
+            actions.push(Action::new("Del", "移除", Hit::Key(KeyCode::Delete)));
+        }
+        let (summary, ink, action) = match parent {
+            Some(Dialog::Review {
+                plan,
+                decisions,
+                draft,
+                ..
+            }) => {
+                let conflict =
+                    plan.metrics.iter().any(|m| m.conflict) || plan.has_conflict_choices();
+                (
+                    super::review::preview_summary(plan, decisions, &draft.op).0,
+                    if conflict { GOLD } else { FG },
+                    if conflict {
+                        "核对冲突"
+                    } else {
+                        "立即创建"
+                    },
+                )
+            }
+            Some(Dialog::Checking(check)) if check.error.is_some() => {
+                (check.error.clone().unwrap(), RED, "重新检查")
+            }
+            _ => ("正在比较本地与云端目录…".into(), GRAY, ""),
+        };
+        if !action.is_empty() {
+            actions.push(Action::new("F9", action, Hit::Key(KeyCode::F(9))));
+        }
+        let divider = self.actions(area, &actions, editor.button);
+        let line = |y| Rect::new(area.x, y, area.width, 1);
+        self.text(line(divider - 1), &summary, ink);
+        let (from, to) = super::rule_paths(rule);
+        self.tail_text(line(divider - 2), &format!("{from} → {to}"), GRAY);
+        self.divider(area, divider - 3);
+        let stride = 1 + self.row_gap;
+        for (i, title) in ["基本设置", "运行计划", "排除规则"].iter().enumerate() {
+            let row = Rect::new(area.x, area.y + i as u16 * stride, 13, 1);
+            let selected = editor.section == i;
+            if selected && editor.row.is_none() && editor.button.is_none() {
+                self.highlight(row);
+            }
+            self.text(
+                row,
+                &format!("{} {title}", if selected { "›" } else { " " }),
+                if selected { STRONG } else { GRAY },
+            );
+            self.hit(row, Hit::RuleMenu(i));
+        }
+        for y in area.y..divider - 3 {
+            self.text(Rect::new(area.x + 14, y, 1, 1), "│", super::SOFT);
+        }
+        let host = if local { "本地" } else { "服务主机" };
+        let rows: Vec<String> = match editor.section {
+            0 => vec![
+                format!("规则名称    {}", rule.name),
+                format!(
+                    "同步方向    {}",
+                    if rule.upload {
+                        format!("{host} → 个人云")
+                    } else {
+                        format!("个人云 → {host}")
+                    }
+                ),
+                format!(
+                    "{host}目录{}{}",
+                    if local { "    " } else { "" },
+                    cloud139::display_path(&rule.local)
+                ),
+                format!("云端目录    cloud:{}", rule.cloud),
+            ],
+            1 => {
+                let mark = |yes| if yes { "✓" } else { " " };
+                let mut rows: Vec<_> = RuleEditor::TIMES
+                    .iter()
+                    .map(|&t| format!("{} {}", mark(t == rule.interval_minutes), interval(t)))
+                    .collect();
+                rows.push(if RuleEditor::TIMES.contains(&rule.interval_minutes) {
+                    "  自定义…".into()
+                } else {
+                    format!("✓ 自定义 · {}", interval(rule.interval_minutes))
+                });
+                rows
+            }
+            _ => {
+                let mut rows: Vec<_> = [MAC, WINDOWS]
+                    .iter()
+                    .map(|key| {
+                        format!(
+                            "[{}] 过滤 {} 系统文件",
+                            if rule.excludes.iter().any(|v| v == key) {
+                                "x"
+                            } else {
+                                " "
+                            },
+                            &key[7..]
+                        )
+                    })
+                    .collect();
+                rows.extend(editor.patterns().map(|(_, p)| match p.strip_prefix(REGEX) {
+                    Some(expr) => format!("正则    {expr}"),
+                    None => format!("通配符  {p}"),
+                }));
+                rows.extend(["+ 添加通配符".into(), "+ 添加正则表达式".into()]);
+                rows
+            }
+        };
+        let capacity = (divider - 3 - area.y).div_ceil(stride) as usize;
+        let top = (editor.row.unwrap_or(0) + 1).saturating_sub(capacity);
+        for (i, value) in rows.iter().enumerate().skip(top).take(capacity) {
+            let row = Rect::new(
+                area.x + 17,
+                area.y + (i - top) as u16 * stride,
+                area.width - 17,
+                1,
+            );
+            let active = editor.row == Some(i) && editor.button.is_none();
+            if active {
+                self.highlight(row);
+            }
+            self.text(
+                row,
+                &format!("{} {value}", if active { "›" } else { " " }),
+                if active { STRONG } else { FG },
+            );
+            self.hit(row, Hit::RuleField(i));
+        }
+    }
+}

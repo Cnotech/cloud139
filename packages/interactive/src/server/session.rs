@@ -490,6 +490,7 @@ fn dispatch(
 
 fn write_feedback(write: &Write) -> Option<String> {
     match write {
+        Write::CreateRule { .. } => Some("已创建同步规则".into()),
         Write::Rename { .. } | Write::Commit { .. } | Write::RecheckBackground { .. } => None,
         Write::ClearBackground { .. } => Some("已移除后台操作记录".into()),
         Write::SetLimit { limit, .. } => Some(format!("并行任务数已调整为 {limit}")),

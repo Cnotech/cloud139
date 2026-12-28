@@ -11,6 +11,7 @@ mod modal;
 mod picker;
 mod popup;
 mod review;
+mod rule_editor;
 mod status_bar;
 mod transfers;
 

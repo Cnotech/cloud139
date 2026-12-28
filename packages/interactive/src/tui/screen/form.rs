@@ -41,9 +41,14 @@ impl Screen<'_, '_> {
             Field::Name(_) => ("目录名称", "创建"),
             Field::Parallel => ("上传、下载和同步合计，按文件计数（1–16）", "保存"),
             Field::UploadPath => ("每行一条文件或目录路径", "添加到已选"),
-            Field::RuleExcludes(_) => ("每行一项，可留空", "下一步"),
-            Field::RuleInterval(_) => ("请输入正整数，单位为分钟", "下一步"),
-            Field::RuleName(_) => ("为这条同步规则命名", "下一步"),
+            Field::RulePattern { regex: true, .. } => {
+                ("正则表达式 · 匹配相对路径，目录分隔符为 /", "保存")
+            }
+            Field::RulePattern { regex: false, .. } => {
+                ("通配符 · * 匹配任意字符，? 匹配单个非 / 字符", "保存")
+            }
+            Field::RuleInterval => ("请输入正整数，单位为分钟", "保存"),
+            Field::RuleName => ("为这条同步规则命名", "保存"),
             Field::DecisionName { .. } => ("另存为", "保存"),
         };
         let cancel = if matches!(field, Field::PickerPath | Field::UploadPath) {
@@ -66,7 +71,7 @@ impl Screen<'_, '_> {
                 GRAY,
             );
         }
-        let multiline = matches!(field, Field::UploadPath | Field::RuleExcludes(_));
+        let multiline = matches!(field, Field::UploadPath);
         let y = if multiline {
             area.y + 1 + u16::from(upload)
         } else {
@@ -150,7 +155,17 @@ impl Screen<'_, '_> {
                 GRAY,
             );
         }
-        if !self.submitting && !message.is_empty() && divider > y + 1 {
+        if let Field::RulePattern { regex: true, .. } = field
+            && !value.is_empty()
+            && let Err(error) = regex::Regex::new(value)
+        {
+            let hint = error.to_string();
+            self.text(
+                Rect::new(area.x, divider - 1, area.width, 1),
+                &format!("正则表达式无效 · {}", hint.lines().last().unwrap_or("")),
+                GOLD,
+            );
+        } else if !self.submitting && !message.is_empty() && divider > y + 1 {
             self.text(Rect::new(area.x, divider - 1, area.width, 1), message, GOLD);
         }
     }

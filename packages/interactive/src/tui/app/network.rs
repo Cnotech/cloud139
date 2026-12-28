@@ -45,6 +45,30 @@ impl App {
     }
 
     pub(in crate::tui) fn receive(&mut self, event: Event) {
+        // 高级配置和子表单位于扫描弹窗上方，异步结果只更新底层草稿。
+        if matches!(
+            event,
+            Event::Preview(_) | Event::Error(_) | Event::PrepareCancelled
+        ) && let Some(index) = self
+            .dialogs
+            .iter()
+            .position(|d| matches!(d, Dialog::Advanced(_)))
+        {
+            let mut stack = self.dialogs.split_off(index);
+            self.receive(event);
+            self.dialogs.append(&mut stack);
+            return;
+        }
+        if self.cancelling {
+            match event {
+                Event::Preview(plan) => {
+                    self.outgoing.push(Request::Discard(plan.id));
+                    return;
+                }
+                Event::Error(_) => return,
+                _ => {}
+            }
+        }
         match event {
             Event::ServerStopping => self.quit = Some(super::Quit::Client),
             Event::Heartbeat => {}
@@ -187,7 +211,13 @@ impl App {
                     self.notify(super::NoticeKind::Success, "已刷新");
                 }
             }
-            Event::PrepareCancelled => self.cancelling = false,
+            Event::PrepareCancelled => {
+                self.cancelling = false;
+                if matches!(self.dialogs.last(),Some(Dialog::Checking(check)) if matches!(check.draft.op,crate::protocol::Operation::Sync(_)) && check.error.is_none())
+                {
+                    self.retry_check();
+                }
+            }
             Event::PageError { view, message } => {
                 self.finish_sort(view, Some(&message));
                 if let Some(listing) = self.find_view(view)
@@ -283,6 +313,7 @@ impl App {
             _ => None,
         });
         if epoch_changed || !was_connected {
+            self.created_rule = None;
             self.filter = super::Filter::All;
             self.transfer = Default::default();
             if saved.is_none()
@@ -362,6 +393,12 @@ impl App {
             old_rule.and_then(|id| self.rules.iter().position(|rule| rule.id == id))
         {
             self.sync.index = index;
+        }
+        if let Some(name) = &self.created_rule
+            && let Some(i) = self.rules.iter().rposition(|r| r.spec.name == *name)
+        {
+            self.sync.index = i;
+            self.created_rule = None;
         }
         match &self.account {
             Account::Ready if first => {

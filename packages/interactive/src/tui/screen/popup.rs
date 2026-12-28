@@ -9,6 +9,7 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
         count + count.saturating_sub(1) * row_gap
     };
     match dialog {
+        Dialog::Advanced(_) => (76, 22, "新建同步规则 · 高级"),
         Dialog::Login(login) => (
             62,
             11,
@@ -73,7 +74,7 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
         Dialog::Input { field, title, .. } => match field {
             Field::PickerPath => (74, 13, "输入路径"),
             Field::Path => (62, 14, title),
-            Field::UploadPath | Field::RuleExcludes(_) => (74, 15, title),
+            Field::UploadPath => (74, 15, title),
             Field::Parallel => (58, 11, "并行任务数"),
             Field::Search { .. } => (58, 11, "搜索文件"),
             Field::Name(draft) if draft.op == Operation::Rename => (62, 14, "重命名"),
@@ -126,6 +127,7 @@ impl Screen<'_, '_> {
         self.hit(interior, Hit::Body);
         let mut error_y = interior.bottom() - 2;
         match dialog {
+            Dialog::Advanced(editor) => self.rule_editor(interior, editor, stack.last(), app.local),
             Dialog::Login(login) => self.login(rect, login),
             Dialog::Background(view) => self.activity(interior, view, &app.totals.background),
             Dialog::Files(menu) => self.file_menu(rect, menu, h.saturating_sub(height)),

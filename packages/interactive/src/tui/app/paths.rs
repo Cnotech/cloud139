@@ -15,9 +15,14 @@ impl PickPurpose {
         }
         actions.push(("输入路径", "e", KeyCode::Char('e')));
         let confirm = match self {
-            PickPurpose::Source | PickPurpose::RuleLocal(_) => "下一步",
+            PickPurpose::Source => "下一步",
+            PickPurpose::RuleLocal(r) | PickPurpose::RuleCloud(r) if !r.name.is_empty() => {
+                "选用此目录"
+            }
+            PickPurpose::RuleLocal(r) if r.upload => "下一步",
+            PickPurpose::RuleCloud(r) if !r.upload => "下一步",
             PickPurpose::DefaultDownload => "保存",
-            PickPurpose::RuleCloud(_) => "预览同步",
+            PickPurpose::RuleLocal(_) | PickPurpose::RuleCloud(_) => "预览同步",
             PickPurpose::PickerTarget => "选用此目录",
             PickPurpose::Draft(d) | PickPurpose::Retarget(d) => match d.op {
                 Operation::Copy => "复制到此处",
@@ -320,37 +325,56 @@ impl App {
             }
             PickPurpose::RuleLocal(mut rule) => {
                 rule.local = path;
-                self.picker(
-                    PickPurpose::RuleCloud(rule),
-                    View::Directory(self.cwd_cloud()),
-                );
+                if matches!(self.dialogs.iter().rev().nth(1), Some(Dialog::Advanced(_))) {
+                    self.close_dialog();
+                    self.update_rule(rule);
+                } else if rule.upload {
+                    self.picker(
+                        PickPurpose::RuleCloud(rule),
+                        View::Directory(self.cwd_cloud()),
+                    );
+                } else {
+                    self.preview_rule(rule);
+                }
             }
             PickPurpose::RuleCloud(mut rule) => {
                 rule.cloud = path;
-                let target = if rule.upload {
-                    rule.cloud.clone()
+                if matches!(self.dialogs.iter().rev().nth(1), Some(Dialog::Advanced(_))) {
+                    self.close_dialog();
+                    self.update_rule(rule);
+                } else if !rule.upload {
+                    self.picker(
+                        PickPurpose::RuleLocal(rule),
+                        View::Local(self.initial_local()),
+                    );
                 } else {
-                    rule.local.clone()
-                };
-                self.prepare(Draft {
-                    op: Operation::Sync(rule),
-                    sources: Vec::new(),
-                    target,
-                });
+                    self.preview_rule(rule);
+                }
             }
         }
     }
 
     pub(super) fn new_rule(&mut self, upload: bool) {
+        self.manual_rule_name = false;
         let rule = RuleSpec {
             name: String::new(),
             local: String::new(),
             cloud: "/".into(),
             upload,
             interval_minutes: 15,
-            excludes: Vec::new(),
+            excludes: vec![crate::sync::MAC.into(), crate::sync::WINDOWS.into()],
         };
-        self.text_input("规则名称", Field::RuleName(rule), String::new());
+        if upload {
+            self.picker(
+                PickPurpose::RuleLocal(rule),
+                View::Local(self.initial_local()),
+            );
+        } else {
+            self.picker(
+                PickPurpose::RuleCloud(rule),
+                View::Directory(self.cwd_cloud()),
+            );
+        }
     }
 
     pub(super) fn upload_paths(&mut self, locate: bool) {

@@ -467,25 +467,24 @@ fn pasted_upload_sources_are_visible_together() {
 }
 
 #[test]
-fn rule_direction_shortcuts_remain_text_inside_the_name_field() {
+fn rule_direction_opens_source_then_target() {
     for (code, upload) in [('u', true), ('d', false)] {
         let mut app = online(true);
         app.take_requests();
-        key(&mut app, Char('3'));
-        key(&mut app, Char('n'));
-        let screen = cells(&render(&mut app, 80, 24));
-        assert!(screen.contains("u本机→云端") && screen.contains("d云端→本机"));
-        key(&mut app, Char(code));
-        let screen = cells(&render(&mut app, 80, 24));
-        assert!(screen.contains("Esc取消") && screen.contains("F9下一步"));
-        for c in "yudpic123".chars() {
-            key(&mut app, Char(c));
+        for keycode in [Char('3'), Char('n'), Char(code)] {
+            key(&mut app, keycode);
         }
-        app.input(Input::Paste("y".into()));
-        assert!(matches!(app.dialogs.last(), Some(Dialog::Input {
-            value, field: super::super::app::Field::RuleName(rule), ..
-        }) if value=="yudpic123y" && rule.upload==upload));
-        assert!(app.take_requests().is_empty());
+        let requests = app.take_requests();
+        let [Request::Browse { view, query, .. }] = requests.as_slice() else {
+            panic!()
+        };
+        assert_eq!(matches!(query, View::Local(_)), upload);
+        page(&mut app, *view, 1, vec![], false);
+        assert!(cells(&render(&mut app, 80, 24)).contains("选择来源目录"));
+        key(&mut app, KeyCode::F(9));
+        assert!(
+            matches!(app.take_requests().as_slice(),[Request::Browse{query,..}] if matches!(query,View::Local(_))!=upload)
+        );
     }
 }
 

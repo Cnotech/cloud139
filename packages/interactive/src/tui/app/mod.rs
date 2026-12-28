@@ -9,6 +9,8 @@ mod network;
 mod pages;
 mod paths;
 mod rates;
+mod rule_editor;
+pub(super) use rule_editor::RuleEditor;
 mod service_path;
 mod sort;
 mod submission;
@@ -311,6 +313,8 @@ pub(super) enum Hit {
     ConflictChoice(usize),
     Sort(ListOrder),
     BackgroundRow(usize),
+    RuleMenu(usize),
+    RuleField(usize),
 }
 
 pub(super) struct Picker {
@@ -343,9 +347,9 @@ pub(super) enum Field {
     UploadPath,
     Name(Draft),
     Parallel,
-    RuleName(RuleSpec),
-    RuleInterval(RuleSpec),
-    RuleExcludes(RuleSpec),
+    RuleName,
+    RuleInterval,
+    RulePattern { index: Option<usize>, regex: bool },
     DecisionName { row: usize },
 }
 
@@ -387,6 +391,7 @@ pub(super) enum Choice {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReviewAction {
+    Advanced,
     Cancel,
     Back,
     Retarget,
@@ -395,6 +400,7 @@ pub(super) enum ReviewAction {
 }
 
 pub(super) enum Dialog {
+    Advanced(Box<RuleEditor>),
     Login(LoginDialog),
     Background(Activity),
     Files(FileMenu),
@@ -576,6 +582,8 @@ pub(super) struct App {
     next_view: u64,
     outgoing: Vec<Request>,
     cancelling: bool,
+    manual_rule_name: bool,
+    created_rule: Option<String>,
     pub submitting: Option<Submission>,
     pub dialog_error: Option<String>,
     last_click: Option<(Hit, Instant)>,
@@ -636,6 +644,8 @@ impl App {
             next_view: 3,
             outgoing: Vec::new(),
             cancelling: false,
+            manual_rule_name: false,
+            created_rule: None,
             submitting: None,
             dialog_error: None,
             last_click: None,

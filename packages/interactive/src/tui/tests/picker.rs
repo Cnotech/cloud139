@@ -206,21 +206,80 @@ fn malformed_paste_never_opens_a_preview_and_valid_file_uris_decode_once() {
 }
 
 #[test]
-fn invalid_sync_fields_remain_editable_and_keep_multiline_exclusions() {
+fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
     let mut app = remote();
-    keys(&mut app, &[Char('3'), Char('n'), Right, Enter, Enter]);
-    assert!(app.message.contains("请输入规则名称"));
-    app.input(Input::Paste("规则".into()));
-    keys(&mut app, &[Enter, Backspace, Backspace, Char('0'), Enter]);
-    assert!(app.message.contains("正整数"));
-    keys(&mut app, &[Backspace, Char('7'), Enter]);
-    app.input(Input::Paste("*.txt\n\n *.tmp ".into()));
-    key(&mut app, Enter);
+    keys(&mut app, &[Char('3'), Char('n'), Char('u')]);
     listing(&mut app, View::Local(String::new()), "/local", vec![]);
     key(&mut app, F(9));
     listing(&mut app, View::Directory("/".into()), "/", vec![]);
     key(&mut app, F(9));
     assert!(
-        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if matches!(&d.op,Operation::Sync(r) if r.interval_minutes==7 && r.excludes==["*.txt","*.tmp"]))
+        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if matches!(&d.op,Operation::Sync(r) if r.name=="local"))
+    );
+    key(&mut app, Char('a'));
+    for (w, h) in [(80, 24), (100, 30)] {
+        let text = cells(&render(&mut app, w, h));
+        assert!(
+            text.contains("基本设置")
+                && text.contains("运行计划")
+                && text.contains("排除规则")
+                && text.contains("/local"),
+            "{text}"
+        );
+    }
+    keys(&mut app, &[Right, Enter]);
+    for _ in 0..5 {
+        key(&mut app, Backspace);
+    }
+    key(&mut app, Enter);
+    assert!(app.message.contains("请输入规则名称"));
+    app.input(Input::Paste("yudpic123".into()));
+    keys(
+        &mut app,
+        &[
+            Enter,
+            Left,
+            Down,
+            Right,
+            KeyCode::End,
+            Enter,
+            Backspace,
+            Backspace,
+            Char('0'),
+            Enter,
+        ],
+    );
+    assert!(app.message.contains("正整数"));
+    keys(&mut app, &[Backspace, Char('7'), Enter]);
+    assert!(app.take_requests().is_empty());
+    keys(
+        &mut app,
+        &[Left, Down, Right, KeyCode::End, Enter, Char('['), Enter],
+    );
+    assert!(app.message.contains("正则表达式无效"));
+    key(&mut app, Backspace);
+    app.input(Input::Paste("(?i)temp$".into()));
+    key(&mut app, Enter);
+    assert!(matches!(
+        app.take_requests().as_slice(),
+        [Request::CancelPrepare]
+    ));
+    app.receive(Event::PrepareCancelled);
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if matches!(&d.op,Operation::Sync(r) if r.name=="yudpic123" && r.interval_minutes==7 && r.excludes.contains(&"regex:(?i)temp$".into())))
+    );
+    app.receive(Event::Preview(Plan {
+        id: "sync".into(),
+        metrics: vec![],
+        rows: vec![],
+        offset: 0,
+        summary: "空目录".into(),
+        available: None,
+    }));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("F9立即创建"), "{text}");
+    key(&mut app, F(9));
+    assert!(
+        matches!(app.take_requests().as_slice(),[Request::Write{write:Write::CreateRule{interval_minutes:7,name,..},..}] if name=="yudpic123")
     );
 }

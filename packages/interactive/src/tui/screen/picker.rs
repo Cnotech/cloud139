@@ -83,7 +83,16 @@ impl Screen<'_, '_> {
             PickPurpose::DefaultDownload => self.text(area, "仅更改本次会话的默认下载目录", STRONG),
             PickPurpose::PickerTarget => self.text(area, "选择上传文件的保存位置", STRONG),
             PickPurpose::RuleLocal(rule) | PickPurpose::RuleCloud(rule) => {
-                self.text(area, &rule.name, STRONG)
+                let source = matches!(picker.purpose, PickPurpose::RuleLocal(_)) == rule.upload;
+                self.text(
+                    area,
+                    if source {
+                        "选择来源目录"
+                    } else {
+                        "选择目标目录（同步将修改此目录）"
+                    },
+                    STRONG,
+                )
             }
             PickPurpose::Source => unreachable!(),
         }

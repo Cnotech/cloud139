@@ -41,6 +41,9 @@ impl ReviewAction {
         if paging {
             return &[Self::Cancel];
         }
+        if matches!(draft.op, Operation::Sync(_)) && !conflict && !failed {
+            return &[Self::Cancel, Self::Advanced, Self::Commit];
+        }
         match (draft.op == Operation::Upload && !conflict, failed) {
             (true, false) => &[Self::Cancel, Self::Back, Self::Retarget, Self::Commit],
             (true, true) => &[Self::Cancel, Self::Back, Self::Recheck],
@@ -51,6 +54,7 @@ impl ReviewAction {
 
     pub(in crate::tui) fn shortcut(self) -> (KeyCode, &'static str) {
         match self {
+            Self::Advanced => (KeyCode::Char('a'), "a"),
             Self::Cancel => Choice::Close.shortcut(),
             Self::Back => (KeyCode::Backspace, "退格"),
             Self::Retarget => (KeyCode::Char('t'), "t"),
@@ -241,7 +245,13 @@ impl App {
             )
             .get(index)
             {
+                Some(ReviewAction::Advanced) => self.open_advanced(),
                 Some(ReviewAction::Cancel) => self.close_dialog(),
+                Some(ReviewAction::Commit)
+                    if matches!(draft.op, Operation::Sync(_)) && conflict_task.is_none() =>
+                {
+                    self.create_rule()
+                }
                 Some(ReviewAction::Back) => self.back_review(),
                 Some(ReviewAction::Retarget) => self.retarget_review(),
                 Some(ReviewAction::Recheck) => self.recheck_review(),
@@ -345,40 +355,8 @@ impl App {
                     self.message = "请输入 1–16 的整数".into();
                 }
             },
-            Field::RuleName(mut rule) => {
-                if value.is_empty() {
-                    self.text_input("规则名称", Field::RuleName(rule), value);
-                    self.message = "请输入规则名称".into();
-                } else {
-                    rule.name = value;
-                    self.text_input("运行间隔（分钟）", Field::RuleInterval(rule), "15".into());
-                }
-            }
-            Field::RuleInterval(mut rule) => match value.parse::<u32>() {
-                Ok(minutes) if minutes > 0 => {
-                    rule.interval_minutes = minutes;
-                    self.text_input(
-                        "排除项（每行一项，可留空）",
-                        Field::RuleExcludes(rule),
-                        String::new(),
-                    );
-                }
-                _ => {
-                    self.text_input("运行间隔（分钟）", Field::RuleInterval(rule), value);
-                    self.message = "请输入正整数分钟".into();
-                }
-            },
-            Field::RuleExcludes(mut rule) => {
-                rule.excludes = value
-                    .lines()
-                    .map(str::trim)
-                    .filter(|line| !line.is_empty())
-                    .map(str::to_string)
-                    .collect();
-                self.picker(
-                    PickPurpose::RuleLocal(rule),
-                    View::Local(self.initial_local()),
-                );
+            Field::RuleName | Field::RuleInterval | Field::RulePattern { .. } => {
+                self.save_rule_field(field, value)
             }
             Field::DecisionName { row } => {
                 if !valid_name(&value) {
