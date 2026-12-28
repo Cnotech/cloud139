@@ -123,7 +123,7 @@ macOS arm64 上使用 Node.js 24.16.0、100×30 终端和 [`--with-downloads` �
 
 ## 实现与验收边界
 
-- 版本仍为仓库当前的 `6.0.0`。`ListResult.total` 和 `ListPages::next_page()` 保留原签名，分页详情由 `next_page_with_info()` 提供。`EntryRef` 新增 `Located` 分支，需要路径的操作拒绝单独的非根 ID。`UploadOptions` 不再实现 `Copy`，其 `conflict` 字段改用 `UploadConflict`。发布前仍需处理主版本号，并核对[公开 API 与迁移](../../structure.md#公开-api-与迁移)。
+- 版本仍为仓库当前的 `6.0.0`。`ListResult.total` 和 `ListPages::next_page()` 保留原签名，分页详情由 `next_page_with_info()` 提供。`EntryRef` 新增 `Located` 分支，需要路径的操作拒绝单独的非根 ID。`UploadOptions` 不再实现 `Copy`，其 `conflict` 字段改用 `UploadConflict`。发布前仍需处理主版本号，并核对[公开 API 与迁移](../../development/structure.md#公开-api-与迁移)。
 - 服务端使用有界的长度前缀 JSON 帧，大消息分块后组装，单条完整消息限 32 MiB。客户端按会话修订号接收状态快照和单播响应。协议 v3 每页最多返回 128 项任务，退出确认使用全局计数。服务每 350 ms 检查变更计数和在途进度，空闲时约每 5 秒发一次心跳，客户端连续 20 秒没收到完整更新时重连。连接中断或修订号跳号后重新认证，未确认的修改只按原请求号查询。
 - 队列使用 SQLite 短事务和互斥锁，多线程 Tokio 运行时通过 `block_in_place` 执行数据库操作。交互同步单独生成带证据的逐项计划，复用库的传输、替换与批量操作。一次性 CLI 仍使用原来的同步入口。预览明细按页读取，首次仍传输所有条目的统计信息，提交时一次发送完整决策。
 - 当前只支持 `personal_new`。不开放清空回收站、自动删除同步目标、双向同步、开机自启或跨进程分片续传。

@@ -23,4 +23,4 @@ description: 维护或执行 cloud139 CLI 端到端回归，核对命令行为�
 
 真实测试以退出码、路径清单和逐文件 SHA-256 判定。复制、移动和回收命令会等待云端确认全部条目成功。命令结束后仍需独立读取核验实际结果。依赖用例失败时标为阻塞。报告区分本次通过、失败、阻塞、未运行和没有自动化断言的用例。
 
-按[控制台输出规范](../../../docs/cli-output.md)和[输出分流用例](references/offline.md#控制台输出分流)分别检查 stdout、stderr 和退出码。结果与预览走 stdout，临时进度、确认和诊断走 stderr。终端样式用伪终端核对，直接重定向会改变布局。真实扫码时只捕获 stdout。命令行为见[目录操作与验证](../../../docs/directory-operations.md)。保留用例编号以便定位断言和追踪失败。
+按[控制台输出规范](../../../docs/development/cli-output.md)和[输出分流用例](references/offline.md#控制台输出分流)分别检查 stdout、stderr 和退出码。结果与预览走 stdout，临时进度、确认和诊断走 stderr。终端样式用伪终端核对，直接重定向会改变布局。真实扫码时只捕获 stdout。命令行为见[目录操作与同步](../../../docs/directory-operations.md)，实现和验证方法见[目录操作与验证](../../../docs/development/directory-operations.md)。保留用例编号以便定位断言和追踪失败。

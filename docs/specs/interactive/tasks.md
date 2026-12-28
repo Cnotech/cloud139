@@ -135,7 +135,7 @@
 
 ### 工作区检查
 
-在仓库根目录按[开发命令](../../commands.md)执行。公开行为测试放在对应包的 `tests/`，内部测试放在 `src/tests/` 或私有模块。涉及公开异步 API 时补验 `Send` 约束。
+在仓库根目录按[开发命令](../../development/commands.md)执行。公开行为测试放在对应包的 `tests/`，内部测试放在 `src/tests/` 或私有模块。涉及公开异步 API 时补验 `Send` 约束。
 
 ```sh
 cargo fmt --all -- --check
