@@ -11,6 +11,7 @@ mod sync;
 mod tui;
 pub mod ui;
 
+pub use paths::clean;
 pub use server::{Server, ServerExit, start_server};
 pub use sync::trace::request_log_suffix;
 

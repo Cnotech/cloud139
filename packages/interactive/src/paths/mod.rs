@@ -8,6 +8,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+pub mod clean;
 #[cfg(windows)]
 mod windows;
 
@@ -22,21 +23,8 @@ impl Paths {
         let config = Some(config.unwrap_or_else(|| PathBuf::from("cloud139rc.toml")));
         let store = config.map(cloud139::ConfigStore::new).unwrap_or_default();
         let config = store.path()?.to_owned();
-        let key = hex::encode(Sha256::digest(
-            identity(&config).as_os_str().as_encoded_bytes(),
-        ));
-        #[cfg(not(feature = "offline-tui"))]
-        let root = {
-            let base = BaseDirs::new().context("无法确定服务状态目录")?;
-            base.state_dir()
-                .unwrap_or_else(|| base.data_local_dir())
-                .join("cloud139")
-        };
-        #[cfg(feature = "offline-tui")]
-        let root = PathBuf::from(
-            std::env::var_os("CLOUD139_TUI_HOME").context("离线构建要求独立状态目录")?,
-        )
-        .join("cloud139");
+        let key = instance_key(&config);
+        let root = state_root()?;
         Self::prepare(&root, config, &key)
     }
 
@@ -205,6 +193,27 @@ impl Guard {
             .map(|base| base.home_dir().to_owned())
             .context("无法确定服务主机用户目录")
     }
+}
+
+fn instance_key(config: &Path) -> String {
+    hex::encode(Sha256::digest(
+        identity(config).as_os_str().as_encoded_bytes(),
+    ))
+}
+
+fn state_root() -> Result<PathBuf> {
+    #[cfg(not(feature = "offline-tui"))]
+    let root = {
+        let base = BaseDirs::new().context("无法确定服务状态目录")?;
+        base.state_dir()
+            .unwrap_or_else(|| base.data_local_dir())
+            .join("cloud139")
+    };
+    #[cfg(feature = "offline-tui")]
+    let root =
+        PathBuf::from(std::env::var_os("CLOUD139_TUI_HOME").context("离线构建要求独立状态目录")?)
+            .join("cloud139");
+    Ok(root)
 }
 
 #[cfg(test)]
