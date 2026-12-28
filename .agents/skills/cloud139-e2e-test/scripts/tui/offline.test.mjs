@@ -456,7 +456,9 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await term.press('Escape');
     await see(term, 'y 立即创建');
     await see(term, 'cloud:/项目');
-    await frame(term, 'sync-review');
+    const review = await frame(term, 'sync-review');
+    assert.match(review, /源目录没有待传输条目/);
+    assert.doesNotMatch(review, /同步来源\/.*跳过/);
     await term.press('y');
     await see(term, '已启用');
     await see(term, 'cloud:/项目');

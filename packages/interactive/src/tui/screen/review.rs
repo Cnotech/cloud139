@@ -578,6 +578,14 @@ impl Screen<'_, '_> {
         decisions: &[Decision],
         op: &Operation,
     ) {
+        if matches!(op, Operation::Sync(_))
+            && let [metric] = plan.metrics.as_slice()
+            && metric.kind == PlanKind::Empty
+            && let [row] = plan.rows.as_slice()
+        {
+            self.text(area, &row.note, GRAY);
+            return;
+        }
         let height = if matches!(
             op,
             Operation::Purge | Operation::Restore | Operation::Remove
