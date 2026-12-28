@@ -621,6 +621,7 @@ fn review_only_changes_actionable_conflicts() {
             cloud: "/云端".into(),
             upload: true,
             interval_minutes: 15,
+            stable_for: 60,
             excludes: vec![],
         }),
     ] {

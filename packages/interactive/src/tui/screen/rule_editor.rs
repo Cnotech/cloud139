@@ -60,7 +60,10 @@ impl Screen<'_, '_> {
         );
         self.divider(area, divider - 3);
         let stride = 1 + self.row_gap;
-        for (i, title) in ["基本设置", "运行计划", "排除规则"].iter().enumerate() {
+        for (i, title) in ["基本设置", "运行计划", "文件稳定性", "排除规则"]
+            .iter()
+            .enumerate()
+        {
             let row = Rect::new(area.x, area.y + i as u16 * stride, 13, 1);
             let selected = editor.section == i;
             if selected && editor.row.is_none() && editor.button.is_none() {
@@ -108,6 +111,26 @@ impl Screen<'_, '_> {
                 });
                 rows
             }
+            2 => {
+                let mut rows: Vec<_> = RuleEditor::STABILITY
+                    .iter()
+                    .map(|&value| {
+                        let mark = if value == rule.stable_for { "✓" } else { " " };
+                        let default = if value == crate::protocol::default_stability() {
+                            "（默认）"
+                        } else {
+                            ""
+                        };
+                        format!("{mark} {}{default}", super::details::stability(value))
+                    })
+                    .collect();
+                rows.push(if RuleEditor::STABILITY.contains(&rule.stable_for) {
+                    "  自定义…".into()
+                } else {
+                    format!("✓ 自定义 · {} 秒", rule.stable_for)
+                });
+                rows
+            }
             _ => {
                 let mut rows: Vec<_> = [MAC, WINDOWS]
                     .iter()
@@ -131,6 +154,7 @@ impl Screen<'_, '_> {
                 rows
             }
         };
+        let stride = if editor.section == 2 { 1 } else { stride };
         let capacity = (divider - 3 - area.y).div_ceil(stride) as usize;
         let top = (editor.row.unwrap_or(0) + 1).saturating_sub(capacity);
         for (i, value) in rows.iter().enumerate().skip(top).take(capacity) {

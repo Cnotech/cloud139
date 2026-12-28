@@ -214,7 +214,7 @@ fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
     listing(&mut app, View::Directory("/".into()), "/", vec![]);
     key(&mut app, F(9));
     assert!(
-        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if matches!(&d.op,Operation::Sync(r) if r.name=="local"))
+        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if matches!(&d.op,Operation::Sync(r) if r.name=="local" && r.stable_for==60))
     );
     key(&mut app, Char('a'));
     for (w, h) in [(80, 24), (100, 30)] {
@@ -222,6 +222,7 @@ fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
         assert!(
             text.contains("基本设置")
                 && text.contains("运行计划")
+                && text.contains("文件稳定性")
                 && text.contains("排除规则")
                 && text.contains("/local"),
             "{text}"
@@ -252,6 +253,26 @@ fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
     assert!(app.message.contains("正整数"));
     keys(&mut app, &[Backspace, Char('7'), Enter]);
     assert!(app.take_requests().is_empty());
+    keys(&mut app, &[Left, Down]);
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(
+        text.contains("60秒（默认）") && text.contains("关闭") && text.contains("自定义"),
+        "{text}"
+    );
+    keys(
+        &mut app,
+        &[
+            Right,
+            KeyCode::End,
+            Enter,
+            Backspace,
+            Backspace,
+            Char('0'),
+            Enter,
+        ],
+    );
+    assert!(app.message.contains("正整数秒"));
+    keys(&mut app, &[Backspace, Char('9'), Enter]);
     keys(
         &mut app,
         &[Left, Down, Right, KeyCode::End, Enter, Char('['), Enter],
@@ -266,7 +287,7 @@ fn advanced_sync_fields_reuse_preview_and_invalidate_changed_scope() {
     ));
     app.receive(Event::PrepareCancelled);
     assert!(
-        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if matches!(&d.op,Operation::Sync(r) if r.name=="yudpic123" && r.interval_minutes==7 && r.excludes.contains(&"regex:(?i)temp$".into())))
+        matches!(app.take_requests().as_slice(),[Request::Prepare(d)] if matches!(&d.op,Operation::Sync(r) if r.name=="yudpic123" && r.interval_minutes==7 && r.stable_for==9 && r.excludes.contains(&"regex:(?i)temp$".into())))
     );
     app.receive(Event::Preview(Plan {
         id: "sync".into(),

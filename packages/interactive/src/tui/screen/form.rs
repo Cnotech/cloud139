@@ -47,6 +47,7 @@ impl Screen<'_, '_> {
             Field::RulePattern { regex: false, .. } => {
                 ("通配符 · * 匹配任意字符，? 匹配单个非 / 字符", "保存")
             }
+            Field::RuleStability => ("请输入正整数，单位为秒", "保存"),
             Field::RuleInterval => ("请输入正整数，单位为分钟", "保存"),
             Field::RuleName => ("为这条同步规则命名", "保存"),
             Field::DecisionName { .. } => ("另存为", "保存"),

@@ -30,7 +30,12 @@ pub struct RuleSpec {
     pub cloud: String,
     pub upload: bool,
     pub interval_minutes: u32,
+    #[serde(default = "default_stability")]
+    pub stable_for: u32,
     pub excludes: Vec<String>,
+}
+pub(crate) fn default_stability() -> u32 {
+    60
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Draft {

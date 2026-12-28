@@ -450,6 +450,12 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await term.press('a');
     await see(term, '基本设置');
     await see(term, '运行计划');
+    await term.getByText('文件稳定性').click();
+    await see(term, '60 秒（默认）');
+    await see(term, '10 分钟');
+    await term.getByText('30 秒').click();
+    await see(term, '✓ 30 秒');
+    await see(term, 'F9 立即创建');
     await term.getByText('排除规则').click();
     await see(term, '过滤 macOS 系统文件');
     await see(term, '过滤 Windows 系统文件');
@@ -467,6 +473,7 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await term.press('Enter');
     await see(term, '云端目录');
     await see(term, 'cloud:/项目');
+    await see(term, '文件稳定期 30 秒');
     await frame(term, 'sync-detail');
     await see(term, 'g 立即同步');
     await see(term, 'Del 删除');

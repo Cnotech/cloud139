@@ -362,6 +362,7 @@ impl App {
             cloud: "/".into(),
             upload,
             interval_minutes: 15,
+            stable_for: crate::protocol::default_stability(),
             excludes: vec![crate::sync::MAC.into(), crate::sync::WINDOWS.into()],
         };
         if upload {

@@ -17,6 +17,7 @@ pub(in crate::tui) struct RuleEditor {
     pub button: Option<usize>,
 }
 impl RuleEditor {
+    pub const STABILITY: [u32; 7] = [0, 10, 30, 60, 120, 300, 600];
     pub const TIMES: [u32; 6] = [5, 15, 30, 60, 360, 1440];
     pub fn patterns(&self) -> impl Iterator<Item = (usize, &str)> {
         self.rule
@@ -29,11 +30,12 @@ impl RuleEditor {
         match self.section {
             0 => 4,
             1 => Self::TIMES.len() + 1,
+            2 => Self::STABILITY.len() + 1,
             _ => 4 + self.patterns().count(),
         }
     }
     pub fn removable(&self) -> bool {
-        self.section == 2 && self.row.is_some_and(|i| i >= 2 && i < self.count() - 2)
+        self.section == 3 && self.row.is_some_and(|i| i >= 2 && i < self.count() - 2)
     }
 }
 
@@ -121,6 +123,7 @@ impl App {
         let scan = old.local != rule.local
             || old.cloud != rule.cloud
             || old.upload != rule.upload
+            || old.stable_for != rule.stable_for
             || old.excludes != rule.excludes;
         editor.rule = rule.clone();
         editor.button = None;
@@ -179,6 +182,14 @@ impl App {
                 }
                 self.manual_rule_name = true;
                 rule.name = value;
+            }
+            Field::RuleStability => {
+                let Some(seconds) = value.parse::<u32>().ok().filter(|n| *n > 0) else {
+                    self.text_input("文件稳定期（秒）", field, value);
+                    self.message = "请输入正整数秒，停用请选「关闭」".into();
+                    return;
+                };
+                rule.stable_for = seconds;
             }
             Field::RuleInterval => {
                 let Some(minutes) = value.parse::<u32>().ok().filter(|n| *n > 0) else {
@@ -242,7 +253,7 @@ impl App {
             if let Some(row) = &mut editor.row {
                 *row = row.saturating_add_signed(delta).min(count - 1);
             } else {
-                editor.section = editor.section.saturating_add_signed(delta).min(2);
+                editor.section = editor.section.saturating_add_signed(delta).min(3);
             }
             return;
         }
@@ -315,6 +326,15 @@ impl App {
                 Field::RuleInterval,
                 rule.interval_minutes.to_string(),
             ),
+            (2, i) if i < RuleEditor::STABILITY.len() => {
+                rule.stable_for = RuleEditor::STABILITY[i];
+                self.update_rule(rule);
+            }
+            (2, _) => self.text_input(
+                "文件稳定期（秒）",
+                Field::RuleStability,
+                rule.stable_for.to_string(),
+            ),
             (_, 0 | 1) => {
                 let preset = [MAC, WINDOWS][row];
                 if rule.excludes.iter().any(|p| p == preset) {
@@ -360,6 +380,7 @@ fn source_names_fall_back_at_roots_and_use_first_free_number() {
         cloud: "/照片".into(),
         upload: true,
         interval_minutes: 15,
+        stable_for: 60,
         excludes: vec![],
     };
     let existing = |name: &str| crate::protocol::Rule {

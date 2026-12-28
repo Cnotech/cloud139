@@ -469,6 +469,7 @@ async fn sync_uses_content_baselines_and_preserves_independent_target_changes() 
         cloud: "/".into(),
         upload: false,
         interval_minutes: 15,
+        stable_for: 0,
         excludes: Vec::new(),
     };
     let preview = queue

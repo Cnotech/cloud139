@@ -40,6 +40,7 @@ async fn sync_scans_once_per_page_and_revalidates_before_baseline() -> Result<()
             cloud: "/a/b".into(),
             upload,
             interval_minutes: 15,
+            stable_for: 0,
             excludes: vec![],
         };
         let plan = queue
@@ -124,6 +125,7 @@ async fn sync_nested_directories_use_ids_and_require_complete_pages() -> Result<
         cloud: "/".into(),
         upload,
         interval_minutes: 15,
+        stable_for: 0,
         excludes: vec![],
     };
     for upload in [true, false] {
@@ -170,6 +172,7 @@ async fn empty_scan_updates_success_and_records_missing_root_without_creating_mo
         cloud: "/".into(),
         upload: true,
         interval_minutes: 15,
+        stable_for: 0,
         excludes: vec![],
     };
     let plan = queue
@@ -234,6 +237,7 @@ async fn sync_never_merges_a_directory_into_an_existing_file() -> Result<()> {
         cloud: "/".into(),
         upload: true,
         interval_minutes: 15,
+        stable_for: 0,
         excludes: vec![],
     };
     let plan = queue
@@ -280,6 +284,7 @@ async fn sync_upload_only_checks_directories_with_local_candidates() -> Result<(
         cloud: "/".into(),
         upload: true,
         interval_minutes: 15,
+        stable_for: 0,
         excludes: vec!["ignored".into()],
     };
     std::fs::create_dir(local.join("ignored"))?;

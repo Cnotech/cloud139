@@ -349,6 +349,7 @@ pub(super) enum Field {
     Parallel,
     RuleName,
     RuleInterval,
+    RuleStability,
     RulePattern { index: Option<usize>, regex: bool },
     DecisionName { row: usize },
 }

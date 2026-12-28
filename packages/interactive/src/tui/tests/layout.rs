@@ -98,6 +98,7 @@ fn window_height_sets_the_same_gap_for_all_pages_and_navigation() {
                 cloud: "/备份".into(),
                 upload: true,
                 interval_minutes: 15,
+                stable_for: 60,
                 excludes: vec![],
             },
         })

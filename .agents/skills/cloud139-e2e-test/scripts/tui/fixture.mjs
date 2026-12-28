@@ -125,7 +125,7 @@ export async function headless(bin, fx, extra = []) {
   return { ...parseReady(line), process };
 }
 
-const protocolVersion = 4;
+const protocolVersion = 5;
 
 async function discoveryOwned(record) {
   const address = /^127\.0\.0\.1:(\d+)$/.exec(record.address);

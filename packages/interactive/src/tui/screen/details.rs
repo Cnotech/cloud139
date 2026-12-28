@@ -296,7 +296,10 @@ impl Screen<'_, '_> {
             };
             self.text(
                 Rect::new(area.x, area.y + 1, area.width, 1),
-                &direction,
+                &format!(
+                    "{direction}   ·   文件稳定期 {}",
+                    stability(rule.spec.stable_for)
+                ),
                 GRAY,
             );
             self.info(
@@ -384,6 +387,13 @@ impl Screen<'_, '_> {
                 );
             }
         }
+    }
+}
+pub(super) fn stability(seconds: u32) -> String {
+    match seconds {
+        0 => "关闭".into(),
+        120 | 300 | 600 => format!("{} 分钟", seconds / 60),
+        _ => format!("{seconds} 秒"),
     }
 }
 pub(super) fn interval(minutes: u32) -> String {

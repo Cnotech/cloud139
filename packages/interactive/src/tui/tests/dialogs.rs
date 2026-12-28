@@ -303,6 +303,7 @@ fn rule_detail_and_log_keep_actions_in_scope() {
             cloud: "/同步".into(),
             upload: true,
             interval_minutes: 15,
+            stable_for: 60,
             excludes: vec![],
         },
     });

@@ -355,9 +355,10 @@ impl App {
                     self.message = "请输入 1–16 的整数".into();
                 }
             },
-            Field::RuleName | Field::RuleInterval | Field::RulePattern { .. } => {
-                self.save_rule_field(field, value)
-            }
+            Field::RuleName
+            | Field::RuleInterval
+            | Field::RuleStability
+            | Field::RulePattern { .. } => self.save_rule_field(field, value),
             Field::DecisionName { row } => {
                 if !valid_name(&value) {
                     self.text_input("输入另存名称", Field::DecisionName { row }, value);
