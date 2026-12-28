@@ -67,6 +67,7 @@ struct Preview {
     expires: i64,
     rows: Vec<(PlanRow, Step)>,
     rule: Option<RuleSpec>,
+    editing: Option<String>,
     conflict: Option<ConflictPreview>,
 }
 

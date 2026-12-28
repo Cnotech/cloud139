@@ -23,13 +23,22 @@ pub(crate) const ISSUE_SQL: &str = "(i.tracking=1 OR i.state='unknown') AND
  (i.detail LIKE '目标端已变化%' OR i.detail LIKE '目标已存在%')))";
 
 pub(crate) use baseline::{confirmation, save_baseline};
-pub(crate) use scheduler::{control, insert, rules, tick};
+pub(crate) use scheduler::{control, edit, insert, rules, tick};
 
 pub(crate) fn validate(store: &Store, account: &str, spec: &RuleSpec) -> Result<()> {
     store.read(|conn| validate_tx(conn, account, spec))
 }
 
 pub(crate) fn validate_tx(conn: &Connection, account: &str, spec: &RuleSpec) -> Result<()> {
+    validate_scope(conn, account, spec, None)
+}
+
+pub(crate) fn validate_scope(
+    conn: &Connection,
+    account: &str,
+    spec: &RuleSpec,
+    editing: Option<&str>,
+) -> Result<()> {
     ensure!(!spec.name.trim().is_empty(), "同步规则需要名称");
     ensure!(spec.interval_minutes > 0, "间隔必须大于零");
     ensure!(
@@ -43,6 +52,7 @@ pub(crate) fn validate_tx(conn: &Connection, account: &str, spec: &RuleSpec) -> 
         .context("同步本地根不可用")?;
     let mut definitions: Vec<_> = rules(conn, account)?
         .into_iter()
+        .filter(|rule| Some(rule.id.as_str()) != editing)
         .map(|rule| {
             let root = Path::new(&rule.spec.local)
                 .canonicalize()

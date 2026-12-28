@@ -144,7 +144,7 @@ pub(super) async fn serve(
                                 backend.queue.discard_session(scope);
                                 Some(Event::PrepareCancelled)
                             }
-                            draft @ (Request::Prepare(_) | Request::PrepareConflict {..}) if user.cloud.is_some() => {
+                            draft @ (Request::Prepare(_) | Request::PrepareRuleEdit{..} | Request::PrepareConflict {..}) if user.cloud.is_some() => {
                                 scans = JoinSet::new();
                                 scans.spawn(preview(backend.queue.clone(), user, scope.clone(), draft));
                                 continue;
@@ -351,6 +351,11 @@ async fn preview(
     };
     let mkdir = matches!(&request, Request::Prepare(draft) if draft.op == Operation::Mkdir);
     let plan = match request {
+        Request::PrepareRuleEdit { id, spec } => {
+            queue
+                .prepare_rule_edit(&user.key, &scope, cloud, id, spec)
+                .await
+        }
         Request::Prepare(draft) => queue.prepare(&user.key, &scope, cloud, draft).await,
         Request::PrepareConflict { task } => {
             queue
@@ -447,6 +452,7 @@ fn dispatch(
         | Request::Tasks(_)
         | Request::PreviewPage { .. }
         | Request::Prepare(_)
+        | Request::PrepareRuleEdit { .. }
         | Request::PrepareConflict { .. }
         | Request::CancelPrepare => {
             unreachable!()
@@ -490,6 +496,7 @@ fn dispatch(
 
 fn write_feedback(write: &Write) -> Option<String> {
     match write {
+        Write::EditRule { .. } => Some("已保存同步规则".into()),
         Write::CreateRule { .. } => Some("已创建同步规则".into()),
         Write::Rename { .. } | Write::Commit { .. } | Write::RecheckBackground { .. } => None,
         Write::ClearBackground { .. } => Some("已移除后台操作记录".into()),

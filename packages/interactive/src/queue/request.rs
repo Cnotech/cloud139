@@ -29,7 +29,28 @@ impl Queue {
             None
         };
         let rows = plan::build(self, cloud.personal(), &draft).await?;
-        self.retain_preview(account, session, rows, rule, None)
+        self.retain_preview(account, session, rows, rule, None, None)
+    }
+
+    pub(crate) async fn prepare_rule_edit(
+        &self,
+        account: &str,
+        session: &str,
+        cloud: Cloud139,
+        id: String,
+        spec: RuleSpec,
+    ) -> Result<Plan> {
+        self.store.read(|conn| {
+            let exists: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM rules WHERE account=?1 AND id=?2)",
+                params![account, id],
+                |r| r.get(0),
+            )?;
+            ensure!(exists, "同步规则已删除");
+            crate::sync::validate_scope(conn, account, &spec, Some(&id))
+        })?;
+        let rows = crate::sync::prepare(self, cloud.personal(), &spec).await?;
+        self.retain_preview(account, session, rows, Some(spec), None, Some(id))
     }
 
     pub(crate) async fn prepare_conflict(
@@ -102,6 +123,7 @@ impl Queue {
                 rule,
                 rule_revision,
             }),
+            None,
         )
     }
 
@@ -112,6 +134,7 @@ impl Queue {
         rows: Vec<(PlanRow, Step)>,
         rule: Option<RuleSpec>,
         conflict: Option<ConflictPreview>,
+        editing: Option<String>,
     ) -> Result<Plan> {
         let id = Uuid::new_v4().to_string();
         let reply = Plan {
@@ -179,6 +202,7 @@ impl Queue {
                 rows,
                 rule,
                 conflict,
+                editing,
             },
         );
         Ok(reply)
@@ -253,6 +277,7 @@ impl Queue {
                             && preview.expires >= now(),
                         "预览已失效"
                     );
+                    ensure!(preview.editing.is_none(),"编辑预览只能用于修改原规则");
                     if matches!(write, Write::CreateRule { .. }) {
                         ensure!(preview.rule.is_some() && preview.conflict.is_none(), "需要新建规则预览");
                     }
@@ -309,6 +334,17 @@ impl Queue {
                     };
                     (Some(plan.as_str()), job)
                 }
+                Write::EditRule{id,revision,spec,plan}=>{
+                    let first=if let Some(plan)=plan{
+                        let preview=runtime.plans.get(plan).context("编辑预览已失效，请重新检查")?;
+                        ensure!(preview.account==account && preview.session==session && preview.expires>=now()
+                            && preview.editing.as_ref()==Some(id) && preview.rule.as_ref().is_some_and(|r|r.same_scan(spec)),
+                            "编辑预览已失效，请重新检查");
+                        Some(&preview.rows.first().context("缺少同步根证据")?.1)
+                    }else{None};
+                    crate::sync::edit(tx,account,id,*revision,spec,first)?;
+                    (plan.as_deref(),String::new())
+                }
                 Write::SetLimit { limit, revision } => {
                     ensure!(revision_of(tx)? == *revision, "设置已变化，请刷新");
                     ensure!((1..=16).contains(limit), "并行任务数必须是 1–16");
@@ -334,7 +370,12 @@ impl Queue {
             bump(tx)?;
             receipt(tx, account, &result)
         })?;
-        if let Write::Commit { plan, .. } | Write::CreateRule { plan, .. } = write {
+        if let Write::Commit { plan, .. }
+        | Write::CreateRule { plan, .. }
+        | Write::EditRule {
+            plan: Some(plan), ..
+        } = write
+        {
             runtime.plans.remove(&plan);
         }
         self.wake.notify_one();
@@ -494,7 +535,7 @@ mod tests {
                 step,
             ));
         }
-        let plan = queue.retain_preview("a", "session", rows, None, None)?;
+        let plan = queue.retain_preview("a", "session", rows, None, None, None)?;
         assert_eq!(plan.rows.len(), PLAN_PAGE);
         assert_eq!(plan.metrics.len(), PLAN_PAGE + 1);
         assert!(plan.available.is_some());

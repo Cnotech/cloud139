@@ -34,6 +34,18 @@ pub struct RuleSpec {
     pub stable_for: u32,
     pub excludes: Vec<String>,
 }
+impl RuleSpec {
+    pub(crate) fn same_roots(&self, other: &Self) -> bool {
+        self.upload == other.upload && self.local == other.local && self.cloud == other.cloud
+    }
+
+    pub(crate) fn same_scan(&self, other: &Self) -> bool {
+        self.same_roots(other)
+            && self.excludes == other.excludes
+            && self.stable_for == other.stable_for
+    }
+}
+
 pub(crate) fn default_stability() -> u32 {
     60
 }
@@ -263,6 +275,12 @@ pub enum Write {
         source: Item,
         name: String,
     },
+    EditRule {
+        id: String,
+        revision: u64,
+        spec: Box<RuleSpec>,
+        plan: Option<String>,
+    },
     CreateRule {
         plan: String,
         decisions: Vec<Decision>,
@@ -336,6 +354,10 @@ pub enum Request {
         order: cloud139::list::ListOrder,
     },
     Prepare(Draft),
+    PrepareRuleEdit {
+        id: String,
+        spec: RuleSpec,
+    },
     PrepareConflict {
         task: String,
     },

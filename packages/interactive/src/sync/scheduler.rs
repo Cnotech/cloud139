@@ -124,6 +124,115 @@ pub(crate) fn rules(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
     Ok(result)
 }
 
+// 保存配置不提交预览中的传输。到期后调度器按新定义重新核对两端。
+pub(crate) fn edit(
+    tx: &Transaction<'_>,
+    account: &str,
+    rule: &str,
+    revision: u64,
+    spec: &RuleSpec,
+    preview: Option<&Step>,
+) -> Result<()> {
+    let (raw,current,mut local_id,mut cloud_id,next,attempt)=tx.query_row(
+        "SELECT definition,revision,local_id,cloud_id,next_run,last_attempt FROM rules WHERE account=?1 AND id=?2",
+        params![account,rule],|r|Ok((r.get::<_,String>(0)?,r.get::<_,u64>(1)?,r.get::<_,Option<String>>(2)?,
+            r.get::<_,Option<String>>(3)?,r.get::<_,i64>(4)?,r.get::<_,Option<i64>>(5)?))
+    ).optional()?.context("同步规则已删除")?;
+    ensure!(current == revision, "规则已变化，请核对最新配置后重试");
+    ensure!(
+        !spec.name.trim().is_empty() && spec.interval_minutes > 0,
+        "请检查规则名称和运行间隔"
+    );
+    let old: RuleSpec = serde_json::from_str(&raw)?;
+    let roots = !old.same_roots(spec);
+    let scope = roots || old.excludes != spec.excludes;
+    if !old.same_scan(spec) {
+        let first = preview.context("修改同步范围或稳定期需要重新预览")?;
+        super::validate_scope(tx, account, spec, Some(rule))?;
+        ensure!(
+            first.root_local_id.is_some() && first.root_cloud_id.is_some(),
+            "缺少同步根证据"
+        );
+        ensure!(
+            (old.local != spec.local || first.root_local_id == local_id)
+                && (old.cloud != spec.cloud || first.root_cloud_id == cloud_id),
+            "同步根目录身份已变化，请核实目录"
+        );
+        ensure!(
+            Some(super::local_identity(std::path::Path::new(&spec.local))?) == first.root_local_id,
+            "本地目录在预览后已变化"
+        );
+        local_id.clone_from(&first.root_local_id);
+        cloud_id.clone_from(&first.root_cloud_id);
+    }
+    if scope {
+        let held:bool=tx.query_row("SELECT EXISTS(
+            SELECT 1 FROM items i JOIN jobs j ON i.account=j.account AND i.job=j.id
+            WHERE j.account=?1 AND j.rule=?2 AND i.state IN ('waiting','running','checking','recheck','paused','unknown'))",
+            params![account,rule],|r|r.get(0))?;
+        ensure!(
+            !held,
+            "请先结束或核查原规则的任务，再修改目录、方向或排除范围"
+        );
+        // 旧范围的失败重试和冲突操作不能继续写入旧目录。保留历史，不继承覆盖授权。
+        tx.execute(
+            "UPDATE items SET state='cancelled',detail='同步范围已更改',revision=revision+1
+            WHERE account=?1 AND state IN ('failed','blocked','skipped')
+            AND job IN (SELECT id FROM jobs WHERE account=?1 AND rule=?2)",
+            params![account, rule],
+        )?;
+        retire(tx, account, rule)?;
+        if roots {
+            tx.execute(
+                "DELETE FROM baselines WHERE account=?1 AND rule=?2",
+                params![account, rule],
+            )?;
+        }
+    }
+    let now = now();
+    let interval = i64::from(spec.interval_minutes) * 60;
+    let changed_interval = old.interval_minutes != spec.interval_minutes;
+    let changed_age = old.stable_for != spec.stable_for;
+    let next_run = if changed_interval || scope || changed_age {
+        let normal = if changed_interval || scope {
+            now + interval
+        } else {
+            attempt.unwrap_or(now) + interval
+        };
+        if changed_age && !scope {
+            // 修改稳定期只移动按修改时间计算的到期点，不重置锁冲突的退避。
+            tx.execute(
+                "UPDATE items SET retry_at=max(?3,retry_at+?4)
+                WHERE account=?1 AND state='deferred' AND detail='等待文件稳定'
+                AND job IN (SELECT id FROM jobs WHERE account=?1 AND rule=?2)",
+                params![
+                    account,
+                    rule,
+                    now,
+                    i64::from(spec.stable_for) - i64::from(old.stable_for)
+                ],
+            )?;
+        }
+        let retry: Option<i64> = tx.query_row(
+            "SELECT min(i.retry_at) FROM items i JOIN jobs j ON i.account=j.account AND i.job=j.id
+            WHERE i.account=?1 AND j.rule=?2 AND i.state='deferred'",
+            params![account, rule],
+            |r| r.get(0),
+        )?;
+        retry.map_or(normal, |t| t.min(normal))
+    } else {
+        next
+    };
+    tx.execute("UPDATE rules SET definition=?3,revision=revision+1,next_run=CASE WHEN pending=1 THEN ?4 ELSE ?5 END,
+        local_id=?6,cloud_id=?7,
+        active_job=CASE WHEN ?8 THEN NULL ELSE active_job END,
+        last_error=CASE WHEN ?8 THEN NULL ELSE last_error END,
+        last_success=CASE WHEN ?9 THEN NULL ELSE last_success END,
+        last_attempt=CASE WHEN ?9 THEN NULL ELSE last_attempt END
+        WHERE account=?1 AND id=?2",params![account,rule,serde_json::to_string(spec)?,now,next_run,local_id,cloud_id,scope,roots])?;
+    Ok(())
+}
+
 pub(crate) fn control(
     tx: &Transaction<'_>,
     account: &str,

@@ -492,3 +492,169 @@ async fn sync_busy_file_backoff_does_not_hold_ready_peer() -> Result<()> {
     assert_eq!(queue.state_for_test("甲")?.totals.waiting, 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn edit_rule_preserves_identity_pause_baselines_and_deferred_time() -> Result<()> {
+    use crate::protocol::{Action, Scope};
+    let (tmp, queue) = fixture();
+    let local = tmp.path().join("source");
+    std::fs::create_dir(&local)?;
+    std::fs::write(local.join("file"), b"hello")?;
+    let server = MockServer::start();
+    server.mock(|w, t| {
+        w.path("/file/list");
+        t.json_body(json!({"success":true,"data":{"items":[]}}));
+    });
+    let cloud = fake_cloud(&server);
+    let mut spec = RuleSpec {
+        name: "资料".into(),
+        local: local.display().to_string(),
+        cloud: "/".into(),
+        upload: true,
+        interval_minutes: 15,
+        stable_for: 60,
+        excludes: vec![],
+    };
+    let plan = queue
+        .prepare(
+            "甲",
+            "会话",
+            cloud.clone(),
+            Draft {
+                op: Operation::Sync(spec.clone()),
+                sources: vec![],
+                target: String::new(),
+            },
+        )
+        .await?;
+    queue.write(
+        "甲",
+        "会话",
+        "创建",
+        Write::Commit {
+            plan: plan.id,
+            decisions: vec![Decision::Skip],
+        },
+    )?;
+    let current = || -> Result<_> {
+        let mut state = queue.state_for_test("甲")?;
+        assert_eq!(state.rules.len(), 1);
+        Ok(state.rules.remove(0))
+    };
+    let original = current()?;
+    queue.write(
+        "甲",
+        "会话",
+        "暂停",
+        Write::Control {
+            scope: Scope::Rule(original.id.clone()),
+            action: Action::Pause,
+            revision: original.revision,
+        },
+    )?;
+    queue.store.write(|tx|{
+        tx.execute("INSERT INTO baselines(account,rule,version,path,source,destination,confirmed) VALUES('甲',?1,1,'old','hash','id',1)",[&original.id])?;
+        Ok(())
+    })?;
+    let baselines = || {
+        queue.store.read(|conn| {
+            Ok(conn.query_row("SELECT count(*) FROM baselines", [], |r| r.get::<_, u32>(0))?)
+        })
+    };
+    let rev = current()?.revision;
+    let edit = |spec: &RuleSpec, revision, plan| Write::EditRule {
+        id: original.id.clone(),
+        revision,
+        spec: Box::new(spec.clone()),
+        plan,
+    };
+    spec.interval_minutes = 5;
+    spec.stable_for = 120;
+    assert!(
+        queue
+            .write("甲", "会话", "无预览", edit(&spec, rev, None))
+            .is_err()
+    );
+    let preview = queue
+        .prepare_rule_edit(
+            "甲",
+            "会话",
+            cloud.clone(),
+            original.id.clone(),
+            spec.clone(),
+        )
+        .await?;
+    let write = edit(&spec, rev, Some(preview.id.clone()));
+    assert!(
+        queue
+            .write("甲", "另一个会话", "越界", write.clone())
+            .is_err()
+    );
+    assert!(
+        queue
+            .write(
+                "甲",
+                "会话",
+                "错误提交",
+                Write::Commit {
+                    plan: preview.id.clone(),
+                    decisions: vec![Decision::Skip]
+                }
+            )
+            .is_err()
+    );
+    let mut invalid = spec.clone();
+    invalid.stable_for = 10;
+    assert!(
+        queue
+            .write("甲", "会话", "错配", edit(&invalid, rev, Some(preview.id)))
+            .is_err()
+    );
+    for _ in 0..2 {
+        queue.write("甲", "会话", "保存", write.clone())?;
+    }
+    let saved = current()?;
+    assert!(saved.paused);
+    assert_eq!(saved.spec, spec);
+    assert_eq!(saved.id, original.id);
+    assert_eq!(saved.next_run, original.next_run + 60);
+    assert_eq!(saved.stable_at, Some(saved.next_run));
+    assert_eq!(baselines()?, 1);
+    assert_eq!(queue.state_for_test("甲")?.tasks.len(), 1);
+    spec.name = "新名称".into();
+    spec.interval_minutes = 1;
+    assert!(
+        queue
+            .write("甲", "会话", "过期", edit(&spec, rev, None))
+            .is_err()
+    );
+    queue.write("甲", "会话", "仅周期", edit(&spec, saved.revision, None))?;
+    let scheduled = current()?;
+    assert!((58..=60).contains(&(scheduled.next_run - crate::store::now())));
+    assert_eq!(scheduled.spec, spec);
+    let other = tmp.path().join("other");
+    std::fs::create_dir(&other)?;
+    spec.local = other.display().to_string();
+    let preview = queue
+        .prepare_rule_edit("甲", "会话", cloud, original.id.clone(), spec.clone())
+        .await?;
+    queue.write(
+        "甲",
+        "会话",
+        "换根",
+        edit(&spec, scheduled.revision, Some(preview.id)),
+    )?;
+    assert_eq!(baselines()?, 0);
+    assert!(queue.state_for_test("甲")?.tasks.is_empty());
+    assert_eq!(std::fs::read(local.join("file"))?, b"hello");
+    drop(queue);
+    let reopened = super::Queue::open(
+        &tmp.path().join("queue.sqlite3"),
+        crate::paths::Guard::new(vec![])?,
+    )?;
+    let rule = reopened.state_for_test("甲")?.rules.remove(0);
+    assert!(rule.paused);
+    assert_eq!(rule.spec, spec);
+    assert_eq!(rule.id, original.id);
+    Ok(())
+}

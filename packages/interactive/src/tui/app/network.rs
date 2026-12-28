@@ -487,7 +487,10 @@ impl App {
                 });
                 return;
             }
-            Request::Prepare(_) | Request::PrepareConflict { .. } | Request::PreviewPage { .. } => {
+            Request::Prepare(_)
+            | Request::PrepareRuleEdit { .. }
+            | Request::PrepareConflict { .. }
+            | Request::PreviewPage { .. } => {
                 return self.receive(Event::Error("请求暂未发送，请重试".into()));
             }
             Request::CancelPrepare => {
