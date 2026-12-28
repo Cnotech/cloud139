@@ -13,6 +13,7 @@ fn test_sync_args_parse_defaults() {
     assert!(!args.delete);
     assert!(args.exclude.is_empty());
     assert_eq!(args.jobs, 4);
+    assert_eq!((args.stable_for, args.wait), (0, 15));
 }
 
 #[test]
@@ -30,6 +31,10 @@ fn test_sync_args_parse_all_flags() {
         "target/**",
         "-j",
         "8",
+        "--stable-for",
+        "60",
+        "--wait",
+        "0",
     ])
     .unwrap();
 
@@ -40,6 +45,7 @@ fn test_sync_args_parse_all_flags() {
     assert!(args.delete);
     assert_eq!(args.exclude, vec![".git", "target/**"]);
     assert_eq!(args.jobs, 8);
+    assert_eq!((args.stable_for, args.wait), (60, 0));
 }
 
 #[test]
@@ -82,11 +88,14 @@ fn test_sync_args_can_be_constructed_for_command_layer() {
         exclude: vec!["target/**".to_string()],
         jobs: 4,
         verify: false,
+        stable_for: 0,
+        wait: 15,
     };
 
     assert!(args.recursive);
     assert!(args.dry_run);
     assert_eq!(args.jobs, 4);
+    assert_eq!((args.stable_for, args.wait), (0, 15));
 }
 
 #[test]
