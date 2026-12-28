@@ -334,14 +334,14 @@ test('TUI-A10.feedback 刷新只占消息栏，首屏和搜索在列表中央，
     await check('refreshed', '已刷新', true);
     await term.press('F5');
     const failed = await check('refresh-error', '刷新失败', true);
-    assert.match(failed, /项目\/[\s\S]*重试[\s\S]*没有访问权限/);
+    assert.match(failed, /项目\/[\s\S]*Enter 重试[\s\S]*没有访问权限/);
     await term.press('Enter');
     await check('refresh-retry', '已刷新', true);
     await term.press('c');
     await check('picker-loading', '正在加载…', false);
     await check('picker-error', '没有访问权限', false);
-    await see(term, 'F5 重试');
-    await term.press('F5');
+    await see(term, 'Enter 重试');
+    await term.press('Enter');
     await term.getByText('正在加载…').wait({ state: 'hidden' });
     await term.press('Escape');
     await term.getByText('F9 复制到此处').wait({ state: 'hidden' });
@@ -392,7 +392,7 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     };
     redirects.push(current);
     await term.press('End', 'Up', 'Up');
-    await see(term, '检查更新');
+    await see(term, 'Enter 检查更新');
     assert.equal(checks(), 0);
     await term.press('Enter');
     await see(term, '版本更新');
@@ -401,7 +401,7 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     await until(checks, '首次检查版本');
     await term.press('Escape');
     await term.getByText('版本更新').wait({ state: 'hidden' });
-    await see(term, '检查更新');
+    await see(term, 'Enter 检查更新');
     await term.getByText('当前版本').click();
     await until(() => checks() === 2, '再次检查版本');
     first.resolve('v7.0.0');
@@ -412,7 +412,7 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     assert.equal(redirects.length, 3);
     await term.getByText('Esc 关闭').click();
     for (const count of [3, 4]) {
-      await see(term, '检查更新');
+      await see(term, 'Enter 检查更新');
       await term.press('Enter');
       await see(term, '版本更新');
       await until(() => checks() === count, '模拟发布接口故障');
@@ -424,14 +424,14 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
       await term.press('Escape');
     }
     slow.resolve('v7.1.3');
-    await see(term, '检查更新');
+    await see(term, 'Enter 检查更新');
     await term.press('Enter');
     await see(term, '当前已是最新版本');
     const result = (await term.state()).text;
     assert.equal(result.match(/最新版本 +(v\S+)/)[1], current);
     await term.press('Escape');
     await term.getByText('版本更新').wait({ state: 'hidden' });
-    await see(term, '检查更新');
+    await see(term, 'Enter 检查更新');
     await ui.quit();
     assert.equal(checks(), 5);
     assert.equal(redirects.length, 0);
@@ -457,16 +457,14 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     const screen = await frame(term, 'files');
     checkRows(screen, '🧑 mock-user', '10/100 MB', 1);
     assert.doesNotMatch(screen, /已选 0|已加载 1 \/ 1|127\.0\.0\.1|上传 0|下载 0|同步 0/);
-    assert.match(screen, /进入.*Space 勾选.*\/ 搜索.*u 上传.*d 下载.*F5 刷新.*F10 更多.*\? 帮助.*q 退出/);
+    assert.match(screen, /Enter 进入.*Space 勾选.*\/ 搜索.*u 上传.*d 下载.*F5 刷新.*F10 更多.*\? 帮助.*q 退出/);
     await see(term, 'F5 刷新');
     await term.type('?');
     await see(term, '快捷键 · 我的文件');
     await see(term, 'Esc 关闭');
     const help = await frame(term, 'file-shortcuts');
     checkRows(help, '进入操作栏', '勾选多项', 2);
-    assert.match(help, /Tab +进入操作栏，← → 选择/);
-    assert.doesNotMatch(help, /Enter|退格/);
-    assert.doesNotMatch(screen, /Enter|退格/);
+    assert.match(help, /Tab +进入操作栏，← → 选择，Enter 执行/);
     assert.match(help, /Space +勾选多项后按 F10 批量操作/);
     assert.match(help, /e +输入路径跳转到云端目录/);
     assert.doesNotMatch(help, /清除筛选|打开搜索结果所在目录|加载更多|F9/);
@@ -532,6 +530,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.press('Escape');
     await term.resize(80, 24);
     await see(term, '← 菜单');
+    await see(term, 'Enter 操作');
     checkRows((await term.state()).text, '报告-001.txt', '报告-002.txt', 1);
     await term.press('F10');
     await see(term, '选中文件');
@@ -541,6 +540,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.press('m');
     await see(term, 'F9 移动到此处');
     await see(term, '报告-001.txt  ·  /项目');
+    assert.doesNotMatch((await term.state()).text, /Enter 进入目录|退格 上一级/);
     await term.press('Escape');
     await term.getByText('F9 移动到此处').wait({ state: 'hidden' });
     await term.press('Left');
@@ -594,7 +594,7 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await term.press('u');
     await see(term, '选择来源目录');
     await see(term, 'Esc 上一步');
-    assert.doesNotMatch((await term.state()).text, /Enter|退格/);
+    assert.doesNotMatch((await term.state()).text, /Enter 进入目录|退格 上一级/);
     await term.getByText('Esc 上一步').click();
     await see(term, '新建单向同步规则');
     await see(term, 'Esc 取消');
@@ -770,10 +770,10 @@ for (const partial of [false, true]) {
       await term.press('2');
       await see(term, '暂无传输任务');
       await term.getByText('正在永久删除').click();
-      await see(term, 'i 详情');
+      await see(term, 'Enter 详情');
       assert.doesNotMatch((await term.state()).text, /移除记录|清除已结束/);
       await term.press('Escape');
-      await term.getByText('i 详情').wait({ state: 'hidden' });
+      await term.getByText('Enter 详情').wait({ state: 'hidden' });
       await term.press('4');
       await see(term, '回收站 · 2 项');
       fx.mock.releasePurge(partial ? 'draft' : undefined);
@@ -1605,7 +1605,7 @@ test('TUI-A02.relogin 重新登录支持刷新、取消、回退和掩码 Token 
     await until(() => starts() === 2, '刷新二维码');
     await term.press('Escape');
     await term.getByText('等待扫码').wait({ state: 'hidden' });
-    await see(term, '重新登录');
+    await see(term, 'Enter 重新登录');
     assert.equal(readFileSync(fx.config, 'utf8'), original);
     await term.press('Enter', 'F8');
     await see(term, 'F9 登录');
@@ -1648,7 +1648,7 @@ test('TUI-A02.rescan 重新扫码确认后自动关闭并恢复焦点', async t 
     assert.doesNotMatch((await ui.term.state()).text, /[█▀▄]/);
     await see(ui.term, '正在验证登录信息');
     await see(ui.term, '已重新登录');
-    await see(ui.term, '重新登录');
+    await see(ui.term, 'Enter 重新登录');
     await ui.quit();
   });
 });
@@ -1760,7 +1760,8 @@ test('TUI-A13.directory 逐层按标识进入，临时故障和手动重试都�
     assert.deepEqual(lists().map(r => r.parent), ['/', 'project', 'folder-114', 'folder-114']);
     await term.press('Down', 'Enter');
     await see(term, '云端服务暂时不可用');
-    await see(term, '重试');
+    await see(term, 'Enter 重试');
+    await see(term, '退格 上一级');
     assert.deepEqual(lists().slice(4).map(r => r.parent), ['child', 'child', 'child']);
     await term.press('Enter');
     await see(term, '没有访问权限');
@@ -1949,7 +1950,7 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
     await see(ui.term, '选择上传来源');
     await ui.term.press('F9');
     await see(ui.term, 'y 上传 1 项');
-    await see(ui.term, 'b 上一步');
+    await see(ui.term, '退格 上一步');
     const review = await frame(ui.term, 'upload');
     assert.match(review, /来源.*cwd[\s\S]*上传到[\s\S]*上传 中文 2.txt/);
     assert.doesNotMatch(review, /Space (跳过|切换冲突处理)/);
@@ -1957,7 +1958,7 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
     await see(ui.term, '更改上传位置');
     await see(ui.term, 'F9 选用此目录');
     await see(ui.term, 'Esc 上一步');
-    assert.doesNotMatch(await frame(ui.term, 'target'), /Enter|退格/);
+    assert.doesNotMatch(await frame(ui.term, 'target'), /Enter 进入目录|退格 上一级/);
     await ui.term.press('Escape');
     await see(ui.term, 'y 上传 1 项');
     await ui.term.press('Escape');

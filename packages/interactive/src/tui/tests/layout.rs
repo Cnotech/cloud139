@@ -50,7 +50,10 @@ fn file_grid_matches_panel_gutters_focus_and_footer_at_each_size() {
         assert_eq!(b[(x + 2, y)].bg, Color::Rgb(48, 48, 48));
         assert_eq!(b[(x + 2, y + stride)].bg, Color::Reset);
         assert_eq!(b[(w - 4, y)].symbol(), "0");
-        assert!(!cells(&screen).contains("●"));
+        let text = cells(&screen);
+        let footer = text.lines().nth(usize::from(h - 2)).unwrap();
+        assert!(footer.contains("Enter操作"));
+        assert!(!text.contains("●"));
         assert_eq!(hit(&app, Hit::Check(0)), Rect::new(x + 4, y, 3, 1));
         assert_eq!(hit(&app, Hit::Row(1)).y, y + stride);
         assert_eq!(hit(&app, Hit::Key(KeyCode::Char('u'))).y, h - 2);
@@ -441,7 +444,7 @@ fn shortcut_help_keeps_navigation_and_only_current_page_hints() {
         let help = cells(&screen);
         assert!(help.contains("快捷键·我的文件"));
         assert!(help.contains("PgUpPgDn逐项移动/每次移动10项"));
-        assert!(help.contains("Tab进入操作栏，←→选择") && !help.contains("Enter"));
+        assert!(help.contains("Tab进入操作栏，←→选择，Enter执行"));
         assert!(help.contains("Space勾选多项后按F10批量操作"));
         assert!(help.contains("e输入路径跳转到云端目录"));
         assert!(help.contains("F8查看后台操作"));
@@ -482,7 +485,8 @@ fn shortcut_help_tracks_search_pagination_and_focus() {
     app.take_requests();
     key(&mut app, KeyCode::Char('?'));
     let help = cells(&render(&mut app, 80, 24));
-    assert!(help.contains("Esc上一步") && !help.contains("退格"));
+    assert!(help.contains("退格返回上级目录或上一视图"));
+    assert!(help.contains("Esc上一步"));
     assert!(help.contains("l打开搜索结果所在目录"));
     assert!(help.contains("End滚动到末尾自动加载"));
     key(&mut app, KeyCode::Enter);
@@ -492,6 +496,7 @@ fn shortcut_help_tracks_search_pagination_and_focus() {
     key(&mut app, KeyCode::Tab);
     key(&mut app, KeyCode::Char('?'));
     let tools = cells(&render(&mut app, 80, 24));
+    assert!(tools.contains("Enter执行选中操作"));
     assert!(tools.contains("Tab返回列表") && !tools.contains("批量操作"));
     key(&mut app, KeyCode::Esc);
     assert_eq!(app.tools, Some(0));
@@ -499,7 +504,7 @@ fn shortcut_help_tracks_search_pagination_and_focus() {
     key(&mut app, KeyCode::Left);
     key(&mut app, KeyCode::Char('?'));
     let nav = cells(&render(&mut app, 80, 24));
-    assert!(nav.contains("→进入当前页面") && !nav.contains("批量操作"));
+    assert!(nav.contains("Enter进入当前页面") && !nav.contains("批量操作"));
     key(&mut app, KeyCode::Esc);
     assert!(app.nav);
     assert!(app.take_requests().is_empty());
@@ -531,6 +536,11 @@ fn source_picker_preserves_its_tools_and_resolves_relative_paths() {
                 "选择服务主机上的来源"
             }));
             let row = hit(&app, Hit::Key(KeyCode::F(9))).y;
+            let hint = text
+                .lines()
+                .find(|line| line.contains("Space勾选"))
+                .unwrap();
+            assert!(!hint.contains("Enter") && !hint.contains("退格"));
             for code in [KeyCode::Char('e'), KeyCode::Char('v'), KeyCode::Esc] {
                 assert!(
                     app.hits
@@ -999,7 +1009,7 @@ fn settings_version_opens_a_read_only_dialog_and_preserves_focus() {
         let text = cells(&render(&mut app, w, h));
         let row = hit(&app, Hit::Row(4));
         assert!(text.lines().nth(row.y.into()).unwrap().contains(&current));
-        assert!(text.contains("检查更新") && !text.contains("Enter") && !text.contains("最新版本"));
+        assert!(text.contains("Enter检查更新") && !text.contains("最新版本"));
         key(&mut app, Enter);
         let text = cells(&render(&mut app, w, h));
         assert!(text.contains("版本更新") && text.contains("正在检查更新…"));
@@ -1169,7 +1179,7 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
         assert!(row > hit(&app, Hit::Row(3)).y && version.y > row && exit.y > version.y);
         assert!(exit.y < h - 4);
         assert!(text.lines().nth(exit.y as usize).unwrap().contains("退出"));
-        assert!(text.contains("修改") && !text.contains("Enter"));
+        assert!(text.contains("Enter修改"));
         assert!(
             !app.hits
                 .iter()

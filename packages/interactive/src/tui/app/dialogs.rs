@@ -56,7 +56,7 @@ impl ReviewAction {
         match self {
             Self::Advanced => (KeyCode::Char('a'), "a"),
             Self::Cancel => Choice::Close.shortcut(),
-            Self::Back => (KeyCode::Char('b'), "b"),
+            Self::Back => (KeyCode::Backspace, "退格"),
             Self::Retarget => (KeyCode::Char('t'), "t"),
             Self::Recheck => (KeyCode::Char('r'), "r"),
             Self::Commit => (KeyCode::Char('y'), "y"),

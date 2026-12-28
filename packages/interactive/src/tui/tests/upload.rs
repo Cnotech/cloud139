@@ -105,10 +105,7 @@ async fn remote_upload_cancellation_and_confirmation_use_service_file() -> anyho
         app.receive(Event::Preview(plan));
         let text = cells(&render(&mut app, 80, 24));
         assert!(
-            !text.contains("退格")
-                && text.contains("b上一步")
-                && text.contains("t更改目标")
-                && text.contains("上传1项")
+            text.contains("退格上一步") && text.contains("t更改目标") && text.contains("上传1项")
         );
         assert!(
             !app.hits

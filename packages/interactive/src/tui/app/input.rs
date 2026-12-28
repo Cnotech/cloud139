@@ -329,9 +329,6 @@ impl App {
                 match code {
                     KeyCode::Esc => self.close_dialog(),
                     KeyCode::Enter => self.picker_open(),
-                    KeyCode::F(5) if picker.listing.page == 0 && picker.listing.error.is_some() => {
-                        self.picker_open()
-                    }
                     KeyCode::Left | KeyCode::Backspace => self.picker_up(),
                     KeyCode::Char(' ') => self.picker_check(),
                     KeyCode::Char('e') => self.picker_path(),
@@ -385,11 +382,7 @@ impl App {
                     self.dialog_error.is_some(),
                     false,
                 );
-                if plain_press
-                    && let Some(i) = actions.iter().position(|a| {
-                        a.shortcut().0 == code
-                            || (code == KeyCode::Backspace && *a == super::ReviewAction::Back)
-                    })
+                if plain_press && let Some(i) = actions.iter().position(|a| a.shortcut().0 == code)
                 {
                     self.activate(i);
                     return;

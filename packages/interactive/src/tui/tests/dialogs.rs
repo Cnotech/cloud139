@@ -566,7 +566,7 @@ fn empty_picker_and_failed_first_page_keep_their_own_actions() {
         view: *view,
         message: "无权访问".into(),
     });
-    assert!(cells(&render(&mut app, 80, 24)).contains("F5重试"));
+    assert!(cells(&render(&mut app, 80, 24)).contains("Enter重试"));
     key(&mut app, Enter);
     assert!(
         matches!(app.take_requests().as_slice(),[Request::Browse{view:id,page:1,..}] if id==view)

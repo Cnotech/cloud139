@@ -200,7 +200,7 @@ impl Screen<'_, '_> {
                 self.center(
                     body,
                     &format!(
-                        "{} · F5 重试",
+                        "{} · Enter 重试",
                         super::clipped(error, (area.width - 16).into())
                     ),
                     super::RED,

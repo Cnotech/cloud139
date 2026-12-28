@@ -243,7 +243,7 @@ fn retry_stays_in_child_and_discards_stale_errors() {
         };
         app.receive(failure.clone());
         let screen = cells(&render(&mut app, 100, 30));
-        assert!(screen.contains("重试") && !screen.contains("Enter") && !screen.contains("退格"));
+        assert!(screen.contains("Enter重试") && screen.contains("退格上一级"));
         assert!(!screen.contains("/114·0项") && !screen.contains("已加载0/0"));
         match attempt {
             0 => key(&mut app, KeyCode::Esc),
