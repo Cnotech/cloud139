@@ -2,6 +2,62 @@ use super::*;
 use std::time::{Duration, Instant};
 
 #[test]
+fn unbound_escape_shows_a_temporary_exit_hint_on_every_page() {
+    for number in '1'..='5' {
+        let mut app = online(true);
+        key(&mut app, KeyCode::Char(number));
+        app.take_requests();
+        let now = Instant::now();
+        for _ in 0..2 {
+            key(&mut app, KeyCode::Esc);
+            let text = cells(&render(&mut app, 80, 24));
+            assert_eq!(text.lines().last(), Some("按q退出"));
+            assert!(app.quit.is_none() && app.dialogs.is_empty());
+            assert!(app.take_requests().is_empty());
+        }
+        assert!(!app.expire_notice(now + Duration::from_secs(2)));
+        assert!(app.expire_notice(Instant::now() + Duration::from_secs(3)));
+        assert!(app.notice.is_none());
+        key(&mut app, KeyCode::Char('q'));
+        assert!(app.quit.is_some());
+    }
+}
+
+#[test]
+fn escape_handles_the_current_focus_and_selection_before_showing_an_exit_hint() {
+    use KeyCode::{Char, Esc, Left, Tab};
+    for number in ['1', '4'] {
+        let mut app = online(true);
+        key(&mut app, Char(number));
+        let id = if number == '1' {
+            app.files.id
+        } else {
+            app.trash.id
+        };
+        page(&mut app, id, 1, vec![item(1)], false);
+        for code in [Left, Tab, Char('?'), Char(' ')] {
+            key(&mut app, code);
+            key(&mut app, Esc);
+            assert!(app.notice.is_none());
+            assert!(!app.nav && app.tools.is_none() && app.dialogs.is_empty());
+        }
+        assert!(app.files.checked.is_empty() && app.trash.checked.is_empty());
+        key(&mut app, Esc);
+        assert_eq!(app.notice.as_ref().unwrap().text, "按 q 退出");
+    }
+}
+
+#[test]
+fn escape_hint_preserves_receipts_and_yields_to_new_feedback() {
+    use super::super::app::NoticeKind;
+    let mut app = online(true);
+    key(&mut app, KeyCode::Esc);
+    app.notify(NoticeKind::Success, "已刷新");
+    key(&mut app, KeyCode::Esc);
+    assert_eq!(app.notice.as_ref().unwrap().text, "已刷新");
+}
+
+#[test]
 fn manual_refresh_waits_then_shows_a_scoped_result_even_for_empty_directories() {
     for trash in [false, true] {
         let mut app = online(true);

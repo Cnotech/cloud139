@@ -1,5 +1,5 @@
 use super::{
-    App, Choice, Field, Filter, Page, PickPurpose, Row, Status, View, input::movement,
+    App, Choice, Field, Filter, NoticeKind, Page, PickPurpose, Row, Status, View, input::movement,
     paths::cloud_parent,
 };
 use crate::protocol::{Action, Operation, Scope, Write};
@@ -143,10 +143,7 @@ impl App {
 
     pub(super) fn set_page(&mut self, page: Page) {
         if self.page == Page::Transfers && self.rule_scope.is_some() {
-            self.rule_scope = None;
-            self.transfer_scope = None;
-            self.filter = Filter::All;
-            self.task_page(0);
+            self.clear_transfer_filter();
         }
         self.sorting = None;
         self.page = page;
@@ -159,6 +156,9 @@ impl App {
     pub(super) fn page_key(&mut self, key: KeyCode) {
         if !self.ready() {
             return;
+        }
+        if key == KeyCode::Esc {
+            return self.page_escape();
         }
         let count = match self.page {
             Page::Files => self.files.count(self.has_parent()),
@@ -202,6 +202,27 @@ impl App {
         }
     }
 
+    fn has_transfer_filter(&self) -> bool {
+        self.filter != Filter::All || self.transfer_scope.is_some() || self.rule_scope.is_some()
+    }
+
+    fn clear_transfer_filter(&mut self) {
+        self.transfer_scope = None;
+        self.rule_scope = None;
+        self.filter = Filter::All;
+        self.task_page(0);
+    }
+
+    fn page_escape(&mut self) {
+        match self.page {
+            Page::Files if !self.files.checked.is_empty() => self.files.clear_selection(),
+            Page::Files if self.has_parent() || self.sorting.is_some() => self.up_files(),
+            Page::Transfers if self.has_transfer_filter() => self.clear_transfer_filter(),
+            Page::Trash if !self.trash.checked.is_empty() => self.trash.clear_selection(),
+            _ => self.notify(NoticeKind::Hint, "按 q 退出"),
+        }
+    }
+
     pub(super) fn page_cursor(&mut self) -> &mut super::Cursor {
         match self.page {
             Page::Files => &mut self.files.cursor,
@@ -240,8 +261,6 @@ impl App {
                 _ => {}
             },
             KeyCode::Backspace => self.up_files(),
-            KeyCode::Esc if !self.files.checked.is_empty() => self.files.clear_selection(),
-            KeyCode::Esc => self.up_files(),
             KeyCode::Char(' ') => self.files.toggle(parent),
             KeyCode::Char('e') => self.text_input("跳转到云端目录", Field::Path, String::new()),
             KeyCode::Char('/') => {
@@ -285,7 +304,7 @@ impl App {
     }
 
     fn transfer_key(&mut self, key: KeyCode) {
-        if self.pending_tasks.is_some() && !matches!(key, KeyCode::Char('f') | KeyCode::Esc) {
+        if self.pending_tasks.is_some() && key != KeyCode::Char('f') {
             return;
         }
         if self.rule_scope.is_some() && matches!(key, KeyCode::Char('p' | 'x' | 'c')) {
@@ -309,12 +328,6 @@ impl App {
                 } else {
                     self.filter.next()
                 };
-                self.task_page(0);
-            }
-            KeyCode::Esc => {
-                self.transfer_scope = None;
-                self.rule_scope = None;
-                self.filter = Filter::All;
                 self.task_page(0);
             }
             KeyCode::Char('p') => {
@@ -425,7 +438,6 @@ impl App {
                 _ => {}
             },
             KeyCode::Char(' ') => self.trash.toggle(false),
-            KeyCode::Esc => self.trash.checked.clear(),
             KeyCode::Char('g') | KeyCode::F(5) => self.manual_refresh(),
             KeyCode::Char('r') => self.operation(Operation::Restore, self.trash.selection(false)),
             KeyCode::Delete | KeyCode::Char('x') => {
@@ -529,11 +541,11 @@ impl App {
                     }
                 }
             }
-            Page::Transfers => {
+            Page::Transfers if self.has_transfer_filter() => {
                 rows.push(("Esc", "清除筛选，查看全部任务"));
             }
             Page::Trash => rows.push(("Space", "勾选多项，按 Esc 清除选择")),
-            Page::Sync | Page::Settings => {}
+            Page::Transfers | Page::Sync | Page::Settings => {}
         }
         if (self.page == Page::Files && self.files.more)
             || (self.page == Page::Trash && self.trash.more)

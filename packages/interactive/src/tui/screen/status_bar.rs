@@ -119,13 +119,13 @@ impl Screen<'_, '_> {
         }
         let line = Rect::new(2, bottom, area.width - 4, 1);
         let feedback = app.background_notice.as_ref().map(|f| &f.notice);
-        let urgent = feedback.filter(|n| n.kind != NoticeKind::Success);
+        let urgent = feedback.filter(|n| n.kind >= NoticeKind::Warning);
         if !app.ready() && !app.message.is_empty() {
             self.text(line, &format!("⚠ {}", app.message), GOLD);
         } else if let Some(notice) = app
             .notice
             .as_ref()
-            .filter(|n| n.kind != NoticeKind::Success)
+            .filter(|n| n.kind >= NoticeKind::Warning)
         {
             self.notice(line, notice);
         } else if let Some(notice) = urgent {
@@ -153,6 +153,7 @@ impl Screen<'_, '_> {
     }
     pub(super) fn notice(&mut self, line: Rect, notice: &super::super::app::Notice) {
         let (icon, color) = match notice.kind {
+            NoticeKind::Hint => return self.text(line, &notice.text, super::FG),
             NoticeKind::Success => ("✓", super::GREEN),
             NoticeKind::Warning => ("!", GOLD),
             NoticeKind::Error => ("×", RED),

@@ -458,11 +458,14 @@ fn shortcut_help_keeps_navigation_and_only_current_page_hints() {
     key(&mut app, KeyCode::Char('2'));
     key(&mut app, KeyCode::Char('?'));
     let help = cells(&render(&mut app, 80, 24));
-    assert!(help.contains("快捷键·传输") && help.contains("Esc清除筛选，查看全部任务"));
+    assert!(help.contains("快捷键·传输") && !help.contains("清除筛选"));
     assert!(!help.contains("批量操作") && !help.contains("跳转到云端目录"));
     click(&mut app, Hit::DialogButton(0));
     assert!(app.dialogs.is_empty());
     assert!(app.take_requests().is_empty());
+    key(&mut app, KeyCode::Char('f'));
+    key(&mut app, KeyCode::Char('?'));
+    assert!(cells(&render(&mut app, 80, 24)).contains("Esc清除筛选，查看全部任务"));
 }
 
 #[test]

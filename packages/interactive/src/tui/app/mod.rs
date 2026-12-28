@@ -506,6 +506,7 @@ pub(super) struct Submission {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum NoticeKind {
+    Hint,
     Success,
     Warning,
     Error,
@@ -519,7 +520,7 @@ pub(super) struct Notice {
 
 impl Notice {
     fn new(kind: NoticeKind, text: impl Into<String>) -> Self {
-        let seconds = if kind == NoticeKind::Success { 3 } else { 5 };
+        let seconds = if kind >= NoticeKind::Warning { 5 } else { 3 };
         Self {
             kind,
             text: text.into(),

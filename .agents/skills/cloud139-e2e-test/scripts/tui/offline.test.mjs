@@ -468,6 +468,12 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     assert.doesNotMatch(help, /清除筛选|打开搜索结果所在目录|加载更多|F9/);
     await term.press('Escape');
     await see(term, 'F10 更多');
+    assert.doesNotMatch((await term.state()).text, /按 q 退出/);
+    await term.press('Escape');
+    await see(term, '按 q 退出');
+    const hint = await frame(term, 'exit-hint');
+    assert.match(hint.trimEnd().split('\n').at(-1), /^ {2}按 q 退出$/);
+    await term.getByText('按 q 退出').wait({ state: 'hidden' });
     await term.getByText('F10 更多').click();
     await see(term, '选中目录');
     await see(term, '当前目录');
