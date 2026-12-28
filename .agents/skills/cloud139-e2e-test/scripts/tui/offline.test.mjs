@@ -498,6 +498,50 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
   });
 });
 
+test('TUI-A08.stability 未稳定的来源暂缓，日志与规则筛选列出同一文件', async t => {
+  await runCase(t, { directoryEntries: 1 }, async (fx, session) => {
+    mkdirSync(join(fx.cwd, '写入中'));
+    writeFileSync(join(fx.cwd, '写入中', '记录.txt'), 'new');
+    const ui = session('TUI-A08.stability', 'client', 0, [80, 24]);
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(term, '项目/');
+    await term.press('3', 'n');
+    await see(term, '新建单向同步规则');
+    await term.press('u');
+    await see(term, '选择来源目录');
+    await term.getByText('写入中').click();
+    await see(term, '没有子目录');
+    await term.press('F9');
+    await see(term, '选择云端目录');
+    await term.getByText('项目/').click();
+    await see(term, 'cloud:/项目');
+    await see(term, '没有子目录');
+    await term.press('F9');
+    await see(term, '暂缓 1');
+    await see(term, '等待文件稳定');
+    await frame(term, 'sync-deferred');
+    await term.press('y');
+    await see(term, '已启用');
+    await term.press('Enter');
+    await see(term, '文件稳定期 60 秒');
+    await term.press('i');
+    await see(term, '暂缓 1 项');
+    await see(term, '最早还需稳定');
+    await see(term, '暂无待处理项');
+    await frame(term, 'sync-delay-log');
+    await term.press('b');
+    await see(term, '写入中 规则');
+    await see(term, '记录.txt');
+    await see(term, '暂缓');
+    await term.press('q');
+    await see(term, 'y 确认退出');
+    await term.press('y');
+    await ui.waitExit();
+    assert.ok(fx.mock.requests.every(row => ['/user/status/query', '/user/disk/quota/detail', '/file/list'].includes(row.endpoint)));
+  });
+});
+
 for (const partial of [false, true]) {
   const name = partial ? 'TUI-A09.partial' : 'TUI-A09.purge';
   test(name + ' 永久删除受理后关闭弹窗，后台查看结果，传输页无记录', async t => {
