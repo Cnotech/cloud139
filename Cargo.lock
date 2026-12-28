@@ -373,6 +373,7 @@ dependencies = [
  "glob",
  "hex",
  "httpmock",
+ "libc",
  "log",
  "md-5",
  "rand 0.8.5",

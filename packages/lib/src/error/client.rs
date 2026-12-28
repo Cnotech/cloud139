@@ -92,6 +92,15 @@ pub enum ClientErrorDetail {
     /// 路径、对象身份或版本与预期不符。
     #[error("{0}")]
     EntryChanged(String),
+    /// 操作系统报告共享或锁冲突。
+    #[error("文件被占用")]
+    FileBusy,
+    /// 距上次修改尚未达到稳定期。
+    #[error("文件尚未稳定，还需 {0} 秒")]
+    FileUnstable(u32),
+    /// 检测期间本地文件发生了变化。
+    #[error("检测到本地文件写入或替换，需重新扫描")]
+    FileChanging,
     /// 父目录链成环或超过查询上限。
     #[error("{0}")]
     LookupLimitExceeded(String),
@@ -239,6 +248,12 @@ pub enum ClientErrorKind {
     InvalidEntryId,
     /// 身份或内容发生变化。
     EntryChanged,
+    /// 文件被占用。
+    FileBusy,
+    /// 尚未达到稳定期。
+    FileUnstable,
+    /// 检测期间本地文件发生了变化。
+    FileChanging,
     /// 父目录链成环或超过查询上限。
     LookupLimitExceeded,
     /// 未登录或凭据失效。
@@ -377,6 +392,9 @@ impl ClientError {
             InvalidEntryId => K::InvalidEntryId,
             LookupLimitExceeded(_) => K::LookupLimitExceeded,
             EntryChanged(_) => K::EntryChanged,
+            FileBusy => K::FileBusy,
+            FileUnstable(_) => K::FileUnstable,
+            FileChanging => K::FileChanging,
             OperationCancelled => K::Cancelled,
             RangeNotSatisfiable { .. } => K::RangeNotSatisfiable,
             Operation(_) | Other(_) | BackgroundTask(_) => K::Other,

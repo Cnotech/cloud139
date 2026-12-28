@@ -147,6 +147,7 @@ impl FileVersion {
     }
 
     pub(crate) fn verify(&self, path: &Path) -> Result<(), ClientError> {
+        crate::sync::LocalStamp::inspect(path, true, 0)?;
         if &Self::capture(path)? != self {
             return Err(ClientError::new(crate::ClientErrorDetail::EntryChanged(
                 "下载目标身份或内容已变化".into(),

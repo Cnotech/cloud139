@@ -114,7 +114,9 @@ pub(crate) mod publish;
 mod remote;
 pub(crate) mod report;
 pub(crate) mod scan;
+mod stability;
 mod verify;
+pub use stability::LocalStamp;
 
 pub use crate::models::sync_item::{ChangeKind, SyncAction, SyncEndpoint, SyncTarget};
 pub use executor::MAX_JOBS;
