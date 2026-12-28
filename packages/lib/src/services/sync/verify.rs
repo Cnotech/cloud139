@@ -10,26 +10,26 @@ use crate::utils::crypto::{calc_file_sha256, is_sha256_hex};
 use crate::utils::remote_path::{cloud_child_path, split_relative};
 use anyhow::{Context, Result, anyhow, ensure};
 use std::collections::{BTreeMap, HashSet};
-use std::time::Instant;
 
-pub(super) async fn execute_verified_sync(
-    remote: SyncCloud<'_>,
-    actions: &[SyncAction],
-    mut report: SyncOutcome,
+pub(super) async fn execute_verified_sync<'a>(
+    remote: &SyncCloud<'_>,
+    actions: &[&'a SyncAction],
+    retained_files: &mut BTreeMap<&'a str, String>,
+    report: &mut SyncOutcome,
     progress: Option<&ProgressFactory<'_>>,
-) -> SyncOutcome {
+) {
     let cloud = remote.scan;
     let cloud_root = &cloud.root;
-    let started = Instant::now();
+
     let mut deletes = Vec::new();
-    let mut retained_files = BTreeMap::new();
+
     let sync = VerifiedSync {
         config: remote.config,
         cloud,
         cloud_root,
         remote,
     };
-    for action in actions {
+    for &action in actions {
         if sync.remote.client.execution.stopped() {
             break;
         }
@@ -86,23 +86,21 @@ pub(super) async fn execute_verified_sync(
     if report.failures.is_empty()
         && !deletes.is_empty()
         && let Err((path, error)) = sync
-            .delete_verified_extras(&retained_files, &deletes, &mut report)
+            .delete_verified_extras(retained_files, &deletes, report)
             .await
     {
         report.log_failure(path, error);
     }
-    report.seconds = started.elapsed().as_secs_f64();
-    report
 }
 
-struct VerifiedSync<'a> {
+struct VerifiedSync<'a, 'b> {
     config: PersonalConfig<&'a Config>,
     cloud: &'a CloudSyncScan,
     cloud_root: &'a str,
-    remote: SyncCloud<'a>,
+    remote: &'b SyncCloud<'a>,
 }
 
-impl VerifiedSync<'_> {
+impl VerifiedSync<'_, '_> {
     async fn upload_or_verify(
         &self,
         action: &SyncAction,
@@ -120,6 +118,7 @@ impl VerifiedSync<'_> {
         else {
             unreachable!("only upload actions are verified");
         };
+        self.remote.checks.confirm(rel_path)?;
         let size = upload_size(local_abs).await? as u64;
         let (parent, name) = split_relative(rel_path);
         let scanned_file = if *change == ChangeKind::Verify {
@@ -148,6 +147,7 @@ impl VerifiedSync<'_> {
                     hash_missing,
                 )
                 .await?;
+                self.remote.checks.confirm(rel_path)?;
                 if local_hash == remote_hash {
                     return Ok(expected_id.to_owned());
                 }
@@ -163,7 +163,7 @@ impl VerifiedSync<'_> {
         };
         let pb = progress.and_then(|make| make(rel_path, size));
         let result = upload_sync_to_parent(
-            &self.remote,
+            self.remote,
             local_abs,
             SyncUploadPlan {
                 parent_id: &parent_id,

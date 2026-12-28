@@ -79,6 +79,7 @@ pub(super) async fn upload_sync_to_parent(
         )
         .await?;
     }
+    remote.checks.confirm(rel_path)?;
     let uploaded = transfer_to_parent(
         &personal,
         LocalUpload::uncached(local_path),
@@ -146,6 +147,12 @@ pub(super) async fn upload_sync_to_parent(
             check_destination(&files, file_name, expected_id, expected_file)?;
         }
         dirs::confirm_directory(&listing, remote_parent, parent_id).await?;
+        remote.checks.confirm(rel_path)?;
+        let current = crate::download::FileVersion::read(local_path).await?;
+        remote.checks.confirm(rel_path)?;
+        if hex::encode(current.sha256()) != uploaded.sha256.to_ascii_lowercase() {
+            return Err(ClientError::new(crate::ClientErrorDetail::FileChanging).into());
+        }
         let installed = install_uploaded_file(
             &personal,
             parent_id,
@@ -354,6 +361,8 @@ pub(in crate::services) async fn replace_confirmed_file(
         )));
     }
     let size = upload_size(source.path).await?;
+    let path = source.path;
+    let stamp = super::LocalStamp::inspect(path, false, 0)?;
     let uploaded = transfer_to_parent(&personal, source, &parent, &temporary, size, pb).await?;
     let staged = uploaded.name.as_deref().unwrap_or(&temporary);
     let files =
@@ -370,6 +379,11 @@ pub(in crate::services) async fn replace_confirmed_file(
     dirs::confirm_directory(&personal, directory, &parent)
         .await
         .map_err(ClientError::from_anyhow)?;
+    if hex::encode(stamp.version(path, false).await?.sha256())
+        != uploaded.sha256.to_ascii_lowercase()
+    {
+        return Err(ClientError::new(crate::ClientErrorDetail::FileChanging));
+    }
     let mut changed = false;
     let installed = install_uploaded_file(
         &personal,

@@ -25,9 +25,9 @@ pub(crate) struct SyncExecuteOptions {
 }
 
 pub(super) async fn execute_scanned_sync(
-    remote: SyncCloud<'_>,
-    actions: Vec<SyncAction>,
-    options: SyncExecuteOptions,
+    remote: &SyncCloud<'_>,
+    actions: &[&SyncAction],
+    options: &SyncExecuteOptions,
     local: Option<&LocalSyncScan>,
     report: &mut SyncOutcome,
     progress: Option<&ProgressFactory<'_>>,
@@ -35,22 +35,20 @@ pub(super) async fn execute_scanned_sync(
     let cloud = remote.scan;
     let execution = &remote.client.execution;
     let jobs = if execution.managed() { 1 } else { options.jobs };
-    let run = |action| {
-        let remote = &remote;
-        async move {
-            let bar = make_action_progress(progress, action);
-            let mut file_changed = false;
-            let outcome =
-                execute_one_action(action, bar.clone(), remote, local, &mut file_changed).await;
-            complete_progress(bar.as_ref(), outcome.is_ok());
-            (action, file_changed, outcome)
-        }
+    let run = |action| async move {
+        let bar = make_action_progress(progress, action);
+        let mut file_changed = false;
+        let outcome =
+            execute_one_action(action, bar.clone(), remote, local, &mut file_changed).await;
+        complete_progress(bar.as_ref(), outcome.is_ok());
+        (action, file_changed, outcome)
     };
 
     // 开始传输前先创建父目录。删除操作最后执行，
     // 先删除子条目，再删除父目录。
     let (directories, remaining): (Vec<_>, Vec<_>) = actions
         .iter()
+        .copied()
         .filter(|action| !matches!(action, SyncAction::Skip { .. }))
         .partition(|action| matches!(action, SyncAction::CreateDir { .. }));
     let (deletes, transfers): (Vec<_>, Vec<_>) = remaining
@@ -60,7 +58,7 @@ pub(super) async fn execute_scanned_sync(
         if execution.stopped() {
             break;
         }
-        record_result(report, run(action).await, &options, cloud);
+        record_result(report, run(action).await, options, cloud);
     }
     // 只创建并发窗口内的任务，避免把借用动作的映射闭包保留在异步流中。
     let mut pending = futures_util::stream::FuturesUnordered::new();
@@ -75,11 +73,11 @@ pub(super) async fn execute_scanned_sync(
         let Some(result) = pending.next().await else {
             break;
         };
-        record_result(report, result, &options, cloud);
+        record_result(report, result, options, cloud);
     }
     if report.failures.is_empty() && !execution.stopped() {
         for action in deletes {
-            record_result(report, run(action).await, &options, cloud);
+            record_result(report, run(action).await, options, cloud);
             if !report.failures.is_empty() {
                 break;
             }
@@ -133,6 +131,7 @@ async fn execute_one_action(
     file_changed: &mut bool,
 ) -> Result<()> {
     let cloud = remote.scan;
+    remote.checks.confirm(action.relative_path())?;
     match action {
         SyncAction::Upload {
             local_abs,

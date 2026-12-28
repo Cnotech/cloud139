@@ -315,6 +315,20 @@ pub(crate) struct SyncArgs {
 
     #[arg(long, help = "校验内容并修复不一致的文件")]
     pub(crate) verify: bool,
+    #[arg(
+        long,
+        value_name = "秒",
+        default_value_t = 0,
+        help = "文件稳定期，0 仍检查占用和文件版本"
+    )]
+    pub(crate) stable_for: u32,
+    #[arg(
+        long,
+        value_name = "秒",
+        default_value_t = 15,
+        help = "全部暂缓文件共享的额外等待时间，0 不等待，预览始终不等待"
+    )]
+    pub(crate) wait: u32,
 }
 
 #[derive(Parser, Debug, Clone)]

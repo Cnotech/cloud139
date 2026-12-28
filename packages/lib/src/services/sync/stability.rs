@@ -19,6 +19,9 @@ pub struct LocalStamp {
 }
 
 impl LocalStamp {
+    pub(super) fn size_matches(&self, size: u64) -> bool {
+        self.size == size
+    }
     pub(super) fn from_metadata(meta: &Metadata) -> Result<Self, ClientError> {
         Ok(Self {
             identity: FileIdentity::from_metadata(meta)?,

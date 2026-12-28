@@ -48,9 +48,26 @@ pub struct SyncOptions {
     pub replace_directories: bool,
     /// 比对并修复目标端的文件内容，仅支持从本地同步到云端。
     pub verify: bool,
+    /// 文件距最后修改的最短秒数。0 仍检查占用及版本。
+    pub stable_for: u32,
+    /// 整次同步共用的额外等待秒数。
+    pub wait: u32,
 }
 
 impl SyncOptions {
+    /// 设置文件稳定期（秒），默认关闭。
+    #[must_use]
+    pub fn with_stable_for(mut self, seconds: u32) -> Self {
+        self.stable_for = seconds;
+        self
+    }
+    /// 设置等待文件就绪的共享预算（秒），默认 15。
+    #[must_use]
+    pub fn with_wait(mut self, seconds: u32) -> Self {
+        self.wait = seconds;
+        self
+    }
+
     /// 在普通同步中接收每个成功执行的操作。跳过、预览或校验时不会触发。
     #[must_use]
     pub fn with_action_callback(
@@ -117,6 +134,8 @@ impl Default for SyncOptions {
             delete: false,
             replace_directories: false,
             verify: false,
+            stable_for: 0,
+            wait: 15,
         }
     }
 }
@@ -146,6 +165,7 @@ pub struct SyncRequest {
     recursive: bool,
     exclude: Vec<Pattern>,
     execution: SyncExecuteOptions,
+    checks: super::readiness::Checks,
     dry_run: bool,
     delete: bool,
     replace_directories: bool,
@@ -161,6 +181,7 @@ pub struct SyncPlan {
     cloud: CloudSyncScan,
     local: Option<LocalSyncScan>,
     execution: SyncExecuteOptions,
+    checks: super::readiness::Checks,
     dry_run: bool,
     verify: bool,
     track_paths: bool,
@@ -204,6 +225,7 @@ impl SyncRequest {
             exclude: compile_exclude_patterns(&options.exclude)
                 .map_err(ClientError::from_anyhow)?,
             dry_run: options.dry_run,
+            checks: super::readiness::Checks::new(options.stable_for, options.wait),
             execution: SyncExecuteOptions {
                 jobs: options.jobs,
                 on_action: options.on_action,
@@ -221,6 +243,7 @@ impl SyncRequest {
         options: SyncPlanOptions,
         progress: Option<SharedProgressFactory>,
     ) -> Result<SyncPlan, ClientError> {
+        let mut checks = self.checks;
         let diff_options = |local_root, cloud_root| SyncDiffOptions {
             direction: self.direction,
             delete: self.delete,
@@ -245,6 +268,7 @@ impl SyncRequest {
                         crate::ClientErrorDetail::VerifyDeleteRequiresSourceFile,
                     ));
                 }
+                checks.uploads(&local_root, &source);
                 let cloud = scan_personal_cloud(
                     config.as_ref(),
                     &client,
@@ -275,7 +299,7 @@ impl SyncRequest {
                 .await
                 .map_err(ClientError::from_anyhow)?;
                 let (diff, local, cloud) = tokio::task::spawn_blocking(move || {
-                    let mut local = scan_local_target(&local_root, self.recursive, &self.exclude)?;
+                    let local = scan_local_target(&local_root, self.recursive, &self.exclude)?;
                     local.validate_destinations(&cloud.items, &local_root)?;
                     crate::step!("正在计算同步差异...");
                     let diff = cloud.compute_download_diff(
@@ -288,9 +312,7 @@ impl SyncRequest {
                             cloud_root,
                         },
                     );
-                    if !self.dry_run {
-                        local.snapshot_downloads(&diff.actions)?;
-                    }
+
                     Ok::<_, anyhow::Error>((diff, local, cloud))
                 })
                 .await
@@ -300,6 +322,18 @@ impl SyncRequest {
             }
             _ => unreachable!("同步端点已经校验"),
         };
+        let (diff, local, checks) = tokio::task::spawn_blocking(move || {
+            let mut local = local;
+            if let Some(scan) = &local {
+                scan.register_downloads(&diff.actions, &mut checks);
+            }
+            for action in &diff.actions {
+                checks.check(action, local.as_mut(), self.dry_run, false);
+            }
+            (diff, local, checks)
+        })
+        .await
+        .map_err(ClientError::background)?;
         config.set_cloud_host(cloud.host.clone());
         Ok(SyncPlan {
             client,
@@ -308,6 +342,7 @@ impl SyncRequest {
             cloud,
             local,
             execution: self.execution,
+            checks,
             dry_run: self.dry_run,
             verify: self.verify,
             track_paths: options.track_paths,
@@ -348,12 +383,18 @@ impl SyncPlan {
             })
     }
 
+    /// 预览时暂缓的路径与原因。暂缓不会触发清理。
+    pub fn deferred(&self) -> impl Iterator<Item = &super::SyncFailure> + Clone {
+        self.checks.faults.values()
+    }
+
     /// 借用计划逐项预览，保留冲突并跳过因冲突而取消的删除操作。
     pub fn preview_actions(&self) -> impl Iterator<Item = &SyncAction> + Clone {
-        let blocked = self.has_conflicts();
-        self.raw_actions()
-            .iter()
-            .filter(move |action| !blocked || !matches!(action, SyncAction::Delete { .. }))
+        let blocked = self.has_conflicts() || !self.checks.faults.is_empty();
+        self.raw_actions().iter().filter(move |action| {
+            (!blocked || !matches!(action, SyncAction::Delete { .. }))
+                && !self.checks.faults.contains_key(action.relative_path())
+        })
     }
 
     /// 即将随替换目录一起移入回收站的子路径。仅对计划中确实要替换的目录返回结果。
@@ -396,6 +437,8 @@ impl SyncPlan {
     fn build_preview_report(&self, track_paths: bool) -> SyncOutcome {
         let started = Instant::now();
         let mut report = self.report(true, track_paths);
+        report.failures.extend(self.deferred().cloned());
+        self.remove_deferred_counts(&mut report);
         for action in self.preview_actions() {
             if !matches!(action, SyncAction::Skip { .. }) {
                 report.unexecuted -= 1;
@@ -423,6 +466,20 @@ impl SyncPlan {
         report
     }
 
+    fn remove_deferred_counts(&self, report: &mut SyncOutcome) {
+        for action in self
+            .raw_actions()
+            .iter()
+            .filter(|a| self.checks.faults.contains_key(a.relative_path()))
+        {
+            if matches!(action, SyncAction::Skip { .. }) {
+                report.skipped = report.skipped.saturating_sub(1);
+            } else {
+                report.unexecuted -= 1;
+            }
+        }
+    }
+
     /// 按请求的执行选项运行计划，并使用计划绑定的进度工厂。
     /// 下载到新路径时禁止覆盖，更新已有文件前会复核计划记录的版本和摘要。
     /// 版本检查与重命名之间仍有竞争窗口，执行期间请避免并发编辑同一目标。
@@ -434,35 +491,103 @@ impl SyncPlan {
 
     /// 运行计划，使用本次显式传入的进度工厂。
     pub async fn execute_with_progress(
-        self,
+        mut self,
         progress: Option<&ProgressFactory<'_>>,
     ) -> Result<SyncOutcome, ClientError> {
         if self.dry_run {
             return Ok(self.build_preview_report(self.track_paths));
         }
-        let remote = SyncCloud::new(self.config.as_ref(), &self.client, &self.cloud);
-        if self.verify {
-            let report = execute_verified_sync(
-                remote,
-                self.raw_actions(),
-                self.report(false, self.track_paths),
-                progress,
-            )
-            .await;
-            return Ok(report);
-        }
-
         let started = Instant::now();
         let mut report = self.report(false, self.track_paths);
-        execute_scanned_sync(
-            remote,
-            self.diff.actions,
-            self.execution,
-            self.local.as_ref(),
-            &mut report,
-            progress,
-        )
-        .await;
+        let evidence = self.checks.clone();
+        let remote = SyncCloud::new(self.config.as_ref(), &self.client, &self.cloud, &evidence);
+        let mut retained = std::collections::BTreeMap::new();
+        let mut pending = Vec::new();
+        let mut ready = Vec::new();
+        let mut deletes = Vec::new();
+        for action in &self.diff.actions {
+            if matches!(action, SyncAction::Delete { .. }) {
+                deletes.push(action);
+            } else if self.checks.check(action, self.local.as_mut(), false, false) {
+                ready.push(action);
+            } else if self.checks.retryable(action.relative_path()) {
+                pending.push(action);
+            }
+        }
+        // 同一轮所有文件共用一个截止时间，等待期间不占传输窗口。
+        let mut deadline = None;
+        let mut cleanup = false;
+        loop {
+            if self.verify {
+                execute_verified_sync(&remote, &ready, &mut retained, &mut report, progress).await;
+            } else {
+                execute_scanned_sync(
+                    &remote,
+                    &ready,
+                    &self.execution,
+                    self.local.as_ref(),
+                    &mut report,
+                    progress,
+                )
+                .await;
+            }
+            if cleanup || self.client.execution.stopped() {
+                break;
+            }
+            ready.clear();
+            if !pending.is_empty() && self.checks.wait > 0 {
+                use tokio::time::{Duration, Instant as Clock};
+                let end = *deadline.get_or_insert_with(|| {
+                    Clock::now() + Duration::from_secs(self.checks.wait.into())
+                });
+                if Clock::now() < end {
+                    if !pending
+                        .iter()
+                        .any(|a| self.checks.faults[a.relative_path()].retries == 0)
+                    {
+                        tokio::time::sleep_until(
+                            end.min(Clock::now() + Duration::from_millis(500)),
+                        )
+                        .await;
+                    }
+                    pending.retain(|&action| {
+                        if self.checks.check(action, self.local.as_mut(), false, true) {
+                            ready.push(action);
+                            false
+                        } else {
+                            self.checks.retryable(action.relative_path())
+                        }
+                    });
+                    continue;
+                }
+            }
+            if !report.failures.is_empty() || !self.checks.faults.is_empty() || deletes.is_empty() {
+                break;
+            }
+            // 已处理的源在等待其他文件时也可能发生改变，清理前统一复核。
+            for action in &self.diff.actions {
+                if matches!(action, SyncAction::Upload { .. } | SyncAction::Skip { .. })
+                    && let Err(e) = self.checks.confirm(action.relative_path())
+                {
+                    report.log_failure(action.relative_path(), e.into());
+                }
+            }
+            if !report.failures.is_empty() {
+                break;
+            }
+            ready = std::mem::take(&mut deletes);
+            cleanup = true;
+        }
+        self.remove_deferred_counts(&mut report);
+        for failure in self.checks.faults.into_values() {
+            crate::error!(
+                "同步未完成: {} · {} · 重试 {} 次",
+                failure.path,
+                failure.error,
+                failure.retries
+            );
+            report.failures.push(failure);
+        }
         report.seconds = started.elapsed().as_secs_f64();
         Ok(report)
     }

@@ -1095,3 +1095,145 @@ fn rename_unchanged_checks_source_and_never_submits_an_update() {
     assert!(missing.stdout.is_empty());
     assert!(server.mutations().is_empty());
 }
+
+#[test]
+fn sync_stability_protects_directory_replacement_and_verified_cleanup() {
+    for verify in [false, true] {
+        let server = Server::new();
+        let root = tempfile::tempdir().unwrap();
+        server.set(
+            "/",
+            vec![folder("old", "movie.bin"), file("extra", "extra")],
+        );
+        server.set("old", vec![file("keep", "child")]);
+        for dry in [true, false] {
+            let mut cmd = server.sync_command(root.path());
+            cmd.args([
+                "-r",
+                "--replace-directories",
+                "--delete",
+                "--stable-for",
+                "60",
+                "--format",
+                "json",
+            ]);
+            if dry {
+                cmd.arg("-n");
+            } else {
+                cmd.args(["--wait", "0"]);
+            }
+            if verify {
+                cmd.arg("--verify");
+            }
+            let start = Instant::now();
+            let report = super::sync_report(cmd.output().unwrap(), i32::from(!dry));
+            assert!(start.elapsed() < Duration::from_secs(5));
+            assert_eq!(report["failures"][0]["path"], "movie.bin");
+            assert_eq!(report["failures"][0]["kind"], "file_unstable");
+            assert_eq!(report["failures"][0]["retries"], 0);
+            for field in [
+                "uploaded",
+                "skipped",
+                "replacedDirs",
+                "deleted",
+                "deletedDirs",
+            ] {
+                assert_eq!(report[field], 0, "{report}");
+            }
+            assert!(server.mutations().is_empty());
+        }
+    }
+}
+
+#[test]
+fn sync_stability_wait_is_shared_and_does_not_block_other_downloads() {
+    let server = Server::new();
+    let root = tempfile::tempdir().unwrap();
+    let target = root.path().join("target");
+    std::fs::create_dir(&target).unwrap();
+    for name in ["a", "b", "c", "extra"] {
+        std::fs::write(target.join(name), b"previous").unwrap();
+    }
+    server.set(
+        "/",
+        ["a", "b", "c", "new"]
+            .into_iter()
+            .map(|name| file(name, name))
+            .collect(),
+    );
+    let start = Instant::now();
+    let report = super::sync_report(
+        server
+            .cli(root.path())
+            .args([
+                "sync",
+                "cloud:/",
+                "target",
+                "--stable-for",
+                "60",
+                "--wait",
+                "1",
+                "--delete",
+                "--format",
+                "json",
+                "-j",
+                "1",
+            ])
+            .output()
+            .unwrap(),
+        1,
+    );
+    assert!(start.elapsed() < Duration::from_secs(3));
+    assert_eq!(report["downloaded"], 1, "{report}");
+    assert_eq!(report["failures"].as_array().unwrap().len(), 3);
+    for failure in report["failures"].as_array().unwrap() {
+        assert_eq!(failure["kind"], "file_unstable");
+        assert!(failure["retries"].as_u64().unwrap() > 0);
+    }
+    for name in ["a", "b", "c", "extra"] {
+        assert_eq!(std::fs::read(target.join(name)).unwrap(), b"previous");
+    }
+}
+
+#[test]
+fn sync_stability_defaults_exclusions_and_invalid_seconds() {
+    let server = Server::new();
+    let root = tempfile::tempdir().unwrap();
+    for option in ["--stable-for", "--wait"] {
+        for value in ["-1", "0.2", "foo", "4294967296"] {
+            let output = server
+                .sync_command(root.path())
+                .args([option, value])
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(2));
+        }
+    }
+    assert!(server.state.lock().unwrap().requests.is_empty());
+    for args in [
+        vec!["-n"],
+        vec!["-n", "--stable-for", "60", "--exclude", "movie.bin"],
+    ] {
+        let report = super::sync_report(
+            server
+                .sync_command(root.path())
+                .args(&args)
+                .args(["--format", "json"])
+                .output()
+                .unwrap(),
+            0,
+        );
+        assert_eq!(report["failures"], json!([]));
+        assert_eq!(report["uploaded"], usize::from(args.len() == 1));
+    }
+    let output = server
+        .sync_command(root.path())
+        .args(["--stable-for", "60", "--wait", "0"])
+        .output()
+        .unwrap();
+    let msg = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        msg.contains("movie.bin") && msg.contains("尚未稳定") && msg.contains("重试 0 次"),
+        "{msg}"
+    );
+}

@@ -47,26 +47,39 @@ pub(super) struct LocalSyncScan {
 }
 
 impl LocalSyncScan {
-    // 只读取确实要覆盖的文件，避免为跳过的文件计算摘要。
-    pub(super) fn snapshot_downloads(&mut self, actions: &[crate::sync::SyncAction]) -> Result<()> {
+    pub(super) fn register_downloads(
+        &self,
+        actions: &[crate::sync::SyncAction],
+        checks: &mut super::readiness::Checks,
+    ) {
         for action in actions {
             if let crate::sync::SyncAction::Download {
                 rel_path,
                 local_abs,
                 ..
             } = action
-                && let Some(original) = self.paths.get(rel_path)
+                && let Some(meta) = self.paths.get(rel_path)
             {
-                let version = crate::download::FileVersion::capture(local_abs)?;
-                anyhow::ensure!(
-                    same_local_object(original, &local_abs.symlink_metadata()?),
-                    crate::ClientError::entry_changed(format!(
-                        "本地目标在扫描期间已变化: {}",
-                        crate::display_native_path(local_abs)
-                    ))
+                checks.register(
+                    rel_path,
+                    local_abs.clone(),
+                    super::LocalStamp::from_metadata(meta),
+                    true,
                 );
-                self.versions.insert(rel_path.clone(), version);
             }
+        }
+    }
+
+    pub(super) fn snapshot_download(
+        &mut self,
+        key: &str,
+        path: &Path,
+        stamp: &super::LocalStamp,
+    ) -> Result<(), ClientError> {
+        if !self.versions.contains_key(key) {
+            let version = crate::download::FileVersion::capture(path)?;
+            stamp.confirm(path, true)?;
+            self.versions.insert(key.into(), version);
         }
         Ok(())
     }

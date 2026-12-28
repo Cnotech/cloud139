@@ -35,7 +35,9 @@ pub(super) fn preflight(args: &SyncArgs) -> Result<SyncRequest, CommandExit> {
         .with_jobs(args.jobs)
         .with_delete(args.delete)
         .with_replace_directories(args.replace_directories)
-        .with_verify(args.verify);
+        .with_verify(args.verify)
+        .with_stable_for(args.stable_for)
+        .with_wait(args.wait);
     SyncRequest::new(
         parse_endpoint(&args.src),
         parse_endpoint(&args.dest),

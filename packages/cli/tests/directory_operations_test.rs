@@ -1176,50 +1176,14 @@ fn rejects_content_addressed_source_changed_during_upload(existing: bool) {
     assert_eq!(report["uploaded"], 0);
     assert_eq!(report["deleted"], 0);
     assert_eq!(report["failures"].as_array().unwrap().len(), 1);
-    assert!(
-        report["failures"][0]["error"]
-            .as_str()
-            .unwrap()
-            .contains("上传内容哈希")
-    );
-    assert!(
-        report["failures"][0]["error"]
-            .as_str()
-            .unwrap()
-            .contains(".cloud139-upload-")
-    );
+    assert_eq!(report["failures"][0]["kind"], "file_changing");
+    assert!(server.mutations().is_empty());
     let state = server.state.lock().unwrap();
-    let create = state
-        .requests
-        .iter()
-        .find(|(p, _)| p == "/file/create")
-        .unwrap();
-    assert_eq!(create.1["contentHash"], hash_bytes(b"bad!"));
-    assert!(
-        state
-            .requests
-            .iter()
-            .any(|(p, body)| p.starts_with("/part/") && body == "bad!")
-    );
-    assert!(state.requests.iter().any(|(p, _)| p == "/file/complete"));
-    assert!(
-        state
-            .requests
-            .iter()
-            .all(|(p, _)| p != "/file/update" && p != "/recyclebin/batchTrash")
-    );
     assert!(
         state.children["/"]
             .iter()
             .any(|item| item["fileId"] == "extra")
     );
-    assert!(state.children["/"].iter().any(|item| {
-        item["name"]
-            .as_str()
-            .unwrap()
-            .starts_with(".cloud139-upload-")
-            && item["contentHash"] == hash_bytes(b"bad!")
-    }));
     if existing {
         assert!(
             state.children["/"]

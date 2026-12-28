@@ -131,7 +131,14 @@ fn print_plan(plan: &SyncPlan, src: &str, dest: &str) -> io::Result<()> {
             path,
             reason: None,
         });
-        write_preview(out, columns, &heading, rows.chain(removed))
+        let delayed = plan.deferred().map(|f| PlanRow {
+            index: 7,
+            label: "… 暂缓",
+            color: "33",
+            path: &f.path,
+            reason: Some(&f.error),
+        });
+        write_preview(out, columns, &heading, rows.chain(removed).chain(delayed))
     })
 }
 
@@ -142,7 +149,7 @@ fn write_preview<'a>(
     rows: impl Iterator<Item = PlanRow<'a>> + Clone,
 ) -> io::Result<()> {
     // 先统计并测量，再逐行写出，避免为大型计划缓存全部路径。
-    let mut counts = [0usize; 7];
+    let mut counts = [0usize; 8];
     let mut body = 0;
     for row in rows.clone() {
         counts[row.index] += 1;
@@ -154,7 +161,16 @@ fn write_preview<'a>(
         }
     }
     let summary = counts_text(
-        &["新增", "更新", "校验", "建目录", "删除", "冲突", "跳过"],
+        &[
+            "新增",
+            "更新",
+            "校验",
+            "建目录",
+            "删除",
+            "冲突",
+            "跳过",
+            "暂缓",
+        ],
         &counts,
     );
     let available = columns.unwrap_or(0);

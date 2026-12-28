@@ -530,3 +530,46 @@ async fn sync_refuses_partial_duplicate_or_moved_batch_details_before_rename() {
         rename.assert_calls(0);
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn sync_file_busy_blocks_cleaning_and_rechecks_after_unlock() {
+    let server = MockServer::start();
+    server.mock(|w,t|{w.path("/file/list");t.json_body(json!({"success":true,"data":{"items":[{"name":"a","fileId":"a","type":"file","size":3},{"name":"old","fileId":"old","type":"file","size":2}]}}));});
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("a");
+    std::fs::write(&path, b"abc").unwrap();
+    let f = std::fs::File::open(&path).unwrap();
+    fs2::FileExt::try_lock_exclusive(&f).unwrap();
+    let sync = |options| {
+        SyncRequest::new(
+            SyncEndpoint::Local(dir.path().into()),
+            SyncEndpoint::Cloud("/".into()),
+            options,
+        )
+        .unwrap()
+    };
+    let drive = client(&server);
+    let report = drive
+        .personal()
+        .sync(sync(SyncOptions::default().with_delete(true).with_wait(0)))
+        .await
+        .unwrap();
+    assert_eq!(report.failures[0].kind, cloud139::ClientErrorKind::FileBusy);
+    assert_eq!(report.skipped, 0);
+    assert_eq!(report.deleted, 0);
+    let plan = drive
+        .personal()
+        .plan_sync(sync(SyncOptions::default().with_wait(2)))
+        .await
+        .unwrap();
+    assert_eq!(plan.deferred().count(), 1);
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        drop(f);
+    });
+    let report = plan.execute().await.unwrap();
+    release.await.unwrap();
+    assert!(report.is_success(), "{report:?}");
+    assert_eq!(report.skipped, 1);
+}

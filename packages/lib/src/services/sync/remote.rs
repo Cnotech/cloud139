@@ -109,6 +109,7 @@ type DirectoryCells<T> = Mutex<HashMap<String, Arc<OnceCell<T>>>>;
 
 pub(super) struct SyncCloud<'a> {
     pub(super) config: PersonalConfig<&'a Config>,
+    pub(super) checks: &'a super::readiness::Checks,
     pub(super) scan: &'a CloudSyncScan,
     pub(super) client: &'a HttpClientWrapper,
     directories: DirectoryCells<String>,
@@ -123,10 +124,12 @@ impl<'a> SyncCloud<'a> {
         config: PersonalConfig<&'a Config>,
         client: &'a HttpClientWrapper,
         scan: &'a CloudSyncScan,
+        checks: &'a super::readiness::Checks,
     ) -> Self {
         Self {
             config,
             scan,
+            checks,
             client,
             directories: Mutex::default(),
             confirmations: Mutex::default(),

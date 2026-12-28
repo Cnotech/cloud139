@@ -111,6 +111,7 @@ mod local;
 pub(crate) mod paths;
 pub(crate) mod plan;
 pub(crate) mod publish;
+mod readiness;
 mod remote;
 pub(crate) mod report;
 pub(crate) mod scan;
