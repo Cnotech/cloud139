@@ -126,6 +126,11 @@ impl Diagnostics<'_> {
                     "运行 cloud139 login qrcode 登录"
                 }
             }
+            cloud139::ClientErrorDetail::Config(ConfigError::TomlDe(_))
+                if self.config.is_none() =>
+            {
+                "请修复配置，或运行 cloud139 clean，取消勾选运行数据，仅删除损坏的配置后重新登录"
+            }
             cloud139::ClientErrorDetail::DirectoryConflict { .. } => {
                 "涉及目录的同名冲突不能强制处理，请更换目标目录或重命名源条目"
             }

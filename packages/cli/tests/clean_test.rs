@@ -49,3 +49,19 @@ fn clean_explains_scope_and_rejects_implicit_deletion() {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }
+
+#[test]
+fn broken_default_config_points_to_recovery_without_modifying_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("cloud139rc.toml");
+    fs::write(&config, b"[").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_cloud139"))
+        .current_dir(dir.path())
+        .arg("quota")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("cloud139 clean"), "{text}");
+    assert_eq!(fs::read(config).unwrap(), b"[");
+}

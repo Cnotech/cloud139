@@ -8,6 +8,8 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const VERSION: i64 = 7;
+const RECOVERY: &str =
+    "请先停服并备份实例目录。运行 cloud139 clean 可移除本机所有实例的任务记录、同步规则和基线";
 
 // SQLite 是同步接口。多线程运行时让出执行器线程，单线程测试和普通线程直接执行。
 pub(crate) fn blocking<T>(work: impl FnOnce() -> T) -> T {
@@ -36,10 +38,12 @@ impl Store {
                 // 拒绝其他版本前不以读写方式打开，避免关闭连接时合并已有的 WAL。
                 let db =
                     Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-                let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+                let version: i64 = db
+                    .pragma_query_value(None, "user_version", |row| row.get(0))
+                    .with_context(|| format!("无法读取任务数据库版本。{RECOVERY}"))?;
                 ensure!(
                     version == VERSION,
-                    "不支持任务数据库版本 {version}，仅支持版本 {VERSION}。请停止服务并移走整个实例目录后再启动，原任务和同步规则不会自动导入。数据库位于 {}",
+                    "不支持任务数据库版本 {version}，仅支持版本 {VERSION}。{RECOVERY}。数据库位于 {}",
                     cloud139::display_native_path(path)
                 );
             }
@@ -51,7 +55,7 @@ impl Store {
         Self::check_version(path)?;
         blocking(|| Self::open_inner(path)).with_context(|| {
             format!(
-                "无法初始化任务数据库 {}",
+                "无法初始化任务数据库 {}。{RECOVERY}",
                 cloud139::display_native_path(path)
             )
         })

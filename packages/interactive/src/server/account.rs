@@ -165,6 +165,17 @@ pub(super) async fn monitor(path: PathBuf, queue: Queue, tx: watch::Sender<Ident
         }
         let next = match loaded {
             Err(ConfigError::NotFound) => Some(Identity::empty(Account::Missing)),
+            Err(ConfigError::TomlDe(_))
+                if cloud139::ConfigStore::default()
+                    .candidates()
+                    .iter()
+                    .any(|candidate| candidate.canonicalize().is_ok_and(|p| p == path)) =>
+            {
+                Some(Identity::empty(Account::Invalid(
+                    "配置格式错误，请修复或停服后在服务主机运行 cloud139 clean，仅勾选损坏的配置"
+                        .into(),
+                )))
+            }
             Err(_) => Some(invalid()),
             Ok(config) if config.require_personal().is_err() => Some(invalid()),
             Ok(config) => {
