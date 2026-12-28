@@ -216,3 +216,4 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 - `clean_test` 禁用可用的 Tokio 工作线程，传入损坏的配置、无效日志路径和管道确认文本。检查退出码 2、未生成日志、原文件未变及帮助信息。
 - `paths::clean` 核对失效发现记录、服务锁、链接和确认前目标变化。
 - `CLEAN.recovery` 默认仅勾选运行数据，确认页回车返回。清理后两份配置原样保留，未发请求。`CLEAN.select` 验证默认不勾选配置、取消无写入及多选确认。`CLEAN.narrow` 检查窄屏逐项询问，末次确认默认取消。
+- `CLEAN.busy` 验证服务占用保护、停止后清理旧版库及再次启动。`CLEAN.partial` 在确认时变更配置，核对逐项失败及原授权失效。`CLEAN.empty` 确认空环境不创建目录或日志。

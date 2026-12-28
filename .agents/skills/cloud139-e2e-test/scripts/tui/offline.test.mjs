@@ -54,14 +54,17 @@ test('CLEAN.recovery 损坏的配置和任务库不阻碍独立恢复，默认�
     mkdirSync(user, { recursive: true });
     const other = join(user, 'cloud139rc.toml');
     writeFileSync(other, 'old format');
+    fx.env.TOKIO_WORKER_THREADS = '0';
     const ui = session('CLEAN.recovery', 'client', 0, [80, 24]);
     const { term } = ui;
     await ui.run(bin, ['clean']);
     await see(term, '已选择 1 项');
     await see(term, '用户目录配置');
     await see(term, '当前目录配置');
+    await frame(term, 'clean-select');
     await term.press('F9');
     await see(term, '将永久删除 1 项');
+    await frame(term, 'clean-confirm');
     await term.press('Enter');
     await see(term, '已选择 1 项');
     await term.press('F9');
@@ -114,6 +117,68 @@ test('CLEAN.narrow 窄屏询问默认拒绝，保留配置', async t => {
     await ui.term.press('Enter');
     await ui.waitExit();
     assert.equal(readFileSync(fx.config, 'utf8'), '[');
+  });
+});
+
+test('CLEAN.busy 运行中的服务及其登录文件受保护，停止后可清理旧版库并重启', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const service = await headless(bin, fx);
+    const root = join(fx.state, 'cloud139', 'instances');
+    const db = join(root, readdirSync(root)[0], 'tasks.sqlite3');
+    const config = readFileSync(fx.config);
+    const busy = session('CLEAN.busy', 'client', 1);
+    await busy.run(bin, ['clean']);
+    await busy.waitExit();
+    assert.match((await busy.term.state()).text, /使用中/);
+    assert.deepEqual(readFileSync(fx.config), config);
+    assert.equal(existsSync(db), true);
+    await service.process.stop();
+    const bytes = readFileSync(db);
+    assert.equal(bytes.toString('ascii', 0, 15), 'SQLite format 3');
+    bytes.writeUInt32BE(9999, 60);
+    writeFileSync(db, bytes);
+    const ui = session('CLEAN.old');
+    await ui.run(bin, ['clean']);
+    await see(ui.term, '已选择 1 项');
+    await ui.term.press('F9');
+    await see(ui.term, '将永久删除 1 项');
+    await ui.term.press('y');
+    await ui.waitExit();
+    assert.equal(existsSync(root), false);
+    assert.deepEqual(readFileSync(fx.config), config);
+    await headless(bin, fx);
+    assert.equal(existsSync(db), true);
+  });
+});
+
+test('CLEAN.partial 确认后配置被替换则保留新文件，其他已确认项继续清理', async t => {
+  await runCase(t, { config: 'broken' }, async (fx, session) => {
+    const user = join(fx.home, '.config', 'cloud139');
+    mkdirSync(user, { recursive: true });
+    const other = join(user, 'cloud139rc.toml');
+    writeFileSync(other, 'invalid');
+    const ui = session('CLEAN.partial', 'client', 1);
+    await ui.run(bin, ['clean']);
+    await see(ui.term, '已选择 0 项');
+    await ui.term.press('Space', 'Down', 'Space', 'F9');
+    await see(ui.term, '将永久删除 2 项');
+    writeFileSync(fx.config, 'new config');
+    await ui.term.press('y');
+    await ui.waitExit();
+    assert.match((await ui.term.state()).text, /部分完成/);
+    assert.equal(readFileSync(fx.config, 'utf8'), 'new config');
+    assert.equal(existsSync(other), false);
+  });
+});
+
+test('CLEAN.empty 无可清理项直接退出，不创建运行目录和配置', async t => {
+  await runCase(t, { config: 'missing' }, async (fx, session) => {
+    const ui = session('CLEAN.empty');
+    await ui.run(bin, ['clean']);
+    await ui.waitExit();
+    assert.match((await ui.term.state()).text, /未发现可清理/);
+    assert.deepEqual(readdirSync(fx.state), []);
+    assert.deepEqual(readdirSync(fx.cwd), []);
   });
 });
 
