@@ -319,7 +319,7 @@ fn sync_status_dots_are_independent_of_emoji_and_color_settings() {
         app.emoji = emoji;
         for color in [true, false] {
             app.color = color;
-            for (paused, status) in [(false, "●已启用"), (true, "○已暂停")] {
+            for (paused, status) in [(false, "●运行中"), (true, "○已暂停")] {
                 app.rules[0].paused = paused;
                 let text = cells(&render(&mut app, 80, 24));
                 let row = text.lines().find(|line| line.contains("资料")).unwrap();

@@ -264,7 +264,7 @@ impl Screen<'_, '_> {
         let (state, color) = if rule.paused {
             ("○ 已暂停", GOLD)
         } else {
-            ("● 已启用", super::GREEN)
+            ("● 运行中", super::GREEN)
         };
         self.right(area.right(), area.y, state, color);
         let sub = format!(" · {}", interval(rule.spec.interval_minutes));
