@@ -632,6 +632,33 @@ async fn edit_rule_preserves_identity_pause_baselines_and_deferred_time() -> Res
     let scheduled = current()?;
     assert!((58..=60).contains(&(scheduled.next_run - crate::store::now())));
     assert_eq!(scheduled.spec, spec);
+    // 模拟上次执行在很久以前，随后单独调稳定期应保留刚设定的普通周期。
+    queue.store.write(|tx| {
+        tx.execute(
+            "UPDATE rules SET last_attempt=last_attempt-600 WHERE id=?1",
+            [&original.id],
+        )?;
+        Ok(())
+    })?;
+    spec.stable_for = 180;
+    let preview = queue
+        .prepare_rule_edit(
+            "甲",
+            "会话",
+            cloud.clone(),
+            original.id.clone(),
+            spec.clone(),
+        )
+        .await?;
+    queue.write(
+        "甲",
+        "会话",
+        "仅稳定期",
+        edit(&spec, scheduled.revision, Some(preview.id)),
+    )?;
+    let adjusted = current()?;
+    assert_eq!(adjusted.next_run, scheduled.next_run);
+    assert_eq!(adjusted.stable_at, Some(original.next_run + 120));
     let other = tmp.path().join("other");
     std::fs::create_dir(&other)?;
     spec.local = other.display().to_string();
@@ -642,7 +669,7 @@ async fn edit_rule_preserves_identity_pause_baselines_and_deferred_time() -> Res
         "甲",
         "会话",
         "换根",
-        edit(&spec, scheduled.revision, Some(preview.id)),
+        edit(&spec, adjusted.revision, Some(preview.id)),
     )?;
     assert_eq!(baselines()?, 0);
     assert!(queue.state_for_test("甲")?.tasks.is_empty());

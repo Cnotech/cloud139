@@ -194,31 +194,32 @@ pub(crate) fn edit(
     let changed_interval = old.interval_minutes != spec.interval_minutes;
     let changed_age = old.stable_for != spec.stable_for;
     let next_run = if changed_interval || scope || changed_age {
-        let normal = if changed_interval || scope {
-            now + interval
-        } else {
-            attempt.unwrap_or(now) + interval
-        };
+        let delta = i64::from(spec.stable_for) - i64::from(old.stable_for);
         if changed_age && !scope {
-            // 修改稳定期只移动按修改时间计算的到期点，不重置锁冲突的退避。
+            // 保留真实到期点，即使已经过去。暂停期间反复调短、调长也不会重置计时。
             tx.execute(
-                "UPDATE items SET retry_at=max(?3,retry_at+?4)
+                "UPDATE items SET retry_at=retry_at+?3
                 WHERE account=?1 AND state='deferred' AND detail='等待文件稳定'
                 AND job IN (SELECT id FROM jobs WHERE account=?1 AND rule=?2)",
-                params![
-                    account,
-                    rule,
-                    now,
-                    i64::from(spec.stable_for) - i64::from(old.stable_for)
-                ],
+                params![account, rule, delta],
             )?;
         }
-        let retry: Option<i64> = tx.query_row(
-            "SELECT min(i.retry_at) FROM items i JOIN jobs j ON i.account=j.account AND i.job=j.id
+        let (retry, previous_stable): (Option<i64>, Option<i64>) = tx.query_row(
+            "SELECT min(i.retry_at), min(CASE WHEN i.detail='等待文件稳定' THEN i.retry_at-?3 END)
+            FROM items i JOIN jobs j ON i.account=j.account AND i.job=j.id
             WHERE i.account=?1 AND j.rule=?2 AND i.state='deferred'",
-            params![account, rule],
-            |r| r.get(0),
+            params![account, rule, delta],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        let normal = if changed_interval || scope {
+            now + interval
+        } else if previous_stable == Some(next) {
+            // 旧的稳定期复查占用了下次调度时刻，恢复普通周期后再取最早到期项。
+            attempt.unwrap_or(now) + interval
+        } else {
+            // 运行计划可能刚被编辑过，不能从更早的上次执行重新计时。
+            next
+        };
         retry.map_or(normal, |t| t.min(normal))
     } else {
         next
