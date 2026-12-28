@@ -2,6 +2,7 @@
 use std::{net::IpAddr, path::PathBuf};
 mod client;
 mod cloud_read;
+mod name_filter;
 mod paths;
 mod protocol;
 mod queue;
