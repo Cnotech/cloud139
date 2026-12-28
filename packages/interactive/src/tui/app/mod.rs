@@ -358,6 +358,7 @@ pub(super) enum Field {
 pub(super) enum Quit {
     Client,
     Server,
+    ServerStopping,
 }
 
 #[derive(Clone)]

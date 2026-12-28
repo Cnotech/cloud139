@@ -113,20 +113,20 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
             drop(terminal);
             let close = async {
                 match quit {
+                    app::Quit::ServerStopping => return Ok(Exit::ServerStopping),
                     app::Quit::Server => link.shutdown().await?,
                     app::Quit::Client if app.connected => link.close().await,
                     app::Quit::Client => {}
                 }
-                Ok::<_, anyhow::Error>(())
+                Ok(Exit::Quit)
             };
-            tokio::select! {
-                result = close => result?,
+            return tokio::select! {
+                result = close => result,
                 result = &mut interrupt => {
                     result.context("无法监听中断信号")?;
-                    return Ok(Exit::Interrupted);
+                    Ok(Exit::Interrupted)
                 }
-            }
-            return Ok(Exit::Quit);
+            };
         }
         if let Some(path) = app.clipboard.take() {
             let (kind, text) = if terminal.copy_path(path).is_ok() {

@@ -22,7 +22,8 @@ impl Present for InteractiveOutput {
             Handle::current().block_on(async move {
                 match *self {
                     Self::Client(options) => match run_client(options).await? {
-                        Exit::Quit => Ok(()),
+                        Exit::Quit => farewell("下次见！"),
+                        Exit::ServerStopping => Ok(()),
                         Exit::Interrupted => Err(CommandExit::new(130, "客户端已被强制退出")
                             .with_hint("后续可按 q 优雅退出")
                             .into()),
@@ -82,17 +83,18 @@ async fn serve(server: Server) -> anyhow::Result<()> {
     }
     drop(panel);
     if reason == ServerExit::ClientRequest {
-        stdout_text(|out, columns| {
-            if columns.is_some() {
-                writeln!(
-                    out,
-                    "{}\x1b[1;32m服务端已被客户端主动关闭\x1b[0m",
-                    icon("👋 ")
-                )?;
-            }
-            Ok(())
-        })?;
+        farewell("服务端已被客户端主动关闭")?;
     }
+    Ok(())
+}
+
+fn farewell(message: &str) -> anyhow::Result<()> {
+    stdout_text(|out, columns| {
+        if columns.is_some() {
+            writeln!(out, "{}\x1b[1;32m{message}\x1b[0m", icon("👋 "))?;
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 

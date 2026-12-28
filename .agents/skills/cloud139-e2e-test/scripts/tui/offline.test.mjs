@@ -197,6 +197,7 @@ test('TUI-A01.zero 零参数启动与退出', async t => {
     assert.match(readLog('server'), /event=interactive_start role=server/);
     assert.match(readLog('server'), /endpoint=\/file\/list status=200/);
     await ui.quit();
+    assert.equal((await ui.term.state()).text.trim(), '👋 下次见！');
     const root = join(fx.state, 'cloud139');
     assert.deepEqual(readdirSync(root), ['instances']);
     const instances = join(root, 'instances');
@@ -242,6 +243,7 @@ test('TUI-A10.interrupt 终端缩放与 Ctrl+C', async t => {
     await ui.term.press('Ctrl+C');
     await ui.waitExit();
     const { text } = await ui.term.state();
+    assert.doesNotMatch(text, /下次见/);
     assert.match(text, /错误 +客户端已被强制退出.*\r?\n.*提示 +后续可按 q 优雅退出/);
     assert.equal(text.match(/客户端已被强制退出/g)?.length, 1);
     assert.equal(text.match(/后续可按 q 优雅退出/g)?.length, 1);
@@ -579,6 +581,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await term.getByText('已更新本次会话的下载目录').wait({ state: 'hidden', timeout: 5000 });
     await term.press('End', 'Enter');
     await ui.waitExit();
+    assert.equal((await term.state()).text.trim(), '👋 下次见！');
   });
 });
 
@@ -1063,6 +1066,7 @@ test('TUI-A01.shutdown 显式连接默认只退出客户端，二次确认后结
     await first.run(bin, args);
     await see(first.term, '项目/');
     await first.quit();
+    assert.equal((await first.term.state()).text.trim(), '👋 下次见！');
     assert.equal(service.process.child.exitCode, null);
     const second = session('TUI-A01.shutdown.second');
     await second.run(bin, args);
@@ -1078,6 +1082,7 @@ test('TUI-A01.shutdown 显式连接默认只退出客户端，二次确认后结
     await see(term, '选择退出范围');
     await term.press('Escape');
     await term.getByText('选择退出范围').wait({ state: 'hidden' });
+    assert.doesNotMatch((await term.state()).text, /下次见/);
     assert.equal(service.process.child.exitCode, null);
     await term.press('q');
     await see(term, 's 同时退出服务端');
@@ -1086,6 +1091,8 @@ test('TUI-A01.shutdown 显式连接默认只退出客户端，二次确认后结
     await term.press('y');
     await second.waitExit();
     await local.waitExit();
+    assert.equal((await term.state()).text.trim(), '👋 下次见！');
+    assert.doesNotMatch((await local.term.state()).text, /下次见/);
     await until(() => service.process.child.exitCode !== null, '服务退出');
     const result = await service.process.completed;
     assert.equal(result.code, 0);
@@ -1489,10 +1496,12 @@ test('TUI-A11.shutdown 服务端仅在客户端确认停服后提示一次', asy
     const address = (await server.term.state()).text.match(/正在监听 (127\.0\.0\.1:\d+)/)?.[1];
     assert.ok(address);
     const args = ['interactive', '--connect', address, '--token', token];
+    fx.env.NO_EMOJI = '1';
     const first = session('TUI-A11.shutdown.first');
     await first.run(bin, args);
     await see(first.term, '项目/');
     await first.quit();
+    assert.equal((await first.term.state()).text.trim(), '下次见！');
     await see(server.term, '当前客户端会话数：0');
     const notice = '服务端已被客户端主动关闭';
     assert.ok(!(await server.term.state()).text.includes(notice));

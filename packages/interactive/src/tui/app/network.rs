@@ -70,7 +70,7 @@ impl App {
             }
         }
         match event {
-            Event::ServerStopping => self.quit = Some(super::Quit::Client),
+            Event::ServerStopping => self.quit = Some(super::Quit::ServerStopping),
             Event::Heartbeat => {}
             Event::Connected {
                 peer,

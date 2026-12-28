@@ -279,7 +279,8 @@ fn stopping_and_fatal_disconnect_have_distinct_exit_states() {
     app.receive(Event::Heartbeat);
     assert!(app.connected && app.quit.is_none());
     app.receive(Event::ServerStopping);
-    assert!(app.quit.is_some() && app.fatal.is_none());
+    assert_eq!(app.quit, Some(crate::tui::app::Quit::ServerStopping));
+    assert!(app.fatal.is_none());
     let mut app = files(1);
     upload(&mut app);
     app.receive(Event::Fatal("服务不兼容".into()));

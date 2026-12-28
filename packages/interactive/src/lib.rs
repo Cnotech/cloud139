@@ -39,7 +39,10 @@ pub struct ServerOptions {
 /// 界面已恢复终端后返回的退出原因。
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
+    /// 用户主动退出，可能同时请求停止服务。
     Quit,
+    /// 其他会话停止了服务。
+    ServerStopping,
     Interrupted,
 }
 
