@@ -120,7 +120,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 用 `config_errors_never_print_toml_or_credentials` 验证损坏的配置仅输出定位信息和通用说明，标准输出和错误输出均不含原始凭据。库的 `parse_errors_omit_credentials_from_every_cause` 还会逐层检查错误链。
 
-用 `cargo test --locked --offline -p cloud139-cli --bin cloud139 config` 跑配置相关测试。现有 [config_startup_test](../../../../packages/cli/src/tests/config_startup_test.rs) 验证独立配置路径、续期写回原路径、超时和并发续期。[config_atomic_test](../../../../packages/cli/src/tests/config_atomic_test.rs) 验证并发保存和写入失败后的文件完整性。
+用 `cargo test --locked --offline -p cloud139-cli --bin cloud139 config` 跑配置相关测试。现有 [config_startup_test](../../../../packages/cli/src/tests/config_startup_test.rs) 验证独立配置路径、续期写回原路径、超时和并发续期。另用 `cargo test --locked --offline -p cloud139 --test config_atomic_test` 运行[原子写入测试](../../../../packages/lib/tests/config_atomic_test.rs)，验证并发保存和写入失败后的文件完整性。
 
 - **1.4 读取配置**：显式 `--config` 只读取指定路径，缺失或无效时应报错。运行 [boundaries](../../../../packages/cli/tests/directory_operations/boundaries.rs) 的 `default_config_uses_working_directory_and_rejects_invalid_local_file`。省略配置参数时使用当前目录，损坏时返回 1。Unix 再以两个独立 mock 核对本地优先、损坏不回退、缺失才读取临时 HOME 的 `.config/cloud139/cloud139rc.toml`。Windows 另跑 `cargo test --locked --offline -p cloud139 --test config_test config_candidates` 核对候选路径逻辑，默认用户目录回退标为平台未运行。
 - **1.4 登录保存**：运行 `cargo test --locked --offline -p cloud139-cli --bin cloud139 login -- --nocapture`。用临时路径和虚构配置核对首次创建用户配置、再次登录更新原文件、已有本地配置优先。无法确定用户目录或用户配置目录被普通文件占用时，核对警告和实际保存的当前目录路径。显式 `--config` 只写指定路径，更新已有配置遇锁时应报错，不得另存副本。

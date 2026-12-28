@@ -79,7 +79,7 @@ Windows 本机运行 `cargo fmt --all -- --check`、`cargo clippy --workspace --
 | 场景 | 已有证据 | 仍需验证 |
 | --- | --- | --- |
 | A01 入口 | [CLI 黑盒](../../../packages/cli/tests/interactive_entry_test.rs)检查零参数、缺少子命令、帮助、参数互斥、令牌脱敏、退出码和无日志副作用。Windows 终端验证零参数及显式连接，macOS 回环复验通过 | Linux 终端 |
-| A02 登录 | [配置存储测试](../../../packages/lib/src/config/store/tests.rs)覆盖续期、外部修改、锁忙和失败保留。虚构账号验证续期写回及换号隔离 | 真实扫码、稳定身份和失效码，扫码期间双会话及换号故障注入 |
+| A02 登录 | [配置存储测试](../../../packages/lib/src/config/store/tests/)覆盖续期、外部修改、锁忙和失败保留。虚构账号验证续期写回及换号隔离 | 真实扫码、稳定身份和失效码，扫码期间双会话及换号故障注入 |
 | A03 浏览和下载 | [界面测试](../../../packages/interactive/src/tui/tests/)覆盖选择、刷新失败、旧响应及模拟下载。确认后核对服务主机文件内容和客户端同名文件，取消时无正文请求 | 不同主机和多平台的路径映射 |
 | A04 拖入 | Windows ConPTY 注入两条带引号的中文路径，另测选择器取消、远程拖入拒绝和模拟上传内容。Windows 跳过 Unix 成组粘贴事件用例 | 文件管理器真实拖入、SSH、tmux 和终端差异 |
 | A05 文件安全 | [执行器](../../../packages/interactive/src/queue/execute.rs)在写入时核对目标，库回调在意图未保存时阻止继续执行。界面验证目录回收范围和默认取消，用另一会话的完成快照验证缓存失效 | 文件替换竞争、容量耗尽与真实云端条件替换 |
