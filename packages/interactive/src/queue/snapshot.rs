@@ -137,11 +137,17 @@ fn snapshot(
     let sql = format!("WITH page AS MATERIALIZED (
         SELECT * FROM (SELECT i.rowid AS n FROM items i INDEXED BY items_active
             JOIN jobs j ON j.account=i.account AND j.id=i.job {scope} AND i.state NOT IN ('done','cancelled')
-            ORDER BY j.priority,i.priority,i.rowid)
+            ORDER BY CASE i.state WHEN 'waiting' THEN 1 WHEN 'paused' THEN 2 WHEN 'unknown' THEN 3
+                WHEN 'failed' THEN 4 WHEN 'skipped' THEN 5 WHEN 'blocked' THEN 6 ELSE 0 END,
+                j.priority,i.priority,i.rowid)
         UNION ALL
         SELECT * FROM (SELECT i.rowid AS n FROM items i INDEXED BY items_recent
-            JOIN jobs j ON j.account=i.account AND j.id=i.job {scope} AND i.state IN ('done','cancelled')
-            ORDER BY i.rowid DESC)
+            JOIN jobs j ON j.account=i.account AND j.id=i.job {scope}
+            AND i.state IN ('done','cancelled') AND i.state='done' ORDER BY i.rowid DESC)
+        UNION ALL
+        SELECT * FROM (SELECT i.rowid AS n FROM items i INDEXED BY items_recent
+            JOIN jobs j ON j.account=i.account AND j.id=i.job {scope}
+            AND i.state IN ('done','cancelled') AND i.state='cancelled' ORDER BY i.rowid DESC)
         LIMIT ?5 OFFSET ?6)
         SELECT i.id,i.job,j.rule,i.step,i.state,i.detail,i.actual,i.revision,
             j.created,i.attempt,(SELECT count(*) FROM effects e WHERE e.account=i.account AND e.job=i.job AND e.item=i.id AND e.attempt=i.attempt AND e.receipt IS NOT NULL),
@@ -166,7 +172,8 @@ fn snapshot(
         }
         let id: String = row.get(0)?;
         let step: Step = serde_json::from_str(&row.get::<_, String>(3)?)?;
-        let status = status(&row.get::<_, String>(4)?);
+        let state = row.get::<_, String>(4)?;
+        let status = status(&state);
         let bytes = active.get(&id).map_or_else(
             || {
                 if status == Status::Done {
@@ -202,7 +209,8 @@ fn snapshot(
                 existing_hash: step.existing_hash,
                 receipts: row.get(10)?,
                 hidden: !row.get::<_, bool>(12)?,
-                failed_parent: if row.get::<_, String>(4)? == "blocked" {
+                blocked: state == "blocked",
+                failed_parent: if state == "blocked" {
                     failed_parent(conn, account, row.get(1)?, row.get(13)?, row.get(2)?)?
                 } else {
                     None

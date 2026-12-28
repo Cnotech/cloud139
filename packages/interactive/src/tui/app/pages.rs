@@ -299,7 +299,16 @@ impl App {
                 }
             }
             KeyCode::Char('f') => {
-                self.filter = self.filter.next();
+                self.filter = if self.rule_scope.is_some() {
+                    match self.filter {
+                        Filter::All => Filter::Unknown,
+                        Filter::Unknown => Filter::Done,
+                        Filter::Done => Filter::Hidden,
+                        _ => Filter::All,
+                    }
+                } else {
+                    self.filter.next()
+                };
                 self.task_page(0);
             }
             KeyCode::Esc => {

@@ -208,7 +208,9 @@ impl Screen<'_, '_> {
         } else {
             &task.target
         };
-        let state = if task.status == Status::Unknown {
+        let state = if task.evidence.blocked {
+            "依赖受阻"
+        } else if task.status == Status::Unknown {
             "结果尚未确认"
         } else {
             status(task.status)

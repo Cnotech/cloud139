@@ -728,9 +728,7 @@ impl App {
             (self.filter.matches(task)
                 || (self.rule_scope.is_some()
                     && self.filter == Filter::Unknown
-                    && (task.status == Status::Failed
-                        || task.evidence.failed_parent.is_some()
-                        || task.detail == "父目录未完成")))
+                    && (task.status == Status::Failed || task.evidence.blocked)))
                 && self
                     .transfer_scope
                     .as_ref()

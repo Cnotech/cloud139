@@ -63,17 +63,16 @@ impl Screen<'_, '_> {
             let mut previous = None;
             let mut y = area.y + 2;
             for (index, task) in tasks.iter().enumerate().skip(start) {
-                let header =
-                    if previous != Some((task.status, task.evidence.failed_parent.is_some())) {
-                        if previous.is_some() && self.row_gap == 0 {
-                            y += 1;
-                        }
-                        let line = y;
-                        y += 1 + self.row_gap;
-                        Some(line)
-                    } else {
-                        None
-                    };
+                let header = if previous != Some((task.status, task.evidence.blocked)) {
+                    if previous.is_some() && self.row_gap == 0 {
+                        y += 1;
+                    }
+                    let line = y;
+                    y += 1 + self.row_gap;
+                    Some(line)
+                } else {
+                    None
+                };
                 let compact = matches!(task.status, Status::Done | Status::Cancelled);
                 let height = if compact { 1 } else { 2 };
                 if y + height > bottom {
@@ -81,7 +80,7 @@ impl Screen<'_, '_> {
                 }
                 rows.push((index, header, y, height));
                 y += height + self.row_gap;
-                previous = Some((task.status, task.evidence.failed_parent.is_some()));
+                previous = Some((task.status, task.evidence.blocked));
             }
             rows
         };
@@ -97,14 +96,12 @@ impl Screen<'_, '_> {
                 let total = tasks
                     .iter()
                     .filter(|t| {
-                        t.status == task.status
-                            && t.evidence.failed_parent.is_some()
-                                == task.evidence.failed_parent.is_some()
+                        t.status == task.status && t.evidence.blocked == task.evidence.blocked
                     })
                     .count();
                 let group =
                     if app.rule_scope.is_some() && app.filter == crate::protocol::Filter::Unknown {
-                        if task.evidence.failed_parent.is_some() {
+                        if task.evidence.blocked {
                             "依赖受阻"
                         } else if task.status == Status::Skipped {
                             "同步冲突"
@@ -162,7 +159,12 @@ impl Screen<'_, '_> {
             self.text(Rect::new(x + 3, y, end - x - 3, 1), &task.name, color);
             if height > 1 {
                 let line = Rect::new(x + 3, y + 1, right - x - 3, 1);
-                if let Some(total) = task.total.filter(|n| *n > 0) {
+                if app.rule_scope.is_some()
+                    && app.filter == crate::protocol::Filter::Unknown
+                    && !task.detail.is_empty()
+                {
+                    self.text(line, &task.detail, GRAY);
+                } else if let Some(total) = task.total.filter(|n| *n > 0) {
                     self.progress(line, task.bytes, total, task.status);
                 } else {
                     self.text(

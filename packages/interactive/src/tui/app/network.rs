@@ -365,6 +365,9 @@ impl App {
         self.rates.update(&state.tasks, std::time::Instant::now());
         self.tasks = state.tasks;
         self.refresh_completed_detail();
+        if self.tasks.is_empty() && self.totals.query.page > 0 && self.ready() {
+            self.task_page(0);
+        }
         // 只调整当前页显示顺序，同组保留服务端优先级，焦点仍按任务标识恢复。
         self.tasks.sort_by_key(|task| {
             use super::Status::*;
@@ -374,7 +377,7 @@ impl App {
                 Paused => 2,
                 Unknown => 3,
                 Failed => 4,
-                Skipped if task.evidence.failed_parent.is_some() => 6,
+                Skipped if task.evidence.blocked => 6,
                 Skipped => 5,
                 Done => 7,
                 Cancelled => 8,

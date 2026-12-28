@@ -153,6 +153,12 @@ fn retry_requeues_failed_items_and_waits_for_their_dependencies() -> Result<()> 
     retain(&queue)?;
     assert_eq!(item_phases(&queue, &job)?[1].0, "blocked");
     assert_eq!(item_phases(&queue, &job)?[2].0, "blocked");
+    let state = queue.state_for_test(ACCOUNT)?;
+    let blocked: Vec<_> = state.tasks.iter().filter(|t| t.evidence.blocked).collect();
+    assert_eq!(blocked.len(), 2);
+    for task in blocked {
+        assert_eq!(task.evidence.failed_parent.as_ref().unwrap().name, "parent");
+    }
     control(&queue, "重试失败", Scope::Job(job.clone()), Action::Retry)?;
     assert_eq!(
         item_phases(&queue, &job)?
@@ -330,7 +336,12 @@ fn forgotten_work_requires_explicit_release_and_never_replays_children() -> Resu
         &[step("parent", None), step("child", Some(0))],
     )?;
     set_phase(&queue, &job, 0, "unknown", "run")?;
-    let task = queue.state_for_test(ACCOUNT)?.tasks[0].clone();
+    let task = queue
+        .state_for_test(ACCOUNT)?
+        .tasks
+        .into_iter()
+        .find(|task| task.status == Status::Unknown)
+        .unwrap();
     let scope = Scope::Task(task.id.clone());
     assert!(control(&queue, "拒绝", scope.clone(), Action::Release).is_err());
     control(&queue, "隐藏", scope.clone(), Action::Forget)?;

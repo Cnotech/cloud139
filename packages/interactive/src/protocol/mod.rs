@@ -175,6 +175,7 @@ pub struct Evidence {
     pub existing_hash: Option<String>,
     pub receipts: usize,
     pub hidden: bool,
+    pub blocked: bool,
     pub failed_parent: Option<Box<Task>>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
