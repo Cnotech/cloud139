@@ -361,6 +361,32 @@ impl Screen<'_, '_> {
                     y += 1;
                 }
             }
+            let total = rule.delayed.iter().sum::<usize>();
+            if total > 0 {
+                let reasons = ["占用", "等待稳定", "写入变化"]
+                    .into_iter()
+                    .zip(rule.delayed)
+                    .filter(|(_, n)| *n > 0)
+                    .map(|(s, n)| format!("{s} {n}"))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                self.text(
+                    Rect::new(area.x, area.y + y, area.width, 1),
+                    &format!("暂缓 {total} 项   {reasons}"),
+                    GOLD,
+                );
+                y += 1;
+                if let Some(at) = rule.stable_at {
+                    let remaining = (at - now).max(0);
+                    let hint = if remaining > 0 {
+                        format!("最早还需稳定 {remaining} 秒")
+                    } else {
+                        "稳定期已到，等待复查".into()
+                    };
+                    self.text(Rect::new(area.x, area.y + y, area.width, 1), &hint, GRAY);
+                    y += 1;
+                }
+            }
             let label = if rule.issues > 0 {
                 format!("⚠ {} 项待处理", rule.issues)
             } else if rule.last_error.is_none() {
@@ -373,7 +399,7 @@ impl Screen<'_, '_> {
                 &label,
                 if rule.issues > 0 { GOLD } else { GRAY },
             );
-            let stats = ["同步冲突", "传输失败", "结果未确认", "依赖受阻"]
+            let stats = ["同步冲突", "传输失败", "结果未确认", "依赖受阻", "持续暂缓"]
                 .into_iter()
                 .zip(rule.breakdown)
                 .filter(|(_, count)| *count > 0)

@@ -138,7 +138,7 @@ fn snapshot(
         SELECT * FROM (SELECT i.rowid AS n FROM items i INDEXED BY items_active
             JOIN jobs j ON j.account=i.account AND j.id=i.job {scope} AND i.state NOT IN ('done','cancelled')
             ORDER BY CASE i.state WHEN 'waiting' THEN 1 WHEN 'paused' THEN 2 WHEN 'unknown' THEN 3
-                WHEN 'failed' THEN 4 WHEN 'skipped' THEN 5 WHEN 'blocked' THEN 6 ELSE 0 END,
+                WHEN 'failed' THEN 4 WHEN 'skipped' THEN 5 WHEN 'blocked' THEN 6 WHEN 'deferred' THEN 7 ELSE 0 END,
                 j.priority,i.priority,i.rowid)
         UNION ALL
         SELECT * FROM (SELECT i.rowid AS n FROM items i INDEXED BY items_recent
@@ -287,6 +287,7 @@ fn status(state: &str) -> Status {
         "unknown" => Status::Unknown,
         "done" => Status::Done,
         "cancelled" => Status::Cancelled,
+        "deferred" => Status::Deferred,
         "skipped" | "blocked" => Status::Skipped,
         _ => Status::Waiting,
     }

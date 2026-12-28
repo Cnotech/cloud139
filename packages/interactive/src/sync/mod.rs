@@ -15,10 +15,11 @@ pub(crate) mod trace;
 use trace::{SyncPhase, trace_sync};
 mod baseline;
 mod scheduler;
+pub(crate) mod stability;
 
 // 统计与规则异常列表必须使用完全相同的可操作范围。
 pub(crate) const ISSUE_SQL: &str = "(i.tracking=1 OR i.state='unknown') AND
- (i.state IN ('failed','unknown','blocked') OR (i.state='skipped' AND
+ (i.state IN ('failed','unknown','blocked') OR (i.state='deferred' AND i.checks>=3) OR (i.state='skipped' AND
  (i.detail LIKE '目标端已变化%' OR i.detail LIKE '目标已存在%')))";
 
 pub(crate) use baseline::{confirmation, save_baseline};
@@ -393,6 +394,7 @@ async fn prepare_plan(
             root_cloud_id: None,
             root_local_id: None,
             relative: Some(String::new()),
+            local_check: None,
             verified: false,
             note: None,
         };
@@ -441,6 +443,9 @@ async fn prepare_plan(
         step.root_cloud = Some(spec.cloud.clone());
         step.root_cloud_id = Some(scan.root.id.clone());
         step.relative = Some(relative.clone());
+        if step.delay().is_some() {
+            continue;
+        }
         if scan.exclusions.matches(&relative) {
             row.decision = Decision::Skip;
             row.choices = vec![Decision::Skip];

@@ -419,6 +419,7 @@ pub(super) fn status(status: Status) -> &'static str {
         Status::Unknown => "待处理",
         Status::Done => "已完成",
         Status::Cancelled => "已取消",
+        Status::Deferred => "暂缓",
         Status::Skipped => "已跳过",
     }
 }

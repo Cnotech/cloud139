@@ -90,7 +90,9 @@ fn window_height_sets_the_same_gap_for_all_pages_and_navigation() {
             next_run: 0,
             last_error: None,
             issues: 0,
-            breakdown: [0; 4],
+            breakdown: [0; 5],
+            delayed: [0; 3],
+            stable_at: None,
             detail: String::new(),
             spec: RuleSpec {
                 name: format!("规则{i}"),

@@ -298,3 +298,197 @@ async fn sync_upload_only_checks_directories_with_local_candidates() -> Result<(
     other.assert_calls(0);
     Ok(())
 }
+
+#[tokio::test]
+async fn sync_stability_preview_and_recheck_survive_restart() -> Result<()> {
+    use crate::protocol::{Action, Filter, PlanKind, Scope, Status, TaskQuery};
+    use crate::store::now;
+    for upload in [true, false] {
+        let (tmp, queue) = fixture();
+        let local = tmp.path().join("root");
+        std::fs::create_dir(&local)?;
+        let path = local.join("file");
+        std::fs::write(&path, b"same")?;
+        let server = MockServer::start();
+        let cloud = fake_cloud(&server);
+        let listing=server.mock(|w,t|{
+            w.path("/file/list");
+            t.json_body(json!({"success":true,"data":{"items":[{
+                "fileId":"id","name":"file","type":"file","size":4,"contentHashAlgorithm":"SHA256","contentHash":hex::encode(Sha256::digest(b"same"))
+            }]}}));
+        });
+        let draft = Draft {
+            op: Operation::Sync(RuleSpec {
+                name: "稳定".into(),
+                local: local.display().to_string(),
+                cloud: "/".into(),
+                upload,
+                interval_minutes: 15,
+                stable_for: 111,
+                excludes: vec![],
+            }),
+            sources: vec![],
+            target: String::new(),
+        };
+        let plan = queue.prepare("甲", "会话", cloud.clone(), draft).await?;
+        assert_eq!(plan.metrics[0].kind, PlanKind::Deferred);
+        assert!(!plan.metrics[0].conflict);
+        queue.write(
+            "甲",
+            "会话",
+            "创建",
+            Write::Commit {
+                plan: plan.id,
+                decisions: vec![Decision::Skip],
+            },
+        )?;
+        drop(queue);
+        let queue = super::Queue::open(
+            &tmp.path().join("queue.sqlite3"),
+            crate::paths::Guard::new(vec![])?,
+        )?;
+        queue.runtime.lock().unwrap().active_account = Some("甲".into());
+        let state = queue.state_for_test("甲")?;
+        let rule = &state.rules[0];
+        assert_eq!(rule.spec.stable_for, 111);
+        assert_eq!(rule.delayed, [0, 1, 0]);
+        assert_eq!(rule.issues, 0);
+        assert_eq!(rule.stable_at, Some(rule.next_run));
+        assert!((now() + 90..=now() + 112).contains(&rule.next_run));
+        assert_eq!(state.tasks[0].status, Status::Deferred);
+        assert_eq!(state.totals.waiting + state.totals.running, 0);
+        let command = |action, key| -> Result<()> {
+            let rule = queue.state_for_test("甲")?.rules.remove(0);
+            queue.write(
+                "甲",
+                "会话",
+                key,
+                Write::Control {
+                    scope: Scope::Rule(rule.id),
+                    action,
+                    revision: rule.revision,
+                },
+            )?;
+            Ok(())
+        };
+        command(Action::Pause, "暂停")?;
+        let before = listing.calls();
+        crate::sync::tick(&queue, "甲", cloud.clone()).await?;
+        listing.assert_calls(before);
+        for (action, key) in [(Action::Resume, "恢复"), (Action::RunNow, "立即")] {
+            command(action, key)?;
+            crate::sync::tick(&queue, "甲", cloud.clone()).await?;
+        }
+        let issues = queue.page_for_test(
+            "甲",
+            &TaskQuery {
+                rule: Some(rule.id.clone()),
+                filter: Filter::Unknown,
+                ..Default::default()
+            },
+        )?;
+        assert_eq!(issues.rules[0].issues, 1);
+        assert_eq!(issues.tasks.len(), 1);
+        assert_eq!(issues.tasks[0].status, Status::Deferred);
+        assert!(issues.rules[0].last_success.is_none());
+        let baselines = || {
+            queue.store.read(|c| {
+                Ok(c.query_row("SELECT count(*) FROM baselines", [], |r| {
+                    r.get::<_, usize>(0)
+                })?)
+            })
+        };
+        assert_eq!(baselines()?, 0);
+        let f = std::fs::File::options().write(true).open(&path)?;
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(200))?;
+        drop(f);
+        queue.store.write(|tx| {
+            tx.execute("UPDATE rules SET next_run=0", [])?;
+            Ok(())
+        })?;
+        crate::sync::tick(&queue, "甲", cloud.clone()).await?;
+        let ready = queue.state_for_test("甲")?;
+        assert_eq!(ready.rules[0].delayed, [0; 3]);
+        assert_eq!(ready.rules[0].issues, 0);
+        assert_eq!(ready.totals.waiting, 1);
+        // 在扫描与执行之间同大小改写，原计划不得推进基线。
+        std::fs::write(&path, b"edit")?;
+        queue.tick("甲", cloud.clone()).await?;
+        queue.drain().await?;
+        assert_eq!(baselines()?, 0);
+        assert_eq!(
+            queue.state_for_test("甲")?.tasks[0].status,
+            Status::Deferred
+        );
+        command(Action::Delete, "删除")?;
+        assert!(queue.state_for_test("甲")?.tasks.is_empty());
+        assert_eq!(std::fs::read(path)?, b"edit");
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn sync_busy_file_backoff_does_not_hold_ready_peer() -> Result<()> {
+    let (tmp, queue) = fixture();
+    let root = tmp.path().join("root");
+    std::fs::create_dir(&root)?;
+    let path = root.join("busy");
+    std::fs::write(&path, b"busy")?;
+    std::fs::write(root.join("ready"), b"ready")?;
+    let lock = std::fs::File::open(&path)?;
+    fs2::FileExt::try_lock_exclusive(&lock)?;
+    let server = MockServer::start();
+    server.mock(|w, t| {
+        w.path("/file/list");
+        t.json_body(json!({"success":true,"data":{"items":[]}}));
+    });
+    let cloud = fake_cloud(&server);
+    let draft = Draft {
+        op: Operation::Sync(RuleSpec {
+            name: "锁".into(),
+            local: root.display().to_string(),
+            cloud: "/".into(),
+            upload: true,
+            interval_minutes: 15,
+            stable_for: 0,
+            excludes: vec![],
+        }),
+        sources: vec![],
+        target: String::new(),
+    };
+    let plan = queue.prepare("甲", "会话", cloud.clone(), draft).await?;
+    let decisions = plan.rows.iter().map(|r| r.decision.clone()).collect();
+    queue.write(
+        "甲",
+        "会话",
+        "保存",
+        Write::Commit {
+            plan: plan.id,
+            decisions,
+        },
+    )?;
+    let state = queue.state_for_test("甲")?;
+    assert_eq!(state.rules[0].delayed, [1, 0, 0]);
+    assert_eq!(state.totals.waiting, 1);
+    queue.runtime.lock().unwrap().active_account = Some("甲".into());
+    std::fs::remove_file(root.join("ready"))?;
+    for seconds in [60, 120, 300, 900] {
+        let rule = queue.state_for_test("甲")?.rules.remove(0);
+        assert!((seconds - 3..=seconds).contains(&(rule.next_run - crate::store::now())));
+        queue.store.write(|tx| {
+            tx.execute("UPDATE items SET state='done' WHERE state='waiting'", [])?;
+            tx.execute("UPDATE rules SET next_run=0", [])?;
+            Ok(())
+        })?;
+        crate::sync::tick(&queue, "甲", cloud.clone()).await?;
+    }
+    drop(lock);
+    queue.store.write(|tx| {
+        tx.execute("UPDATE rules SET next_run=0", [])?;
+        Ok(())
+    })?;
+    crate::sync::tick(&queue, "甲", cloud.clone()).await?;
+    assert_eq!(queue.state_for_test("甲")?.totals.waiting, 1);
+    Ok(())
+}

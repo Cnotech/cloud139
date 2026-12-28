@@ -11,6 +11,23 @@ use crate::{
 
 use super::prepare;
 
+// 将已有周期和所有文件的候选时刻合并，只唤醒一次规则扫描。
+fn schedule(tx: &Transaction<'_>, account: &str, rule: &str, job: &str) -> Result<()> {
+    // 空计划及全部暂缓的轮次直接结束，避免后台空批次完成时使已打开的详情版本失效。
+    tx.execute("UPDATE rules SET active_job=CASE WHEN EXISTS(
+        SELECT 1 FROM items WHERE account=?1 AND job=?3 AND state='waiting') THEN ?3 END,
+        last_success=CASE WHEN NOT EXISTS(SELECT 1 FROM items WHERE account=?1 AND job=?3 AND state!='done')
+            THEN ?4 ELSE last_success END
+        WHERE account=?1 AND id=?2",params![account,rule,job,now()])?;
+    tx.execute(
+        "UPDATE rules SET next_run=min(next_run,coalesce((
+        SELECT min(retry_at) FROM items WHERE account=?1 AND job=?3 AND state='deferred'),next_run))
+        WHERE account=?1 AND id=?2",
+        params![account, rule, job],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn insert(
     tx: &Transaction<'_>,
     account: &str,
@@ -22,6 +39,7 @@ pub(crate) fn insert(
     tx.execute("INSERT INTO rules(account,id,version,definition,next_run,last_attempt,active_job,local_id,cloud_id)
         VALUES (?1,?2,1,?3,?4,?5,?6,?7,?8)",
         params![account, rule, serde_json::to_string(spec)?, now()+i64::from(spec.interval_minutes)*60, now(), job, first.root_local_id, first.root_cloud_id])?;
+    schedule(tx, account, rule, job)?;
     Ok(())
 }
 
@@ -31,6 +49,11 @@ pub(crate) fn rules(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
         WHERE j.account=?1 AND j.rule=?2 AND j.background=0 AND {} GROUP BY i.state",
         super::ISSUE_SQL
     ))?;
+    let mut delays = conn.prepare(
+        "SELECT i.detail,count(*),min(i.retry_at)
+        FROM items i JOIN jobs j ON i.account=j.account AND i.job=j.id
+        WHERE j.account=?1 AND j.rule=?2 AND i.state='deferred' AND i.tracking=1 GROUP BY i.detail",
+    )?;
     let mut query=conn.prepare("SELECT id,definition,enabled,active_job,last_success,revision,last_attempt,next_run,last_error FROM rules WHERE account=?1 ORDER BY rowid")?;
     let mut rows = query.query([account])?;
     let mut result = Vec::new();
@@ -38,7 +61,21 @@ pub(crate) fn rules(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
         let active: Option<String> = row.get(3)?;
         let success: Option<i64> = row.get(4)?;
         let last_error: Option<String> = row.get(8)?;
-        let mut breakdown = [0usize; 4];
+        let mut breakdown = [0usize; 5];
+        let mut delayed = [0usize; 3];
+        let mut stable_at = None;
+        let mut waiting = delays.query(params![account, row.get::<_, String>(0)?])?;
+        while let Some(group) = waiting.next()? {
+            let index = match group.get::<_, String>(0)?.as_str() {
+                "文件被占用" => 0,
+                "等待文件稳定" => {
+                    stable_at = group.get(2)?;
+                    1
+                }
+                _ => 2,
+            };
+            delayed[index] = group.get(1)?;
+        }
         let mut grouped = counts.query(params![account, row.get::<_, String>(0)?])?;
         while let Some(group) = grouped.next()? {
             let index = match group.get::<_, String>(0)?.as_str() {
@@ -46,6 +83,7 @@ pub(crate) fn rules(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
                 "failed" => 1,
                 "unknown" => 2,
                 "blocked" => 3,
+                "deferred" => 4,
                 _ => continue,
             };
             breakdown[index] = group.get(1)?;
@@ -73,6 +111,8 @@ pub(crate) fn rules(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
             next_run: row.get(7)?,
             issues,
             breakdown,
+            delayed,
+            stable_at,
             last_error,
             id: row.get(0)?,
             spec: serde_json::from_str(&row.get::<_, String>(1)?)?,
@@ -107,6 +147,7 @@ pub(crate) fn control(
                     params![account, job])?;
             }
             if action == Action::Delete {
+                retire(tx, account, rule)?;
                 tx.execute(
                     "DELETE FROM rules WHERE account=?1 AND id=?2",
                     params![account, rule],
@@ -130,10 +171,16 @@ pub(crate) fn control(
     Ok(())
 }
 
+fn retire(tx: &Transaction<'_>, account: &str, rule: &str) -> Result<()> {
+    tx.execute("UPDATE items SET tracking=0,state='cancelled',revision=revision+1 WHERE account=?1 AND state='deferred'
+        AND job IN (SELECT id FROM jobs WHERE account=?1 AND rule=?2)",params![account,rule])?;
+    Ok(())
+}
+
 pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud139) -> Result<()> {
     let due = queue.store.write(|tx| {
         tx.execute("UPDATE rules SET last_success=CASE WHEN NOT EXISTS(
-            SELECT 1 FROM items WHERE account=rules.account AND job=rules.active_job AND state IN ('failed','cancelled','unknown','skipped','blocked','released')
+            SELECT 1 FROM items WHERE account=rules.account AND job=rules.active_job AND state IN ('failed','cancelled','unknown','skipped','blocked','released','deferred')
             ) THEN ?2 ELSE last_success END, active_job=NULL, revision=revision+1
             WHERE account=?1 AND active_job IS NOT NULL AND NOT EXISTS(
             SELECT 1 FROM items WHERE account=rules.account AND job=rules.active_job AND state IN ('waiting','running','checking','recheck','paused'))", params![account, now()])?;
@@ -167,11 +214,25 @@ pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud13
             let (path, source) = row?;
             baselines.insert(path,source);
         }
+        let mut prior=HashMap::new();
+        let mut held=std::collections::HashSet::new();
+        let mut q=tx.prepare("SELECT json_extract(i.step,'$.relative'),i.state,i.checks FROM items i
+            JOIN jobs j ON i.account=j.account AND i.job=j.id
+            WHERE i.account=?1 AND j.rule=?2 AND i.state IN ('deferred','unknown')")?;
+        let mut records=q.query(params![account,id])?;
+        while let Some(item)=records.next()?{
+            let Some(path)=item.get::<_,Option<String>>(0)? else{continue;};
+            if item.get::<_,String>(1)?=="unknown"{held.insert(path);}
+            else{prior.insert(path,item.get::<_,u32>(2)?);}
+        }
         let mut steps: Vec<Step> = Vec::new();
         for (row, mut step) in rows {
             step.decision = row.decision;
             step.note = Some(row.note);
-            if !step.source.dir && !step.verified
+            if let Some(check)=&mut step.local_check && let Some(rounds)=step.relative.as_ref().and_then(|p|prior.get(p)){
+                check.rounds=rounds.saturating_add(u32::from(check.delay.is_some()));
+            }
+            if step.delay().is_none() && !step.source.dir && !step.verified
                 && let Some((base, destination)) = step.relative.as_ref().and_then(|path| baselines.get(path))
             {
                 if step.existing_id.as_ref() == Some(destination)
@@ -194,8 +255,10 @@ pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud13
             }
             steps.push(step);
         }
-        let steps=changed_steps(steps,&baselines);
+        let steps=changed_steps(steps,&baselines,&held);
         if steps.is_empty() {
+            retire(tx,account,&id)?;
+            if !held.is_empty(){return Ok(());}
             tx.execute("UPDATE rules SET last_success=?3 WHERE account=?1 AND id=?2",params![account,id,now()])?;
             return Ok(());
         }
@@ -203,9 +266,11 @@ pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud13
             tx.execute("UPDATE rules SET last_error='下载前检查失败，请检查剩余空间和目标目录' WHERE account=?1 AND id=?2",params![account,id])?;
             return Ok(());
         }
+        retire(tx,account,&id)?;
         let job = insert_job(tx, account, Some(&id), &steps)?;
+        schedule(tx,account,&id,&job)?;
         enqueued = true;
-        tx.execute("UPDATE rules SET active_job=?3 WHERE account=?1 AND id=?2", params![account,id,job])?;
+
         Ok(())
     })?;
     if enqueued {
@@ -216,9 +281,16 @@ pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud13
 
 // 周期扫描仅跳过已与基线、目标身份和两端摘要一致的文件，不用扫描结果推进基线。
 // 保留发生变化的条目的祖先，并将依赖下标映射到精简后的批次。
-fn changed_steps(steps: Vec<Step>, baselines: &HashMap<String, (String, String)>) -> Vec<Step> {
+fn changed_steps(
+    steps: Vec<Step>,
+    baselines: &HashMap<String, (String, String)>,
+    held: &std::collections::HashSet<String>,
+) -> Vec<Step> {
     let mut keep = vec![false; steps.len()];
     for (i, step) in steps.iter().enumerate().rev() {
+        if step.relative.as_ref().is_some_and(|p| held.contains(p)) {
+            continue;
+        }
         let unchanged = if step.source.dir {
             step.relative.as_deref() == Some("")
                 || (step.existing_id.is_some() && step.decision == Decision::Apply)

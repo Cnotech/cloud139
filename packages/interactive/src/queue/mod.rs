@@ -94,6 +94,7 @@ pub(crate) struct Step {
     pub(crate) root_cloud_id: Option<String>,
     pub(crate) root_local_id: Option<String>,
     pub(crate) relative: Option<String>,
+    pub(crate) local_check: Option<crate::sync::stability::LocalCheck>,
     pub(crate) verified: bool,
     pub(crate) note: Option<String>,
 }
@@ -213,15 +214,19 @@ pub(crate) fn insert_job(
     tx.execute("INSERT INTO jobs(account,id,rule,priority,created,background) VALUES (?1,?2,?3,(SELECT COALESCE(MAX(priority),0)+1 FROM jobs WHERE account=?1),?4,?5)", params![account, job, rule, now(),background])?;
     let ids: Vec<_> = steps.iter().map(|_| Uuid::new_v4().to_string()).collect();
     for (index, step) in steps.iter().enumerate() {
-        let initial = if rule.is_some() && step.relative.as_deref() == Some("") {
+        let rounds = step.local_check.as_ref().map_or(0, |c| c.rounds);
+        let retry_at = step.delay().map_or(0, |d| d.due(rounds));
+        let initial = if step.delay().is_some() {
+            "deferred"
+        } else if rule.is_some() && step.relative.as_deref() == Some("") {
             "done"
         } else if step.decision == Decision::Skip && !step.verified {
             "skipped"
         } else {
             "waiting"
         };
-        tx.execute("INSERT INTO items(account,job,id,ordinal,priority,parent,step,state,detail) VALUES (?1,?2,?3,?4,?4,?5,?6,?7,?8)",
-            params![account, job, ids[index], index, step.parent.map(|parent| &ids[parent]), serde_json::to_string(step)?, initial, step.note])?;
+        tx.execute("INSERT INTO items(account,job,id,ordinal,priority,parent,step,state,detail,checks,retry_at) VALUES (?1,?2,?3,?4,?4,?5,?6,?7,?8,?9,?10)",
+            params![account, job, ids[index], index, step.parent.map(|parent| &ids[parent]), serde_json::to_string(step)?, initial, step.note,rounds,retry_at])?;
     }
     Ok(job)
 }

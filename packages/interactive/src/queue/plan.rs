@@ -48,6 +48,7 @@ pub(super) fn basic(op: Operation, source: Item, target: String, parent: Option<
         root_cloud_id: None,
         root_local_id: None,
         relative: None,
+        local_check: None,
         verified: false,
         note: None,
     }
@@ -194,7 +195,23 @@ pub(crate) async fn build_filtered(
                 let mut step = basic(draft.op.clone(), source, target.clone(), prerequisite);
                 step.destination_id = parent_id.clone();
                 if info.is_file() {
-                    let version = queue.versions.read(&local).await?;
+                    let version = if let Some(scan) = scope {
+                        let Some(v) = step.scan_file(&local, &info, scan.spec.stable_for).await?
+                        else {
+                            let reason = step.delay().unwrap().reason();
+                            add(
+                                &mut rows,
+                                step,
+                                Decision::Skip,
+                                vec![Decision::Skip],
+                                reason,
+                            )?;
+                            continue;
+                        };
+                        v
+                    } else {
+                        queue.versions.read(&local).await?
+                    };
                     ensure!(
                         version.identity().as_str() == local_version(&info)?,
                         "上传来源在扫描期间已变化"
@@ -342,7 +359,25 @@ pub(crate) async fn build_filtered(
                         )
                     }
                     Ok(metadata) if metadata.is_file() && !source.dir => {
-                        let version = queue.versions.read(&target).await?;
+                        let version = if let Some(scan) = scope {
+                            let Some(v) = step
+                                .scan_file(&target, &metadata, scan.spec.stable_for)
+                                .await?
+                            else {
+                                let reason = step.delay().unwrap().reason();
+                                add(
+                                    &mut rows,
+                                    step,
+                                    Decision::Skip,
+                                    vec![Decision::Skip],
+                                    reason,
+                                )?;
+                                continue;
+                            };
+                            v
+                        } else {
+                            queue.versions.read(&target).await?
+                        };
                         ensure!(
                             version.identity().as_str() == local_version(&metadata)?,
                             "下载目标在扫描期间已变化"

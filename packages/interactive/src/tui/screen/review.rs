@@ -19,6 +19,7 @@ pub(super) fn preview_summary(
             decisions.iter().filter(|d| **d != Decision::Skip).count(),
         );
     }
+    let mut deferred = 0;
     let mut skipped = Vec::with_capacity(plan.metrics.len());
     let (mut added, mut replaced, mut ignored, mut conflicts, mut size, mut unknown) =
         (0, 0, 0, 0, 0u64, false);
@@ -26,6 +27,10 @@ pub(super) fn preview_summary(
         let parent_skipped = metric.parent.is_some_and(|i| skipped.get(i) == Some(&true));
         let skip = *decision == Decision::Skip || parent_skipped;
         skipped.push(skip);
+        if metric.kind == PlanKind::Deferred {
+            deferred += 1;
+            continue;
+        }
         if metric.kind == PlanKind::Empty || (!skip && metric.kind == PlanKind::Merge) {
             continue;
         }
@@ -74,7 +79,7 @@ pub(super) fn preview_summary(
     }
     (
         format!(
-            "新增 {added} · 替换 {replaced} · 跳过 {ignored} · 冲突 {conflicts} · 预计 {}{extra}",
+            "新增 {added} · 替换 {replaced} · 跳过 {ignored} · 冲突 {conflicts} · 暂缓 {deferred} · 预计 {}{extra}",
             super::bytes(size)
         ),
         added + replaced,
@@ -614,7 +619,16 @@ impl Screen<'_, '_> {
             if height == 1 && *decision == Decision::Apply {
                 self.right(line.right() - 1, line.y, &super::size(&row.source), GRAY);
             } else {
-                self.right(line.right() - 1, line.y, label(decision), color);
+                let action = if plan
+                    .metrics
+                    .get(index)
+                    .is_some_and(|m| m.kind == PlanKind::Deferred)
+                {
+                    "暂缓"
+                } else {
+                    label(decision)
+                };
+                self.right(line.right() - 1, line.y, action, color);
             }
             let mut source = super::files::label(&row.source, height != 1);
             if height == 1 && self.emoji {

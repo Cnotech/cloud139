@@ -44,6 +44,7 @@ pub(super) async fn run(
     work: &Work,
     progress: Arc<Progress>,
 ) {
+    let mut delay = None;
     let upload = matches!(work.step.op, Operation::Upload);
     let (state, detail, actual) = if work.state == "checking" {
         match tokio::time::timeout(
@@ -85,7 +86,7 @@ pub(super) async fn run(
         };
         match result {
             Ok(actual) => ("done", "已完成", actual),
-            Err(_) => match evidence(queue, account, work) {
+            Err(error) => match evidence(queue, account, work) {
                 Ok(records) if work.step.decision != crate::protocol::Decision::Overwrite && records.last().is_some_and(|(_, receipts)|
                     receipts.iter().any(|receipt| matches!(receipt, Receipt::BatchResults(results) if results.iter().all(|result| *result == BatchItem::Failed)))) =>
                     ("failed", "云端确认操作失败", None),
@@ -95,6 +96,10 @@ pub(super) async fn run(
                     Ok("pause") => ("paused", "已暂停", None),
                     Ok("cancel") => ("cancelled", "已取消", None),
                     _ if !queue.accepting(account) => ("waiting", "等待有效账号", None),
+                    _ if work.rule.is_some() && let Some(d)=error.downcast_ref::<ClientError>().and_then(crate::sync::stability::Delay::from_error)=>{
+                        delay=Some(d);
+                        ("deferred",d.reason(),None)
+                    }
                     _ => ("failed", "执行失败，未检测到待核查写入，请核实源和目标", None),
                 }
             },
@@ -129,6 +134,14 @@ pub(super) async fn run(
         (state, detail)
     };
     let _ = queue.store.write(|tx| {
+        if let (Some(d),Some(rule))=(delay,&work.rule){
+            let round=work.step.local_check.as_ref().map_or(1,|c|c.rounds.saturating_add(1));
+            let due=d.due(round);
+            tx.execute("UPDATE items SET state='deferred',detail=?4,checks=?5,retry_at=?6,revision=revision+1 WHERE account=?1 AND job=?2 AND id=?3",
+                params![account,work.job,work.id,d.reason(),round,due])?;
+            tx.execute("UPDATE rules SET next_run=min(next_run,?3) WHERE account=?1 AND id=?2",params![account,rule,due])?;
+            return Ok(());
+        }
         if state=="unknown" && work.state=="checking" {
             // 释放并发名额，在数据库里保留目标占用和退避时间。到期只进入核查分支。
             tx.execute("UPDATE items SET checks=checks+1,
@@ -164,6 +177,7 @@ async fn execute(
     writable(queue, account, work)?;
     if step.relative.is_some() {
         crate::sync::check_roots(&queue.guard, drive, step).await?;
+        step.confirm_file().await?;
     } else if let Some(root) = &step.root_local {
         ensure!(
             queue.guard.check(root, false)? == *root

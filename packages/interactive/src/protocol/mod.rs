@@ -85,6 +85,7 @@ pub struct PlanMetric {
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum PlanKind {
+    Deferred,
     File,
     Directory,
     Merge,
@@ -185,6 +186,7 @@ pub struct Evidence {
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Status {
+    Deferred,
     Waiting,
     Running,
     Paused,
@@ -217,7 +219,9 @@ pub struct Rule {
     pub last_success: Option<i64>,
     pub next_run: i64,
     pub issues: usize,
-    pub breakdown: [usize; 4],
+    pub breakdown: [usize; 5],
+    pub delayed: [usize; 3],
+    pub stable_at: Option<i64>,
     pub last_error: Option<String>,
     pub id: String,
     pub spec: RuleSpec,

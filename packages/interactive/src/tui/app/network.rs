@@ -379,8 +379,9 @@ impl App {
                 Failed => 4,
                 Skipped if task.evidence.blocked => 6,
                 Skipped => 5,
-                Done => 7,
-                Cancelled => 8,
+                Deferred => 7,
+                Done => 8,
+                Cancelled => 9,
             }
         });
         self.rules = state.rules;

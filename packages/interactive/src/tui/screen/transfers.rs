@@ -103,6 +103,8 @@ impl Screen<'_, '_> {
                     if app.rule_scope.is_some() && app.filter == crate::protocol::Filter::Unknown {
                         if task.evidence.blocked {
                             "依赖受阻"
+                        } else if task.status == Status::Deferred {
+                            "持续暂缓"
                         } else if task.status == Status::Skipped {
                             "同步冲突"
                         } else if task.status == Status::Unknown {

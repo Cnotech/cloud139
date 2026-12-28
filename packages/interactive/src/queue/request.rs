@@ -77,6 +77,10 @@ impl Queue {
         if refreshed.parent.is_some() && matches!(refreshed.op, Operation::Upload) {
             ensure!(refreshed.destination_id.is_some(), "请先完成目标父目录扫描");
         }
+        ensure!(
+            refreshed.delay().is_none(),
+            "文件仍被占用或未稳定，请稍后复查"
+        );
         refreshed.parent = None;
         row.note = format!(
             "原目标证据 {}，当前目标证据 {}，当前源摘要 {}",
@@ -127,7 +131,9 @@ impl Queue {
             metrics: rows
                 .iter()
                 .map(|(row, step)| {
-                    let kind = if step.relative.as_deref() == Some("") {
+                    let kind = if step.delay().is_some() {
+                        PlanKind::Deferred
+                    } else if step.relative.as_deref() == Some("") {
                         PlanKind::Empty
                     } else if !row.source.dir {
                         PlanKind::File
@@ -141,7 +147,8 @@ impl Queue {
                         parent: step.parent,
                         size: row.source.size,
                         kind,
-                        conflict: !step.verified
+                        conflict: !matches!(kind, PlanKind::Deferred | PlanKind::Empty)
+                            && !step.verified
                             && row.decision == Decision::Skip
                             && row.note != "排除项",
                     }

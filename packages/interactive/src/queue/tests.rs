@@ -582,7 +582,7 @@ async fn sync_uses_content_baselines_and_preserves_independent_target_changes() 
             ..Default::default()
         },
     )?;
-    assert_eq!(issues.rules[0].breakdown, [1, 0, 0, 0]);
+    assert_eq!(issues.rules[0].breakdown, [1, 0, 0, 0, 0]);
     assert_eq!(issues.rules[0].issues, issues.tasks.len());
     assert_eq!(issues.tasks[0].id, conflict.id);
     let conflict_plan = queue

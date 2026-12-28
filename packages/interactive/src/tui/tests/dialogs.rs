@@ -294,7 +294,9 @@ fn rule_detail_and_log_keep_actions_in_scope() {
         next_run: 0,
         last_error: None,
         issues: 1,
-        breakdown: [1, 0, 0, 0],
+        breakdown: [1, 0, 0, 0, 0],
+        delayed: [0; 3],
+        stable_at: None,
         detail: String::new(),
         paused: false,
         spec: RuleSpec {
