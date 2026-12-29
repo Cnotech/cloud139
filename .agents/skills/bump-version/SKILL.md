@@ -1,6 +1,6 @@
 ---
 name: bump-version
-description: 发布 cloud139 新版本时，同步更新库和 CLI 的版本及锁文件，根据上一版本以来的改动生成中文 GitHub Release 摘要，提交并推送版本标签。
+description: 发布 cloud139 新版本时，同步更新个人云库、交互库和 CLI 的版本及锁文件，根据上一版本以来的改动生成中文 GitHub Release 摘要，提交并推送版本标签。
 license: MIT
 compatibility: opencode
 metadata:
@@ -10,7 +10,7 @@ metadata:
 
 ## 1. 确定版本和比较范围
 
-读取根目录 `Cargo.toml` 的 `[workspace.package].version`。库和 CLI 都通过 `version.workspace = true` 继承该值。显示当前版本。如果用户尚未指定升级方式，列出 major、minor、patch 对应的新版本号供选择，升级时将低位清零。
+读取根目录 `Cargo.toml` 的 `[workspace.package].version`。个人云库、交互库和 CLI 都通过 `version.workspace = true` 继承该值。显示当前版本。如果用户尚未指定升级方式，列出 major、minor、patch 对应的新版本号供选择，升级时将低位清零。
 
 将升级前后的版本号（不含 `v`）分别赋给 `current` 和 `next`。在修改文件前同步标签，检查目标标签尚不存在，确认当前版本标签是 HEAD 的祖先。
 
@@ -47,14 +47,21 @@ NOTES
 
 ## 3. 同步版本并提交
 
-在根目录 `Cargo.toml` 中，将 `[workspace.package].version` 和 `[workspace.dependencies]` 下 `cloud139` 的 `version` 都更新为新版本号，保留本地 `path`。
+在根目录 `Cargo.toml` 中，将 `[workspace.package].version` 和 `[workspace.dependencies]` 下 `cloud139`、`cloud139-interactive` 两项的 `version` 一起更新为新版本号，保留本地 `path`。
 
 每次升级都检查 `README.md`「以 crate 形式使用」中的 `Cargo.toml` 示例，确保 `[dependencies]` 下的 `cloud139` 使用新版本的主版本号（`${next%%.*}`）。例如，发布 `7.2.1` 时应写成 `cloud139 = "7"`。若已一致则无需修改。
 
-检查差异，确保仅包含本次升级的版本变更，第三方依赖升级另行处理。
+更新锁文件后，核对三个包的实际版本均为目标版本。检查差异，确保仅包含本次升级的版本变更，第三方依赖升级另行处理。
 
 ```bash
 cargo update --workspace
+for package in cloud139 cloud139-interactive cloud139-cli; do
+  package_id=$(cargo pkgid --locked -p "$package") || exit 1
+  if [[ "${package_id##*@}" != "$next" ]]; then
+    echo "$package 的版本与目标版本 $next 不一致" >&2
+    exit 1
+  fi
+done
 git diff HEAD -- Cargo.toml Cargo.lock README.md
 git commit --only --cleanup=whitespace -F "$message" -- Cargo.toml Cargo.lock README.md
 git log -1 --format=%B
