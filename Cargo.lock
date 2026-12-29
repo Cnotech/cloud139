@@ -404,7 +404,7 @@ checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
 name = "cloud139"
-version = "7.0.0"
+version = "7.0.1"
 dependencies = [
  "aes",
  "anyhow",
@@ -440,7 +440,7 @@ dependencies = [
 
 [[package]]
 name = "cloud139-cli"
-version = "7.0.0"
+version = "7.0.1"
 dependencies = [
  "anstream",
  "anyhow",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "cloud139-interactive"
-version = "7.0.0"
+version = "7.0.1"
 dependencies = [
  "anyhow",
  "chrono",
