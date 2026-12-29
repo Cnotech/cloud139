@@ -3,6 +3,7 @@
 ## 提交规范
 
 - 每完成一个改动，必须立即执行 `git commit`，仅提交与该改动相关的内容。
+- 提交信息必须符合[约定式提交（Conventional Commits）1.0.0](https://www.conventionalcommits.org/zh-hans/v1.0.0/) 规范。
 
 ## 版本兼容性
 
