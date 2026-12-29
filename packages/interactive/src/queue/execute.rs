@@ -96,11 +96,18 @@ pub(super) async fn run(
                     Ok("pause") => ("paused", "已暂停", None),
                     Ok("cancel") => ("cancelled", "已取消", None),
                     _ if !queue.accepting(account) => ("waiting", "等待有效账号", None),
-                    _ if work.rule.is_some() && let Some(d)=error.downcast_ref::<ClientError>().and_then(crate::sync::stability::Delay::from_error)=>{
-                        delay=Some(d);
-                        ("deferred",d.reason(),None)
+                    _ => {
+                        if work.rule.is_some()
+                            && let Some(d) = error
+                                .downcast_ref::<ClientError>()
+                                .and_then(crate::sync::stability::Delay::from_error)
+                        {
+                            delay = Some(d);
+                            ("deferred", d.reason(), None)
+                        } else {
+                            ("failed", "执行失败，未检测到待核查写入，请核实源和目标", None)
+                        }
                     }
-                    _ => ("failed", "执行失败，未检测到待核查写入，请核实源和目标", None),
                 }
             },
         }
