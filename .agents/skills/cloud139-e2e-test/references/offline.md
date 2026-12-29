@@ -32,6 +32,7 @@ cargo test --locked --offline -p cloud139-cli --test directory_operations_test b
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test ndjson_sync_limits
 cargo test --locked --offline -p cloud139 --lib services::upload::transfer::tests
 node --test .agents/skills/cloud139-e2e-test/scripts/*.test.mjs
+node --test .agents/skills/cloud139-e2e-test/scripts/tui/{fixture,cli-output}.test.mjs
 cargo test --locked --offline -p cloud139-cli --test sync_retry_test
 cargo test --locked --offline -p cloud139-cli --test log_file_test
 cargo test --locked --offline -p cloud139 --lib api_path_paging_test

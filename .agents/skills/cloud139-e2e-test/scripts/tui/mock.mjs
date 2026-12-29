@@ -17,7 +17,7 @@ const page = (items, nextPageCursor = '') => ({ success: true, data: { items, ne
 const success = data => ({ success: true, data });
 
 export async function startMock({
-  latestRelease, releaseRedirect,
+  latestRelease, releaseRedirect, quotaDelayMs = 0, emptySearch = false,
   failSecondPage = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
   trashEntries, holdPurge = false, denyRootOn = [], holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
 } = {}) {
@@ -88,6 +88,7 @@ export async function startMock({
           });
         case '/user/status/query': return send(success({ userDomainId: 'mock-domain' }));
         case '/user/disk/quota/detail':
+          if (quotaDelayMs) await delay(quotaDelayMs);
           return send(success({ diskSize: 100, freeDiskSize: 90 }));
         case '/orchestration/auth-rebuild/key/v1.0/getRsaPublicKey':
           return send({ code: '0000', data: { publicKey } });
@@ -192,8 +193,11 @@ export async function startMock({
           break;
         case '/search/SearchFile':
           if (listingDelayMs) await delay(listingDelayMs);
+          if (emptySearch || body.showInfo?.startNum > 1) {
+            return send({ success: true, resultCode: 0, count: 0, total: emptySearch ? 0 : 1, rows: [] });
+          }
           return send({ success: true, resultCode: 0, count: 1, total: 1,
-            rows: [{ type: '1', name: listItem(101).name, namePath: '/项目', size: 8 }],
+            rows: [{ type: '1', name: listItem(101).name, namePath: '/项目', size: 8, updatedAt: '20261118001940' }],
           });
       }
     }

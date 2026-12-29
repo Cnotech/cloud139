@@ -2,6 +2,8 @@
 
 ## 控制台输出分流
 
+从 O00 复用 [cli-output.test.mjs](../../scripts/tui/cli-output.test.mjs) 中 output.tty、output.pipe 的搜索断言和 progress.native 的搜索、容量断言。macOS 和 Linux 通过系统 `/usr/bin/script` 保存原始 OSC，stdout 独立重定向。Windows 需在 ConPTY 单独捕获原始字节，脚本跳过不算通过。其余命令和流组合仍按下表执行。
+
 先跑 `cargo test --locked --offline -p cloud139-cli --bin cloud139 presentation::` 核对渲染，再用回环 mock 验证两个流独立判定终端的行为。给伪终端明确设置行列数，运行时持续读取，避免缓冲区写满。不要合并两个流。先检查原始控制序列，再去除样式核对可见文字和列宽。搜索路由、扫码等固定端点须替换为本地端点，无法替换时只跑对应的离线测试，命令级场景记为未运行。
 
 | stdout | stderr | 核对要点 |

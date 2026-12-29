@@ -80,9 +80,29 @@ async fn dispatch(
 
     // Future 在命令参数通过前置检查后才会开始续期。
     let client = async {
-        let account = Cloud139::new(prepare_config(&store, loaded).await?)?;
+        let config = loaded.map_err(ClientError::from)?;
+        #[cfg(feature = "offline-tui")]
+        let origin = cloud139_interactive::offline_origin()?;
+        #[cfg(feature = "offline-tui")]
+        anyhow::ensure!(
+            config.personal_cloud_host.as_deref() == Some(&origin),
+            "离线构建拒绝外部地址"
+        );
+        let config = prepare_config(
+            &store,
+            config,
+            #[cfg(feature = "offline-tui")]
+            &origin,
+        )
+        .await?;
+        let builder = Cloud139::builder(config);
+        #[cfg(feature = "offline-tui")]
+        let builder = builder.test_endpoint(cloud139::TestEndpoint::loopback(&origin)?);
+        let account = builder.build()?;
         let transfers = transfers.clone();
-        Ok::<_, ClientError>(account.with_progress(move |path, bytes| transfers.make(path, bytes)))
+        Ok::<_, anyhow::Error>(
+            account.with_progress(move |path, bytes| transfers.make(path, bytes)),
+        )
     };
     let result: Box<dyn Present> = match command {
         Commands::Quota => Box::new(quota::execute(&client.await?).await?),
@@ -130,14 +150,22 @@ async fn dispatch(
 
 async fn prepare_config(
     store: &ConfigStore,
-    loaded: Result<Config, ConfigError>,
+    config: Config,
+    #[cfg(feature = "offline-tui")] origin: &str,
 ) -> Result<Config, ClientError> {
-    let config = loaded?;
     if !config.is_token_refresh_due() {
         return Ok(config);
     }
 
-    match store.refresh_if_due().await {
+    #[cfg(feature = "offline-tui")]
+    let refresh = {
+        let endpoint = format!("{origin}/tellin/authTokenRefresh.do");
+        let options = cloud139::auth::RefreshOptions::default().with_endpoint(&endpoint);
+        store.refresh_if_due_with_options(options).await
+    };
+    #[cfg(not(feature = "offline-tui"))]
+    let refresh = store.refresh_if_due().await;
+    match refresh {
         Err(error) => match error.detail() {
             cloud139::ClientErrorDetail::UnsupportedStorage => return Err(error),
             cloud139::ClientErrorDetail::Config(ConfigError::Busy) => {
