@@ -826,3 +826,69 @@ fn task_menu_keeps_the_failed_action_focused_until_retry_succeeds() {
         1
     );
 }
+
+#[test]
+fn quit_lists_running_rules_and_keeps_the_impact_visible() {
+    let mut app = app_with_rule();
+    let mut paused = app.rules[0].clone();
+    paused.paused = true;
+    paused.spec.name = "停用".into();
+    app.rules.push(paused);
+    key(&mut app, Char('q'));
+    let text = cells(&render(&mut app, 80, 24));
+    for label in [
+        "退出cloud139",
+        "以下同步任务正在运行中：",
+        "•资料",
+        "退出后，自动同步将暂停",
+        "Esc取消",
+        "y确认退出",
+    ] {
+        assert!(text.contains(label), "{text}");
+    }
+    for label in ["•停用", "0项", "传输任务", "127.0.0.1", "同时退出服务端"] {
+        assert!(!text.contains(label), "{text}");
+    }
+    key(&mut app, Enter);
+    assert!(app.quit.is_none() && app.dialogs.is_empty());
+    for i in 1..=30 {
+        let mut rule = app.rules[0].clone();
+        rule.spec.name = format!("备份{i}");
+        app.rules.push(rule);
+    }
+    app.totals.waiting = 3;
+    key(&mut app, Char('q'));
+    for (w, h) in [(80, 24), (100, 30)] {
+        for _ in 0..32 {
+            key(&mut app, Down);
+        }
+        let text = cells(&render(&mut app, w, h));
+        for label in [
+            "排队3项",
+            "•备份30",
+            "↑↓滚动",
+            "传输和自动同步将暂停",
+            "y确认退出",
+        ] {
+            assert!(text.contains(label), "{text}");
+        }
+    }
+    key(&mut app, Esc);
+    app.rules.iter_mut().for_each(|r| r.paused = true);
+    app.totals.waiting = 0;
+    key(&mut app, Char('q'));
+    assert_eq!(app.quit, Some(super::super::app::Quit::Server));
+}
+
+#[test]
+fn quit_paused_transfers_keep_their_status() {
+    let mut app = online(true);
+    app.totals.paused = 2;
+    key(&mut app, Char('q'));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(
+        text.contains("已暂停2项") && text.contains("任务记录将保留"),
+        "{text}"
+    );
+    assert!(!text.contains("同步将暂停") && !text.contains("进行中0项"));
+}

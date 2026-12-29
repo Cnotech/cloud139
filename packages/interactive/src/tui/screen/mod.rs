@@ -3,6 +3,7 @@ mod background;
 mod check;
 mod conflict;
 mod details;
+mod exit;
 mod files;
 mod form;
 mod lists;

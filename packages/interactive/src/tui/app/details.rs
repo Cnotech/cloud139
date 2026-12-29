@@ -10,6 +10,7 @@ pub(in crate::tui) enum Content {
     Rule(Box<Rule>),
     Log(Box<Rule>),
     Help(Vec<(&'static str, &'static str)>),
+    Exit(super::ExitPrompt),
     Message(Vec<String>),
 }
 

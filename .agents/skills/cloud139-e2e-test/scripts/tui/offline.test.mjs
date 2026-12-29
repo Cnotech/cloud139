@@ -705,7 +705,9 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     await term.press('3', '2');
     await term.getByText('同步来源 规则').wait({ state: 'hidden' });
     await term.press('q');
+    await see(term, '以下同步任务正在运行中：');
     await see(term, 'y 确认退出');
+    assert.doesNotMatch((await term.state()).text, /进行中 0 项|排队 0 项|已暂停 0 项|127\.0\.0\.1/);
     await term.press('y');
     await ui.waitExit();
     assert.ok(fx.mock.requests.every(row => ['/user/status/query', '/user/disk/quota/detail', '/file/list'].includes(row.endpoint)));
@@ -757,7 +759,12 @@ test('TUI-A08.stability 未稳定的来源暂缓，日志与规则筛选列出�
     await term.press('s');
     await see(term, '● 运行中');
     await term.press('q');
+    await see(term, '以下同步任务正在运行中：');
     await see(term, 'y 确认退出');
+    assert.doesNotMatch((await term.state()).text, /进行中 0 项|排队 0 项|已暂停 0 项|127\.0\.0\.1/);
+    await see(term, '• 写入中');
+    await see(term, '退出后，自动同步将暂停');
+    await frame(term, 'sync-exit');
     await term.press('y');
     await ui.waitExit();
     assert.ok(fx.mock.requests.every(row => ['/user/status/query', '/user/disk/quota/detail', '/file/list'].includes(row.endpoint)));

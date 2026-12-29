@@ -2,6 +2,7 @@ mod background;
 mod details;
 mod dialogs;
 mod download;
+mod exit;
 mod input;
 mod login;
 mod menu;
@@ -24,6 +25,7 @@ use ratatui::layout::Rect;
 
 pub(super) use background::Activity;
 pub(super) use details::Content;
+pub(super) use exit::ExitPrompt;
 pub(super) use login::LoginDialog;
 pub(super) use menu::FileMenu;
 pub(super) use service_path::service_parent;

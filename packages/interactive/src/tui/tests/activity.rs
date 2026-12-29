@@ -208,3 +208,26 @@ fn queued_activity_and_completion_notices_yield_to_the_exit_prompt() {
     key(&mut app, Esc);
     assert!(cells(&render(&mut app, 100, 30)).contains("已完成2个后台操作"));
 }
+
+#[test]
+fn quit_counts_only_unfinished_background_batches() {
+    let mut app = online(true);
+    update(
+        &mut app,
+        vec![
+            record("a", Operation::Copy),
+            Background {
+                pending: 2,
+                done: 0,
+                ..record("b", Operation::Move)
+            },
+        ],
+    );
+    key(&mut app, Char('q'));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(
+        text.contains("还有1个后台操作未完成") && text.contains("后台操作可能中断"),
+        "{text}"
+    );
+    assert!(!text.contains("排队0项") && !text.contains("自动同步"));
+}

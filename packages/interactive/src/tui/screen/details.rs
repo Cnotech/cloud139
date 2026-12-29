@@ -157,7 +157,7 @@ impl Screen<'_, '_> {
             Content::Task(task) => self.task_detail(area, task, speed, local),
             Content::Rule(rule) => self.rule_detail(area, rule, local, false),
             Content::Log(rule) => self.rule_detail(area, rule, local, true),
-            Content::Message(_) => {}
+            Content::Message(_) | Content::Exit(_) => {}
         }
     }
 

@@ -66,17 +66,14 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
                 title,
             ),
             Content::Rule(_) | Content::Log(_) => (76, 22, title),
-            Content::Message(lines) if *danger || title == "选择退出范围" => {
+            Content::Exit(prompt) => (68, prompt.height(row_gap), title),
+            Content::Message(lines) if *danger => {
                 let rows = lines
                     .iter()
                     .flat_map(|s| s.lines())
                     .map(|s| wrapped(&safe(s), 46).len())
                     .sum::<usize>();
-                (
-                    if *danger { 62 } else { 68 },
-                    9 + rows.clamp(1, 13) as u16,
-                    title,
-                )
+                (62, 9 + rows.clamp(1, 13) as u16, title)
             }
 
             Content::Message(_) => (62, 12, title),
@@ -178,13 +175,13 @@ impl Screen<'_, '_> {
             Dialog::Sort(menu) => self.sort_menu(interior, menu, app.order, app.sorting.is_some()),
             Dialog::Checking(check) => self.checking(interior, check, escape),
             Dialog::Text {
-                title,
                 content,
                 scroll,
                 buttons,
                 button,
                 danger,
                 notice,
+                ..
             } => {
                 let actions: Vec<_> = buttons
                     .iter()
@@ -224,9 +221,10 @@ impl Screen<'_, '_> {
                     body.height -= 1;
                     self.notice(Rect::new(body.x, divider - 1, body.width, 1), notice);
                 }
-                if let Content::Message(lines) = content {
-                    let confirm = *danger || title == "选择退出范围";
-                    self.message(body, lines, scroll, confirm, *danger);
+                if let Content::Exit(prompt) = content {
+                    self.exit_prompt(body, prompt, scroll);
+                } else if let Content::Message(lines) = content {
+                    self.message(body, lines, scroll, *danger, *danger);
                 } else {
                     let speed = if let Content::Task(task) = content {
                         let current = app
