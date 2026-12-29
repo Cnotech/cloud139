@@ -64,7 +64,6 @@ fn compute_diff_inner(
     paths.extend(target_by_path.keys().copied());
 
     let mut actions = Vec::new();
-    let mut skipped_files = 0;
 
     for path in paths {
         let protected = recovery_paths.contains(path)
@@ -122,7 +121,6 @@ fn compute_diff_inner(
                 if let Some(change) = change {
                     actions.push(transfer_action(src, &options, change, None));
                 } else {
-                    skipped_files += usize::from(src.kind == SyncEntryKind::File);
                     actions.push(SyncAction::Skip {
                         rel_path: (*path).to_string(),
                     });
@@ -181,6 +179,11 @@ fn compute_diff_inner(
         _ => true,
     });
 
+    // 只统计最终计划中的源文件，排除被冲突或目录替换覆盖的子项。
+    let skipped_files = actions.iter().filter(|action| {
+        matches!(action, SyncAction::Skip { rel_path }
+            if source_by_path.get(rel_path.as_str()).is_some_and(|entry| entry.kind == SyncEntryKind::File))
+    }).count();
     actions.sort_by_key(|action| match action {
         SyncAction::CreateDir { rel_path, .. } => {
             (0, rel_path.matches('/').count(), rel_path.clone())

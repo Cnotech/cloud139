@@ -19,6 +19,9 @@ pub struct SyncOutcome {
     pub downloaded: usize,
     /// 跳过的文件数。
     pub skipped: usize,
+    // 已有目录和仅存在于目标端的保留条目不计入源文件统计。
+    #[serde(skip)]
+    pub(super) skipped_other: usize,
     /// 新建目录数。
     pub created_dirs: usize,
     /// 删除文件数，包含被替换目录中的文件。
@@ -95,6 +98,11 @@ pub struct SyncChange {
 }
 
 impl SyncOutcome {
+    /// 跳过的所有条目数，包括已有目录和仅存在于目标端的保留条目。
+    pub fn skipped_entries(&self) -> usize {
+        self.skipped + self.skipped_other
+    }
+
     /// 已传输或预览时确定传输的文件数。
     pub fn transferred(&self) -> usize {
         self.uploaded + self.downloaded

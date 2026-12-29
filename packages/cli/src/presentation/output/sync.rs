@@ -260,7 +260,7 @@ fn print_outcome(
                 summary.transferred(),
                 summary.created_dirs,
                 deleted,
-                summary.skipped,
+                summary.skipped_entries(),
                 summary.failed(),
             ],
         );

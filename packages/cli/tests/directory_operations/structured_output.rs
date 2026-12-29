@@ -1260,3 +1260,55 @@ fn sync_stability_defaults_exclusions_and_invalid_seconds() {
         "{msg}"
     );
 }
+
+#[test]
+fn sync_counts_skipped_entries_in_text_and_only_source_files_in_reports() {
+    use std::fs;
+    let server = Server::new();
+    server.set(
+        "/",
+        vec![
+            folder("dir", "docs"),
+            folder("empty", "empty"),
+            file("a", "a"),
+            file("b", "b"),
+        ],
+    );
+    server.set("dir", vec![file("c", "c")]);
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("src");
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::create_dir(root.join("empty")).unwrap();
+    for path in ["a", "b", "docs/c"] {
+        fs::write(root.join(path), b"data").unwrap();
+    }
+    for dry in [true, false] {
+        let run = |format| {
+            let mut cmd = server.cli(tmp.path());
+            cmd.args(["sync", "-r", "--format", format, "src", "cloud:/"]);
+            if dry {
+                cmd.arg("-n");
+            }
+            cmd.output().unwrap()
+        };
+        let text = run("text");
+        assert!(text.status.success());
+        assert!(
+            String::from_utf8(text.stdout)
+                .unwrap()
+                .contains("跳过 5 项")
+        );
+        let json = run("json");
+        assert!(json.status.success());
+        let report: Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert_eq!(report["skipped"], 3);
+        assert!(report.get("skippedOther").is_none());
+        let events = ndjson_events(run("ndjson"), "sync", 0);
+        assert!(
+            events
+                .iter()
+                .any(|e| e["event"] == "result" && e["result"]["skipped"] == 3)
+        );
+    }
+    assert!(server.mutations().is_empty());
+}

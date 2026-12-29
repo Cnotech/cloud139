@@ -432,11 +432,13 @@ impl SyncPlan {
         report.objects = self.diff.source_files;
         report.skipped = self.diff.skipped_files;
         report.verify = self.verify;
-        report.unexecuted = self
+        let skips = self
             .raw_actions()
             .iter()
-            .filter(|a| !matches!(a, SyncAction::Skip { .. }))
+            .filter(|a| matches!(a, SyncAction::Skip { .. }))
             .count();
+        report.unexecuted = self.raw_actions().len() - skips;
+        report.skipped_other = skips - report.skipped;
         report
     }
 
