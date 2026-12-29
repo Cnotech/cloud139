@@ -84,7 +84,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | --- | --- |
 | 13.16 | `commands_test` 核对全局 `--format` 放在子命令前后。帮助和版本保持文本，非法格式和缺参返回 2，诊断走 stderr。用 `sync_scan_and_pagination_errors_have_distinct_exit_codes` 核对分页和同步参数错误返回 2、`invalid_arguments`。用 `rejected_root_paths_keep_the_command_error_and_skip_confirmation` 核对 `rm` 与 `download --get-url` 拒绝根路径别名时返回 1、`command_failed`，stderr 指明路径且不询问。以上 NDJSON 都只含开始和结束事件。 |
 | 13.17 | `ls` 核对默认输出与显式 `text` 一致。分页 JSON 为单行对象，递归 JSON 为单行数组，NDJSON 分别为目录、条目和命令生命周期事件。JSON 与 `-o` 核对 `items[].path`，NDJSON 核对 `entry.path`，覆盖根目录下的文件和目录及子目录下带空格的 UTF-8 文件名。另核对分页字段、空目录、修改时间、缺失字段和签名地址。 |
-| 13.18 | `cp`、`mv`、`mkdir`、`rename`、`rm` 核对 JSON 和 NDJSON 的业务状态与关键字段。`mkdir` 成功时无论是否新建都返回 `directory_ready` 和 `path`。`rm` 的提示只在 stderr，取消和成功回收分别返回 `cancelled`、`trashed` 和目标路径，退出码均为 0。失败的 `login` 核对退出码、配置原字节和 stdout、stderr 无虚构 Token。用 `rename_unchanged_checks_source_and_never_submits_an_update` 核对同名重命名仍检查源存在，结果为 `unchanged` 且没有更新请求。成功的 `login` 见[真实用例 1.7](real-run.md)。 |
+| 13.18 | `cp`、`mv`、`mkdir`、`rename`、`rm` 核对 JSON 和 NDJSON 的业务状态与关键字段。`mkdir` 成功时无论是否新建都返回 `directory_ready` 和 `path`。`rm` 的提示只在 stderr，取消和成功回收分别返回 `cancelled`、`trashed` 和目标路径，退出码均为 0。失败的 `login` 核对退出码、配置原字节和 stdout、stderr 无虚构 Token。用 `rename_unchanged_checks_source_and_never_submits_an_update` 核对同名重命名仍检查源存在，结果为 `unchanged` 且没有更新请求。成功的 `login` 见[离线用例 1.7](#配置和认证)。 |
 | 13.19 | `upload`、`download` 核对单文件 JSON 结果、落盘内容和目录 NDJSON 逐文件事件。不同文件使用不同 `transfer_id`，同一文件的事件使用相同 ID。核对服务器确认字节、秒传计数为零、未知下载大小为 `null`。 |
 | 13.19a | `log_file_test` 核对 `download --get-url /movie.bin` 默认只输出一行 CDN 直链。JSON 返回 `status=url_resolved` 和 `url`，NDJSON 只含开始、结果和结束事件。无内容请求、下载文件或日志签名。目录返回 1。用 `storage_support_test` 确认与 `-r`、`--overwrite` 或本地路径同时使用返回 2，根路径及非法名称返回 1，均在续期前拒绝。用 `open_file_test` 核对 SDK 的 `download_url` 路径规范化、普通地址回退和错误。 |
 | 13.20 | `sync` 核对预览有计划且无传输和写请求，目录变更为 `create_directory` 或 `delete_directory`。核对替换目录时预览列出回收子项，`deleted`、`deletedDirs`、`replacedDirs` 与路径明细开关无关，子目录身份变化时 `failures[].kind` 为 `entry_changed`，执行有传输和实际变更，校验跳过的文件没有传输事件。下载收到半包后重试保留 `transfer_id`、递增 `attempt` 并重置计数和计时。另一文件业务失败时保留已成功的变更和待清理文件。NDJSON 只输出一次 `result`，其中包含成功变更和失败明细（相对路径、业务分类 `kind`、原因和重试次数），紧接着输出退出码为 1 的 `command_finished`。 |
@@ -118,6 +118,8 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 | 13.6 | [storage_support_test](../../../../packages/cli/tests/storage_support_test.rs) 核对配置错误和续期前校验。缺少配置给出登录提示，手动指定的配置路径可见。语法错误只给出路径和安全的位置说明，不提示重新登录。CLI 缺少必需参数为 2。配置隔离、失败登录和并发写回见下节。 |
 
 ## 配置和认证
+
+**1.7** 使用离线终端套件的 `1.7.json` 和 `1.7.ndjson`，用两份临时配置分别验证纯 Base64、带 Basic 前缀和结构化登录成功。核对退出 0、单行 JSON 或 NDJSON 开始、结果、结束事件，状态 saved，路径与配置一致，凭据和回环路由落盘，路由和根目录各一次，日志和输出无凭据。`1.4.rejected` 模拟根目录拒绝并验证原配置不变。扫码提示由 TUI-A02.qrcode 和虚构扫码会话验证，不接触真实账号。
 
 - 运行 `cargo test --locked --offline -p cloud139 --lib client::auth::web`。用本地 mock 延迟扫码状态响应，核对首次查询 2 秒超时后沿用原二维码，每次重试最多等待 4 秒。收到已扫码状态只通知一次。直接收到确认时跳过扫码提示，在校验凭据前通知确认。连续 4 次超时应报告“查询扫码状态超时”，保留超时分类。取消、失效、限流和无效响应直接结束，重试不延长 5 分钟有效期。
 - **Windows 路径展示**　运行 `cargo test --locked -p cloud139 --test display_path`，核对普通盘符路径隐藏 `\\?\`，UNC、设备、卷和特殊名称保留原样。用 `sync_shortens_windows_paths_only_in_text_output` 核对同步预览文本与 JSON。登录、下载和同步的文本输出使用简化路径，JSON 和 NDJSON 的路径字段保留原值。

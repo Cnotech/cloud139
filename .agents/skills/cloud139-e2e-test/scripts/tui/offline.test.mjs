@@ -1561,6 +1561,45 @@ test('TUI-A11.server 默认无头监听与端口占用', async t => {
   });
 });
 
+for (const format of ['json', 'ndjson']) {
+  test(`1.7.${format} 虚构 Token 登录只保存本轮配置并输出登录结果`, async t => {
+    await runCase(t, { config: 'missing' }, async fx => {
+      const credential = Buffer.from('pc:mock-user:a|b|c|4102444800000').toString('base64');
+      const token = format === 'json' ? credential : 'Basic ' + credential;
+      const log = join(fx.logs, 'login.log');
+      const result = await pipe(bin, fx, [
+        'login', '--token', token, '--format', format, '-c', fx.config, '--log-file', log,
+      ]);
+      assert.equal(result.code, 0);
+      const lines = result.stdout.trimEnd().split('\n').map(line => JSON.parse(line));
+      const expected = { status: 'saved', config_path: fx.config };
+      if (format === 'json') assert.deepEqual(lines, [expected]);
+      else {
+        assert.deepEqual(lines.map(row => row.event), ['command_started', 'result', 'command_finished']);
+        assert.deepEqual(lines[1].result, expected);
+        assert.equal(lines[2].exit_code, 0);
+      }
+      const config = readFileSync(fx.config, 'utf8');
+      assert.ok(config.includes(credential) && config.includes(fx.mock.origin));
+      assert.deepEqual(fx.mock.requests.map(row => row.endpoint), ['/user/route/qryRoutePolicy', '/file/list']);
+      const output = result.stdout + result.stderr + readFileSync(log, 'utf8');
+      assert.ok(!output.includes(credential) && !output.includes('a|b|c|4102444800000'));
+    });
+  });
+}
+
+test('1.4.rejected 路由成功但根目录拒绝时不覆盖配置', async t => {
+  await runCase(t, { denyRootOn: [1] }, async fx => {
+    const original = readFileSync(fx.config);
+    const token = Buffer.from('pc:new-user:a|b|c|4102444800000').toString('base64');
+    const result = await pipe(bin, fx, ['login', '--token', token, '-c', fx.config]);
+    assert.equal(result.code, 1);
+    assert.deepEqual(readFileSync(fx.config), original);
+    assert.deepEqual(fx.mock.requests.map(row => row.endpoint), ['/user/route/qryRoutePolicy', '/file/list']);
+    assert.ok(!(result.stdout + result.stderr).includes(token));
+  });
+});
+
 test('TUI-A02.qrcode 单次命令与交互模式使用相同的扫码提示', async t => {
   await runCase(t, { config: 'missing', listingDelayMs: 600 }, async (fx, session) => {
     const ui = session('TUI-A02.qrcode', 'client', 0, [80, 24]);

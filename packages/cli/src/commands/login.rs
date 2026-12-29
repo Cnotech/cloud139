@@ -14,9 +14,16 @@ pub(super) async fn execute(
 ) -> anyhow::Result<LoginOutput> {
     let path = match (args.method, args.token) {
         (None, Some(token)) => {
+            #[cfg(feature = "offline-tui")]
+            let verification = auth::login_for_test(
+                &token,
+                cloud139::TestEndpoint::loopback(&cloud139_interactive::offline_origin()?)?,
+            );
+            #[cfg(not(feature = "offline-tui"))]
+            let verification = auth::login(&token);
             save_after_verification(
                 override_path,
-                login::waiting(format, "正在验证 Token", auth::login(&token)),
+                login::waiting(format, "正在验证 Token", verification),
             )
             .await?
         }
