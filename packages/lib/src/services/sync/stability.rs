@@ -1,4 +1,6 @@
 //! 实际访问文件的主机负责探测。探测只反映当前时刻，不能代替发布前的版本复核。
+#[cfg(windows)]
+use crate::utils::file_version::windows_file_id;
 use crate::{
     ClientError, ClientErrorDetail as Detail,
     download::{FileIdentity, FileVersion},
@@ -14,14 +16,37 @@ use std::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalStamp {
     identity: FileIdentity,
+    #[cfg(windows)]
+    file_id: (u64, u64),
     modified: SystemTime,
     size: u64,
 }
 
 impl LocalStamp {
-    pub(super) fn from_metadata(meta: &Metadata) -> Result<Self, ClientError> {
+    pub(super) fn from_path(_path: &Path, meta: &Metadata) -> Result<Self, ClientError> {
+        #[cfg(windows)]
+        let file = {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+            // 仅查询属性，不请求数据读写权限。占用检测留到实际探测时执行。
+            OpenOptions::new()
+                .access_mode(0)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(_path)
+                .map_err(classify)?
+        };
+        Self::from_metadata(
+            meta,
+            #[cfg(windows)]
+            &file,
+        )
+    }
+
+    fn from_metadata(meta: &Metadata, #[cfg(windows)] file: &File) -> Result<Self, ClientError> {
         Ok(Self {
             identity: FileIdentity::from_metadata(meta)?,
+            #[cfg(windows)]
+            file_id: windows_file_id(file).map_err(classify)?,
             modified: meta.modified()?,
             size: meta.len(),
         })
@@ -30,7 +55,7 @@ impl LocalStamp {
     /// 非阻塞检测共享冲突、锁和距最后修改的时间。覆盖时还检查与写入冲突的读锁。
     pub fn inspect(path: &Path, replace: bool, stable_for: u32) -> Result<Self, ClientError> {
         crate::utils::path::safe_local(path)?;
-        let initial = Self::from_metadata(&path.symlink_metadata().map_err(classify)?)?;
+        let initial = Self::from_path(path, &path.symlink_metadata().map_err(classify)?)?;
         let mut options = OpenOptions::new();
         options.read(true);
         #[cfg(windows)]
@@ -46,9 +71,12 @@ impl LocalStamp {
         }
         let file = options.open(path).map_err(classify)?;
         probe(&file, replace)?;
-        if initial != Self::from_metadata(&file.metadata()?)?
-            || initial != Self::from_metadata(&path.symlink_metadata()?)?
-        {
+        let opened = Self::from_metadata(
+            &file.metadata()?,
+            #[cfg(windows)]
+            &file,
+        )?;
+        if initial != opened || initial != Self::from_path(path, &path.symlink_metadata()?)? {
             return Err(ClientError::new(Detail::FileChanging));
         }
         let elapsed = initial.modified.elapsed().unwrap_or_default();
@@ -176,6 +204,24 @@ mod tests {
         ));
         std::fs::rename(&path, dir.path().join("old")).unwrap();
         std::fs::write(&path, b"world").unwrap();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTimesExt;
+            // 强制复现同大小、同时间戳的替换，避免测试依赖文件系统时钟精度。
+            let old = dir.path().join("old").metadata().unwrap();
+            let times = std::fs::FileTimes::new()
+                .set_created(old.created().unwrap())
+                .set_modified(old.modified().unwrap());
+            File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_times(times)
+                .unwrap();
+            let current = LocalStamp::inspect(&path, false, 0).unwrap();
+            assert_eq!(first.identity, current.identity);
+            assert_ne!(first.file_id, current.file_id);
+        }
         assert!(matches!(
             first.confirm(&path, false).unwrap_err().detail(),
             Detail::FileChanging
@@ -228,18 +274,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("shared");
         std::fs::write(&path, b"12345678").unwrap();
+        let metadata = path.symlink_metadata().unwrap();
         let exclusive = OpenOptions::new()
             .read(true)
             .share_mode(0)
             .open(&path)
             .unwrap();
+        let scanned = LocalStamp::from_path(&path, &metadata).unwrap();
         assert!(matches!(
             LocalStamp::inspect(&path, false, 0).unwrap_err().detail(),
             Detail::FileBusy
         ));
         drop(exclusive);
         let shared = File::open(&path).unwrap();
-        LocalStamp::inspect(&path, false, 0).unwrap();
+        scanned.confirm(&path, false).unwrap();
         // SAFETY: 有效同步句柄，锁住偏移量 3 处的单个字节。
         assert_ne!(unsafe { LockFile(shared.as_raw_handle(), 3, 0, 1, 0) }, 0);
         assert!(matches!(

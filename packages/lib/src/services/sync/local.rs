@@ -26,7 +26,7 @@ pub(super) fn scan_local_source(
         checks.register(
             &key,
             local.to_owned(),
-            super::LocalStamp::from_metadata(&metadata),
+            super::LocalStamp::from_path(local, &metadata),
             false,
         );
     })
@@ -72,7 +72,7 @@ impl LocalSyncScan {
                 checks.register(
                     rel_path,
                     local_abs.clone(),
-                    super::LocalStamp::from_metadata(meta),
+                    super::LocalStamp::from_path(local_abs, meta),
                     true,
                 );
             }

@@ -115,7 +115,7 @@ fn file_identity(file: &fs::File) -> io::Result<(u64, u64)> {
 }
 
 #[cfg(windows)]
-use self::windows::file_identity;
+use crate::utils::file_version::windows_file_id as file_identity;
 
 /// 在准备好的路径上原子写入配置，按需拒绝覆盖。
 pub(super) fn save_atomically(

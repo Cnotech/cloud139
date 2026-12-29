@@ -6,6 +6,22 @@ use crate::error::{ClientError, invalid};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+/// 卷序列号与文件索引可区分时间戳、长度相同的不同文件。
+#[cfg(windows)]
+pub(crate) fn windows_file_id(file: &std::fs::File) -> std::io::Result<(u64, u64)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: 句柄在查询期间保持打开，输出结构可写。
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    Ok((info.dwVolumeSerialNumber.into(), index))
+}
+
 /// 本地普通文件的文件系统身份和元数据版本。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileIdentity(String);

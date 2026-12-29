@@ -2,12 +2,11 @@ use std::fs;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_NORMAL, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    GetFileInformationByHandle, SetFileAttributesW,
+    SetFileAttributesW,
 };
 
 pub(in crate::config) fn canonicalize(path: &Path) -> io::Result<PathBuf> {
@@ -32,17 +31,6 @@ fn with_stable_windows_path<T>(
 
 pub(super) fn open_config(path: &Path) -> io::Result<fs::File> {
     retry_windows_file_operation(|| fs::File::open(path))
-}
-
-pub(super) fn file_identity(file: &fs::File) -> io::Result<(u64, u64)> {
-    let mut info = std::mem::MaybeUninit::uninit();
-    // SAFETY: 句柄有效，调用成功时函数填充信息结构。
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let info = unsafe { info.assume_init() };
-    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
-    Ok((info.dwVolumeSerialNumber.into(), index))
 }
 
 fn retry_windows_file_operation<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
