@@ -4,9 +4,9 @@
 
 文本执行时 stdout 只保留一行汇总，失败明细和传输进度在 stderr。成功时显示“同步完成”或“校验完成”。执行有失败时，完成过传输、建目录或删除显示“部分完成”，否则显示“全部失败”，均返回 1。校验通过而跳过的文件也算完成，普通同步跳过的条目只计数。扫描失败时没有执行汇总。
 
-使用[真实测试环境](real-run.md)。在 `"$LOCAL/sync-source"` 复制 `"$FIX/sync-source"`，令 `SYNCSRC` 指向该副本，`SYNCDST="$LOCAL/sync-download"`，`REMOTE="$CLOUD/s11/target"`。先建好 `REMOTE`。每个独立场景使用 s11 下的新目标。
+使用[真实测试环境](../real-run.md)。在 `"$LOCAL/sync-source"` 复制 `"$FIX/sync-source"`，令 `SYNCSRC` 指向该副本，`SYNCDST="$LOCAL/sync-download"`，`REMOTE="$CLOUD/s11/target"`。先建好 `REMOTE`。每个独立场景使用 s11 下的新目标。
 
-普通本地到云端同步按文件大小判断是否需要上传。同大小内容变更用 `--verify` 检测。它只支持本地到云端，并发固定为 1。普通模式并发默认 4，范围 1–32。同步预演会扫描目录，CLI 仍可能续期凭据。报告字段见 [JSON 同步报告](../../../../docs/cli.md#json-同步报告)。
+普通本地到云端同步按文件大小判断是否需要上传。同大小内容变更用 `--verify` 检测。它只支持本地到云端，并发固定为 1。普通模式并发默认 4，范围 1–32。同步预演会扫描目录，CLI 仍可能续期凭据。报告字段见 [JSON 同步报告](../../../../../docs/cli.md#json-同步报告)。
 
 | 用例 | 操作 | 预期 |
 | --- | --- | --- |
@@ -32,4 +32,4 @@
 | 11.18 | 新建并确认空云端目录 `"$CLOUD/s11/exclude"`。在新的本地目录 `"$LOCAL/exclude-target"` 内创建 `extra` 和 `protected/a.keep`。执行 `c139 sync -r --delete --exclude 'protected/*.keep' --format json -n "cloud:$CLOUD/s11/exclude" "$LOCAL/exclude-target"`，再去掉 `-n`。 | 均为 0。预览用 `-n`，只计划删除 `extra`，不改副本。执行后仅 `extra` 消失，被排除的文件和父目录保留，哈希不变。单个 `*` 不跨目录。 |
 | 11.19 | 预建两个独立空目标。执行两次 `c139 sync --format json "$FIX/zero" "cloud:$CLOUD/s11/zero"`，再执行两次 `c139 sync --verify --format json "$FIX/zero" "cloud:$CLOUD/s11/zero-verify"`。 | 均为 0。两种模式首次上传 `empty.bin`，重复执行跳过该文件。分别下载并与 `zero.json` 比对大小及 SHA-256。 |
 
-使用 `--format json` 时，生成报告后 stdout 只有一行 JSON，包括执行部分失败的报告。参数或扫描错误发生在生成报告前，stdout 为空。云端到本地同大小文件的 2 秒修改时间容差、冲突预览和执行、部分失败、清理中断、报告字段、保护旧内容备份及回收中断上传临时副本见[离线用例](offline.md#同步和清理)。
+使用 `--format json` 时，生成报告后 stdout 只有一行 JSON，包括执行部分失败的报告。参数或扫描错误发生在生成报告前，stdout 为空。云端到本地同大小文件的 2 秒修改时间容差、冲突预览和执行、部分失败、清理中断、报告字段、保护旧内容备份及回收中断上传临时副本见[离线用例](../offline/sync.md#同步和清理)。

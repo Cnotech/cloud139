@@ -17,7 +17,7 @@ cargo test --workspace --locked --no-fail-fast
 
 ## 定向验证
 
-修改 CLI 启动顺序、配置位置或格式、任务库或实例锁后，核对 [clean 独立启动约束](../specs/clean.md) 并在隔离环境运行[恢复回归](../../.agents/skills/cloud139-e2e-test/references/offline.md#本地故障恢复)。不要用真实用户目录验证删除。
+修改 CLI 启动顺序、配置位置或格式、任务库或实例锁后，核对 [clean 独立启动约束](../specs/clean.md) 并在隔离环境运行[恢复回归](../../.agents/skills/cloud139-e2e-test/references/offline/clean.md#本地故障恢复)。不要用真实用户目录验证删除。
 
 ```sh
 cargo test --locked -p cloud139-cli --test clean_test

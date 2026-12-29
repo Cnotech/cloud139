@@ -58,4 +58,4 @@
 
 使用 `cargo test --locked --offline --workspace search` 检查分页、路径、响应异常和文本渲染。使用 `cargo test --locked --offline -p cloud139-cli --test storage_support_test` 检查配置和续期前的参数校验。终端或管道不影响 JSON 与 NDJSON 的字段。
 
-网页实测的分页窗口为 100 条。实际账号的路由、签名、非默认分页窗口、越界页响应、索引更新延迟和时间解析可按[搜索回归用例](../../.agents/skills/cloud139-e2e-test/references/transfers.md#目录内搜索)复核。
+网页实测的分页窗口为 100 条。实际账号的路由、签名、非默认分页窗口、越界页响应、索引更新延迟和时间解析可按[搜索回归用例](../../.agents/skills/cloud139-e2e-test/references/real/list-search.md#目录内搜索)复核。
