@@ -9,7 +9,7 @@
 ```bash
 cargo test --locked --offline -p cloud139-cli --test clean_test
 cargo test --locked --offline -p cloud139-interactive --lib paths::clean
-node --test --test-name-pattern='CLEAN[.]' .agents/skills/cloud139-e2e-test/scripts/tui/offline.test.mjs
+node .agents/skills/cloud139-e2e-test/scripts/tui/run.mjs clean
 cargo test --locked --offline -p cloud139-cli --test commands_test
 cargo test --locked --offline --workspace search
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test

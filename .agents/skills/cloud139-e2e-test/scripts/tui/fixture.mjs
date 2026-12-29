@@ -3,13 +3,28 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { account, startMock, token, until } from './mock.mjs';
 
+export const workspace = resolve(process.env.CLOUD139_TEST_WORKSPACE
+  ?? fileURLToPath(new URL('../../../../../', import.meta.url)));
+
+export function offlineBinary() {
+  // 只复用本工作区由离线构建入口确认的产物，不接受任意 CLI 路径。
+  const prepared = process.env.CLOUD139_TUI_PREPARED;
+  if (!prepared) return build(workspace);
+  const expected = join(workspace, 'target', 'tui-offline', 'debug',
+    process.platform === 'win32' ? 'cloud139.exe' : 'cloud139');
+  assert.equal(prepared, expected, '预构建路径与当前工作区不匹配');
+  assert.ok(existsSync(expected), '未找到离线构建产物');
+  return expected;
+}
+
 export function build(cwd) {
   // 独立构建目录避免同名生产二进制覆盖本轮的离线构建。
-  const output = execFileSync('cargo', ['build', '--locked', '-p', 'cloud139-cli', '--features',
+  const output = execFileSync('cargo', ['build', '--locked', '--offline', '-p', 'cloud139-cli', '--features',
     'offline-tui', '--target-dir', 'target/tui-offline', '--message-format=json'], {
     cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 360_000,
   });

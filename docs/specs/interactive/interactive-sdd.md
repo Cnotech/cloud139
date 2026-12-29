@@ -491,7 +491,7 @@ M1 允许直接修改库的公开签名、返回类型和执行语义。优先�
 node --version
 cargo build --locked -p cloud139-cli
 npm ci --include=optional --prefix .agents/skills/cloud139-e2e-test/scripts/tui
-node --test --test-concurrency=1 .agents/skills/cloud139-e2e-test/scripts/tui/offline.test.mjs
+node .agents/skills/cloud139-e2e-test/scripts/tui/run.mjs
 ```
 
 #### 单个用例的执行过程

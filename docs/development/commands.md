@@ -22,7 +22,7 @@ cargo test --workspace --locked --no-fail-fast
 ```sh
 cargo test --locked -p cloud139-cli --test clean_test
 cargo test --locked -p cloud139-interactive --lib paths::clean
-node --test --test-name-pattern='CLEAN[.]' .agents/skills/cloud139-e2e-test/scripts/tui/offline.test.mjs
+node .agents/skills/cloud139-e2e-test/scripts/tui/run.mjs clean
 ```
 
 ```sh

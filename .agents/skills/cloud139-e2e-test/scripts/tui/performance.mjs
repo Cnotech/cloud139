@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { until } from './mock.mjs';
-import { build, fixture } from './fixture.mjs';
+import { offlineBinary, fixture } from './fixture.mjs';
 import { see, terminal } from './session.mjs';
 
-const root = process.env.CLOUD139_TEST_WORKSPACE
-  ?? fileURLToPath(new URL('../../../../../', import.meta.url));
 const backgroundTransfers = process.argv.includes('--with-downloads') ? 5 : 0;
-const bin = build(root);
+const bin = offlineBinary();
 const fx = await fixture({
   directoryEntries: 10_000, listingDelayMs: 1_000, holdDownloads: backgroundTransfers > 0,
 });

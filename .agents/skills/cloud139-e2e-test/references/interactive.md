@@ -8,7 +8,7 @@
 node --version
 npm ci --include=optional --prefix .agents/skills/cloud139-e2e-test/scripts/tui
 node --test .agents/skills/cloud139-e2e-test/scripts/tui/fixture.test.mjs
-node --test --test-concurrency=1 .agents/skills/cloud139-e2e-test/scripts/tui/offline.test.mjs
+node .agents/skills/cloud139-e2e-test/scripts/tui/run.mjs
 ```
 
 终端测试入口用 Cargo 的 JSON 构建报告定位绝对路径。专用构建通过 `offline-tui` 启用库的 `test-support`，扫码与账号客户端只使用显式端口的 IPv4 回环测试端点，产物置于 `target/tui-offline`。服务端只接受 `CLOUD139_TUI_MOCK` 指定的回环端点，`CLOUD139_TUI_HOME` 指向临时状态目录。用例独立隔离工作目录、用户目录、配置、服务运行状态、下载和日志。模拟扫码使用虚构公钥和账号，二维码和临时令牌只在本轮进程间传递。离线测试禁止生产端点。
@@ -82,7 +82,7 @@ node --test --test-concurrency=1 .agents/skills/cloud139-e2e-test/scripts/tui/of
 
 终端调用按可见文本和请求记录同步，常规操作超时 10 秒。超时后留存现场和调用台账，无自动重放。默认关闭终端录制、追踪和截图归档，避免凭据进入证据。明确的选择器和分页断言使用测试账号页面。
 
-每轮先关闭客户端，再回收本轮独占的服务。显式服务使用本轮子进程句柄，自动服务按协议 3 核对本轮发现记录与活动连接身份。服务归属无法确认时保留现场和报告，不清理其他实例。零参数不附加日志选项；显式客户端各用自己的日志，远端客户端不传本机配置。自动服务无日志时以 mock 记录为证据。真实账号测试须按[准备和清理](real-run.md)单独取得授权和隔离环境，使用生产构建；本套件只执行离线用例。
+每轮先关闭客户端，再回收本轮独占的服务。显式服务使用本轮子进程句柄，自动服务按当前协议 核对本轮发现记录与活动连接身份。服务归属无法确认时保留现场和报告，不清理其他实例。零参数不附加日志选项；显式客户端各用自己的日志，远端客户端不传本机配置。自动服务无日志时以 mock 记录为证据。真实账号测试须按[准备和清理](real-run.md)单独取得授权和隔离环境，使用生产构建；本套件只执行离线用例。
 
 ## 短时性能采样
 
