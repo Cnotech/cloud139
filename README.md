@@ -35,7 +35,7 @@ cargo build -r
 cloud139
 ```
 
-更多用法见[交互模式](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#interactive)。
+支持服务端与客户端分离运行，详见[交互模式](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#interactive)。
 
 ### 命令行模式
 
