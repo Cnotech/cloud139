@@ -2,7 +2,7 @@
 
 cloud139 的文件操作支持 `personal_new`。创建、复制、移动、重命名和回收分别使用 `/file/create`、`/file/batchCopy`、`/file/batchMove`、`/file/update` 和 `/recyclebin/batchTrash`。个人云文件 API 使用类型为 `13` 的 PC 客户端标识，上传大小上限由服务端按账号判定。见[协议常量](../../packages/lib/src/protocol.rs)、[请求头定义](../../packages/lib/src/client/api/headers.rs)和 [AList 139 驱动](https://github.com/AlistGo/alist/blob/main/drivers/139/driver.go)。
 
-用户可见的[路径映射与递归操作](../directory-operations.md#路径映射与递归操作)、[同步与清理](../directory-operations.md#同步与清理)和 [JSON 同步报告](../directory-operations.md#json-同步报告)见用户指南。
+命令用法见[递归列表](../cli.md#ls)、[上传](../cli.md#upload)、[下载](../cli.md#download)和[同步](../cli.md#sync)。
 
 ## 目录遍历与写入
 
