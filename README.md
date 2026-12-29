@@ -2,7 +2,7 @@
 
 中国移动云盘的非官方命令行客户端和 Rust Crate。命令行客户端的设计目标是作为官方客户端的替代品，支持交互模式和命令行模式。
 
-![交互演示](docs/assets/interactive.webp)
+![交互演示](https://raw.githubusercontent.com/Cnotech/cloud139/main/docs/assets/interactive.webp)
 
 ## 快速开始
 
