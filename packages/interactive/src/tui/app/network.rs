@@ -80,7 +80,13 @@ impl App {
                 local,
             } => {
                 self.peer = peer;
-                self.server_version = Some(crate::tui::version::ServerVersion::new(server_version));
+                let server = crate::tui::version::ServerVersion::new(server_version);
+                if !server.matches_client() {
+                    log::debug!(target: "cloud139::debug",
+                        "客户端与服务端版本不一致 event=version_mismatch client_version={} server_version={}",
+                        crate::tui::version::CURRENT, server.display);
+                }
+                self.server_version = Some(server);
                 self.config_path = Some(config_path);
                 self.local = local;
                 self.default_download = if local {

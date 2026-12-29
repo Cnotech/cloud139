@@ -17,9 +17,16 @@ test('TUI-A01.zero 零参数启动与退出', async t => {
     assert.equal(files.length, 2);
     const readLog = role => readFileSync(join(logs, files.find(name =>
       name.includes(`-${role}-`) && name.endsWith('.log'))), 'utf8');
-    assert.match(readLog('client'), /event=interactive_start role=client/);
+    const version = (await ui.term.state()).title.match(/^cloud139 (v\S+)$/)[1];
+    for (const role of ['client', 'server']) {
+      const log = readLog(role);
+      const first = log.split('\n')[0];
+      assert.ok(first.includes(`debug 交互进程启动 event=interactive_start role=${role} `));
+      assert.ok(first.endsWith(` version=${version}`));
+      assert.equal(log.match(/event=interactive_start /g).length, 1);
+      assert.doesNotMatch(log, /event=version_mismatch/);
+    }
     assert.doesNotMatch(readLog('client'), /endpoint=\/file\/list/);
-    assert.match(readLog('server'), /event=interactive_start role=server/);
     assert.match(readLog('server'), /endpoint=\/file\/list status=200/);
     await ui.quit();
     assert.equal((await ui.term.state()).text.trim(), '👋 下次见！');

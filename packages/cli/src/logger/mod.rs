@@ -71,24 +71,40 @@ static VERBOSE_DEBUG: OnceLock<bool> = OnceLock::new();
 static LOG_FILE: OnceLock<Mutex<Option<LineWriter<File>>>> = OnceLock::new();
 
 pub(crate) fn init(cli: &Cli) -> anyhow::Result<Option<PathBuf>> {
-    let path = file::open(cli)?.map(|(path, file)| {
-        // 后台服务可能长时间不退出，完整事件应立即可读。
-        LOG_FILE.set(Mutex::new(Some(LineWriter::new(file)))).ok();
-        path
-    });
-    init_verbose(&cli.verbose);
+    let path = file::open(cli)
+        .inspect_err(|_| startup(cli))?
+        .map(|(path, file)| {
+            // 后台服务可能长时间不退出，完整事件应立即可读。
+            LOG_FILE.set(Mutex::new(Some(LineWriter::new(file)))).ok();
+            path
+        });
+    // 进入交互界面前可以输出启动信息，绘制期间避免日志覆盖界面。
+    startup(cli);
     QUIET_STATUS
-        .set(matches!(&cli.command, crate::cli::Commands::Interactive(args) if !args.server))
+        .set(
+            matches!(&cli.command, crate::cli::Commands::Interactive(args) if !args.server)
+                && (!is_debug() || io::stderr().is_terminal()),
+        )
         .ok();
     init_core_logger();
-    if path.is_some() && matches!(cli.command, crate::cli::Commands::Interactive(_)) {
+    Ok(path)
+}
+
+pub(crate) fn startup(cli: &Cli) {
+    init_verbose(&cli.verbose);
+    let version = concat!("v", env!("CARGO_PKG_VERSION"));
+    if matches!(cli.command, crate::cli::Commands::Interactive(_)) {
         crate::debug!(
-            "交互进程启动 event=interactive_start role={} pid={}",
+            "交互进程启动 event=interactive_start role={} pid={} version={version}",
             file::role(cli),
             std::process::id()
         );
+    } else {
+        crate::debug!(
+            "命令启动 event=command_start command={} version={version}",
+            cli.command.name()
+        );
     }
-    Ok(path)
 }
 
 #[doc(hidden)]

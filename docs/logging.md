@@ -10,6 +10,8 @@ cloud139 --format json ls / > files.json 2> diagnostics.log
 cloud139 -v debug ls /
 ```
 
+各子命令启动时会记录一条 debug 日志，包含当前程序版本，例如 `version=v6.0.0`。交互客户端握手发现版本不一致时，另记一条 `event=version_mismatch`，标明客户端和服务端版本。交互界面运行期间，请用 `--log-file` 或将 `-v debug` 的 stderr 重定向到文件查看详细日志。`clean` 只支持在 stderr 查看启动日志。
+
 ## 标准输出格式
 
 | `--format` | 输出内容 |

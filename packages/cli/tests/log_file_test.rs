@@ -29,6 +29,58 @@ fn command(root: &Path, host: String) -> Command {
 }
 
 #[test]
+fn command_start_logs_version_once_before_validation_without_polluting_stdout() {
+    let root = tempfile::tempdir().unwrap();
+    for args in [
+        &["login", "qrcode"][..],
+        &["quota"],
+        &["ls"],
+        &["search", "file"],
+        &["upload", "file"],
+        &["download", "/file"],
+        &["rm", "/file"],
+        &["mkdir", "/dir"],
+        &["mv", "/file", "/dir"],
+        &["cp", "/file", "/dir"],
+        &["rename", "/file", "name"],
+        &["sync", "source", "cloud:/"],
+    ] {
+        let name = args[0];
+        let log = root.path().join(format!("{name}.log"));
+        let output = Command::new(env!("CARGO_BIN_EXE_cloud139"))
+            .current_dir(root.path())
+            .args([
+                "-v",
+                "debug",
+                "--config",
+                "missing.toml",
+                "--format",
+                "json",
+                "--log-file",
+            ])
+            .arg(&log)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            !output.status.success() && output.stdout.is_empty(),
+            "{name}: {output:?}"
+        );
+        let expected = format!(
+            "命令启动 event=command_start command={name} version=v{}",
+            env!("CARGO_PKG_VERSION")
+        );
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let file = fs::read_to_string(log).unwrap();
+        for text in [&stderr, &file] {
+            assert!(text.lines().next().unwrap().ends_with(&expected), "{text}");
+            assert_eq!(text.matches("event=command_start ").count(), 1);
+            assert!(!text.contains("event=version_mismatch"));
+        }
+    }
+}
+
+#[test]
 fn debug_builds_log_by_default_and_release_builds_do_not() {
     let root = tempfile::tempdir().unwrap();
     let server = MockServer::start();

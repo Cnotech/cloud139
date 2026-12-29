@@ -228,6 +228,54 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
   });
 });
 
+test('TUI-A10.mismatch 版本差异写入标题和日志，断线和同版本重连清除警告', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const service = await headless(bin, fx);
+    const host = '127.0.0.1';
+    let first, current;
+    const gate = createServer(client => {
+      const upstream = createConnection({ host, port: Number(service.address.split(':')[1]) });
+      client.on('error', () => upstream.destroy());
+      client.on('close', () => upstream.destroy());
+      upstream.on('error', () => client.destroy());
+      client.pipe(upstream);
+      if (first) return upstream.pipe(client);
+      first = client;
+      // 仅为首次握手模拟旧服务版本。后续帧和重连原样转发。
+      let buffer = Buffer.alloc(0);
+      upstream.on('data', function welcome(chunk) {
+        buffer = Buffer.concat([buffer, chunk]);
+        if (buffer.length < 4 || buffer.length < 4 + buffer.readUInt32BE()) return;
+        upstream.off('data', welcome);
+        const end = 4 + buffer.readUInt32BE();
+        const reply = JSON.parse(buffer.subarray(4, end));
+        current = 'v' + reply.server_version;
+        const data = Buffer.from(JSON.stringify({ ...reply, server_version: '0.0.1' }));
+        const header = Buffer.alloc(4);
+        header.writeUInt32BE(data.length);
+        client.write(Buffer.concat([header, data, buffer.subarray(end)]));
+        upstream.pipe(client);
+      });
+    });
+    t.after(() => { first?.destroy(); gate.close(); });
+    await new Promise((resolve, reject) => gate.on('error', reject).listen(0, host, resolve));
+    const ui = session('TUI-A10.mismatch');
+    const { term } = ui;
+    await ui.run(bin, ['interactive', '--connect', host + ':' + gate.address().port, '--token', service.token]);
+    await see(term, '服务端版本较旧');
+    assert.equal((await term.state()).title, `cloud139 ⚠ 客户端 ${current} / 服务端 v0.0.1`);
+    first.destroy();
+    await see(term, '连接已断开');
+    assert.equal((await term.state()).title, `cloud139 ${current}`);
+    await see(term, '已重新连接');
+    assert.equal((await term.state()).title, `cloud139 ${current}`);
+    const log = readFileSync(ui.log, 'utf8');
+    assert.equal(log.match(/event=version_mismatch /g).length, 1);
+    assert.ok(log.includes(`版本不一致 event=version_mismatch client_version=${current} server_version=v0.0.1`));
+    await ui.quit();
+  });
+});
+
 test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
   await runCase(t, {}, async (fx, session) => {
     const ui = session('TUI-A10.layout');

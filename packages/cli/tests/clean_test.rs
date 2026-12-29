@@ -12,7 +12,7 @@ fn clean_rejects_piped_confirmation_before_runtime_logging_or_config() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_cloud139"))
         .current_dir(dir.path())
         .env("TOKIO_WORKER_THREADS", "0")
-        .args(["clean", "--log-file", "cloud139rc.toml/log"])
+        .args(["-v", "debug", "clean", "--log-file", "cloud139rc.toml/log"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -21,7 +21,13 @@ fn clean_rejects_piped_confirmation_before_runtime_logging_or_config() {
     let _ = child.stdin.take().unwrap().write_all(b"y\ny\ny\ny\n");
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("需要交互式终端"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.starts_with(concat!(
+        "debug  命令启动 event=command_start command=clean version=v",
+        env!("CARGO_PKG_VERSION"),
+        "\n"
+    )));
+    assert!(stderr.contains("需要交互式终端"));
     assert!(output.stdout.is_empty());
     assert_eq!(fs::read(&config).unwrap(), b"[broken");
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);

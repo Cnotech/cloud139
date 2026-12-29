@@ -17,8 +17,9 @@ use serde_json::json;
 
 fn main() -> anyhow::Result<()> {
     let cli = parse_cli();
-    // 恢复入口必须早于运行时、日志、配置和进度初始化。
+    // 恢复入口必须早于运行时、文件日志、配置和进度初始化。
     if matches!(cli.command, Commands::Clean) {
+        logger::startup(&cli);
         if let Err(error) = commands::clean_local(cli.format, cli.config.is_some()) {
             eprintln!("{}", presentation::console::visible(&format!("{error:#}")));
             std::process::exit(
@@ -37,6 +38,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     if let Commands::Interactive(args) = &cli.command
         && let Err(error) = commands::interactive::preflight(args, cli.format, cli.config.is_some())
     {
+        logger::startup(&cli);
         presentation::error::report(&error.into(), None);
         logger::hint("示例 cloud139 interactive --connect 127.0.0.1:12345 --token TOKEN");
         std::process::exit(2);

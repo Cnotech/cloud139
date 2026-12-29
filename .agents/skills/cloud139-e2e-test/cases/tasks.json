@@ -177,7 +177,7 @@
     "checks": ["terminal", "requests", "state"],
     "cases": ["A10.handshake", "A10.spacing", "A10.shortcut", "A10.receipts"],
     "group": "layout",
-    "tests": ["TUI-A10.interrupt", "TUI-A10.paging", "TUI-A10.feedback", "TUI-A10.version", "TUI-A10.layout"]
+    "tests": ["TUI-A10.interrupt", "TUI-A10.paging", "TUI-A10.feedback", "TUI-A10.version", "TUI-A10.mismatch", "TUI-A10.layout"]
   },
   "T10": {
     "doc": "interactive/recovery.md",

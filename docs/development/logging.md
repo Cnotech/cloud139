@@ -21,6 +21,12 @@
 
 扫码登录的二维码和提示只显示在终端的标准错误中，不写入日志文件。登录和传输共用临时状态的绘制与清除机制。二维码包含临时会话信息，请勿分享终端截图。取公钥与扫码轮询按各自的固定端点计数。排版见[登录输出规范](cli-output.md#登录)。
 
+## 启动版本
+
+普通子命令记录 `event=command_start command=ls version=v6.0.0`，交互进程记录 `event=interactive_start role=client pid=123 version=v6.0.0`（示例，服务端为 `role=server`）。`clean` 只初始化终端调试级别，不打开日志文件。
+
+交互客户端每次收到连接事件时按设置页相同的语义版本优先级比较双方版本。版本相同时沿用启动记录，版本不一致时补记 `event=version_mismatch client_version=v6.0.0 server_version=v5.9.0`。重绘不重复记录。
+
 ## 扫码登录事件
 
 排查扫码延迟可用 `cloud139 --log-file ./logs/ login qrcode`，每次自动新建文件。也可用 `cloud139 -v debug login qrcode` 在终端查看。对照下列事件的时间戳区分网络等待、提示切换和凭据校验。
