@@ -13,7 +13,7 @@ function fixture(t, scope, tasks) {
   }
   for (const folder of ['results', 'tui', 'evidence', 'cmd-demo']) mkdirSync(join(dir, folder));
   put('plan.json', plan(scope, tasks));
-  return { put, verifyRun: () => verify(dir) };
+  return { dir, put, verifyRun: () => verify(dir) };
 }
 
 test('登记的用例均有唯一归属，离线计划无生产任务，专项不会隐式启用', () => {
@@ -87,4 +87,19 @@ test('终端测试直接消费运行器事件，漏跑和意外跳过不会通�
   assert.equal(verifyRun().gaps.length, 2);
   put('results/T04.json', { task: 'T04', results: [{ id: 'TUI-A04.windows', status: 'PASS' }] });
   assert.throws(verifyRun, /运行器/);
+});
+
+test('登录准备不能接受重复登录或预期失败的凭据', t => {
+  const { dir, put, verifyRun } = fixture(t, 'real', ['RQ']);
+  const row = { id: '1.2', status: 'PASS', assertions: { isolation: true, result: true },
+    evidence: ['cmd-demo/invocation.json'] };
+  put('results/R01.json', { task: 'R01', results: [row] });
+  const login = { case: row.id, command: 'login', expected_exit: 0, exit: 0 };
+  put('cmd-demo/invocation.json', { ...login, expected_exit: 1, exit: 1 });
+  assert.equal(verifyRun().passed, 0);
+  put('cmd-demo/invocation.json', login);
+  assert.equal(verifyRun().passed, 1);
+  mkdirSync(join(dir, 'cmd-repeat'));
+  put('cmd-repeat/invocation.json', login);
+  assert.equal(verifyRun().passed, 0);
 });

@@ -131,6 +131,8 @@ function evaluate(directory, planned, result, invocations, findings) {
   if (planned.task.startsWith('R') && (checks.includes('exit') || ['1.2', '1.5', '1.6', '12.2', '12.3'].includes(id))) {
     if (!invocations.length || invocations.some(row => !Number.isInteger(row.exit))) return 'MISSING_ASSERTION';
     if (invocations.some(row => row.expected_exit !== row.exit)) return 'FAIL';
+    if (id === '1.2' && (invocations.length !== 1 || invocations[0].command !== 'login' ||
+        invocations[0].exit !== 0)) return 'FAIL';
     if (findings.some(row => row.case === id && ['request_limit', 'unexpected_rm_stdout'].includes(row.kind))) return 'FAIL';
     if (findings.some(row => row.case === id && ['missing_log', 'missing_rm_stdout', 'missing_budget_phase'].includes(row.kind))) return 'MISSING_ASSERTION';
   }
@@ -165,8 +167,7 @@ export function verify(directory) {
   const findings = existsSync(analysis) ? read(analysis).findings : [];
   const rows = saved.rows.map(item => {
     const result = results.get(item.id);
-    const status = item.group && result?.reason && !result.duration_ms && ['BLOCKED', 'NOT_RUN'].includes(result.status)
-      ? result.status : evaluate(directory, item, result, invocations.get(item.id) ?? [], findings);
+    const status = evaluate(directory, item, result, invocations.get(item.id) ?? [], findings);
     return { task: item.task, id: item.id, status, reason: result?.reason };
   });
   const applicable = rows.filter(row => row.status !== 'NOT_APPLICABLE');
