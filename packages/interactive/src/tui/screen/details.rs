@@ -60,9 +60,10 @@ impl Screen<'_, '_> {
         speed: Option<u64>,
         local: bool,
         server: Option<&ServerVersion>,
+        update: &Update,
     ) {
         match content {
-            Content::Version(update) => {
+            Content::Version => {
                 self.info(area, 0, "客户端版本", CURRENT);
                 self.info(
                     area,
@@ -70,30 +71,31 @@ impl Screen<'_, '_> {
                     "服务端版本",
                     server.map_or("—", |v| v.display.as_str()),
                 );
-                if let Some((warning, advice)) = server.and_then(ServerVersion::advice) {
-                    self.text(Rect::new(area.x, area.y + 4, area.width, 1), warning, GOLD);
-                    self.text(Rect::new(area.x, area.y + 5, area.width, 1), advice, FG);
+                let line = |offset| Rect::new(area.x, area.y + offset, area.width, 1);
+                let mismatch = server.and_then(ServerVersion::advice);
+                if let Some((warning, advice)) = mismatch {
+                    self.text(line(4), warning, GOLD);
+                    self.text(line(5), advice, FG);
                 }
                 match update {
-                    Update::Checking(_) => {
-                        self.text(
-                            Rect::new(area.x, area.y + 2, area.width, 1),
-                            "正在检查更新…",
-                            GRAY,
-                        );
-                    }
-                    Update::Finished(Some(version)) => {
-                        let latest = format!("v{version}");
-                        self.info(area, 2, "最新版本", &latest);
-                        if latest == CURRENT && server.is_some_and(ServerVersion::matches_client) {
-                            self.text(
-                                Rect::new(area.x, area.y + 4, area.width, 1),
-                                "当前已是最新版本",
-                                super::GREEN,
-                            );
+                    Update::Checking => self.text(line(2), "正在检查更新…", GRAY),
+                    Update::Known { display, order } => {
+                        self.info(area, 2, "最新版本", display);
+                        if order.is_gt() {
+                            if mismatch.is_some() {
+                                self.text(line(3), "↑ 有新版本可用", GOLD);
+                            } else {
+                                self.text(line(4), "↑ 有新版本可用", GOLD);
+                                if server.is_some() {
+                                    self.text(line(5), "建议升级客户端和服务端", FG);
+                                }
+                            }
+                        } else if order.is_eq() && server.is_some_and(ServerVersion::matches_client)
+                        {
+                            self.text(line(4), "当前已是最新版本", super::GREEN);
                         }
                     }
-                    Update::Finished(None) => {}
+                    Update::Unavailable => {}
                 }
             }
             Content::Help(rows) => {

@@ -4,7 +4,7 @@ use crate::protocol::{Action, Operation, Rule, Scope, Task, Write};
 use crossterm::event::KeyCode::{self, Char, Delete, Esc};
 
 pub(in crate::tui) enum Content {
-    Version(crate::tui::version::Update),
+    Version,
     File { item: Item, trash: bool },
     Task(Box<Task>),
     Rule(Box<Rule>),

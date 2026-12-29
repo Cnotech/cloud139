@@ -12,6 +12,8 @@ test('TUI-A01.zero 零参数启动与退出', async t => {
     const ui = session('TUI-A01.zero');
     await ui.run(bin, []);
     await see(ui.term, '项目');
+    await until(() => fx.mock.requests.some(row => row.endpoint === '/repos/Cnotech/cloud139/releases/latest'),
+      '零参数启动时自动检查版本');
     const logs = join(fx.cwd, 'logs');
     const files = readdirSync(logs);
     assert.equal(files.length, 2);

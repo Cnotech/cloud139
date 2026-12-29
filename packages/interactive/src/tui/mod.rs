@@ -26,6 +26,9 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
     let mut terminal = terminal::Session::enter().context("无法初始化交互终端")?;
     let mut app = app::App::new(local);
     terminal.draw(&mut app).context("无法绘制交互界面")?;
+    // 首帧后并行查询发布版本，退出会话时由 JoinSet 取消未完成的请求。
+    let mut updates = tokio::task::JoinSet::new();
+    updates.spawn(version::latest());
     let mut link = client::connect(options);
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
@@ -42,7 +45,10 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                 result.context("无法监听中断信号")?;
                 return Ok(Exit::Interrupted);
             }
-            () = version::check(&mut app) => dirty = true,
+            result = updates.join_next(), if !updates.is_empty() => {
+                app.update = version::Update::finished(result.and_then(Result::ok).flatten());
+                dirty = true;
+            }
             response = link.events.recv(), if open => {
                 match response {
                     Some(response) => {

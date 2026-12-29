@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { until } from '../mock.mjs';
+import { isPreviewRead, until } from '../mock.mjs';
 import { see } from '../session.mjs';
 import { bin, checkRows, frame, runCase } from '../suite.mjs';
 
@@ -125,7 +125,7 @@ test('TUI-A08.layout 同步选择器、预览、列表和详情标出云端路�
     assert.doesNotMatch((await term.state()).text, /进行中 0 项|排队 0 项|已暂停 0 项|服务端|会话|127\.0\.0\.1/);
     await term.press('y');
     await ui.waitExit();
-    assert.ok(fx.mock.requests.every(row => ['/user/status/query', '/user/disk/quota/detail', '/file/list'].includes(row.endpoint)));
+    assert.ok(fx.mock.requests.every(isPreviewRead));
   });
 });
 
@@ -208,6 +208,6 @@ test('TUI-A08.stability 未稳定的来源暂缓，日志与规则筛选列出�
     await frame(term, 'sync-exit');
     await term.press('y');
     await ui.waitExit();
-    assert.ok(fx.mock.requests.every(row => ['/user/status/query', '/user/disk/quota/detail', '/file/list'].includes(row.endpoint)));
+    assert.ok(fx.mock.requests.every(isPreviewRead));
   });
 });

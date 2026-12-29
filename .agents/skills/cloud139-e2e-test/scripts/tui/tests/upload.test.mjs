@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isPreviewRead } from '../mock.mjs';
 import { see } from '../session.mjs';
 import { bin, frame, runCase } from '../suite.mjs';
 
@@ -37,8 +38,7 @@ test('TUI-A04.paste 成组路径直接预览上传，返回选择保留来源，
     await ui.term.getByText('确认上传').wait({ state: 'hidden' });
     await see(ui.term, '项目');
     await ui.quit();
-    const reads = new Set(['/user/status/query', '/user/disk/quota/detail', '/file/list']);
-    assert.ok(fx.mock.requests.every(row => reads.has(row.endpoint)));
+    assert.ok(fx.mock.requests.every(isPreviewRead));
   });
 });
 
@@ -73,8 +73,7 @@ test('TUI-A04.windows ConPTY 注入未成组的中文拖入路径', {
     await ui.term.getByText('确认上传').wait({ state: 'hidden' });
     await see(ui.term, '项目');
     await ui.quit();
-    const reads = new Set(['/user/status/query', '/user/disk/quota/detail', '/file/list']);
-    assert.ok(fx.mock.requests.every(row => reads.has(row.endpoint)));
+    assert.ok(fx.mock.requests.every(isPreviewRead));
   });
 });
 
@@ -124,7 +123,6 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
     await ui.term.getByText('确认上传').wait({ state: 'hidden' });
     await see(ui.term, '项目');
     await ui.quit();
-    const reads = new Set(['/user/status/query', '/user/disk/quota/detail', '/file/list']);
-    assert.ok(fx.mock.requests.every(row => reads.has(row.endpoint)));
+    assert.ok(fx.mock.requests.every(isPreviewRead));
   });
 });

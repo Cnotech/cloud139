@@ -1077,7 +1077,7 @@ fn settings_version_opens_a_read_only_dialog_and_preserves_focus() {
         let text = cells(&render(&mut app, w, h));
         let row = hit(&app, Hit::Row(4));
         assert!(text.lines().nth(row.y.into()).unwrap().contains(&current));
-        assert!(text.contains("Enter检查更新") && !text.contains("最新版本"));
+        assert!(text.contains("Enter版本详情") && !text.contains("最新版本"));
         key(&mut app, Enter);
         let text = cells(&render(&mut app, w, h));
         assert!(text.contains("版本更新") && text.contains("正在检查更新…"));
@@ -1090,21 +1090,24 @@ fn settings_version_opens_a_read_only_dialog_and_preserves_focus() {
         render(&mut app, w, h);
         click(&mut app, Hit::Row(4));
         let Some(Dialog::Text {
-            content: Content::Version(update),
+            content: Content::Version,
             button: 0,
             ..
         }) = app.dialogs.last_mut()
         else {
             panic!("应重新打开版本更新弹窗并聚焦关闭按钮");
         };
-        assert!(matches!(update, Update::Checking(_)));
-        *update = Update::Finished(Some(semver::Version::new(7, 1, 2)));
+        assert!(matches!(app.update, Update::Checking));
+        app.update = Update::finished(Some(semver::Version::new(999, 1, 2)));
         let text = cells(&render(&mut app, w, h));
-        assert!(text.contains("最新版本v7.1.2") && !text.contains("正在检查更新"));
+        assert!(text.contains("最新版本v999.1.2") && !text.contains("正在检查更新"));
+        assert!(text.contains("↑有新版本可用") && text.contains("建议升级客户端和服务端"));
         click(&mut app, Hit::DialogButton(0));
         assert!(app.dialogs.is_empty() && app.take_requests().is_empty());
         assert_eq!(app.settings.index, 4);
-        assert!(!cells(&render(&mut app, w, h)).contains("最新版本"));
+        let settings = cells(&render(&mut app, w, h));
+        assert!(settings.contains(&format!("{current}有新版本v999.1.2›")));
+        assert!(!settings.contains("最新版本") && app.notice.is_none());
     }
 }
 
@@ -1178,30 +1181,52 @@ fn version_warning_waits_for_ready_expires_and_does_not_repeat_on_reconnect() {
 }
 
 #[test]
-fn version_dialog_confirms_only_a_matching_release() {
-    use crate::tui::{app::Content, version::Update};
-    let current = semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
-    let mut newer = current.clone();
-    newer.patch += 1;
-    for (latest, confirmed) in [(Some(current), true), (Some(newer), false), (None, false)] {
-        let mut app = online(true);
-        key(&mut app, KeyCode::Char('5'));
-        key(&mut app, KeyCode::End);
-        key(&mut app, KeyCode::Up);
-        key(&mut app, KeyCode::Up);
-        key(&mut app, KeyCode::Enter);
-        let Some(Dialog::Text {
-            content: Content::Version(update),
-            ..
-        }) = app.dialogs.last_mut()
-        else {
-            panic!("应打开版本更新弹窗");
-        };
-        *update = Update::Finished(latest);
+fn version_dialog_compares_release_precedence_and_ignores_failures() {
+    use crate::tui::version::{CURRENT, Update};
+    let mut app = online(true);
+    key(&mut app, KeyCode::Char('5'));
+    render(&mut app, 80, 24);
+    click(&mut app, Hit::Row(4));
+    for (tag, confirmed, available) in [
+        (Some(CURRENT.to_owned()), true, false),
+        (Some(format!("{CURRENT}+build.1")), true, false),
+        (Some("v0.0.1".into()), false, false),
+        (Some("v999.0.0".into()), false, true),
+        (None, false, false),
+    ] {
+        app.update = Update::finished(tag.as_ref().map(|v| v[1..].parse().unwrap()));
         let text = cells(&render(&mut app, 80, 24));
         assert_eq!(text.contains("当前已是最新版本"), confirmed);
-        assert!(text.contains("Esc关闭"));
+        assert_eq!(text.contains("↑有新版本可用"), available);
+        assert_eq!(app.terminal_title().contains("有新版本"), available);
+        assert_eq!(text.contains("最新版本"), tag.is_some());
+        assert!(!text.contains("正在检查更新") && text.contains("Esc关闭"));
+        assert!(app.notice.is_none());
     }
+}
+
+#[test]
+fn version_update_survives_disconnect_and_preserves_mismatch_advice() {
+    use crate::tui::version::{CURRENT, Update};
+    let mut app = online(false);
+    app.update = Update::finished(Some(semver::Version::new(999, 0, 0)));
+    app.receive(connected(false, "0.0.1"));
+    assert_eq!(
+        app.terminal_title(),
+        format!("cloud139 ⚠ 客户端 {CURRENT} / 服务端 v0.0.1 · 有新版本 v999.0.0")
+    );
+    key(&mut app, KeyCode::Char('5'));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains(&format!("当前版本{CURRENT}⚠版本不一致有新版本v999.0.0›")));
+    click(&mut app, Hit::Row(4));
+    let text = cells(&render(&mut app, 80, 24));
+    assert!(text.contains("↑有新版本可用") && text.contains("⚠服务端版本较旧"));
+    assert!(text.contains("建议在传输任务完成后升级并重启服务端"));
+    app.receive(Event::Disconnected("已断开".into()));
+    let title = format!("cloud139 {CURRENT} · 有新版本 v999.0.0");
+    assert_eq!(app.terminal_title(), title);
+    app.receive(connected(false, env!("CARGO_PKG_VERSION")));
+    assert_eq!(app.terminal_title(), title);
 }
 
 #[test]

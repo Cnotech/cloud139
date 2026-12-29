@@ -430,13 +430,13 @@ impl App {
                     self.notify(super::NoticeKind::Success, "已重新登录");
                 } else if restored {
                     self.notify(super::NoticeKind::Success, "已重新连接");
-                } else if self.initial_version_check
+                } else if self.initial_version_warning
                     && let Some(server) = &self.server_version
                     && let Some(message) = server.toast()
                 {
                     self.notify(super::NoticeKind::Warning, message);
                 }
-                self.initial_version_check = false;
+                self.initial_version_warning = false;
                 self.back.clear();
                 self.refresh_files();
                 self.outgoing.push(Request::Quota);

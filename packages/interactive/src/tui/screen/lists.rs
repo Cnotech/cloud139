@@ -183,14 +183,7 @@ impl Screen<'_, '_> {
             ("下载目录", format!("{download}  ›")),
             ("界面颜色", toggle(app.color)),
             ("文件和导航图标", toggle(app.emoji)),
-            (
-                "当前版本",
-                format!(
-                    "{}{}  ›",
-                    crate::tui::version::CURRENT,
-                    app.server_version.as_ref().map_or("", |v| v.marker())
-                ),
-            ),
+            ("当前版本", crate::tui::version::CURRENT.into()),
             ("重新登录", "›".into()),
             ("退出", "›".into()),
         ];
@@ -236,19 +229,27 @@ impl Screen<'_, '_> {
                 let room = right - (x + 3 + width(name) + 2);
                 let w = width(&safe(&value)).min(room);
                 self.tail_text(Rect::new(right - w, y, w, 1), &value, FG);
+            } else if index == 4 {
+                let marker = app.server_version.as_ref().map_or("", |v| v.marker());
+                let update = app
+                    .update
+                    .available()
+                    .map_or_else(String::new, |v| format!("  有新版本 {v}"));
+                let room = right - (x + 3 + width(name) + 2);
+                let hints = clipped(
+                    &format!("{marker}{update}"),
+                    room.saturating_sub(width(&value) + 3).into(),
+                );
+                self.right(right, y, "›", FG);
+                self.right(right - 3, y, &hints, GOLD);
+                self.right(
+                    right - 3 - width(&hints),
+                    y,
+                    &clipped(&value, (room - 3).into()),
+                    FG,
+                );
             } else {
-                let ink = if index == 4
-                    && app
-                        .server_version
-                        .as_ref()
-                        .is_some_and(|v| !v.matches_client())
-                {
-                    GOLD
-                } else if value.starts_with("[ ]") {
-                    GRAY
-                } else {
-                    FG
-                };
+                let ink = if value.starts_with("[ ]") { GRAY } else { FG };
                 self.right(right, y, &value, ink);
             }
             // 下一组标题前始终留一行。

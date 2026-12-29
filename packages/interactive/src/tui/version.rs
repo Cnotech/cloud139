@@ -1,21 +1,30 @@
-use std::{cmp::Ordering, time::Duration};
+use std::{borrow::Cow, cmp::Ordering, time::Duration};
 
 use semver::Version;
 use serde::Deserialize;
-use tokio::task::JoinSet;
 
-use super::app::{App, Content, Dialog};
+use super::app::App;
 
 pub(super) const CURRENT: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const CLIENT_TITLE: &str = concat!("cloud139 v", env!("CARGO_PKG_VERSION"));
 
 impl App {
-    pub(super) fn terminal_title(&self) -> &str {
-        self.server_version
+    pub(super) fn terminal_title(&self) -> Cow<'_, str> {
+        let title = self
+            .server_version
             .as_ref()
             .and_then(|server| server.mismatch_title.as_deref())
-            .unwrap_or(CLIENT_TITLE)
+            .unwrap_or(CLIENT_TITLE);
+        match self.update.available() {
+            Some(version) => format!("{title} · 有新版本 {version}").into(),
+            None => title.into(),
+        }
     }
+}
+
+fn compare_client(version: &Version) -> Ordering {
+    let client = Version::parse(env!("CARGO_PKG_VERSION")).expect("软件版本应符合语义化版本规范");
+    version.cmp_precedence(&client)
 }
 
 pub(super) struct ServerVersion {
@@ -26,9 +35,7 @@ pub(super) struct ServerVersion {
 
 impl ServerVersion {
     pub fn new(version: Version) -> Self {
-        let client =
-            Version::parse(env!("CARGO_PKG_VERSION")).expect("软件版本应符合语义化版本规范");
-        let order = version.cmp_precedence(&client);
+        let order = compare_client(&version);
         Self {
             display: format!("v{version}"),
             order,
@@ -70,27 +77,31 @@ impl ServerVersion {
 }
 
 pub(super) enum Update {
-    Checking(JoinSet<Option<Version>>),
-    Finished(Option<Version>),
+    Checking,
+    Unavailable,
+    Known { display: String, order: Ordering },
 }
 
-// 任务归弹窗所有。事件循环可以反复等待同一请求，关闭弹窗会自动取消它。
-pub(super) async fn check(app: &mut App) {
-    let Some(Dialog::Text {
-        content: Content::Version(update),
-        ..
-    }) = app.dialogs.last_mut()
-    else {
-        return std::future::pending().await;
-    };
-    let Update::Checking(tasks) = update else {
-        return std::future::pending().await;
-    };
-    if tasks.is_empty() {
-        tasks.spawn(latest());
+impl Update {
+    pub fn finished(latest: Option<Version>) -> Self {
+        match latest {
+            Some(version) => Self::Known {
+                display: format!("v{version}"),
+                order: compare_client(&version),
+            },
+            None => Self::Unavailable,
+        }
     }
-    let latest = tasks.join_next().await.and_then(Result::ok).flatten();
-    *update = Update::Finished(latest);
+
+    pub fn available(&self) -> Option<&str> {
+        match self {
+            Self::Known {
+                display,
+                order: Ordering::Greater,
+            } => Some(display),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -106,7 +117,7 @@ fn github_token(read: impl Fn(&str) -> Option<String>) -> Option<String> {
         .find(|value| !value.trim().is_empty())
 }
 
-async fn latest() -> Option<Version> {
+pub(super) async fn latest() -> Option<Version> {
     #[cfg(not(feature = "offline-tui"))]
     let (api, web) = ("https://api.github.com", "https://github.com");
     #[cfg(feature = "offline-tui")]

@@ -77,8 +77,8 @@ impl Session {
         let title = app.terminal_title();
         if self.title != title {
             // 设置标题失败不影响交互，也不在每帧重试。
-            let _ = execute!(self.terminal.backend_mut(), SetTitle(title));
-            title.clone_into(&mut self.title);
+            let _ = execute!(self.terminal.backend_mut(), SetTitle(title.as_ref()));
+            self.title = title.into_owned();
         }
         screen::draw(&mut self.terminal, app)
     }

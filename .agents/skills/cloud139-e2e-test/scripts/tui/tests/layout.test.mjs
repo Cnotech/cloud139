@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createConnection, createServer } from 'node:net';
-import { headless } from '../fixture.mjs';
+import { headless, pipe } from '../fixture.mjs';
 import { until } from '../mock.mjs';
 import { see } from '../session.mjs';
 import { bin, checkRows, frame, runCase } from '../suite.mjs';
@@ -152,85 +152,104 @@ test('TUI-A10.feedback 刷新只占消息栏，首屏和搜索在列表中央，
   });
 });
 
-test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败和超时均无报错', async t => {
-  const first = Promise.withResolvers();
-  const second = Promise.withResolvers();
-  const slow = Promise.withResolvers();
-  const responses = [first.promise, second.promise, null, slow.promise, 403];
-  const redirects = [null, slow.promise];
-  const options = { latestRelease: () => responses.shift(), releaseRedirect: () => redirects.shift() };
-  await runCase(t, options, async (fx, session) => {
-    fx.env.GH_TOKEN = 'mock-version-primary';
-    fx.env.GITHUB_TOKEN = 'mock-version-secondary';
-    const ui = session('TUI-A10.version', 'client', 0, [80, 24]);
-    const { term } = ui;
-    const checks = () => fx.mock.requests.filter(row => row.endpoint === '/repos/Cnotech/cloud139/releases/latest').length;
-    await ui.run(bin, ['interactive', '-c', fx.config]);
-    await see(term, '项目/');
-    assert.equal(checks(), 0);
-    await term.press('5');
-    await see(term, '当前版本');
-    const settings = await term.state();
-    const current = settings.text.match(/当前版本 +(v\S+)/)[1];
-    assert.equal(settings.title, `cloud139 ${current}`);
-    const checkVersions = text => {
-      for (const label of ['客户端版本', '服务端版本']) {
-        assert.equal(text.match(new RegExp(label + ' +(v\\S+)'))?.[1], current);
-      }
-      assert.doesNotMatch(text, /版本不一致|版本未知|版本较旧/);
+const releaseRequests = fx => fx.mock.requests
+  .filter(row => row.endpoint.endsWith('/releases/latest')).map(row => row.method);
+
+test('TUI-A10.version 启动时异步检查一次，关闭详情不取消，失败和超时静默', async t => {
+  for (const scenario of ['newer', 'current', 'failure', 'timeout']) {
+    const api = Promise.withResolvers();
+    const redirect = Promise.withResolvers();
+    let started, fallback;
+    const options = {
+      latestRelease: () => { started = performance.now(); return api.promise; },
+      releaseRedirect: () => { fallback = performance.now(); return redirect.promise; },
     };
-    redirects.push(current);
-    await term.press('End', 'Up', 'Up');
-    await see(term, 'Enter 检查更新');
-    assert.equal(checks(), 0);
-    await term.press('Enter');
-    await see(term, '版本更新');
-    await see(term, '正在检查更新…');
-    checkVersions((await term.state()).text);
-    await until(checks, '首次检查版本');
-    await term.press('Escape');
-    await term.getByText('版本更新').wait({ state: 'hidden' });
-    await see(term, 'Enter 检查更新');
-    await term.getByText('当前版本').click();
-    await until(() => checks() === 2, '再次检查版本');
-    first.resolve('v7.0.0');
-    await see(term, '正在检查更新…');
-    second.resolve('v7.1.2');
-    await see(term, 'v7.1.2');
-    assert.match((await term.state()).text, /最新版本 +v7\.1\.2/);
-    assert.equal(redirects.length, 3);
-    await term.getByText('Esc 关闭').click();
-    for (const count of [3, 4]) {
-      await see(term, 'Enter 检查更新');
+    await runCase(t, options, async (fx, session) => {
+      fx.env.GH_TOKEN = 'mock-version-primary';
+      fx.env.GITHUB_TOKEN = 'mock-version-secondary';
+      if (scenario === 'newer') {
+        const result = await pipe(bin, fx, ['quota', '-c', fx.config]);
+        assert.equal(result.code, 0);
+        assert.deepEqual(releaseRequests(fx), []);
+      }
+      const ui = session('TUI-A10.version', 'client', 0, [80, 24]);
+      const { term } = ui;
+      await ui.run(bin, ['interactive', '-c', fx.config]);
+      await see(term, '项目/');
+      await until(() => releaseRequests(fx).length, '首次按键前已发起版本查询');
+      const initial = await term.state();
+      const current = initial.title.match(/^cloud139 (v\S+)$/)[1];
+      assert.doesNotMatch(initial.text, /检查更新|版本更新|有新版本/);
+      if (scenario === 'newer') {
+        api.resolve('v999.1.2');
+        await until(async () => (await term.state()).title === initial.title + ' · 有新版本 v999.1.2',
+          '未进入设置时标题自动刷新');
+        const files = await frame(term, 'version-files');
+        assert.match(files, /项目\//);
+        assert.doesNotMatch(files, /检查更新|版本更新|有新版本/);
+      }
+      await term.press('5', 'End', 'Up', 'Up');
+      await see(term, 'Enter 版本详情');
+      const settings = await frame(term, 'version-settings-' + scenario);
+      assert.ok(settings.includes(current));
+      if (scenario === 'newer') assert.match(settings, /当前版本 +v\S+ +有新版本 v999\.1\.2 +›/);
+      else assert.doesNotMatch(settings, /有新版本|正在检查更新/);
       await term.press('Enter');
       await see(term, '版本更新');
-      await until(() => checks() === count, '模拟发布接口故障');
+      if (scenario !== 'newer') await see(term, '正在检查更新…');
+      if (scenario === 'current') {
+        await term.press('Escape');
+        await see(term, 'Enter 版本详情');
+        api.resolve(403);
+        await until(() => releaseRequests(fx).includes('HEAD'), '关闭弹窗后继续查询发布页');
+        await term.getByText('当前版本').click();
+        await see(term, '正在检查更新…');
+        redirect.resolve(current);
+        await see(term, '当前已是最新版本');
+      } else if (scenario === 'failure') {
+        api.resolve(null);
+        redirect.resolve(null);
+      }
       await term.getByText('正在检查更新…').wait({ state: 'hidden', timeout: 8000 });
-      const text = (await term.state()).text;
-      checkVersions(text);
-      assert.match(text, /版本更新[\s\S]*Esc 关闭/);
-      assert.doesNotMatch(text, /最新版本|失败|超时|错误/);
+      if (scenario === 'timeout') {
+        // 为进程调度和终端重绘留出余量，核对备用请求共用总时限。
+        const elapsed = performance.now() - started;
+        assert.ok(fallback - started >= 2500 && fallback - started < 4000, `切换发布页耗时 ${fallback - started} ms`);
+        assert.ok(elapsed >= 4500 && elapsed < 6500, `检查总耗时 ${elapsed} ms`);
+      }
+      const details = await frame(term, 'version-details-' + scenario);
+      for (const label of ['客户端版本', '服务端版本']) {
+        assert.equal(details.match(new RegExp(label + ' +(v\\S+)'))?.[1], current);
+      }
+      assert.match(details, /版本更新[\s\S]*Esc 关闭/);
+      assert.doesNotMatch(details, /版本不一致|版本较旧|失败|超时|错误/);
+      if (scenario === 'newer') {
+        assert.match(details, /最新版本 +v999\.1\.2[\s\S]*↑ 有新版本可用[\s\S]*建议升级客户端和服务端/);
+      } else {
+        assert.equal((await term.state()).title, initial.title);
+        if (scenario === 'current') assert.equal(details.match(/最新版本 +(v\S+)/)[1], current);
+        else assert.doesNotMatch(details, /最新版本|有新版本/);
+      }
+      api.resolve('v999.1.3');
+      redirect.resolve('v999.1.3');
+      await term.getByText('Esc 关闭').click();
+      await see(term, 'Enter 版本详情');
+      await term.press('Enter');
+      await see(term, '版本更新');
+      assert.equal((await term.state()).text, details);
       await term.press('Escape');
-    }
-    slow.resolve('v7.1.3');
-    await see(term, 'Enter 检查更新');
-    await term.press('Enter');
-    await see(term, '当前已是最新版本');
-    const result = (await term.state()).text;
-    assert.equal(result.match(/最新版本 +(v\S+)/)[1], current);
-    await term.press('Escape');
-    await term.getByText('版本更新').wait({ state: 'hidden' });
-    await see(term, 'Enter 检查更新');
-    await ui.quit();
-    assert.equal(checks(), 5);
-    assert.equal(redirects.length, 0);
-    assert.doesNotMatch(readFileSync(ui.log, 'utf8'), /mock-version-(primary|secondary)/);
-  });
+      await see(term, 'Enter 版本详情');
+      await ui.quit();
+      assert.deepEqual(releaseRequests(fx), scenario === 'newer' ? ['GET'] : ['GET', 'HEAD']);
+      assert.doesNotMatch(readFileSync(ui.log, 'utf8'), /mock-version-(primary|secondary)/);
+    });
+  }
 });
 
 test('TUI-A10.mismatch 版本差异写入标题和日志，断线和同版本重连清除警告', async t => {
-  await runCase(t, {}, async (fx, session) => {
+  await runCase(t, { latestRelease: () => 'v999.1.2' }, async (fx, session) => {
     const service = await headless(bin, fx);
+    assert.deepEqual(releaseRequests(fx), []);
     const host = '127.0.0.1';
     let first, current;
     const gate = createServer(client => {
@@ -263,16 +282,18 @@ test('TUI-A10.mismatch 版本差异写入标题和日志，断线和同版本重
     const { term } = ui;
     await ui.run(bin, ['interactive', '--connect', host + ':' + gate.address().port, '--token', service.token]);
     await see(term, '服务端版本较旧');
-    assert.equal((await term.state()).title, `cloud139 ⚠ 客户端 ${current} / 服务端 v0.0.1`);
+    await until(async () => (await term.state()).title.includes('有新版本'), '显式连接自动检查更新');
+    assert.equal((await term.state()).title, `cloud139 ⚠ 客户端 ${current} / 服务端 v0.0.1 · 有新版本 v999.1.2`);
     first.destroy();
     await see(term, '连接已断开');
-    assert.equal((await term.state()).title, `cloud139 ${current}`);
+    assert.equal((await term.state()).title, `cloud139 ${current} · 有新版本 v999.1.2`);
     await see(term, '已重新连接');
-    assert.equal((await term.state()).title, `cloud139 ${current}`);
+    assert.equal((await term.state()).title, `cloud139 ${current} · 有新版本 v999.1.2`);
     const log = readFileSync(ui.log, 'utf8');
     assert.equal(log.match(/event=version_mismatch /g).length, 1);
     assert.ok(log.includes(`版本不一致 event=version_mismatch client_version=${current} server_version=v0.0.1`));
     await ui.quit();
+    assert.deepEqual(releaseRequests(fx), ['GET']);
   });
 });
 

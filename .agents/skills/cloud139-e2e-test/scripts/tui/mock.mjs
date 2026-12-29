@@ -8,6 +8,13 @@ export const token = 'a|b|c|4102444800000';
 const publicKey = 'MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC1wXuue7rq+f4tdtkpjjgtihrAeR9ivCAj7WvGaJC/KRuXicBHmZ9hvfoicyfHkIHpSCjXG3MGCBvM73WVR0//J1hNoMXr2QLxvnDmIk9AC7N37SsLdqW9Oc5/xT0lceSM/N2bm9YynCjtJZYJiFIPX5mCQlPoGOwN5GXClEnY6wIDAQAB';
 
 export const listEndpoint = '/file/list';
+// 取消上传或同步预览后仅允许查询账号、容量、目录和发布版本。
+const previewReads = new Set([
+  '/user/status/query', '/user/disk/quota/detail', listEndpoint,
+  '/repos/Cnotech/cloud139/releases/latest', '/Cnotech/cloud139/releases/latest',
+]);
+export const isPreviewRead = row => previewReads.has(row.endpoint);
+
 const listItem = n => ({
   fileId: `report-${n}`, name: `报告-${String(n).padStart(3, '0')}.txt`, type: 'file', size: 8,
 });

@@ -129,7 +129,7 @@ impl App {
                     Enter,
                     match self.settings.index {
                         2 | 3 => "Enter 切换",
-                        4 => "Enter 检查更新",
+                        4 => "Enter 版本详情",
                         5 => "Enter 重新登录",
                         6 => "Enter 退出",
                         _ => "Enter 修改",
@@ -488,7 +488,7 @@ impl App {
             (3, KeyCode::Enter) => self.emoji = !self.emoji,
             (4, KeyCode::Enter) => self.dialog(
                 "版本更新",
-                super::Content::Version(crate::tui::version::Update::Checking(Default::default())),
+                super::Content::Version,
                 vec![("关闭", Choice::Close)],
                 false,
             ),

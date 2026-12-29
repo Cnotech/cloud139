@@ -57,7 +57,7 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
             danger,
             ..
         } => match content {
-            Content::Version(_) => (50, 13, title),
+            Content::Version => (50, 13, title),
             Content::Help(rows) => (60, 7 + list_height(rows.len()), title),
             Content::File { .. } => (62, 15, title),
             Content::Task(task) => (
@@ -238,7 +238,14 @@ impl Screen<'_, '_> {
                     } else {
                         None
                     };
-                    self.detail(body, content, speed, app.local, app.server_version.as_ref());
+                    self.detail(
+                        body,
+                        content,
+                        speed,
+                        app.local,
+                        app.server_version.as_ref(),
+                        &app.update,
+                    );
                     if let Content::Task(task) = content
                         && let Some(id) = &task.rule
                     {
