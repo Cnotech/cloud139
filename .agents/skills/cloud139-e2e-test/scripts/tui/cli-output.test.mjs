@@ -48,21 +48,23 @@ function events(result, expected) {
 
 test('13.28 / output.pipe / output.export 搜索管道、结构化输出与导出', async t => {
   const fx = await setup(t);
-  const text = await pipe(bin, fx, search);
+  const paths = ['text', 'json', 'ndjson'].map(format => join(fx.cwd, format + '-results.json'));
+  const text = await pipe(bin, fx, [...search, '-o', paths[0]]);
   assert.equal(text.code, 0);
   assert.equal(text.stdout, row);
   assert.equal(text.stderr, '');
-  const path = join(fx.cwd, 'results.json');
-  const result = await pipe(bin, fx, [...search, '-o', path, '--format', 'json']);
+  const result = await pipe(bin, fx, [...search, '-o', paths[1], '--format', 'json']);
   assert.equal(result.code, 0);
   assert.match(result.stdout, /^[^\n]+\n$/);
   const page = JSON.parse(result.stdout);
   assert.deepEqual(page, { path: '/', page: 1, page_size: 100, total: 1, items: [entry] });
-  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), page);
-  const ndjson = await pipe(bin, fx, [...search, '--format', 'ndjson']);
+  const ndjson = await pipe(bin, fx, [...search, '-o', paths[2], '--format', 'ndjson']);
   assert.equal(ndjson.code, 0);
   const lines = events(ndjson, ['search_page', 'search_entry']);
+  assert.equal(lines[1].total, page.total);
+  assert.equal(lines[1].page, page.page);
   assert.deepEqual(lines[2].entry, entry);
+  for (const path of paths) assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), page);
   for (const format of ['text', 'json', 'ndjson']) {
     const failure = await pipe(bin, fx, [...search, '-o', 'missing/results.json', '--format', format]);
     assert.equal(failure.code, 1);

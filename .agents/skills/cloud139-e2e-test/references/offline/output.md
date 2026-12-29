@@ -40,7 +40,7 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 ## 13.28 搜索
 
-用 [cli-output.test.mjs](../../scripts/tui/cli-output.test.mjs) 的前三组真实子进程断言核对 13.28 及 output.export 的搜索部分，复用 O00 记录。离线构建要求配置地址与回环模拟服务一致，路由、搜索、容量和续期均使用夹具。禁止对真实配置运行。ls 导出及下列库、参数断言仍要分别命中。
+用 [cli-output.test.mjs](../../scripts/tui/cli-output.test.mjs) 的前三组真实子进程断言核对 13.28 及 output.export 的搜索部分（文本、JSON、NDJSON 分别验证成功导出与写入失败），复用 O00 记录。离线构建要求配置地址与回环模拟服务一致，路由、搜索、容量和续期均使用夹具。禁止对真实配置运行。ls 导出及下列库、参数断言仍要分别命中。
 
 - `cargo test --locked --offline --workspace search` 核对库的搜索路由和顶层响应、无范围字段的全盘查询、按目录 ID 搜索、分页闭区间、同名结果、UTC 时间及越界路径拒绝。全盘搜索只查一次路由和一次 `/SearchFile`，不列目录。缺少路由或目标不是目录时不搜索。
 - `storage_support_test` 核对非个人云、纯空白关键词、非法路径、页码、每页上限和分页溢出，非法参数退出 2 且不触发续期。用 `commands_test` 的 `search_preflight_keeps_credentials_and_output_untouched` 核对无效页码的 NDJSON 结束事件，以及 `-o` 与 `--log-file` 冲突时退出 1，文件不创建。
