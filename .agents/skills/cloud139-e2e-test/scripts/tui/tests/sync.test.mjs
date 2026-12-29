@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { until } from '../mock.mjs';
 import { see } from '../session.mjs';
 import { bin, checkRows, frame, runCase } from '../suite.mjs';
 
@@ -171,6 +172,32 @@ test('TUI-A08.stability 未稳定的来源暂缓，日志与规则筛选列出�
     await see(term, 's 同步规则');
     assert.match(await frame(term, 'sync-task'), /同步规则 +写入中/);
     await term.press('s');
+    await see(term, '● 运行中');
+    await term.press('Enter');
+    await see(term, 'g 立即同步');
+    const scans = () => fx.mock.requests.filter(row => row.endpoint === '/file/list').length;
+    for (let round = 2; round <= 3; round++) {
+      const before = scans();
+      await term.press('g');
+      await see(term, '已安排立即同步');
+      await until(() => scans() > before, '触发第 ' + round + ' 轮扫描');
+      await term.getByText('已安排立即同步').wait({ state: 'hidden' });
+      await term.press('i');
+      await see(term, '同步日志');
+      if (round === 2) {
+        await see(term, '暂无待处理项');
+        await term.press('Escape');
+        await see(term, 'g 立即同步');
+      }
+    }
+    await see(term, '持续暂缓 1');
+    await see(term, 'e 处理异常');
+    await term.press('e');
+    await see(term, '待处理');
+    await see(term, '持续暂缓');
+    await see(term, '记录.txt');
+    await frame(term, 'sync-persistent-delay');
+    await term.press('3');
     await see(term, '● 运行中');
     await term.press('q');
     await see(term, '以下同步任务正在运行中：');
