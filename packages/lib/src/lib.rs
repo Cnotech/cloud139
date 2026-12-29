@@ -2,13 +2,11 @@
 //!
 //! ## 快速开始
 //!
-//! 在使用 CLI 登录的同一账号下运行。依赖示例使用当前工作区的库路径。
+//! 先用 CLI 登录，再以同一系统用户运行示例。在自己的 Cargo 项目中添加依赖。
 //!
-//! ```toml
-//! [dependencies]
-//! cloud139 = { path = "packages/lib" }
-//! tokio = { version = "1", features = ["macros", "rt"] }
-//! futures-util = "0.3"
+//! ```sh
+//! cargo add cloud139
+//! cargo add tokio --features macros,rt
 //! ```
 //!
 //! ```no_run
@@ -28,7 +26,7 @@
 //! }
 //! ```
 //!
-//! [`PersonalDrive::list`] 默认只返回第一页至多 100 项，但为计算总数会读取全部分页。
+//! [`PersonalDrive::list`] 默认返回第一页至多 100 项。总数由服务端提供，收齐第一页即停止。
 //! 遍历大目录请用上面的游标，空页仍可能有下一页，只有 `None` 表示结束。
 //! 请求失败后游标不会前进，可在同一游标上重试。无需续期写回时可只读加载。
 //!

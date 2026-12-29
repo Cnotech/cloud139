@@ -64,7 +64,8 @@ impl PersonalDrive<'_> {
         stream::open_file(self.client.config(), &self.client.http, remote, options).await
     }
 
-    /// 将单个云端文件下载到指定位置，成功后替换已有的可写同名文件并返回实际路径。
+    /// 将单个云端文件下载到指定位置，返回实际本地路径。目标文件已存在时拒绝覆盖。
+    /// 如需替换，请通过 [`Self::download_with_options`] 指定 [`crate::download::DownloadConflict`]。
     ///
     /// # 条目定位
     /// 单文件优先传 ID 或条目，直接取链接。递归时仅给 ID 会逐层查询父目录。详见 [crate::EntryRef]。

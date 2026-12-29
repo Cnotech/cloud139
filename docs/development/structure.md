@@ -81,7 +81,7 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 | `entry_ref.resolve_id(drive)` | `drive.resolve_id(entry_ref)` |
 | `upload_with_destination`、`download_with_destination` | `upload_with_options`、`download_with_options`，与 `upload`、`download` 一样分别返回实际云端路径 `String` 和本地路径 `PathBuf` |
 | `mkdir_all_with_status` | `mkdir_all`，仅本次新建目标目录时返回 `true` |
-| `rename_if_changed` | `rename_with_options`，与 `rename` 一样返回是否提交了改名请求 |
+| `rename`、`rename_with_options` 返回 `bool` | 两者均返回 `RenameResult`。用 `changed` 判断是否提交了改名请求，用 `entry` 读取实际名称和路径 |
 
 用 `ConflictPolicy::Reject` 替换默认的 `ConflictOptions`，用 `ConflictPolicy::AllowFileConflict` 允许同名普通文件提交。后者不保证覆盖，涉及目录的同名冲突仍会报错。`rename_with_options` 和 `upload_stream` 直接接收该枚举，路径上传通过 `UploadOptions::with_conflict` 接收此枚举或 `UploadConflict`。单文件条件替换用上传或下载策略的 `ReplaceIfUnchanged`，分别核对云端版本和本地版本。只关心成功与否的调用方可以用 `.await?;` 忽略返回值。
 
