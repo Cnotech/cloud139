@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { run } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { platformExclusion } from '../coverage.mjs';
 import { build, offlineBinary, workspace } from './fixture.mjs';
 
 const { values, positionals } = parseArgs({
@@ -36,6 +37,7 @@ if (values.prepare) {
     if (type !== 'test:pass' && type !== 'test:fail') continue;
     const id = data.name.split(' ')[0];
     const status = type === 'test:fail' ? 'FAIL' : data.skip || data.todo ? 'SKIP' : 'PASS';
+    if (status === 'SKIP' && platformExclusion(id)) continue;
     if (status === 'FAIL') {
       failed++;
       console.error(data.details.error);

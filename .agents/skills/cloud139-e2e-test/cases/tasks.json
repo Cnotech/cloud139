@@ -117,7 +117,8 @@
   "T01": {
     "doc": "interactive/session.md",
     "checks": ["terminal", "requests", "state"],
-    "cases": ["A11.old-token", "A11.non-loopback", "A12.remote", "A12.protected"],
+    "cases": ["A11.old-token", "A12.protected"],
+    "special": ["A11.non-loopback", "A12.remote"],
     "group": "session",
     "tests": ["TUI-A01.zero", "TUI-A01.invalid", "TUI-A01.connect", "TUI-A01.reconnect", "TUI-A01.shutdown", "TUI-A11.ready", "TUI-A11.sessions", "TUI-A11.short", "TUI-A11.shutdown", "TUI-A11.server"]
   },
@@ -138,7 +139,8 @@
   "T04": {
     "doc": "interactive/upload.md",
     "checks": ["terminal", "requests", "state"],
-    "cases": ["A04.drop", "A04.upload", "A04.conflicts", "A04.space"],
+    "special": ["A04.drop"],
+    "cases": ["A04.upload", "A04.conflicts", "A04.space"],
     "group": "upload",
     "tests": ["TUI-A04.paste", "TUI-A04.windows", "TUI-A04.selector"]
   },

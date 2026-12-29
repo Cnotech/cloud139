@@ -15,6 +15,7 @@ COVER=.agents/skills/cloud139-e2e-test/scripts/coverage.mjs
 node "$COVER" check
 node "$COVER" plan --run-dir "$LOG_DIR"
 node "$COVER" plan --scope offline --run-dir "$LOG_DIR"
+node "$COVER" plan --scope special --tasks T04 --run-dir "$LOG_DIR"
 node "$COVER" plan --scope automation --run-dir "$LOG_DIR"
 node "$COVER" plan --scope real --tasks R03,R04 --run-dir "$LOG_DIR"
 node "$COVER" plan --scope full --tasks RQ --run-dir "$LOG_DIR"
@@ -25,9 +26,12 @@ node "$COVER" plan --scope full --tasks RQ --run-dir "$LOG_DIR"
 | full | 默认，全部 O、T、R 任务，包括真实登录 1.2。指定 R 任务时只缩小真实范围，例如 RQ 只读容量 |
 | offline | 用户跳过真实环境或指定离线时，运行全部 O 和 T 任务 |
 | cli | O 任务，含 SDK 和脚本 |
-| interactive | T 任务，含未实现的专项断言 |
+| interactive | 当前平台常规 T 任务，含需独立驱动的断言 |
+| special | 仅执行显式选择的环境专项。T04 为真实系统拖入，T01 为实际非回环监听与物理跨机。只选一项时按授权限制，其他项注明未运行 |
 | automation | 只跑现有 Node 终端自动化，用于校验分组或计时 |
 | real | 真实 CLI 和真实交互任务。可用逗号指定子集，自动包含身份准备及匹配的清理 |
+
+`special` 仍受编号唯一性检查。常规计划在 `excluded` 列出这些专项与平台互斥项及原因，独立报告，不派发、不计入分母、不记通过。Windows 跑 ConPTY，其他平台跑成组粘贴。已入计划的意外跳过仍记阻塞。
 
 无范围参数的 plan 与 `--scope full` 一致，包含 T11 性能和 R11 真实交互。生成计划本身不登录也不连接云盘。真实运行前按[启动与认证](../SKILL.md#启动与认证)处理凭据，计划不能扩大授权。仅获准部分步骤时，把其余步骤标为未运行，说明范围。RQ 单独运行不生成创建、轮询与删除任务。执行顺序以[调度规则](orchestration.md)为准，plan.json 只定义归属。
 

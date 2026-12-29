@@ -181,6 +181,67 @@ fn drop_previews_current_directory_and_only_explicit_confirmation_uploads() {
 }
 
 #[test]
+fn drop_groups_quoted_and_escaped_paths_and_deduplicates_before_confirmation() {
+    let base = std::env::current_dir().unwrap();
+    let file = base.join("会议 记录.txt");
+    let folder = base.join("资料 目录");
+    let escaped = file.to_string_lossy().replace(' ', "\\ ");
+    for confirm in [false, true] {
+        let mut app = files(0);
+        app.files.query = View::Directory("/目标".into());
+        app.input(Input::Paste(format!(
+            "'{}' \"{}\"\r\n{escaped}\r\n",
+            file.display(),
+            folder.display()
+        )));
+        let requests = app.take_requests();
+        let [Request::Prepare(draft)] = requests.as_slice() else {
+            panic!("多项拖入只应发出一次预览请求");
+        };
+        assert_eq!(draft.op, Operation::Upload);
+        assert_eq!(draft.target, "/目标");
+        assert_eq!(draft.sources.len(), 2);
+        assert_eq!(draft.sources[0].path, file.to_string_lossy());
+        assert_eq!(draft.sources[1].path, folder.to_string_lossy());
+        let mut directory = draft.sources[1].clone();
+        directory.dir = true;
+        app.receive(Event::Preview(plan(vec![
+            row(draft.sources[0].clone(), "/目标/会议 记录.txt".into()),
+            row(directory, "/目标/资料 目录".into()),
+        ])));
+        assert!(app.take_requests().is_empty());
+        if confirm {
+            key(&mut app, Char('y'));
+            assert!(matches!(app.take_requests().as_slice(), [Request::Write {
+                write: Write::Commit { plan, decisions }, ..
+            }] if plan == "plan" && decisions == &[Decision::Apply, Decision::Apply]));
+        } else {
+            key(&mut app, Esc);
+            assert!(matches!(
+                app.take_requests().as_slice(),
+                [Request::Discard(_)]
+            ));
+            assert!(app.dialogs.is_empty());
+        }
+    }
+}
+
+#[test]
+fn drop_with_invalid_tail_never_submits_a_partial_batch() {
+    for tail in ["\"未闭合", "file://remote/other", "错误\t路径"] {
+        let mut app = files(0);
+        app.input(Input::Paste(format!("\"有效 文件.txt\"\r\n{tail}")));
+        assert!(app.take_requests().is_empty());
+        assert!(app.dialogs.is_empty());
+        app.input(Input::Paste("重试.txt".into()));
+        assert!(
+            matches!(app.take_requests().as_slice(), [Request::Prepare(draft)]
+            if draft.sources.len() == 1 && draft.sources[0].name == "重试.txt")
+        );
+    }
+}
+
+#[test]
 fn drop_from_search_asks_only_for_a_cloud_destination() {
     let mut app = files(0);
     app.files.query = View::Search {

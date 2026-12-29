@@ -18,19 +18,35 @@ function fixture(t, scope, tasks) {
   return { dir, put, verifyRun: () => verify(dir) };
 }
 
-test('不指定范围的命令行计划覆盖全部登记用例，包含真实登录、交互、性能与清理', t => {
+test('不指定范围的命令行计划覆盖当前平台常规用例，包含真实登录、交互、性能与清理', t => {
   const dir = mkdtempSync(join(tmpdir(), 'cloud139-default-plan-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const script = fileURLToPath(new URL('./coverage.mjs', import.meta.url));
   execFileSync(process.execPath, [script, 'plan', '--run-dir', dir]);
   const saved = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
   assert.deepEqual(saved, plan('full'));
-  assert.equal(saved.rows.length, audit());
+  assert.equal(new Set([...saved.rows, ...saved.excluded].map(row => row.id)).size, audit());
   assert.equal(new Set(saved.rows.map(row => row.id)).size, saved.rows.length);
   for (const id of ['1.2', '1.8.text', 'real.tui.sync', 'perf.idle', 'perf.downloads', '12.5']) {
     assert.ok(saved.rows.some(row => row.id === id), id);
   }
   assert.deepEqual(readdirSync(dir).sort(), ['evidence', 'plan.json', 'results', 'tui']);
+});
+
+test('专项与平台互斥场景在计划前分流，不掩盖上传、受保护路径或真实交互', () => {
+  const optional = ['A11.non-loopback', 'A12.remote', 'A04.drop'];
+  assert.deepEqual(plan('special').rows.map(row => row.id), optional);
+  assert.deepEqual(plan('special', ['T04']).rows.map(row => row.id), ['A04.drop']);
+  assert.throws(() => plan('special', ['T02']));
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    const { rows, excluded } = plan('full', [], platform);
+    const [required, other] = platform === 'win32' ? ['windows', 'paste'] : ['paste', 'windows'];
+    assert.deepEqual(excluded.map(row => row.id), [...optional, 'TUI-A04.' + other]);
+    assert.ok(excluded.every(row => row.reason && !rows.some(item => item.id === row.id)));
+    for (const id of ['TUI-A04.' + required, 'A04.upload', 'A12.protected', 'real.tui.sync']) {
+      assert.ok(rows.some(row => row.id === id), id);
+    }
+  }
 });
 
 test('跳过真实环境只去除真实任务，保留全部离线与终端场景', () => {
@@ -100,8 +116,8 @@ test('终端测试直接消费运行器事件，漏跑和意外跳过不会通�
   assert.equal(verifyRun().rows.at(-1).status, 'BLOCKED');
   put('tui/TUI-A04.selector.json', { id: 'TUI-A04.selector', status: 'PASS', duration_ms: 44 });
   assert.equal(verifyRun().passed, 1);
-  assert.equal(verifyRun().gaps.length, 2);
-  put('results/T04.json', { task: 'T04', results: [{ id: 'TUI-A04.windows', status: 'PASS' }] });
+  assert.equal(verifyRun().gaps.length, 1);
+  put('results/T04.json', { task: 'T04', results: [{ id: verifyRun().gaps[0].id, status: 'PASS' }] });
   assert.throws(verifyRun, /运行器/);
 });
 

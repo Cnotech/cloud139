@@ -35,13 +35,28 @@ impl Present for InteractiveOutput {
     }
 }
 
+fn listener_warning(ip: std::net::IpAddr) -> Option<&'static str> {
+    (!ip.is_loopback()).then_some(
+        "交互服务监听非回环地址，令牌和数据均为明文传输。持有令牌者可按服务进程权限访问主机文件和云盘，请勿暴露到公网，建议使用 SSH 转发或加密专网",
+    )
+}
+
+#[test]
+fn listener_warning_only_for_non_loopback() {
+    for ip in ["127.0.0.1", "127.0.0.2", "::1"] {
+        assert!(listener_warning(ip.parse().unwrap()).is_none());
+    }
+    for ip in ["0.0.0.0", "10.0.0.1", "::", "fd00::1"] {
+        let message = listener_warning(ip.parse().unwrap()).unwrap();
+        assert!(message.contains("明文传输") && message.contains("请勿暴露到公网"));
+    }
+}
+
 async fn serve(server: Server) -> anyhow::Result<()> {
     let shutdown = stop_signal()?;
     let address = server.local_addr()?;
-    if !address.ip().is_loopback() {
-        crate::warn!(
-            "交互服务监听非回环地址，令牌和数据均为明文传输。持有令牌者可按服务进程权限访问主机文件和云盘，请勿暴露到公网，建议使用 SSH 转发或加密专网"
-        );
+    if let Some(warning) = listener_warning(address.ip()) {
+        crate::warn!("{warning}");
     }
     let command = server.command();
     let mut sessions = server.subscribe_session_count();

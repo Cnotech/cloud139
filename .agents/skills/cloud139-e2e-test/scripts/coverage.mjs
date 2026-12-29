@@ -21,7 +21,7 @@ export function audit(catalog = tasks, matrix = cli) {
   for (const [task, item] of Object.entries(catalog)) {
     const doc = readFileSync(join(root, 'references', item.doc), 'utf8');
     assert.ok(item.checks.length && item.checks.every(Boolean), task + ' 缺少断言');
-    for (const id of [...item.cases, ...item.tests ?? []]) {
+    for (const id of [...item.cases, ...item.special ?? [], ...item.tests ?? []]) {
       assert.ok(/^[\w-]+(?:[.][\w-]+)+$/.test(id) && !ids.has(id), '重复或无效编号 ' + id);
       ids.add(id);
     }
@@ -51,10 +51,16 @@ export function audit(catalog = tasks, matrix = cli) {
   return ids.size;
 }
 
-export function plan(scope = 'full', selected = []) {
-  const scopes = { full: 'ROT', real: 'R', offline: 'OT', interactive: 'T', cli: 'O', automation: 'T' };
+export function platformExclusion(id, platform = process.platform) {
+  if (platform === 'win32' && id === 'TUI-A04.paste') return 'Windows 使用 ConPTY 路径输入';
+  if (platform !== 'win32' && id === 'TUI-A04.windows') return '仅适用 Windows ConPTY';
+}
+
+export function plan(scope = 'full', selected = [], platform = process.platform) {
+  const scopes = { full: 'ROT', real: 'R', offline: 'OT', interactive: 'T', cli: 'O', automation: 'T', special: 'T' };
   assert.ok(Object.hasOwn(scopes, scope), '未知范围 ' + scope);
-  const available = Object.keys(tasks).filter(key => scopes[scope].includes(key[0]));
+  const available = Object.keys(tasks).filter(key => scopes[scope].includes(key[0])
+    && (scope !== 'special' || tasks[key].special?.length));
   const keys = new Set(selected.length ? selected : available);
   if (scope === 'full' && selected.length) {
     for (const task of available.filter(key => !key.startsWith('R'))) keys.add(task);
@@ -68,18 +74,28 @@ export function plan(scope = 'full', selected = []) {
     keys.add('R12');
   }
   const rows = [];
+  const excluded = [];
   for (const [task, item] of Object.entries(tasks)) {
     if (!keys.has(task)) continue;
+    if (scope === 'special') {
+      for (const id of item.special) rows.push({ task, id, checks: item.checks });
+      continue;
+    }
     if (scope !== 'automation') {
+      for (const id of item.special ?? []) excluded.push({ task, id, reason: '可选环境专项' });
       for (const id of item.cases) {
         if (!tree && ['1.5', '1.6', '12.1', '12.2', '12.3'].includes(id)) continue;
         rows.push({ task, id, checks: item.checks });
       }
     }
-    for (const id of item.tests ?? []) rows.push({ task, id, group: item.group });
+    for (const id of item.tests ?? []) {
+      const reason = platformExclusion(id, platform);
+      if (reason) excluded.push({ task, id, reason });
+      else rows.push({ task, id, group: item.group });
+    }
   }
   assert.ok(rows.length, '范围内没有用例');
-  return { scope, selected, rows };
+  return { scope, selected, platform, rows, excluded };
 }
 
 function validEvidence(directory, path) {
@@ -109,10 +125,7 @@ function evaluate(directory, planned, result, invocations, findings) {
   const { id, group, checks } = planned;
   if (group) {
     if (['BLOCKED', 'NOT_RUN'].includes(result.status) && result.reason?.trim()) return result.status;
-    if (result.status === 'SKIP') {
-      const excluded = process.platform === 'win32' ? 'TUI-A04.paste' : 'TUI-A04.windows';
-      return id === excluded ? 'NOT_APPLICABLE' : 'BLOCKED';
-    }
+    if (result.status === 'SKIP') return 'BLOCKED';
     if (!['PASS', 'FAIL'].includes(result.status) || !Number.isFinite(result.duration_ms)) return 'MISSING_ASSERTION';
     return result.status;
   }
@@ -140,7 +153,7 @@ function evaluate(directory, planned, result, invocations, findings) {
 
 export function verify(directory) {
   const saved = read(join(directory, 'plan.json'));
-  const expected = plan(saved.scope, saved.selected);
+  const expected = plan(saved.scope, saved.selected, saved.platform);
   assert.deepEqual(saved, expected, '计划或用例定义已变化，请核对本轮快照');
   const byId = new Map(saved.rows.map(row => [row.id, row]));
   const results = new Map();
@@ -172,7 +185,7 @@ export function verify(directory) {
   const applicable = rows.filter(row => row.status !== 'NOT_APPLICABLE');
   const executed = applicable.filter(row => ['PASS', 'FAIL'].includes(row.status));
   const gaps = applicable.filter(row => row.status !== 'PASS');
-  return { scope: saved.scope, total: rows.length, applicable: applicable.length,
+  return { scope: saved.scope, platform: saved.platform, excluded: saved.excluded, total: rows.length, applicable: applicable.length,
     executed: executed.length, passed: executed.filter(row => row.status === 'PASS').length,
     gaps, rows };
 }
@@ -200,20 +213,22 @@ function main() {
       mkdirSync(path, { recursive: true });
     }
     save(join(directory, 'plan.json'), data, 'wx');
-    console.log(`计划 ${data.rows.length} 个场景。`);
+    console.log(`计划 ${data.rows.length} 个场景，另列 ${data.excluded.length} 个平台或环境专项。`);
     return;
   }
   assert.ok(['verify', 'missing', 'report'].includes(action), '使用 check、plan、verify、missing 或 report');
   const result = verify(directory);
   const rate = result.applicable ? (100 * result.executed / result.applicable).toFixed(1) + '%' : '无适用项';
-  const summary = `范围 ${result.scope}，计划 ${result.total}，适用 ${result.applicable}，执行 ${result.executed}（${rate}），通过 ${result.passed}`;
+  const summary = `范围 ${result.scope}（${result.platform}），另列 ${result.excluded.length}，计划 ${result.total}，适用 ${result.applicable}，执行 ${result.executed}（${rate}），通过 ${result.passed}`;
   console.log(summary);
   for (const row of result.gaps) console.log(row.task, row.id, row.status);
   if (action !== 'missing') {
     save(join(directory, 'coverage.json'), result);
     writeFileSync(join(directory, 'report.md'), ['# E2E 回归', '', summary, '',
       '| 任务 | 用例 | 状态 |', '| --- | --- | --- |',
-      ...result.rows.map(row => `| ${row.task} | ${row.id} | ${row.status} |`), ''].join('\n'));
+      ...result.rows.map(row => `| ${row.task} | ${row.id} | ${row.status} |`), '',
+      ...(result.excluded.length ? ['## 未纳入本轮计划', '',
+        ...result.excluded.map(row => `- ${row.task} ${row.id}（${row.reason}）`), ''] : [])].join('\n'));
   }
   if (result.gaps.length || !result.executed) process.exitCode = 1;
 }
