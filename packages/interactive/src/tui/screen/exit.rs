@@ -4,7 +4,7 @@ use ratatui::layout::Rect;
 
 impl ExitPrompt {
     fn footer_rows(&self) -> u16 {
-        u16::from(self.impact.is_some()) * 2 + u16::from(self.disconnect && self.peer.is_none())
+        u16::from(self.impact.is_some()) * 2
     }
 
     pub(super) fn height(&self, gap: u16) -> u16 {
@@ -77,13 +77,6 @@ impl Screen<'_, '_> {
         }
         if let Some(impact) = prompt.impact {
             self.text(row(footer + 1), impact, GOLD);
-        }
-        if prompt.disconnect && prompt.peer.is_none() {
-            self.text(
-                row(area.bottom() - 2),
-                "当前服务端的所有会话都会断开。",
-                GRAY,
-            );
         }
     }
 }

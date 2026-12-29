@@ -846,7 +846,7 @@ fn quit_lists_running_rules_and_keeps_the_impact_visible() {
     ] {
         assert!(text.contains(label), "{text}");
     }
-    for label in ["•停用", "0项", "传输任务", "127.0.0.1", "同时退出服务端"] {
+    for label in ["•停用", "0项", "传输任务", "127.0.0.1", "服务端", "会话"] {
         assert!(!text.contains(label), "{text}");
     }
     key(&mut app, Enter);

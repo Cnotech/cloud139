@@ -597,7 +597,8 @@ fn display_handles_size_layout_and_100_percent_without_confirmed_status() {
     ));
     let text = cells(&render(&mut app, 80, 24));
     assert!(text.contains("进行中1项"));
-    assert!(text.contains("所有会话都会断开"));
+    assert!(text.contains("退出后，未完成的传输将暂停"));
+    assert!(!text.contains("服务端") && !text.contains("会话"));
     key(&mut app, KeyCode::Enter);
     assert!(app.quit.is_none());
     key(&mut app, KeyCode::Char('q'));
