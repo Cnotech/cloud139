@@ -69,7 +69,7 @@ cloud139 download /photo.jpg ./photo-copy.jpg
 
 ```toml
 [dependencies]
-cloud139 = " 6"
+cloud139 = "7"
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
