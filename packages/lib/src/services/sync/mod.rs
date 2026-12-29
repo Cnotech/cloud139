@@ -105,6 +105,7 @@
 //! **仅预览**时可设置 [`with_dry_run(true)`](SyncOptions::with_dry_run)。此时即使调用 `sync()` 或
 //! `execute()` 也不会写入文件。若要确认后执行，请像上例一样保留默认值 `false`。
 
+mod confirmation;
 pub(crate) mod diff;
 pub(crate) mod executor;
 mod local;

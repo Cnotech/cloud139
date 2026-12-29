@@ -1,3 +1,4 @@
+use super::confirmation::{confirm_uploaded_name, publish_file, rename_backup};
 use super::paths::{SYNC_UPLOAD_PREFIX, SYNC_UPLOAD_RANDOM_LEN, UPLOAD_BACKUP_PREFIX};
 use super::remote::{SYNC_BACKOFF_SECS, SYNC_LIST_RETRY, SYNC_RETRIES, SyncCloud, remote_sha256};
 use super::scan::CloudSyncFile;
@@ -242,25 +243,33 @@ async fn install_uploaded_file(
             )));
         }
         let backup_name = format!("{UPLOAD_BACKUP_PREFIX}{}", generate_rand_str(20));
-        personal
-            .rename(old_id, &backup_name)
-            .await
-            .map_err(|error| {
-                error.context(format!("无法为旧文件保留备份，新文件保存在 {saved_name}"))
-            })?;
-        personal.rename(file_id, file_name).await.map_err(|error| {
+        rename_backup(
+            personal,
+            parent_file_id,
+            old_id,
+            &backup_name,
+            item.is_folder(),
+        )
+        .await
+        .map_err(|error| {
             error.context(format!(
-                "无法重命名新文件；旧文件保留为 {backup_name}，请检查新文件 {saved_name}"
+                "无法确认旧条目的备份 {backup_name}，新文件保存在 {saved_name}"
             ))
         })?;
-        let published =
-            confirm_uploaded_name(personal, parent_file_id, file_id, file_name, Some(old_id))
-                .await
-                .map_err(|error| {
-                    error.context(format!(
-                        "无法确认新文件名称；旧文件备份 {backup_name} 未删除"
-                    ))
-                })?;
+        let published = publish_file(
+            personal,
+            parent_file_id,
+            file_id,
+            saved_name,
+            file_name,
+            Some(old_id),
+        )
+        .await
+        .map_err(|error| {
+            error.context(format!(
+                "新文件原临时名称 {saved_name}，旧条目备份 {backup_name} 未删除"
+            ))
+        })?;
         *file_changed = true;
         if !published.iter().any(|entry| {
             entry.name.as_deref() == Some(&backup_name)
@@ -277,46 +286,18 @@ async fn install_uploaded_file(
             ))
         })?;
     } else {
-        personal.rename(file_id, file_name).await?;
-        confirm_uploaded_name(personal, parent_file_id, file_id, file_name, None).await?;
+        publish_file(
+            personal,
+            parent_file_id,
+            file_id,
+            saved_name,
+            file_name,
+            None,
+        )
+        .await?;
         *file_changed = true;
     }
     Ok(file_name.to_owned())
-}
-
-async fn confirm_uploaded_name(
-    personal: &PersonalClient<'_>,
-    parent_id: &str,
-    file_id: &str,
-    name: &str,
-    previous: Option<&str>,
-) -> Result<Vec<PersonalEntry>, ClientError> {
-    let ids = [file_id, previous.unwrap_or_default()];
-    let ids = &ids[..1 + usize::from(previous.is_some())];
-    for attempt in 0..5 {
-        // 新文件和旧目标可能乱序返回。刚上传时详情可能暂时不可见，只重试读取。
-        let result = with_client_retries(SYNC_RETRIES, SYNC_BACKOFF_SECS, || {
-            personal.details_in(parent_id, ids)
-        })
-        .await;
-        match result {
-            Ok(files) => {
-                if files.iter().any(|item| {
-                    item.file_id.as_deref() == Some(file_id)
-                        && item.name.as_deref() == Some(name)
-                        && !item.is_folder()
-                }) {
-                    return Ok(files);
-                }
-            }
-            Err(error) if attempt < 4 && error.api_code() == Some("04000010") => {}
-            Err(error) => return Err(error.context(format!("无法确认新文件 {name} 的身份"))),
-        }
-        if attempt < 4 {
-            tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
-        }
-    }
-    Err(ClientError::api(format!("无法确认新文件 {name} 的身份")))
 }
 
 pub(in crate::services) async fn replace_confirmed_file(
@@ -407,6 +388,17 @@ mod tests {
     use httpmock::prelude::*;
     use serde_json::json;
 
+    fn acknowledged_rename(req: &httpmock::HttpMockRequest) -> httpmock::HttpMockResponse {
+        let body: serde_json::Value = serde_json::from_slice(req.body_ref()).unwrap();
+        let response = json!({"success":true,"data":{
+            "fileId":body["fileId"],"parentFileId":"/","type":"file","name":body["name"]
+        }});
+        httpmock::HttpMockResponse::builder()
+            .status(200)
+            .body(response.to_string())
+            .build()
+    }
+
     #[tokio::test]
     async fn acknowledged_but_unconfirmed_rename_never_trashes_backup() {
         let server = MockServer::start();
@@ -430,7 +422,7 @@ mod tests {
         });
         let rename = server.mock(|when, then| {
             when.path("/file/update");
-            then.json_body(json!({"success":true}));
+            then.respond_with(acknowledged_rename);
         });
         let trash = server.mock(|when, then| {
             when.path("/recyclebin/batchTrash");
@@ -459,8 +451,14 @@ mod tests {
         assert!(!file_changed);
         assert!(error.to_string().contains("未删除"));
         assert!(error.to_string().contains(".cloud139-backup-"));
-        list.assert_calls(1);
-        details.assert_calls(5);
+        assert!(
+            error
+                .to_string()
+                .contains("目标名 report.txt 已被其他条目占用")
+        );
+        assert!(error.outcome_unknown());
+        list.assert_calls(2);
+        details.assert_calls(6);
         rename.assert_calls(2);
         trash.assert_calls(0);
     }
@@ -486,7 +484,11 @@ mod tests {
                 when.method(POST)
                     .path("/file/update")
                     .json_body_includes(r#"{"fileId":"old"}"#);
-                then.json_body(json!({"success":!fail_backup}));
+                if fail_backup {
+                    then.json_body(json!({"success":false}));
+                } else {
+                    then.respond_with(acknowledged_rename);
+                }
             });
             let rename = server.mock(|when, then| {
                 when.method(POST)

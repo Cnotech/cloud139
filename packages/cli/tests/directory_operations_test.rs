@@ -31,6 +31,7 @@ struct State {
     fail_upload: bool,
     assigned_upload_name: Option<(&'static str, &'static str)>,
     fail_rename_to: Option<String>,
+    acknowledge_only: Option<String>,
     sync_mutations: bool,
     reuse_existing_upload_id: bool,
     mutate_source_on_list: Option<(usize, std::path::PathBuf, &'static [u8])>,
@@ -383,7 +384,10 @@ impl Server {
                                 if state.fail_rename_to.as_deref() == body["name"].as_str() {
                                     json!({"success":false,"message":"injected rename failure"})
                                 } else {
-                                    if state.sync_mutations {
+                                    if state.sync_mutations
+                                        && state.acknowledge_only.as_deref()
+                                            != body["name"].as_str()
+                                    {
                                         for items in state.children.values_mut() {
                                             for item in items.iter_mut() {
                                                 if item["fileId"] == body["fileId"] {
@@ -547,6 +551,66 @@ fn verified_file(id: &str, name: &str, bytes: &[u8], publish_hash: bool) -> Valu
         item["contentHashAlgorithm"] = json!("SHA256");
     }
     item
+}
+
+#[test]
+fn sync_diagnoses_unapplied_rename_without_replaying_writes_or_pruning() {
+    let server = Server::new();
+    server.set("/", vec![file("extra", "extra.txt")]);
+    {
+        let mut state = server.state.lock().unwrap();
+        state.sync_mutations = true;
+        state.acknowledge_only = Some("06.bin".into());
+    }
+    let root = tempfile::tempdir().unwrap();
+    let src = root.path().join("src");
+    std::fs::create_dir(&src).unwrap();
+    for n in 1..=10 {
+        std::fs::write(src.join(format!("{n:02}.bin")), [n; 4096]).unwrap();
+    }
+    let report = sync_report(
+        server
+            .cli(root.path())
+            .args([
+                "sync", "-r", "-j", "2", "--delete", "--format", "json", "src", "cloud:/",
+            ])
+            .output()
+            .unwrap(),
+        1,
+    );
+    assert_eq!(report["uploaded"], 9);
+    assert_eq!(report["failures"].as_array().unwrap().len(), 1);
+    let failure = &report["failures"][0];
+    assert_eq!(failure["path"], "06.bin");
+    assert_eq!(failure["kind"], "outcome_unknown");
+    assert_eq!(failure["retries"], 5);
+    let state = server.state.lock().unwrap();
+    let items = &state.children["/"];
+    let temporary = items
+        .iter()
+        .filter_map(|item| item["name"].as_str())
+        .filter(|name| name.starts_with(".cloud139-upload-"))
+        .collect::<Vec<_>>();
+    assert_eq!(temporary.len(), 1);
+    let message = failure["error"].as_str().unwrap();
+    assert!(
+        message.contains(&format!("父目录仍显示临时文件 {}", temporary[0])),
+        "{message}"
+    );
+    assert!(message.contains("改名回执匹配"));
+    assert!(items.iter().any(|item| item["name"] == "extra.txt"));
+    let count = |endpoint: &str| {
+        state
+            .requests
+            .iter()
+            .filter(|(path, _)| path == endpoint)
+            .count()
+    };
+    assert_eq!(count("/file/create"), 10);
+    assert_eq!(count("/file/update"), 10);
+    assert_eq!(count("/file/get"), 25);
+    assert_eq!(count("/file/list"), 3);
+    assert_eq!(count("/recyclebin/batchTrash"), 0);
 }
 
 #[test]
