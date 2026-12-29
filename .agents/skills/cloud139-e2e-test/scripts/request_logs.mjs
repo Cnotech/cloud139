@@ -14,7 +14,7 @@ const commands = new Set([
 
 const usage = `用法
   node request_logs.mjs run --directory DIR --bin BIN --config FILE --case ID
-    [--purpose case|setup|poll|verify|cleanup] [--expected-exit N]
+    [--purpose case|setup|poll|verify|cleanup] [--expected-exit N] [--expect-clap-error]
     [--execute-list-limit N] [--request-limit [PHASE:]ENDPOINT=N]... -- COMMAND [ARGS...]
   node request_logs.mjs check-root --directory DIR --bin BIN --config FILE --case ID
     --name NAME --expect present|absent
@@ -41,6 +41,7 @@ function parse(action, args) {
   const options = {
     run: {
       ...invocation, purpose: string, 'expected-exit': string, 'execute-list-limit': string,
+      'expect-clap-error': { type: 'boolean' },
       'request-limit': { ...string, multiple: true },
     },
     'check-root': { ...invocation, name: string, expect: string },
@@ -73,6 +74,10 @@ function parse(action, args) {
     throw new Error('需要 cloud139 命令参数');
   }
 
+  if (values['expect-clap-error'] && (values['expected-exit'] !== '2' || argv.includes('login') ||
+      values['request-limit'] || values['execute-list-limit'])) {
+    throw new Error('参数解析拒绝仅适用于预期退出 2 且无请求预算的非登录命令');
+  }
   const purpose = action === 'check-root' ? 'poll' : values.purpose ?? 'case';
   if (!['case', 'setup', 'poll', 'verify', 'cleanup'].includes(purpose)) throw new Error('调用用途无效');
   return {
@@ -97,13 +102,23 @@ function invoke(options, argv, spawn) {
   saveJson(path, metadata);
 
   // 登录参数仅传给子进程。确认框和扫码始终沿用原来的 stdin 和 stderr。
+  const clap = options['expect-clap-error'];
   const captureRm = options.purpose === 'case' && rmSuccessCases.has(options.case) && argv[0] === 'rm';
   const capture = captureRm || options.expect !== undefined;
   const result = spawn(options.bin, [
     '--config', options.config, '--log-file', join(directory, 'cli.log'), ...argv,
-  ], { stdio: ['inherit', capture ? 'pipe' : 'inherit', 'inherit'], maxBuffer: Infinity });
+  ], { stdio: ['inherit', capture ? 'pipe' : 'inherit', clap ? 'pipe' : 'inherit'], maxBuffer: Infinity });
   if (result.error) throw new Error(`执行 cloud139 失败 (${result.error.code})`);
   metadata.exit = result.status ?? 128 + constants.signals[result.signal];
+  if (clap) {
+    // 保留原始诊断给调用方核对具体参数，台账只记是否确认 Clap 在初始化前退出。
+    const text = result.stderr.toString('utf8');
+    metadata.clap_error = metadata.exit === 2 && /^error: /m.test(text) && /^Usage: cloud139\b/m.test(text);
+    process.stderr.write(result.stderr);
+  } else if (metadata.exit === 0 && options.expected_exit === 0 &&
+      /^(?:[a-z]+ )*(?:-h|--help|-V|--version)$/.test(argv.join(' '))) {
+    metadata.clap_display = true;
+  }
   if (captureRm) {
     // 只留存与本次目标完整匹配的单行结果，意外输出不写入台账。
     const line = `已移入回收站  ${argv.at(-1)}`;

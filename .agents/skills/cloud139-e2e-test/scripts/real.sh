@@ -11,6 +11,7 @@ c139() {
         return 2
     fi
     local options=(run --directory "$LOG_DIR" --bin "$BIN" --config "$CONFIG")
+    if [[ ${EXPECT_CLAP_ERROR:-} == 1 ]]; then options+=(--expect-clap-error); fi
     local limits=() limit
     read -r -a limits <<< "${REQUEST_LIMITS:-}"
     for limit in ${limits[@]+"${limits[@]}"}; do

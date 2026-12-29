@@ -70,7 +70,10 @@ function readCase(invocation, metadata, log, stats, findings) {
   if (rmSuccessCases.has(metadata.case) && metadata.command === 'rm' && !metadata.rm_stdout) {
     flag(metadata.rm_stdout_mismatch ? 'unexpected_rm_stdout' : 'missing_rm_stdout');
   }
-  if (log === null) flag('missing_log');
+  if (metadata.clap_error === false) flag('unexpected_clap_error');
+  if (log === null && !metadata.clap_error && !metadata.clap_display && metadata.command !== 'clean') {
+    flag('missing_log');
+  }
 
   const levels = { warn: 0, error: 0 };
   const pending = new Map();

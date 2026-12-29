@@ -22,7 +22,7 @@
 | 11.9 | `c139 sync -r "cloud:$REMOTE" "$SYNCDST"`，然后重复。 | 均为 0，下载清单一致，第二次无新增传输。现有目标仍以该路径作为同步根。 |
 | 11.10 | 将 `SYNCDST/file1.txt` 改为不同大小，再做 11.9。 | 0，恢复云端内容，哈希一致。 |
 | 11.11 | 以缺失的本地目录作源，另分别试两端均本地和两端均云端。 | 缺失的本地源返回 1，两个方向错误均返回 2。未创建对象。 |
-| 11.11a | 在独立夹具中创建本地文件 d、同名云端目录 d 及子文件。上传预览 `sync -r --delete -n`，再加 `--replace-directories` 预览。 | 首次报告冲突并保留目录。第二次显示替换及回收影响。两次均不写入。非递归或下载使用该选项退出 2。 |
+| 11.11a | 在独立夹具中创建本地文件 d、同名云端目录 d 及子文件。上传预览 `sync -r --delete -n`，再加 `--replace-directories` 预览。 | 首次报告冲突并保留目录。第二次显示替换及回收影响。两次均不写入。非递归上传单次使用 `EXPECTED_EXIT=2 EXPECT_CLAP_ERROR=1 c139 sync --delete -n --replace-directories …`，核对 stderr 缺少 --recursive 且无写入。递归下载使用该选项只设 EXPECTED_EXIT=2，核对业务错误、日志和原件不变。 |
 | 11.12 | 用缺失的 `"$CLOUD/s11/not-created-dir"` 作云端同步根，分别以 `-n --format ndjson` 预览上传和下载。 | 1，只有开始和结束事件，结束事件的 `error_code=command_failed`。stderr 显示“远程目录 $CLOUD/s11/not-created-dir 不存在”，路径展开且不含 `cloud:` 前缀。无传输或写请求。 |
 | 11.13 | 在独立目标上传 `same-v1/same.bin`，以 `"$FIX/same-v2"` 作源，先普通同步，再加 `--verify --format json`。内容验证通过后，以 `REQUEST_LIMITS='execute:/file/list=0'` 再执行一次相同的校验同步。 | 均为 0。普通同步保留 AAAA，校验同步的单行 JSON 中有 `same.bin` 的 `upload`，最终下载为 BBBB。核对替换时先用 `/file/get` 复核旧 ID，再用 `/file/batchGet` 一并复核临时文件和旧目标，改名后复核新文件和备份再回收。重复校验报告跳过 1 个文件，汇总日志核对执行阶段零次 `/file/list`。 |
 | 11.14 | 为 11.13 的目标新增并登记一个多余文件和空目录。先用 `-r -n --verify --delete --format json`，再去掉 `-n`。 | 均为 0。预览 `dryRun: true`，`changes` 为空，`plan` 包含 `verify` 和文件的 `delete`，云端不变。执行后报告删除该文件，保留空目录及 BBBB。 |

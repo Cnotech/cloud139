@@ -34,7 +34,7 @@ function run(t, caseId, args, results) {
       '--case', caseId, ...rest], (bin, argv, options) => {
       const result = results[calls.length];
       calls.push({ bin, argv, options });
-      writeFileSync(argv[3], result.log ?? '');
+      if (result.log !== null) writeFileSync(argv[3], result.log ?? '');
       return { status: 0, ...result };
     });
   } finally {
@@ -193,4 +193,21 @@ test('交互同步按请求区分并发阶段，提前结束单独记录', t => 
   assert.deepEqual(report.invocations[0].requests.map(r => [r.phase, r.direction, r.count]),
     [['confirm', 'download', 1], ['scan', 'upload', 1]]);
   assert.deepEqual(report.findings.map(f => f.kind), ['request_dropped']);
+});
+
+test('日志豁免逐次核对 Clap 诊断，业务退出 2 仍须有日志', t => {
+  t.mock.method(process.stderr, 'write', () => true);
+  const args = ['run', '--expected-exit', '2', '--expect-clap-error', '--', 'sync', '--replace-directories', 'a', 'cloud:/b'];
+  const error = { status: 2, log: null, stderr: Buffer.from('error: required --recursive\nUsage: cloud139 sync ...') };
+  const valid = run(t, '11.11a', args, [error]);
+  assert.deepEqual(analyze(valid.dir).findings, []);
+  assert.ok(!JSON.stringify(valid.records).includes('recursive'));
+  const invalid = run(t, '11.11a', args, [{ ...error, stderr: Buffer.from('仅递归上传支持替换同名云端目录') }]);
+  assert.ok(analyze(invalid.dir).findings.some(row => row.kind === 'unexpected_clap_error'));
+  const normal = run(t, '11.11a', args.filter(s => s !== '--expect-clap-error'), [error]);
+  assert.ok(analyze(normal.dir).findings.some(row => row.kind === 'missing_log'));
+  for (const argv of [['--help'], ['--version'], ['sync', '-h']]) {
+    const result = run(t, '13.entry', ['run', '--', ...argv], [{ log: null }]);
+    assert.deepEqual(analyze(result.dir).findings, []);
+  }
 });

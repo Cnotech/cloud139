@@ -132,7 +132,7 @@ function evaluate(directory, planned, result, invocations, findings) {
     if (invocations.some(row => row.expected_exit !== row.exit)) return 'FAIL';
     if (id === '1.2' && (invocations.length !== 1 || invocations[0].command !== 'login' ||
         invocations[0].exit !== 0)) return 'FAIL';
-    if (findings.some(row => row.case === id && ['request_limit', 'unexpected_rm_stdout'].includes(row.kind))) return 'FAIL';
+    if (findings.some(row => row.case === id && ['request_limit', 'unexpected_rm_stdout', 'unexpected_clap_error'].includes(row.kind))) return 'FAIL';
     if (findings.some(row => row.case === id && ['missing_log', 'missing_rm_stdout', 'missing_budget_phase'].includes(row.kind))) return 'MISSING_ASSERTION';
   }
   return 'PASS';
