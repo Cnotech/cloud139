@@ -1,7 +1,8 @@
 # cloud139
 
-中国移动云盘的非官方命令行工具和 Rust 库，支持文件管理、上传下载和单向同步等能力。
-> 当前仅实现了个人云（`personal_new`）存储能力。
+中国移动云盘的非官方命令行客户端和 Rust Crate。命令行客户端的设计目标是作为官方客户端的替代品，支持交互模式和命令行模式。
+
+![交互演示]()
 
 ## 快速开始
 
@@ -15,66 +16,46 @@ cloud139 --version
 ```
 
 #### 通过预构建二进制安装
+
 从 [GitHub Releases](https://github.com/Cnotech/cloud139/releases) 下载对应平台的压缩包，解压后将可执行文件所在目录加入 `PATH`。
 
 #### 从源码构建安装
+
 见[开发命令](https://github.com/Cnotech/cloud139/blob/main/docs/commands.md)。
 
-### 登录
+### 交互模式（推荐）
 
-#### 方式一：扫码登录
-
-```sh
-# 在终端显示登录二维码
-cloud139 login qrcode
-```
-
-用中国移动云盘 App 或微信扫码并确认，二维码有效期为 5 分钟。
-
-#### 方式二：Token 登录
-
-1. 登录[移动云盘网页版](https://yun.139.com/)，打开浏览器开发者工具。
-2. 在「应用（Application）」→「存储（Storage）」→「Cookie」中选择 `https://yun.139.com`，复制 `authorization` 的值（不包含 `Basic ` 前缀）。
-3. 将下面的 `<TOKEN>` 替换为复制的值。
+直接运行以下命令进入交互模式。
 
 ```sh
-# 验证网页版 Token 并保存配置
-cloud139 login -t "<TOKEN>"
+cloud139
 ```
 
-两种方式都在校验通过并保存配置后显示配置文件路径。验证 Token 耗时较长时，终端会显示临时等待提示。
+首次启动时，使用中国移动云盘 App 或微信扫码登录，也可以按 `F8` 切换到 [Token 登录](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#login)。
 
-## 常用命令
+交互模式支持键盘和鼠标操作，界面底部会显示当前可用的快捷键。按 `?` 查看帮助，按 `q` 退出。
 
-> 运行 `cloud139 --help` 可以查看命令列表、运行 `cloud139 <命令> --help` 查看单个命令的帮助。
+更多用法见[交互模式](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#interactive)。
 
-| 操作 | 示例 |
-| --- | --- |
-| 查看账号云空间容量和使用率 | `cloud139 quota` |
-| 创建目录 | `cloud139 mkdir -p /backup/photos` |
-| 列出目录 | `cloud139 ls /backup` |
-| 搜索全局 | `cloud139 search pdf` |
-| 搜索指定目录及子目录 | `cloud139 search -p 1 -s 50 .pdf /backup` |
-| 上传文件到已有云端目录 | `cloud139 upload ./photo.jpg /backup/photos/` |
-| 上传时指定云端文件名 | `cloud139 upload ./photo.jpg /backup/cover.jpg` |
-| 下载文件 | `cloud139 download /backup/photos/photo.jpg` |
-| 只获取文件下载直链 | `cloud139 download --get-url /backup/photos/photo.jpg` |
-| 复制多个文件 | `cloud139 cp /b.txt /c.txt /backup` |
-| 移动文件 | `cloud139 mv /a.txt /backup` |
-| 重命名 | `cloud139 rename /backup/a.txt notes.txt` |
-| 移到回收站 | `cloud139 rm /backup/notes.txt` |
-| 从云端同步目录 | `cloud139 sync -r cloud:/backup/photos ./photos` |
+### 命令行模式
 
-## 全局选项
+如果需要执行单次操作或编写自动化脚本，可以使用命令行模式。两种模式共用同一份配置，无需重复登录。
 
-| 参数 | 默认值 | 用途 |
-| --- | --- | --- |
-| `-c, --config <路径>` | 自动查找 | 只读写指定配置文件 |
-| `--format <类型>` | `text` | `text` 输出易读文本，`json` 输出一份 JSON 结果，`ndjson` 每行输出一个 JSON 事件 |
-| `-v, --verbose <级别>` | `info` | `info` 显示结果和必要诊断，`debug` 额外显示调试日志。此选项放在子命令前。|
-| `--log-file <路径>` | 不写文件 | 写入调试日志 |
+```sh
+# Token 登录
+cloud139 login -t "YOUR_TOKEN_HERE"
 
-配置环境变量 `NO_COLOR=1` 关闭颜色，`NO_EMOJI=1` 关闭装饰性图标。详见[日志与输出](https://github.com/Cnotech/cloud139/blob/main/docs/logging.md#标准输出格式)。
+# 列出根目录
+cloud139 ls /
+
+# 上传文件
+cloud139 upload ./photo.jpg /
+
+# 下载文件到本地，另存为 photo-copy.jpg
+cloud139 download /photo.jpg ./photo-copy.jpg
+```
+
+详见[命令参考](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md)。
 
 ## 配置文件
 

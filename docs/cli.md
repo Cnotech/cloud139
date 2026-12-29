@@ -92,7 +92,7 @@ cloud139 clean
 
 ## login
 
-选择扫码或 Token 登录，两种方式不能同时使用。CLI 获取个人云路由并读取根目录校验凭据，成功后才保存配置。默认优先更新当前目录已有的配置，否则写入用户目录。无法确定用户目录或首次创建用户配置失败时，打印警告并尝试在当前目录新建配置。详见[登录说明](../README.md#登录)和[配置文件](../README.md#配置文件)。
+选择扫码或 Token 登录，两种方式不能同时使用。CLI 获取个人云路由并读取根目录校验凭据，成功后才保存配置。默认优先更新当前目录已有的配置，否则写入用户目录。无法确定用户目录或首次创建用户配置失败时，打印警告并尝试在当前目录新建配置。详见[配置文件](../README.md#配置文件)。
 
 ```bash
 cloud139 login qrcode
@@ -108,12 +108,18 @@ cloud139 login -t <TOKEN>
 # 扫码登录
 cloud139 login qrcode
 
-# 使用带 Basic 前缀的 Token 登录
-cloud139 login -t "Basic <TOKEN>"
+# 使用网页版 Token 登录
+cloud139 login -t "<TOKEN>"
 
 # 为当前目录创建独立配置
 cloud139 login qrcode -c ./cloud139rc.toml
 ```
+
+获取网页版 Token 的步骤如下。
+
+1. 登录[移动云盘网页版](https://yun.139.com/)，打开浏览器开发者工具。
+2. 在「应用（Application）」→「存储（Storage）」→「Cookie」中选择 `https://yun.139.com`，复制 `authorization` 的值。
+3. 在交互模式的登录界面按 `F8` 切换到 Token 登录，再粘贴该值。使用命令行时，用该值替换上述命令中的 `<TOKEN>`。
 
 Token 登录无需交互式终端。文本模式下，验证 Token 或获取二维码耗时较长时，会在终端显示临时等待提示。登录成功后显示配置文件的保存路径。
 

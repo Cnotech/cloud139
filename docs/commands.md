@@ -14,4 +14,4 @@ cloud139 --version
 
 如果只想生成可执行文件，可在仓库根目录运行 `cargo build --release --locked`。默认输出位置为 `target/release/cloud139`，Windows 下为 `target/release/cloud139.exe`。
 
-安装后可按[快速开始](../README.md#登录)登录，再查阅[命令参考](cli.md)。测试和发布流程见[开发命令](development/commands.md)。
+安装后可按[快速开始](../README.md#快速开始)登录，再查阅[命令参考](cli.md)。测试和发布流程见[开发命令](development/commands.md)。
