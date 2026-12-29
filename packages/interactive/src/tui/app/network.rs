@@ -479,6 +479,7 @@ impl App {
 
     pub(in crate::tui) fn disconnected(&mut self, message: &str) {
         self.connected = false;
+        self.server_version = None;
         self.sorting = None;
         self.pending_tasks = None;
         self.nav = false;

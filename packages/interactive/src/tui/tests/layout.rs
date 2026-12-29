@@ -1109,6 +1109,27 @@ fn settings_version_opens_a_read_only_dialog_and_preserves_focus() {
 }
 
 #[test]
+fn terminal_title_tracks_handshake_disconnect_and_reconnect() {
+    let current = env!("CARGO_PKG_VERSION");
+    let client = format!("cloud139 v{current}");
+    for local in [true, false] {
+        let mut app = App::new(local);
+        assert_eq!(app.terminal_title(), client);
+        for version in ["0.0.1", "999.0.0"] {
+            app.receive(connected(local, version));
+            assert_eq!(
+                app.terminal_title(),
+                format!("cloud139 ⚠ 客户端 v{current} / 服务端 v{version}")
+            );
+            app.receive(Event::Disconnected("已断开".into()));
+            assert_eq!(app.terminal_title(), client);
+        }
+        app.receive(connected(local, current));
+        assert_eq!(app.terminal_title(), client);
+    }
+}
+
+#[test]
 fn version_warning_waits_for_ready_expires_and_does_not_repeat_on_reconnect() {
     use std::time::{Duration, Instant};
     for (version, warning, advice) in [

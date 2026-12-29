@@ -7,19 +7,33 @@ use tokio::task::JoinSet;
 use super::app::{App, Content, Dialog};
 
 pub(super) const CURRENT: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+const CLIENT_TITLE: &str = concat!("cloud139 v", env!("CARGO_PKG_VERSION"));
+
+impl App {
+    pub(super) fn terminal_title(&self) -> &str {
+        self.server_version
+            .as_ref()
+            .and_then(|server| server.mismatch_title.as_deref())
+            .unwrap_or(CLIENT_TITLE)
+    }
+}
 
 pub(super) struct ServerVersion {
     pub display: String,
     order: Ordering,
+    mismatch_title: Option<String>,
 }
 
 impl ServerVersion {
     pub fn new(version: Version) -> Self {
         let client =
             Version::parse(env!("CARGO_PKG_VERSION")).expect("软件版本应符合语义化版本规范");
+        let order = version.cmp_precedence(&client);
         Self {
             display: format!("v{version}"),
-            order: version.cmp_precedence(&client),
+            order,
+            mismatch_title: (!order.is_eq())
+                .then(|| format!("cloud139 ⚠ 客户端 {CURRENT} / 服务端 v{version}")),
         }
     }
 

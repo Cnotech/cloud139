@@ -170,7 +170,9 @@ test('TUI-A10.version 每次打开版本更新弹窗才查询，取消、失败�
     assert.equal(checks(), 0);
     await term.press('5');
     await see(term, '当前版本');
-    const current = (await term.state()).text.match(/当前版本 +(v\S+)/)[1];
+    const settings = await term.state();
+    const current = settings.text.match(/当前版本 +(v\S+)/)[1];
+    assert.equal(settings.title, `cloud139 ${current}`);
     const checkVersions = text => {
       for (const label of ['客户端版本', '服务端版本']) {
         assert.equal(text.match(new RegExp(label + ' +(v\\S+)'))?.[1], current);
