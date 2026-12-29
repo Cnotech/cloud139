@@ -8,20 +8,13 @@
 
 ### 安装
 
-#### 通过 Cargo 安装
+| 安装方式 | 操作 |
+| --- | --- |
+| Cargo | 运行 `cargo install cloud139-cli` |
+| 预构建二进制 | 从 [GitHub Releases](https://github.com/Cnotech/cloud139/releases) 下载并解压，将可执行文件所在目录加入 `PATH` |
+| 本地源码 | 在仓库根目录运行 `cargo install --locked --path packages/cli` |
 
-```sh
-cargo install cloud139-cli
-cloud139 --version
-```
-
-#### 通过预构建二进制安装
-
-从 [GitHub Releases](https://github.com/Cnotech/cloud139/releases) 下载对应平台的压缩包，解压后将可执行文件所在目录加入 `PATH`。
-
-#### 从源码构建安装
-
-见[开发命令](https://github.com/Cnotech/cloud139/blob/main/docs/commands.md)。
+通过 Cargo 或本地源码安装需要 Rust 1.88 或更高版本。安装后运行 `cloud139 --version` 验证。仅构建可执行文件见[开发命令](https://github.com/Cnotech/cloud139/blob/main/docs/development/commands.md)。
 
 ### 交互模式（推荐）
 
