@@ -1,0 +1,197 @@
+{
+  "R01": {
+    "doc": "real-run.md",
+    "checks": ["isolation", "result"],
+    "cases": ["1.1", "1.2", "1.5", "1.6"]
+  },
+  "RQ": {
+    "doc": "real/quota.md",
+    "checks": ["exit", "output", "requests"],
+    "cases": ["1.8.text", "1.8.json", "1.8.ndjson"]
+  },
+  "R02": {
+    "doc": "real/list-search.md",
+    "checks": ["exit", "output", "requests", "state"],
+    "cases": ["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11", "2.12", "2.13"]
+  },
+  "R03": {
+    "doc": "real/upload.md",
+    "checks": ["exit", "output", "requests", "state"],
+    "cases": ["3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.8", "3.9", "3.10", "3.10a", "3.10b", "3.11", "3.12", "3.13", "3.14", "3.15", "3.16", "4.1", "4.2", "4.3"]
+  },
+  "R04": {
+    "doc": "real/download.md",
+    "checks": ["exit", "output", "requests", "state"],
+    "cases": ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "5.9", "5.10", "5.11", "5.12", "5.12a", "5.13"]
+  },
+  "R05": {
+    "doc": "real/copy.md",
+    "checks": ["exit", "output", "requests", "state"],
+    "cases": ["6.1", "6.2", "6.3", "6.4", "6.5", "6.6", "6.7", "6.8", "6.9", "6.10", "6.11", "6.12"]
+  },
+  "R06": {
+    "doc": "real/rename.md",
+    "checks": ["exit", "output", "requests", "state"],
+    "cases": ["7.1", "7.2", "7.3", "7.4", "7.5", "7.6", "7.7", "7.8", "7.9"]
+  },
+  "R07": {
+    "doc": "real/move.md",
+    "checks": ["exit", "output", "requests", "state"],
+    "cases": ["8.1", "8.2", "8.3", "8.4", "8.5", "8.6", "8.7", "8.8", "8.9", "8.10"]
+  },
+  "R08": {
+    "doc": "real/mkdir.md",
+    "checks": ["exit", "output", "requests", "state"],
+    "cases": ["9.1", "9.2", "9.3", "9.4", "9.5", "9.6", "9.7"]
+  },
+  "R09": {
+    "doc": "real/remove.md",
+    "checks": ["exit", "output", "requests", "state"],
+    "cases": ["10.1", "10.2", "10.3", "10.4", "10.5", "10.7", "10.8", "10.9", "10.10", "10.11", "10.12", "10.13"]
+  },
+  "R10": {
+    "doc": "real/sync.md",
+    "checks": ["exit", "output", "requests", "state"],
+    "cases": ["11.0", "11.1", "11.2", "11.3", "11.4", "11.5", "11.6", "11.7", "11.8", "11.9", "11.10", "11.11", "11.11a", "11.12", "11.13", "11.14", "11.15", "11.16", "11.17", "11.18", "11.19"]
+  },
+  "R11": {
+    "doc": "real/interactive.md",
+    "checks": ["terminal", "requests", "state", "sha256"],
+    "cases": ["real.tui.download", "real.tui.upload", "real.tui.sync"]
+  },
+  "R12": {
+    "doc": "real-run.md",
+    "checks": ["ownership", "result"],
+    "cases": ["12.1", "12.2", "12.3", "12.4", "12.5"]
+  },
+  "O00": {
+    "doc": "offline.md",
+    "checks": ["exit", "matched"],
+    "cases": ["rust.workspace", "node.tools", "node.fixture"]
+  },
+  "O01": {
+    "doc": "offline/arguments.md",
+    "checks": ["exit", "output", "side_effects"],
+    "cases": ["13.6", "1.3", "13.entry", "error.hints", "rm.confirm", "rm.cancel", "rm.interrupt"]
+  },
+  "O02": {
+    "doc": "offline/authentication.md",
+    "checks": ["behavior", "state", "redaction"],
+    "cases": ["1.4.read", "1.4.save", "1.4.failure", "1.4.token", "1.4.refresh", "13.27", "qr.retry", "qr.expired", "qr.cancel", "qr.layout", "config.lock"]
+  },
+  "O03": {
+    "doc": "offline/output.md",
+    "checks": ["exit", "output", "events"],
+    "cases": ["13.16", "13.17", "13.18", "13.19", "13.19a", "13.20", "13.21", "13.22", "13.28", "output.export", "output.empty", "output.partial"]
+  },
+  "O04": {
+    "doc": "offline/filesystem.md",
+    "checks": ["behavior", "requests", "state"],
+    "cases": ["13.1", "13.2", "13.3", "13.4"]
+  },
+  "O05": {
+    "doc": "offline/faults.md",
+    "checks": ["behavior", "requests", "state"],
+    "cases": ["13.5", "13.5a", "13.8", "13.9", "13.12", "13.13", "13.14", "13.15"]
+  },
+  "O06": {
+    "doc": "offline/sync.md",
+    "checks": ["behavior", "requests", "state"],
+    "cases": ["13.7", "13.10", "13.11", "13.stability", "sync.preview", "sync.conflicts", "sync.missing"]
+  },
+  "O07": {
+    "doc": "offline/progress.md",
+    "checks": ["stdout", "stderr", "exit"],
+    "cases": ["13.23", "output.tty", "output.pipe", "progress.native", "progress.interrupt"]
+  },
+  "O08": {
+    "doc": "offline/sdk.md",
+    "checks": ["matched", "behavior"],
+    "cases": ["13.23a", "13.24", "13.24a", "13.24b", "13.24c", "13.25", "13.26"]
+  },
+  "O09": {
+    "doc": "offline/clean.md",
+    "checks": ["matched", "state"],
+    "cases": ["clean.startup", "clean.locks"]
+  },
+  "T01": {
+    "doc": "interactive/session.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": ["A11.old-token", "A11.non-loopback", "A12.remote", "A12.protected"],
+    "group": "session",
+    "tests": ["TUI-A01.zero", "TUI-A01.invalid", "TUI-A01.connect", "TUI-A01.reconnect", "TUI-A01.shutdown", "TUI-A11.ready", "TUI-A11.sessions", "TUI-A11.short", "TUI-A11.shutdown", "TUI-A11.server"]
+  },
+  "T02": {
+    "doc": "interactive/authentication.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": ["A02.expired", "A02.broken", "A02.concurrent", "A02.cancel"],
+    "group": "authentication",
+    "tests": ["1.4.rejected", "TUI-A02.qrcode", "TUI-A02.token", "TUI-A02.login", "TUI-A02.relogin", "TUI-A02.rescan", "TUI-A02.refresh", "1.7.json", "1.7.ndjson"]
+  },
+  "T03": {
+    "doc": "interactive/browser.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": ["A13.late", "A03.download", "A03.preview-pages"],
+    "group": "browser",
+    "tests": ["TUI-A03.tab", "TUI-A03.filter", "TUI-A03.read", "TUI-A13.directory", "TUI-A13.sort", "TUI-A13.mouse", "TUI-A13.retry"]
+  },
+  "T04": {
+    "doc": "interactive/upload.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": ["A04.drop", "A04.upload", "A04.conflicts", "A04.space"],
+    "group": "upload",
+    "tests": ["TUI-A04.paste", "TUI-A04.windows", "TUI-A04.selector"]
+  },
+  "T05": {
+    "doc": "interactive/operations.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": ["A05.rename-conflict", "A05.rename-cancel", "A05.copy", "A05.move", "A05.multiple", "A05.conflict", "A05.late"],
+    "group": "operations",
+    "tests": ["TUI-A05.dialogs", "TUI-A05.mkdir", "TUI-A05.rename"]
+  },
+  "T06": {
+    "doc": "interactive/transfers.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": ["A06.concurrent", "A06.priority", "A06.retry", "A07.restart", "A07.history", "A15.mixed"],
+    "group": "transfers",
+    "tests": ["TUI-A06.done", "TUI-A07.quit", "TUI-A07.destination", "TUI-A07.transfer", "TUI-A07.shutdown", "TUI-A15.limit"]
+  },
+  "T07": {
+    "doc": "interactive/sync.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": ["A08.conflict", "A08.offline", "A08.exclude", "A08.schedule", "A08.baseline", "A08.stable", "A08.no-change"],
+    "group": "sync",
+    "tests": ["TUI-A08.layout", "TUI-A08.stability"]
+  },
+  "T08": {
+    "doc": "interactive/trash.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": ["A09.restore", "A09.pagination", "A09.batch", "A09.unknown", "A09.clear"],
+    "group": "trash",
+    "tests": ["TUI-A09.mixed", "TUI-A09.layout", "TUI-A09.purge", "TUI-A09.partial"]
+  },
+  "T09": {
+    "doc": "interactive/layout.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": ["A10.handshake", "A10.spacing", "A10.shortcut", "A10.receipts"],
+    "group": "layout",
+    "tests": ["TUI-A10.interrupt", "TUI-A10.paging", "TUI-A10.feedback", "TUI-A10.version", "TUI-A10.layout"]
+  },
+  "T10": {
+    "doc": "interactive/recovery.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": ["A14.no-receipt", "A14.partial", "A14.unknown", "A14.release"]
+  },
+  "T11": {
+    "doc": "interactive/performance.md",
+    "checks": ["samples", "requests", "content"],
+    "cases": ["perf.idle", "perf.downloads"]
+  },
+  "T12": {
+    "doc": "offline/clean.md",
+    "checks": ["terminal", "requests", "state"],
+    "cases": [],
+    "group": "clean",
+    "tests": ["CLEAN.recovery", "CLEAN.select", "CLEAN.narrow", "CLEAN.busy", "CLEAN.partial", "CLEAN.empty"]
+  }
+}

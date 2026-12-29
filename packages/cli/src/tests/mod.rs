@@ -9,6 +9,7 @@ mod config_startup_test;
 mod config_test;
 mod cp_test;
 mod download_test;
+mod e2e_schema_test;
 mod list_test;
 mod sync_args_test;
 mod upload_extra_test;

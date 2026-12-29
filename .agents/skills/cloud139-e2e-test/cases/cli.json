@@ -1,0 +1,120 @@
+{
+  "clean": {
+    "@": ["CLEAN.recovery", "CLEAN.busy"],
+    "-h --help": ["13.entry"]
+  },
+  "cp": {
+    "@": ["6.1"],
+    "-f --force=false": ["6.7", "6.8", "6.9", "6.10"],
+    "-h --help": ["13.entry"],
+    "source!": ["6.1", "6.4"],
+    "target!": ["6.1", "6.5"]
+  },
+  "download": {
+    "@": ["5.1"],
+    "--get-url=false": ["5.12", "5.13", "13.19a"],
+    "--overwrite=false": ["5.12a", "5.11"],
+    "-h --help": ["13.entry"],
+    "-r --recursive=false": ["5.7"],
+    "local_path": ["5.1", "5.2"],
+    "remote_path!": ["5.1", "5.6"]
+  },
+  "global": {
+    "@": ["13.entry", "13.16"],
+    "--format=text|text|json|ndjson": ["13.16", "13.18"],
+    "--log-file": ["13.15"],
+    "-V --version": ["13.entry"],
+    "-c --config": ["1.4.read"],
+    "-h --help": ["13.entry"],
+    "-v --verbose=info": ["2.7"]
+  },
+  "interactive": {
+    "@": ["TUI-A01.zero", "TUI-A01.connect"],
+    "--bind": ["13.entry", "TUI-A11.server"],
+    "--connect": ["TUI-A01.connect"],
+    "--port": ["TUI-A11.server"],
+    "--server=false": ["TUI-A11.ready"],
+    "--token": ["TUI-A01.connect"],
+    "-h --help": ["13.entry"]
+  },
+  "login": {
+    "@": ["1.7.json", "1.4.rejected"],
+    "-h --help": ["13.entry"],
+    "-t --token!": ["1.7.ndjson", "1.4.rejected"]
+  },
+  "login qrcode": {
+    "@": ["TUI-A02.qrcode"],
+    "-h --help": ["13.entry"]
+  },
+  "ls": {
+    "@": ["2.1"],
+    "-R --recursive=false": ["2.3"],
+    "-h --help": ["13.entry"],
+    "-o --output": ["2.1", "13.2"],
+    "-p --page=1": ["2.1", "13.2"],
+    "-s --page-size=100": ["2.1", "13.2"],
+    "path=/": ["13.17", "2.1"]
+  },
+  "mkdir": {
+    "@": ["9.1"],
+    "-h --help": ["13.entry"],
+    "-p --parents=false": ["9.2", "9.5"],
+    "path!": ["9.1", "9.6"]
+  },
+  "mv": {
+    "@": ["8.1"],
+    "-f --force=false": ["8.6", "8.7"],
+    "-h --help": ["13.entry"],
+    "source!": ["8.1", "8.3"],
+    "target!": ["8.1", "8.4"]
+  },
+  "quota": {
+    "@": ["13.27", "1.8.json"],
+    "-h --help": ["13.entry"]
+  },
+  "rename": {
+    "@": ["7.1"],
+    "-f --force=false": ["7.5", "7.6"],
+    "-h --help": ["13.entry"],
+    "source!": ["7.1", "7.4"],
+    "target!": ["7.1", "7.3"]
+  },
+  "rm": {
+    "@": ["10.2"],
+    "-h --help": ["13.entry"],
+    "-r --recursive=false": ["10.8", "10.9"],
+    "-y --yes=false": ["10.1", "10.9"],
+    "path!": ["10.2", "13.1"]
+  },
+  "search": {
+    "@": ["13.28", "2.11"],
+    "-h --help": ["13.entry"],
+    "-o --output": ["2.11"],
+    "-p --page=1": ["2.12", "13.28"],
+    "-s --page-size=100": ["2.12", "13.28"],
+    "keyword!": ["2.11"],
+    "path=/": ["2.11", "13.28"]
+  },
+  "sync": {
+    "@": ["11.1", "11.9"],
+    "--delete=false": ["11.5", "11.6"],
+    "--exclude": ["11.7", "11.18"],
+    "--replace-directories=false": ["13.10"],
+    "--stable-for=0": ["13.stability"],
+    "--verify=false": ["11.13", "13.7"],
+    "--wait=15": ["13.stability"],
+    "-h --help": ["13.entry"],
+    "-j --jobs=4": ["11.8", "13.7"],
+    "-n --dry-run=false": ["11.16"],
+    "-r --recursive=false": ["11.1", "11.9"],
+    "dest!": ["11.1", "11.9"],
+    "src!": ["11.1", "11.9"]
+  },
+  "upload": {
+    "@": ["3.1"],
+    "-f --force=false": ["3.6", "3.7"],
+    "-h --help": ["13.entry"],
+    "local_path!": ["3.1", "3.10"],
+    "remote_path=/": ["3.1", "13.5a"]
+  }
+}
