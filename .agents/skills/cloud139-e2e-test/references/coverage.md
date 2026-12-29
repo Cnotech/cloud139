@@ -13,6 +13,7 @@
 ```bash
 COVER=.agents/skills/cloud139-e2e-test/scripts/coverage.mjs
 node "$COVER" check
+node "$COVER" plan --run-dir "$LOG_DIR"
 node "$COVER" plan --scope offline --run-dir "$LOG_DIR"
 node "$COVER" plan --scope automation --run-dir "$LOG_DIR"
 node "$COVER" plan --scope real --tasks R03,R04 --run-dir "$LOG_DIR"
@@ -21,14 +22,14 @@ node "$COVER" plan --scope full --tasks RQ --run-dir "$LOG_DIR"
 
 | 范围 | 内容 |
 | --- | --- |
-| offline | 默认，O 和 T 离线任务 |
+| full | 默认，全部 O、T、R 任务，包括真实登录 1.2。指定 R 任务时只缩小真实范围，例如 RQ 只读容量 |
+| offline | 用户跳过真实环境或指定离线时，运行全部 O 和 T 任务 |
 | cli | O 任务，含 SDK 和脚本 |
 | interactive | T 任务，含未实现的专项断言 |
 | automation | 只跑现有 Node 终端自动化，用于校验分组或计时 |
-| real | 明确授权的真实 CLI 任务。可用逗号指定子集，自动包含身份准备及匹配的清理 |
-| full | 全部离线加真实 CLI，须有真实授权。指定 R 任务时只缩小真实范围，例如 RQ 只读容量 |
+| real | 真实 CLI 和真实交互任务。可用逗号指定子集，自动包含身份准备及匹配的清理 |
 
-T11 性能和 R11 真实交互需显式选择。计划不能扩大授权。仅获准部分步骤时，把其余步骤标为未运行，说明范围。RQ 单独运行不生成创建、轮询与删除任务。执行顺序以[调度规则](orchestration.md)为准，plan.json 只定义归属。
+无范围参数的 plan 与 `--scope full` 一致，包含 T11 性能和 R11 真实交互。生成计划本身不登录也不连接云盘。真实运行前按[启动与认证](../SKILL.md#启动与认证)处理凭据，计划不能扩大授权。仅获准部分步骤时，把其余步骤标为未运行，说明范围。RQ 单独运行不生成创建、轮询与删除任务。执行顺序以[调度规则](orchestration.md)为准，plan.json 只定义归属。
 
 ## 子代理交付
 

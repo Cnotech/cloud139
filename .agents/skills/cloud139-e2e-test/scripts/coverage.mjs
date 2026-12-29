@@ -51,14 +51,13 @@ export function audit(catalog = tasks, matrix = cli) {
   return ids.size;
 }
 
-export function plan(scope, selected = []) {
+export function plan(scope = 'full', selected = []) {
   const scopes = { full: 'ROT', real: 'R', offline: 'OT', interactive: 'T', cli: 'O', automation: 'T' };
   assert.ok(Object.hasOwn(scopes, scope), '未知范围 ' + scope);
   const available = Object.keys(tasks).filter(key => scopes[scope].includes(key[0]));
-  const standard = available.filter(key => !['T11', 'R11'].includes(key));
-  const keys = new Set(selected.length ? selected : standard);
+  const keys = new Set(selected.length ? selected : available);
   if (scope === 'full' && selected.length) {
-    for (const task of standard.filter(key => !key.startsWith('R'))) keys.add(task);
+    for (const task of available.filter(key => !key.startsWith('R'))) keys.add(task);
   }
   assert.equal(new Set(selected).size, selected.length, '任务重复');
   for (const key of keys) assert.ok(available.includes(key), '任务不在范围内 ' + key);
@@ -180,7 +179,7 @@ export function verify(directory) {
 
 function main() {
   const { positionals: [action], values } = parseArgs({ allowPositionals: true, options: {
-    'run-dir': { type: 'string' }, scope: { type: 'string', default: 'offline' }, tasks: { type: 'string' },
+    'run-dir': { type: 'string' }, scope: { type: 'string' }, tasks: { type: 'string' },
   } });
   const total = audit();
   if (action === 'check') {

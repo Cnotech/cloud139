@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { audit, plan, verify } from './coverage.mjs';
@@ -16,11 +18,25 @@ function fixture(t, scope, tasks) {
   return { dir, put, verifyRun: () => verify(dir) };
 }
 
-test('登记的用例均有唯一归属，离线计划无生产任务，专项不会隐式启用', () => {
-  const all = plan('full').rows;
-  assert.equal(audit(), all.length + plan('interactive', ['T11']).rows.length + 3);
-  assert.ok(!all.some(row => ['T11', 'R11'].includes(row.task)));
-  assert.ok(!plan('offline').rows.some(row => row.task.startsWith('R')));
+test('不指定范围的命令行计划覆盖全部登记用例，包含真实登录、交互、性能与清理', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'cloud139-default-plan-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL('./coverage.mjs', import.meta.url));
+  execFileSync(process.execPath, [script, 'plan', '--run-dir', dir]);
+  const saved = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
+  assert.deepEqual(saved, plan('full'));
+  assert.equal(saved.rows.length, audit());
+  assert.equal(new Set(saved.rows.map(row => row.id)).size, saved.rows.length);
+  for (const id of ['1.2', '1.8.text', 'real.tui.sync', 'perf.idle', 'perf.downloads', '12.5']) {
+    assert.ok(saved.rows.some(row => row.id === id), id);
+  }
+  assert.deepEqual(readdirSync(dir).sort(), ['evidence', 'plan.json', 'results', 'tui']);
+});
+
+test('跳过真实环境只去除真实任务，保留全部离线与终端场景', () => {
+  const all = plan().rows;
+  assert.deepEqual(plan('offline').rows, all.filter(row => !row.task.startsWith('R')));
+  assert.deepEqual(plan('real').rows, all.filter(row => row.task.startsWith('R')));
   assert.throws(() => plan('offline', ['R04']));
   assert.throws(() => plan('cli', ['O01', 'O01']));
   assert.throws(() => audit(undefined, { ls: { '@': ['missing.id'] } }));
