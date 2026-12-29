@@ -193,6 +193,9 @@ impl Transfers {
         let Ok(registry) = self.registry.lock() else {
             return String::new();
         };
+        if registry.completed == 0 {
+            return String::new();
+        }
         let count = if registry.batch.is_some() || registry.completed != 1 {
             format!("{} 个文件  ·  ", registry.completed)
         } else {
@@ -473,6 +476,14 @@ mod tests {
         progress.finish();
         drop(progress);
         assert!(transfers.make("another", 10).is_none());
+    }
+
+    #[test]
+    fn empty_directory_has_no_statistics_but_empty_file_keeps_its_size() {
+        let transfers = Transfers::new(Console::new(OutputFormat::Text, "upload"), true);
+        assert!(transfers.summary().is_empty());
+        transfers.make("empty", 0).unwrap().finish();
+        assert!(transfers.summary().starts_with("0 B  ·  "));
     }
 
     #[test]

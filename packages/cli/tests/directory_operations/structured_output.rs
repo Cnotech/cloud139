@@ -758,6 +758,29 @@ fn ndjson_reports_upload_idle_timeout_with_last_progress() {
 }
 
 #[test]
+fn empty_directory_transfers_only_report_the_destination() {
+    let server = Server::new();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    server.set("/", vec![folder("id", "empty")]);
+    server.set("id", vec![]);
+    std::fs::create_dir(root.join("src")).unwrap();
+    for (args, expected) in [
+        (&["upload", "src/", "/empty"][..], "上传完成  /empty"),
+        (&["download", "-r", "/empty", "out"][..], "下载完成  out"),
+    ] {
+        let output = server.cli(root).args(args).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap().trim_end(),
+            expected
+        );
+        assert!(output.stderr.is_empty());
+    }
+    assert!(root.join("out").is_dir());
+}
+
+#[test]
 fn text_transfers_report_actual_destinations_and_no_terminal_markup() {
     let server = Server::new();
     let temp = tempfile::tempdir().unwrap();

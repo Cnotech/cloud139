@@ -88,7 +88,8 @@ test('CLEAN.select 默认不选配置，取消无写入，明确选择后可同�
     writeFileSync(other, '');
     const ui = session('CLEAN.cancel');
     await ui.run(bin, ['clean']);
-    await see(ui.term, '已选择 0 项');
+    await see(ui.term, '请选择要清理的内容');
+    assert.doesNotMatch((await ui.term.state()).text, /已选择 0 项|预计释放 0 B/);
     await ui.term.press('Space', 'Down', 'Space');
     await see(ui.term, '已选择 2 项');
     await ui.term.press('Escape');
@@ -96,7 +97,7 @@ test('CLEAN.select 默认不选配置，取消无写入，明确选择后可同�
     assert.ok(existsSync(other) && existsSync(fx.config));
     const next = session('CLEAN.select');
     await next.run(bin, ['clean']);
-    await see(next.term, '已选择 0 项');
+    await see(next.term, '请选择要清理的内容');
     await next.term.press('Space', 'Down', 'Space', 'F9');
     await see(next.term, '将永久删除 2 项');
     await next.term.press('y');
@@ -159,7 +160,8 @@ test('CLEAN.partial 确认后配置被替换则保留新文件，其他已确认
     writeFileSync(other, 'invalid');
     const ui = session('CLEAN.partial', 'client', 1);
     await ui.run(bin, ['clean']);
-    await see(ui.term, '已选择 0 项');
+    await see(ui.term, '请选择要清理的内容');
+    assert.doesNotMatch((await ui.term.state()).text, /已选择 0 项|预计释放 0 B/);
     await ui.term.press('Space', 'Down', 'Space', 'F9');
     await see(ui.term, '将永久删除 2 项');
     writeFileSync(fx.config, 'new config');

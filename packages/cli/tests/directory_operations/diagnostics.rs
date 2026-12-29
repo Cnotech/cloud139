@@ -164,7 +164,7 @@ fn upload_failures_keep_each_path_and_its_own_hint() {
         let lines: Vec<_> = msg.lines().collect();
         assert_eq!(
             lines[0],
-            "错误  本地源路径 src/  ·  目录上传未完成，成功 0 个，失败 2 个"
+            "错误  本地源路径 src/  ·  目录上传未完成，失败 2 个"
         );
         assert_eq!(msg.matches("本地源路径").count(), 1, "{msg}");
         assert!(lines[1].starts_with("错误  上传 a 失败"), "{msg}");

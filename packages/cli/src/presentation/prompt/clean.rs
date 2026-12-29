@@ -255,22 +255,20 @@ impl Page {
             }
         }
         p.push("─".repeat(width as usize), Color::DarkGray, false);
-        let size = total.map_or_else(
-            || "大小未知".into(),
-            |n| format!("预计释放 {}", format_size(n)),
-        );
-        p.push(
-            format!(
-                "{} {count} 项 · {size}",
-                if confirm {
-                    "将永久删除"
-                } else {
-                    "已选择"
-                }
-            ),
-            Color::Reset,
-            false,
-        );
+        if count == 0 {
+            p.push("请选择要清理的内容", Color::DarkGray, false);
+        } else {
+            let size = total.map_or_else(
+                || "大小未知".into(),
+                |n| format!("预计释放 {}", format_size(n)),
+            );
+            let label = if confirm {
+                "将永久删除"
+            } else {
+                "已选择"
+            };
+            p.push(format!("{label} {count} 项 · {size}"), Color::Reset, false);
+        }
         for risk in risks(items, chosen) {
             p.push(format!("⚠ {risk}"), Color::Yellow, false);
         }

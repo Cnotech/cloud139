@@ -26,12 +26,11 @@ pub struct UploadIncomplete {
 
 impl fmt::Display for UploadIncomplete {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "目录上传未完成: 成功 {} 个，失败 {} 个",
-            self.uploaded,
-            self.failures.len()
-        )?;
+        write!(f, "目录上传未完成: ")?;
+        if self.uploaded > 0 {
+            write!(f, "成功 {} 个，", self.uploaded)?;
+        }
+        write!(f, "失败 {} 个", self.failures.len())?;
         for failure in &self.failures {
             write!(f, "；{failure}")?;
         }

@@ -19,11 +19,11 @@ pub(in crate::presentation) fn report_failures(
     result: &UploadIncomplete,
     diagnostics: &Diagnostics<'_>,
 ) {
-    let summary = format!(
-        "目录上传未完成，成功 {} 个，失败 {} 个",
-        result.uploaded,
-        result.failures.len()
-    );
+    let mut summary = String::from("目录上传未完成");
+    if result.uploaded > 0 {
+        summary.push_str(&format!("，成功 {} 个", result.uploaded));
+    }
+    summary.push_str(&format!("，失败 {} 个", result.failures.len()));
     crate::error!("{}", with_subject(diagnostics.subject(), summary));
     let mut hints = result
         .failures

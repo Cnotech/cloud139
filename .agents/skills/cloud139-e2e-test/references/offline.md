@@ -93,6 +93,8 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 用 `ls_renders_entries_and_writes_json_for_both_listing_modes` 核对 13.17 的文本和导出结果。普通和递归列表收到 `2026-01-10T11:00:00+08:00` 与无偏移的 139 旧格式 `2026-01-10 11:00:00` 时，文本均显示北京时间 `2026-01-10 11:00:00`，导出均为 UTC 的 `2026-01-10 03:00:00`。普通列表还要核对缺失的 `modified` 和 `size` 分别输出空字符串和 `0`，服务端返回的缩略图签名地址不出现在导出文件中。
 
+用 `empty_directory_transfers_only_report_the_destination` 核对空目录上传和下载仅输出完成提示及实际目标，无文件数、大小和耗时。空文件仍保留「0 B」。用 `upload_failures_keep_each_path_and_its_own_hint` 检查全部失败时只列失败数，部分失败同时列出成功数和失败数。
+
 普通和递归 `ls` 在管道中每行用制表符分隔大小、修改时间和完整路径。目录大小为 `-`，路径以 `/` 结尾。大小未知为 `?`，空文件为 `0 B`，缺失时间保留空字段。空目录无数据行。终端布局用 `presentation::format::table::tests` 核对分页、空目录、控制字符和窄屏。
 
 `ls` 与 `search` 先写 `-o` 文件，再输出结果。用不存在的父目录模拟写入失败，核对退出 1，stderr 标明导出文件路径和原因。文本和 JSON 的 stdout 为空，NDJSON 只有开始和失败结束事件，无目录、搜索页或条目事件。成功时按解析后的 JSON 比对导出文件与 `--format json`，只有 stdout 要求单行。
@@ -215,5 +217,5 @@ cargo test --locked --offline -p cloud139 --test client_progress_test
 
 - `clean_test` 禁用可用的 Tokio 工作线程，传入损坏的配置、无效日志路径和管道确认文本。检查退出码 2、未生成日志、原文件未变及帮助信息。
 - `paths::clean` 核对失效发现记录、服务锁、链接和确认前目标变化。
-- `CLEAN.recovery` 默认仅勾选运行数据，确认页回车返回。清理后两份配置原样保留，未发请求。`CLEAN.select` 验证默认不勾选配置、取消无写入及多选确认。`CLEAN.narrow` 检查窄屏逐项询问，末次确认默认取消。
+- `CLEAN.recovery` 默认仅勾选运行数据，确认页回车返回。清理后两份配置原样保留，未发请求。`CLEAN.select` 验证默认不勾选配置、取消无写入及多选确认。未勾选时显示「请选择要清理的内容」，隐藏已选数量和预计释放空间。`CLEAN.narrow` 检查窄屏逐项询问，末次确认默认取消。
 - `CLEAN.busy` 验证服务占用保护、停止后清理旧版库及再次启动。`CLEAN.partial` 在确认时变更配置，核对逐项失败及原授权失效。`CLEAN.empty` 确认空环境不创建目录或日志。

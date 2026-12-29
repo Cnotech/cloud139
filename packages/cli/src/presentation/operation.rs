@@ -32,7 +32,11 @@ pub(super) fn completed(
     if console.format != OutputFormat::Text {
         return console.result(json!({"status": "completed"}));
     }
-    success(label, &format!("{path}  ·  {}", transfers.summary()))
+    let summary = transfers.summary();
+    if summary.is_empty() {
+        return success(label, path);
+    }
+    success(label, &format!("{path}  ·  {summary}"))
 }
 
 pub(super) fn success(label: &str, details: &str) -> anyhow::Result<()> {

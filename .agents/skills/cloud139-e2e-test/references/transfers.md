@@ -53,7 +53,7 @@
 | 3.10 | 尝试上传不存在的本地文件。再分别将 `"$FIX/files/a.txt"` 上传到 `"$UP/absent/"` 和 `"$UP/absent/b.txt"`。 | 均为 1。前者标出本地路径，后两次标出缺失的云端目录并提示 `cloud139 mkdir -p`。不创建云端条目。 |
 | 3.10a | 先执行 `c139 mkdir -p "$UP/named"`，再执行 `c139 upload "$FIX/same-v1/same.bin" "$UP/named/test.img.gz"`。 | 0。直接创建 `named/test.img.gz`，未改名或回收，下载内容为 AAAA。 |
 | 3.10b | 向 3.10a 的同一路径上传 `"$FIX/same-v2/same.bin"`，再加 `-f` 重做。 | 默认返回 1，未写入。加 `-f` 返回 0，原文件保留，新文件名与成功回执一致，下载内容为 BBBB。 |
-| 3.11 | 先上传 `"$FIX/same-v1/"` 到 `"$UP/same-directory"`，再上传 `"$FIX/same-v2/"` 到同一处。 | 首次 0，第二次 1。第二次 stdout 为空，stderr 先汇总“目录上传未完成，成功 0 个，失败 1 个”，再列“上传 same.bin 失败”和冲突路径，只提示一次 `--force`。目录内仍只有 AAAA。 |
+| 3.11 | 先上传 `"$FIX/same-v1/"` 到 `"$UP/same-directory"`，再上传 `"$FIX/same-v2/"` 到同一处。 | 首次 0，第二次 1。第二次 stdout 为空，stderr 先汇总“目录上传未完成，失败 1 个”，再列“上传 same.bin 失败”和冲突路径，只提示一次 `--force`。目录内仍只有 AAAA。 |
 | 3.12 | 用 `--force` 重做 3.11 的第二次上传。 | 0。按 3.7 核对两个名称和 SHA-256。 |
 | 3.13 | 将本轮生成的同一个非空文件依次上传到两个已建好的独立空目录。 | 两次均返回 0。分别下载文件，SHA-256 均与本地原件一致。用日志确认第二次是否发出 `cdn_upload_part` 请求。服务端仍要求上传分片时，记录结果，秒传行为由离线用例 13.12、13.19 验证。 |
 | 3.14 | 在新目标用 `--format ndjson` 上传本轮独有的非空文件，再以该格式下载。每次分别保存 stdout 和 stderr。 | 均为 0。核对逐文件开始、结束及 `result.status=completed`。有分片请求时，上传成功快照的已确认字节等于文件大小。下载后核对 SHA-256。刷新节奏和超时见离线用例 13.21、13.22。 |
@@ -83,7 +83,7 @@
 | 5.5 | 下载目录到尚不存在的 `"$DL/trailing/"`。 | 0。结果在 `trailing/tree`，清单一致。 |
 | 5.6 | 下载不存在的远端文件到 `"$DL/missing.bin"`。 | 1。标明缺失的远程源路径，目标文件未创建。 |
 | 5.7 | 尝试下载 `"$DLSRC"` 到新路径，另用 `-r` 下载到另一个新路径。 | 前者 1，stderr 标明远程源路径并提示 `-r / --recursive`，不创建目标。后者 0 且完整清单一致。 |
-| 5.8 | `c139 download -r "$DLSRC/empty" "$DL/empty-new"` | 0。目标是空目录。 |
+| 5.8 | `c139 download -r "$DLSRC/empty" "$DL/empty-new"` | 0。目标是空目录，文本回执只列下载完成和实际目标路径。 |
 | 5.9 | 分别用普通文件占住目标 `"$DL/conflict-new"` 和递归目标中的 `"$DL/conflict-parent/tree/empty"`，再下载到 `conflict-new` 和已存在的 `conflict-parent`。 | 均为 1。写入前拒绝冲突，原文件和全部清单不变。 |
 | 5.10 | 将 `root.txt` 分别下载到缺少父目录的 `"$DL/new-parent/renamed.txt"` 和以斜杠结尾的 `"$DL/new-output/"`。 | 0。创建各自父目录，结果分别是 `renamed.txt` 与 `new-output/root.txt`，SHA-256 一致。 |
 | 5.11 | 在 `"$DL/replace.txt"` 写入与源不同的字节，再执行 `c139 download "$DLSRC/root.txt" "$DL/replace.txt"`。 | 0。原文件被完整替换，大小及 SHA-256 与源一致。中途失败和停止后续下载见离线用例 13.8。 |
