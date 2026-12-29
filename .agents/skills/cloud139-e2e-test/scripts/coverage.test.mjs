@@ -49,6 +49,15 @@ test('专项与平台互斥场景在计划前分流，不掩盖上传、受保�
   }
 });
 
+test('从标准输入导入覆盖模块只读取计划，不触发命令行入口', () => {
+  const url = new URL('./coverage.mjs', import.meta.url);
+  const output = execFileSync(process.execPath, ['--input-type=module', '-'], {
+    input: `import { plan } from ${JSON.stringify(url.href)}; console.log(plan().rows.length)`,
+    encoding: 'utf8',
+  });
+  assert.equal(Number(output), plan().rows.length);
+});
+
 test('跳过真实环境只去除真实任务，保留全部离线与终端场景', () => {
   const all = plan().rows;
   assert.deepEqual(plan('offline').rows, all.filter(row => !row.task.startsWith('R')));
