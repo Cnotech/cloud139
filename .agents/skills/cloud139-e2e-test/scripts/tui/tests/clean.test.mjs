@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { headless } from '../fixture.mjs';
 import { see } from '../session.mjs';
@@ -127,11 +127,14 @@ test('CLEAN.partial 确认后配置被替换则保留新文件，其他已确认
     assert.doesNotMatch((await ui.term.state()).text, /已选择 0 项|预计释放 0 B/);
     await ui.term.press('Space', 'Down', 'Space', 'F9');
     await see(ui.term, '将永久删除 2 项');
-    writeFileSync(fx.config, 'new config');
+    const old = join(fx.cwd, 'old.toml');
+    renameSync(fx.config, old);
+    writeFileSync(fx.config, ']');
     await ui.term.press('y');
     await ui.waitExit();
     assert.match((await ui.term.state()).text, /部分完成/);
-    assert.equal(readFileSync(fx.config, 'utf8'), 'new config');
+    assert.equal(readFileSync(old, 'utf8'), '[');
+    assert.equal(readFileSync(fx.config, 'utf8'), ']');
     assert.equal(existsSync(other), false);
   });
 });
