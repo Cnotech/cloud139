@@ -253,28 +253,19 @@ impl<'a> ListPages<'a> {
 
 // 写入后搜索结果与总数可能短暂不同步。固定已解析的目录 ID，每轮从头读取，
 // 只对尚未交付给调用方的完整查询重试，不能在流式游标中重放已经交付的页。
-async fn consistent_listing<T>(
-    mut read: impl AsyncFnMut() -> Result<T, ClientError>,
-) -> Result<T, ClientError> {
-    let mut delays = [300, 800, 2000].into_iter();
-    let mut retries = 0;
-    loop {
-        let error = match read().await {
-            Ok(value) => return Ok(value),
-            Err(error) => error,
-        };
-        if matches!(
-            error.detail(),
-            crate::ClientErrorDetail::InconsistentDirectoryTotal
-        ) && let Some(ms) = delays.next()
-        {
-            retries += 1;
-            debug!("重新读取目录 retry={retries} delay_ms={ms}");
-            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-        } else {
-            return Err(error.retried(retries));
-        }
+async fn retry_listing(error: ClientError, retries: &mut u32) -> Result<(), ClientError> {
+    let delays = [300, 800, 2000];
+    if matches!(
+        error.detail(),
+        crate::ClientErrorDetail::InconsistentDirectoryTotal
+    ) && let Some(&ms) = delays.get(*retries as usize)
+    {
+        *retries += 1;
+        debug!("重新读取目录 retry={retries} delay_ms={ms}");
+        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        return Ok(());
     }
+    Err(error.retried(*retries))
 }
 
 pub(crate) async fn list_personal(
@@ -296,11 +287,14 @@ pub(crate) async fn list_personal(
     )
     .await?;
     pages.options.mode = ListMode::Counted;
-    consistent_listing(async || {
+    let mut retries = 0;
+    loop {
+        match counted_page(&mut pages, args).await {
+            Ok(page) => return Ok(page),
+            Err(error) => retry_listing(error, &mut retries).await?,
+        }
         pages.cursor = DirectoryCursor::default();
-        counted_page(&mut pages, args).await
-    })
-    .await
+    }
 }
 
 async fn counted_page(
@@ -344,9 +338,13 @@ pub(crate) async fn list_recursive(
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
     let entry::ResolvedEntry { path: root, entry } = entry::resolve_entry(&listing, target).await?;
     let id = dirs::require_directory(entry, &root)?;
-    consistent_listing(async || recursive_tree(&listing, &id).await)
-        .await?
-        .group(root, id)
+    let mut retries = 0;
+    loop {
+        match recursive_tree(&listing, &id).await {
+            Ok(tree) => return tree.group(root, id),
+            Err(error) => retry_listing(error, &mut retries).await?,
+        }
+    }
 }
 
 async fn recursive_tree(
