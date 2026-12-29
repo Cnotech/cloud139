@@ -19,31 +19,27 @@ cloud139 --version
 
 从 [GitHub Releases](https://github.com/Cnotech/cloud139/releases) 下载对应平台的压缩包，解压后将可执行文件所在目录加入 `PATH`。
 
-#### 从源码构建安装
+#### 从源码构建
 
-需要 Rust 1.88 或更高版本和 Cargo。在仓库根目录运行以下命令。
+在仓库根目录运行以下命令：
 
 ```sh
-cargo install --locked --path packages/cli
+cargo build -r
 ```
 
 ### 交互模式（推荐）
 
-直接运行以下命令进入交互模式。
+运行以下命令进入交互模式，支持键盘和鼠标操作：
 
 ```sh
 cloud139
 ```
 
-首次启动时，使用中国移动云盘 App 或微信扫码登录，也可以按 `F8` 切换到 [Token 登录](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#login)。
-
-交互模式支持键盘和鼠标操作，界面底部会显示当前可用的快捷键。按 `?` 查看帮助，按 `q` 退出。
-
 更多用法见[交互模式](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#interactive)。
 
 ### 命令行模式
 
-如果需要执行单次操作或编写自动化脚本，可以使用命令行模式。两种模式共用同一份配置，无需重复登录。
+如果需要执行单次操作或编写自动化脚本，可以使用命令行模式：
 
 ```sh
 # Token 登录
@@ -63,7 +59,7 @@ cloud139 download /photo.jpg ./photo-copy.jpg
 
 ## 配置文件
 
-默认情况下，CLI 优先使用当前目录下的 `cloud139rc.toml`，如果不存在则使用 `~/.config/cloud139/cloud139rc.toml`。可以通过 `-c <路径>` 或 `--config <路径>` 指定自定义配置文件路径。
+交互模式与命令行模式的配置文件读写策略是一致的。默认情况下，CLI 优先使用当前目录下的 `cloud139rc.toml`，如果不存在则使用 `~/.config/cloud139/cloud139rc.toml`。支持通过 `-c <路径>` 或 `--config <路径>` 指定自定义配置文件路径。
 
 > 执行非登录命令前，CLI 会检查凭据的有效期并尝试自动续期，如果需要在 CI 或 docker 等场景下使用请考虑给配置文件启用读写权限。
 
