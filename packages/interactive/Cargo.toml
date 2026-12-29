@@ -1,6 +1,6 @@
 [package]
 name = "cloud139-interactive"
-description = "Terminal client and background service for cloud139"
+description = "Internal terminal client and background service for cloud139-cli"
 license = "MIT"
 repository = "https://github.com/Cnotech/cloud139"
 readme.workspace = true

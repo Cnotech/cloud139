@@ -21,6 +21,8 @@ CLI 和交互服务通过 `ConfigStore` 使用显式配置路径，省略时先�
 
 ## 交互模式
 
+`cloud139-interactive` 是随 `cloud139-cli` 一同发布的内部组件，公开接口供同版本 CLI 使用，不承诺面向第三方的 API 稳定性。自动连接时若未发现运行中的实例，[服务发现模块](../../packages/interactive/src/server/discovery.rs)会用当前可执行文件启动 `interactive --server --config <路径>`，并等待标准输出中的就绪信息。显式连接直接使用指定的服务。
+
 零参数启动和显式 `interactive` 进入交互模式。`login qrcode` 复用交互包的扫码面板，一次性命令不依赖后台服务。
 
 | 位置 | 职责 |

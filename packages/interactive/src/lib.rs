@@ -1,4 +1,10 @@
-//! cloud139 的终端界面和后台服务。
+//! `cloud139-cli` 的内部组件，提供终端界面和后台服务。
+//!
+//! 本包随 CLI 一同发布，公开接口供同版本 CLI 调用，不承诺面向第三方的 API 稳定性。
+//! 开发个人云应用请使用 [`cloud139`](https://docs.rs/cloud139)。
+//!
+//! [`run_client`] 在自动连接模式下找不到已有实例时，会用当前可执行文件启动
+//! `interactive --server --config <路径>`。宿主程序须实现该子命令和服务就绪输出。
 use std::{net::IpAddr, path::PathBuf};
 mod client;
 mod cloud_read;
