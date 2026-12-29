@@ -5,7 +5,19 @@ import { fileURLToPath } from 'node:url';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { audit, plan, verify } from './coverage.mjs';
+import { audit, checkCommandSchema, plan, verify } from './coverage.mjs';
+
+test('命令矩阵核对实际子命令、参数和默认值，缺少导出时拒绝通过', () => {
+  const matrix = { sync: { '@': ['1'], '--wait=15': ['1'], 'src!': ['1'] } };
+  const check = schema => checkCommandSchema('running 1 test\nCLOUD139_CLI_SCHEMA=' + JSON.stringify(schema) + '\r\n', matrix);
+  check({ sync: ['src!', '--wait=15'] });
+  assert.throws(() => checkCommandSchema('running 0 tests', matrix), /未取得/);
+  assert.throws(() => check({}), /命令变化/);
+  assert.throws(() => check({ sync: [], ls: [] }), /命令变化/);
+  assert.throws(() => check({ sync: ['src!', '--wait=0'] }), /sync 参数变化/);
+  assert.throws(() => check({ sync: ['--wait=15'] }), /sync 参数变化/);
+  assert.throws(() => check({ sync: ['src!', '--wait=15', '--new'] }), /sync 参数变化/);
+});
 
 function fixture(t, scope, tasks) {
   const dir = mkdtempSync(join(tmpdir(), 'cloud139-coverage-'));

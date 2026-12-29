@@ -72,6 +72,10 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --locked --no-fail-fast
 
+      - name: Check CLI scenario coverage
+        if: runner.os == 'Linux'
+        run: node .agents/skills/cloud139-e2e-test/scripts/coverage.mjs check
+
   msrv:
     needs: check-tag
     if: *run-tests

@@ -1,4 +1,4 @@
-//! 将 Clap 的实际命令树与 E2E 参数矩阵对照，包含全局选项、位置参数和默认值。
+//! 校验 Clap 命令定义，供外部测试通过 --show-output 读取实际参数。
 
 use crate::cli::Cli;
 use clap::{Command, CommandFactory};
@@ -28,9 +28,12 @@ fn collect(command: &Command, path: &str, schema: &mut Schema) {
         for value in arg.get_possible_values() {
             key.push_str(&format!("|{}", value.get_name()));
         }
-        fields.insert(key);
+        assert!(fields.insert(key.clone()), "{path} 参数重复：{key}");
     }
-    schema.insert(path.to_owned(), fields);
+    assert!(
+        schema.insert(path.to_owned(), fields).is_none(),
+        "命令重复：{path}"
+    );
     for sub in command.get_subcommands().filter(|c| c.get_name() != "help") {
         let name = if path == "global" {
             sub.get_name().to_owned()
@@ -42,23 +45,13 @@ fn collect(command: &Command, path: &str, schema: &mut Schema) {
 }
 
 #[test]
-fn e2e_command_coverage() {
+fn command_schema() {
     let mut command = Cli::command();
     command.build();
     let mut actual = Schema::new();
     collect(&command, "global", &mut actual);
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.agents/skills/cloud139-e2e-test/cases/cli.json");
-    let matrix: BTreeMap<String, BTreeMap<String, Vec<String>>> =
-        serde_json::from_str(&std::fs::read_to_string(path).expect("未找到 E2E 命令矩阵"))
-            .expect("请维护 E2E 命令覆盖矩阵");
-    let expected = matrix
-        .into_iter()
-        .map(|(name, mut fields)| {
-            assert!(fields.values().all(|ids| !ids.is_empty()));
-            assert!(fields.remove("@").is_some(), "命令缺少用例 {name}");
-            (name, fields.into_keys().collect())
-        })
-        .collect();
-    assert_eq!(actual, expected, "命令参数变化后请同步 E2E 场景");
+    println!(
+        "CLOUD139_CLI_SCHEMA={}",
+        serde_json::to_string(&actual).unwrap()
+    );
 }

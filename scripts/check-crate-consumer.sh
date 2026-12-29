@@ -72,3 +72,5 @@ binary="$consumer/install/bin/cloud139"
 "$binary" --help >/dev/null
 "$binary" interactive --help | grep -F -- "--server"
 "$binary" interactive --help | grep -F -- "--connect"
+# 在归档目录单独运行 CLI 单元测试，确保无需仓库中的辅助文件。
+cargo test --manifest-path "$cli/Cargo.toml" --bin cloud139

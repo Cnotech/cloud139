@@ -190,6 +190,17 @@ export function verify(directory) {
     gaps, rows };
 }
 
+export function checkCommandSchema(output, matrix = cli) {
+  const schema = output.match(/^CLOUD139_CLI_SCHEMA=(.+)$/m);
+  assert.ok(schema, '未取得 Clap 命令定义');
+  const actual = JSON.parse(schema[1]);
+  assert.deepEqual(Object.keys(actual).sort(), Object.keys(matrix).sort(), '命令变化后请同步 cases/cli.json');
+  for (const [command, fields] of Object.entries(actual)) {
+    const expected = Object.keys(matrix[command]).filter(key => key !== '@');
+    assert.deepEqual(fields.sort(), expected.sort(), command + ' 参数变化后请同步 cases/cli.json');
+  }
+}
+
 function main() {
   const { positionals: [action], values } = parseArgs({ allowPositionals: true, options: {
     'run-dir': { type: 'string' }, scope: { type: 'string' }, tasks: { type: 'string' },
@@ -197,8 +208,8 @@ function main() {
   const total = audit();
   if (action === 'check') {
     const output = execFileSync('cargo', ['test', '--locked', '--offline', '-p', 'cloud139-cli', '--bin', 'cloud139',
-      'tests::e2e_schema_test::e2e_command_coverage', '--', '--exact'], { cwd: resolve(root, '../../..'), encoding: 'utf8' });
-    assert.match(output, /e2e_command_coverage \.\.\. ok/, '未命中 Clap 覆盖测试');
+      'tests::command_schema_test::command_schema', '--', '--exact', '--show-output'], { cwd: resolve(root, '../../..'), encoding: 'utf8' });
+    checkCommandSchema(output);
     console.log(`登记 ${total} 个场景，${Object.keys(tasks).length} 个任务。`);
     return;
   }

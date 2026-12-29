@@ -28,6 +28,8 @@ jobs:
             fi
           done
       - run: cargo test --workspace --locked
+      - name: Check CLI scenario coverage
+        run: node .agents/skills/cloud139-e2e-test/scripts/coverage.mjs check
       - run: cargo doc --locked --no-deps -p cloud139 --no-default-features
         env:
           RUSTDOCFLAGS: -D warnings
