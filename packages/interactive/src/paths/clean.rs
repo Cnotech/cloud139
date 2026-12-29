@@ -39,6 +39,38 @@ struct Stamp {
     identity: (u64, u64, i64, i64),
     #[cfg(windows)]
     created: SystemTime,
+    #[cfg(windows)]
+    identity: (u64, u128),
+}
+
+#[cfg(windows)]
+fn windows_identity(path: &Path) -> Result<(u64, u128)> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
+        FILE_READ_ATTRIBUTES, FileIdInfo, GetFileInformationByHandleEx,
+    };
+    // 配置文件和实例目录都只查询身份，不读取内容，也不跟随重解析点。
+    let file = File::options()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let mut info = FILE_ID_INFO::default();
+    // SAFETY: 句柄在查询期间有效，输出缓冲区的类型和大小均与 FileIdInfo 对应。
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileIdInfo,
+            (&raw mut info).cast(),
+            size_of::<FILE_ID_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    let id = u128::from_le_bytes(info.FileId.Identifier);
+    ensure!(id != 0, "无法确认清理目标的文件身份");
+    Ok((info.VolumeSerialNumber, id))
 }
 
 fn direct(meta: &Metadata) -> bool {
@@ -94,6 +126,8 @@ fn stamp(path: &Path, kind: Kind) -> Result<Option<Stamp>> {
         },
         #[cfg(windows)]
         created: m.created()?,
+        #[cfg(windows)]
+        identity: windows_identity(path)?,
     }))
 }
 
@@ -316,9 +350,31 @@ mod tests {
         scan.add(Kind::Current, config.clone(), None);
         assert_eq!(scan.items.len(), 1);
         fs::rename(&config, temp.path().join("old"))?;
+        assert!(scan.items[0].remove().is_err());
         fs::write(&config, b"]")?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTimesExt;
+            // 使新旧配置的大小和时间戳完全相同，仅文件身份不同。
+            let original = &scan.items[0].stamp;
+            let times = fs::FileTimes::new()
+                .set_created(original.created)
+                .set_modified(original.modified.unwrap());
+            File::options()
+                .write(true)
+                .open(&config)?
+                .set_times(times)?;
+            let current = stamp(&config, Kind::Current)?.unwrap();
+            assert_eq!(original.created, current.created);
+            assert_eq!(original.modified, current.modified);
+            assert_ne!(original.identity, current.identity);
+        }
         assert!(scan.items[0].remove().is_err());
         assert_eq!(fs::read(&config)?, b"]");
+        let mut fresh = Scan::default();
+        fresh.add(Kind::Current, config.clone(), None);
+        fresh.items[0].remove()?;
+        assert!(!config.exists());
         Ok(())
     }
 
