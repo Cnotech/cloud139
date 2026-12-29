@@ -135,16 +135,28 @@ impl Screen<'_, '_> {
             return;
         }
         let list = picker.visible_list();
+        let matched = picker.match_count();
+        let total = list.total.filter(|_| list.id != picker.listing.id);
         let status = if picker.listing.page == 0 {
             String::new()
-        } else if list.error.is_some() {
-            format!("已匹配 {} 项 · 加载失败", picker.match_count())
-        } else if let Some(total) = list.total.filter(|_| list.id != picker.listing.id) {
-            format!("匹配 {total} 项")
-        } else if list.more {
-            format!("已匹配 {} 项 · 继续查找中…", picker.match_count())
+        } else if list.error.is_some() || list.more && total.is_none() {
+            let state = if list.error.is_some() {
+                "加载失败"
+            } else {
+                "继续查找中…"
+            };
+            if matched == 0 {
+                state.to_owned()
+            } else {
+                format!("已匹配 {matched} 项 · {state}")
+            }
         } else {
-            format!("匹配 {} 项", picker.match_count())
+            let count = total.unwrap_or(matched as u64);
+            if count == 0 {
+                String::new()
+            } else {
+                format!("匹配 {count} 项")
+            }
         };
         self.right(area.right() - 1, area.y, &status, GRAY);
         let room = area.right().saturating_sub(x + width(&status) + 3);
@@ -165,6 +177,17 @@ impl Screen<'_, '_> {
                 None,
             );
             let count = picker.selected.len();
+            if count == 0 {
+                self.center(
+                    Rect {
+                        height: divider - area.y,
+                        ..area
+                    },
+                    "尚未选择上传来源",
+                    GRAY,
+                );
+                return;
+            }
             self.text(area, &format!("已选 {count} 项"), STRONG);
             self.text(
                 Rect::new(area.x, area.y + 1, area.width, 1),
@@ -198,13 +221,11 @@ impl Screen<'_, '_> {
                 );
                 self.right(area.right(), line.y, &size(item), GRAY);
             }
-            if count > 0 {
-                self.text(
-                    Rect::new(area.x, divider - 1, area.width, 1),
-                    "Space 取消勾选",
-                    GRAY,
-                );
-            }
+            self.text(
+                Rect::new(area.x, divider - 1, area.width, 1),
+                "Space 取消勾选",
+                GRAY,
+            );
             return;
         }
         let source = picker.is_source();
@@ -246,7 +267,11 @@ impl Screen<'_, '_> {
             } else if list.pending.is_some() {
                 self.center(body, "正在加载…", GRAY);
             }
-        } else if picker.filtering() && picker.match_count() == 0 && !list.more {
+        } else if picker.filtering()
+            && picker.match_count() == 0
+            && !list.more
+            && list.error.is_none()
+        {
             self.center(body, "没有匹配的项目", GRAY);
         } else if !picker.filtering() && list.items.is_empty() && !list.more {
             self.center(
@@ -320,7 +345,7 @@ impl Screen<'_, '_> {
                 None => {}
             }
         }
-        if source {
+        if source && !picker.selected.is_empty() {
             self.text(
                 Rect::new(area.x, controls_y - 1, area.width, 1),
                 &format!("已选 {} 项", picker.selected.len()),

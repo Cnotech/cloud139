@@ -523,6 +523,11 @@ fn picker_filter_keeps_the_list_in_place_and_only_shows_a_cursor_while_typing() 
         };
         page(&mut app, view, 1, vec![item(1)], false);
         let idle = render(&mut app, 80, 24);
+        assert!(!cells(&idle).contains("已选0项"));
+        key(&mut app, KeyCode::F(7));
+        assert!(cells(&render(&mut app, 80, 24)).contains("尚未选择上传来源"));
+        key(&mut app, KeyCode::Esc);
+        render(&mut app, 80, 24);
         let first = hit(&app, Hit::PickerRow(0));
         let y = first.y - 2;
         let icon = if emoji { "🔍" } else { "过滤" };

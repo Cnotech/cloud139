@@ -441,6 +441,7 @@ fn picker_filter_cloud_pages_keep_scope_retry_and_stop_on_escape() {
     app.input(Input::Paste(" ZL\n".into()));
     page(&mut app, *view, 1, vec![folder("项目")], true);
     let text = cells(&render(&mut app, 80, 24));
+    assert!(!text.contains("匹配0项"));
     assert!(text.contains("继续查找中") && !text.contains("没有匹配"));
     assert!(
         matches!(&flush_filter(&mut app)[..],[Request::Browse{view:id,page:2, folders_only:true,local_filter:None,..}] if id==view)
@@ -564,6 +565,7 @@ fn picker_filter_characters_and_empty_results_never_trigger_actions() {
     }
     keys(&mut app, &[Enter, Char(' ')]);
     let text = cells(&render(&mut app, 80, 24));
+    assert!(!text.contains("匹配0项"));
     assert!(text.contains("没有匹配的项目") && !text.contains("..上一级"));
     assert!(
         matches!(app.dialogs.last(),Some(Dialog::Picker(p)) if p.filter.text==input && p.selected.is_empty())

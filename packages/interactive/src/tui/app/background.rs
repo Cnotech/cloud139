@@ -56,17 +56,17 @@ impl Background {
     }
 
     pub(in crate::tui) fn summary(&self) -> String {
-        let mut text = format!("成功 {} 项", self.done);
-        for (count, label) in [
+        [
+            (self.done, "成功"),
             (self.failed(), "失败"),
             (self.unknown, "结果未确认"),
             (self.skipped, "跳过"),
-        ] {
-            if count > 0 {
-                text.push_str(&format!("，{label} {count} 项"));
-            }
-        }
-        text
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(count, label)| format!("{label} {count} 项"))
+        .collect::<Vec<_>>()
+        .join("，")
     }
 }
 

@@ -59,7 +59,8 @@ fn submitted_notice(dialog: &Dialog) -> Option<String> {
         Operation::Sync(_) => "同步",
     };
     Some(match count {
-        Some(n) if n > 0 && matches!(op, Operation::Upload | Operation::Download) => {
+        Some(0) if matches!(op, Operation::Upload | Operation::Download) => format!("无需{name}"),
+        Some(n) if matches!(op, Operation::Upload | Operation::Download) => {
             format!("已提交 {n} 个{name}任务")
         }
         _ => format!("已提交{name}任务"),

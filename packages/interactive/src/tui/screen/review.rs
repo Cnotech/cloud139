@@ -55,35 +55,66 @@ pub(super) fn preview_summary(
             }
         }
     }
-    let extra = if unknown { "+未知" } else { "" };
-    if matches!(operation, Operation::Download) {
-        let count = added + replaced;
-        let mut text = format!("下载 {count} 项 · 预计 {}{extra}", super::bytes(size));
-        for (label, n) in [("替换", replaced), ("跳过", ignored), ("冲突", conflicts)] {
-            if n > 0 {
-                text.push_str(&format!(" · {label} {n}"));
-            }
+    let count = added + replaced;
+    let mut parts = Vec::new();
+    let mut add_counts = |counts: &[(&str, usize)], unit: &str| {
+        parts.extend(
+            counts
+                .iter()
+                .filter(|(_, n)| *n > 0)
+                .map(|(label, n)| format!("{label} {n}{unit}")),
+        );
+    };
+    let transfer = match operation {
+        Operation::Download => {
+            add_counts(
+                &[("替换", replaced), ("跳过", ignored), ("冲突", conflicts)],
+                "",
+            );
+            Some("下载")
         }
-        return (text, count);
+        Operation::Upload => {
+            add_counts(&[("替换", replaced), ("跳过", ignored + conflicts)], " 项");
+            Some("上传")
+        }
+        _ => {
+            add_counts(
+                &[
+                    ("新增", added),
+                    ("替换", replaced),
+                    ("跳过", ignored),
+                    ("冲突", conflicts),
+                    ("暂缓", deferred),
+                ],
+                "",
+            );
+            None
+        }
+    };
+    let estimate = || {
+        if unknown && size == 0 {
+            "大小未知".into()
+        } else {
+            format!(
+                "预计 {}{}",
+                super::bytes(size),
+                if unknown { "+未知" } else { "" }
+            )
+        }
+    };
+    if let Some(label) = transfer {
+        let summary = if count == 0 {
+            format!("无需{label}")
+        } else {
+            format!("{label} {count} 项 · {}", estimate())
+        };
+        parts.insert(0, summary);
+    } else if count > 0 {
+        parts.push(estimate());
+    } else if parts.is_empty() {
+        parts.push("暂无需要同步的内容".into());
     }
-    if matches!(operation, Operation::Upload) {
-        let count = added + replaced;
-        let mut text = format!("上传 {count} 项 · 预计 {}{extra}", super::bytes(size));
-        if replaced > 0 {
-            text.push_str(&format!(" · 替换 {replaced} 项"));
-        }
-        if ignored + conflicts > 0 {
-            text.push_str(&format!(" · 跳过 {} 项", ignored + conflicts));
-        }
-        return (text, count);
-    }
-    (
-        format!(
-            "新增 {added} · 替换 {replaced} · 跳过 {ignored} · 冲突 {conflicts} · 暂缓 {deferred} · 预计 {}{extra}",
-            super::bytes(size)
-        ),
-        added + replaced,
-    )
+    (parts.join(" · "), count)
 }
 
 pub(super) fn download_height(count: usize, row_gap: u16) -> u16 {
@@ -292,6 +323,7 @@ impl Screen<'_, '_> {
             _ if conflict && *danger => "确认覆盖",
             _ if conflict => "确认",
             _ if *danger => "确认替换",
+            Operation::Upload | Operation::Download if *count == 0 => "确认",
             Operation::Upload => {
                 upload_label = format!("上传 {count} 项");
                 &upload_label

@@ -736,7 +736,7 @@ test('TUI-A08.stability 未稳定的来源暂缓，日志与规则筛选列出�
     await term.press('F9');
     await see(term, '暂缓 1');
     await see(term, '等待文件稳定');
-    await frame(term, 'sync-deferred');
+    assert.doesNotMatch(await frame(term, 'sync-deferred'), /新增 0|替换 0|冲突 0|跳过 0|预计 0 B/);
     await term.press('y');
     await see(term, '● 运行中');
     await term.press('Enter');
@@ -2008,6 +2008,11 @@ test('TUI-A04.selector 手动选择多个中文路径且取消无写入', async 
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '项目');
     await ui.term.press('u');
+    await see(ui.term, '选择上传来源');
+    assert.doesNotMatch((await ui.term.state()).text, /已选 0 项/);
+    await ui.term.press('F7');
+    await see(ui.term, '尚未选择上传来源');
+    await ui.term.press('Escape');
     await see(ui.term, '选择上传来源');
     for (const name of ['上传 中文 1.txt', '上传 中文 2.txt']) {
       await see(ui.term, name);

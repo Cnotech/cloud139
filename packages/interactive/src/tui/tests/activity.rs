@@ -231,3 +231,20 @@ fn quit_counts_only_unfinished_background_batches() {
     );
     assert!(!text.contains("排队0项") && !text.contains("自动同步"));
 }
+
+#[test]
+fn background_summary_omits_empty_categories_but_keeps_progress() {
+    let mut batch = record("a", Operation::Move);
+    batch.done = 0;
+    batch.pending = 2;
+    assert!(batch.summary().is_empty());
+    let mut app = open(vec![batch.clone()]);
+    assert!(cells(&render(&mut app, 80, 24)).contains("0/2项"));
+    batch.pending = 0;
+    assert_eq!(batch.summary(), "失败 2 项");
+    batch.skipped = 2;
+    assert_eq!(batch.summary(), "跳过 2 项");
+    batch.skipped = 1;
+    batch.done = 1;
+    assert_eq!(batch.summary(), "成功 1 项，跳过 1 项");
+}

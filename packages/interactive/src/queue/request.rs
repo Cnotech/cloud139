@@ -177,13 +177,17 @@ impl Queue {
                     }
                 })
                 .collect(),
-            summary: format!(
-                "确认范围 {} 项，跳过 {} 项",
-                rows.len(),
-                rows.iter()
+            summary: {
+                let skipped = rows
+                    .iter()
                     .filter(|(row, _)| row.decision == Decision::Skip)
-                    .count()
-            ),
+                    .count();
+                let mut summary = format!("确认范围 {} 项", rows.len());
+                if skipped > 0 {
+                    summary.push_str(&format!("，跳过 {skipped} 项"));
+                }
+                summary
+            },
         };
         let mut runtime = self
             .runtime

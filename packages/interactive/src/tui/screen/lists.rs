@@ -39,18 +39,23 @@ impl Screen<'_, '_> {
                     _ => list.path.clone(),
                 };
                 let loaded = list.items.len();
-                let mut count = match list.total {
+                let mut count = match list.total.filter(|n| *n > 0) {
                     _ if list.page == 0 => String::new(),
+                    None if loaded == 0 => String::new(),
                     Some(total) => format!("{total} 项"),
                     None if list.more => format!("已加载 {loaded} 项"),
                     _ => format!("{loaded} 项"),
                 };
                 if !list.checked.is_empty() {
-                    count.push_str(&format!(" · 已选 {} 项", list.checked.len()));
+                    if !count.is_empty() {
+                        count.push_str(" · ");
+                    }
+                    count.push_str(&format!("已选 {} 项", list.checked.len()));
                 }
                 (title, count)
             }
             Page::Transfers => ("传输".into(), String::new()),
+            Page::Sync if app.rules.is_empty() => ("同步".into(), String::new()),
             Page::Sync => ("同步".into(), format!("{} 条规则", app.rules.len())),
             Page::Settings => ("设置".into(), String::new()),
         };

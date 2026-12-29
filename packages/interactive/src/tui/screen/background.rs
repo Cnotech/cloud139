@@ -23,16 +23,17 @@ impl Screen<'_, '_> {
                 self.center(body, "正在读取详情…", GRAY);
                 return;
             }
-            let mut lines = vec![
-                format!(
-                    "{}  ·  {}  ·  共 {} 项",
-                    record.name(),
-                    record.status(),
-                    record.total
-                ),
-                record.summary(),
-                String::new(),
-            ];
+            let mut lines = vec![format!(
+                "{}  ·  {}  ·  共 {} 项",
+                record.name(),
+                record.status(),
+                record.total
+            )];
+            let summary = record.summary();
+            if !summary.is_empty() {
+                lines.push(summary);
+            }
+            lines.push(String::new());
             let separator = if self.row_gap == 0 { "\n" } else { "\n\n" };
             if !record.issues.is_empty() {
                 lines.push(record.issues.join(separator));

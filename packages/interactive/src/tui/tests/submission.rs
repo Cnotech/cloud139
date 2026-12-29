@@ -772,3 +772,75 @@ fn download_shortcut_only_confirms_a_ready_review_once() {
         matches!(app.take_requests().as_slice(),[Request::Write {write:Write::Commit {plan,decisions},..}] if plan=="plan" && decisions==&[Decision::Apply])
     );
 }
+
+#[test]
+fn preview_counts_distinguish_empty_plans_skips_and_empty_files() {
+    let mut app = files(1);
+    let sync = Operation::Sync(crate::protocol::RuleSpec {
+        name: "资料".into(),
+        local: "/本地".into(),
+        cloud: "/目录".into(),
+        upload: true,
+        interval_minutes: 15,
+        stable_for: 60,
+        excludes: vec![],
+    });
+    for (op, kind, decision, expected) in [
+        (
+            Operation::Upload,
+            PlanKind::File,
+            Decision::Skip,
+            "无需上传·跳过1项",
+        ),
+        (
+            Operation::Download,
+            PlanKind::File,
+            Decision::Skip,
+            "无需下载·跳过1",
+        ),
+        (
+            sync.clone(),
+            PlanKind::Empty,
+            Decision::Skip,
+            "暂无需要同步的内容",
+        ),
+        (sync.clone(), PlanKind::Deferred, Decision::Skip, "暂缓1"),
+        (sync, PlanKind::File, Decision::Apply, "新增1·预计0B"),
+    ] {
+        let mut preview = plan(vec![row(item(0), "/目录/文件".into())]);
+        preview.metrics[0].kind = kind;
+        app.dialogs.push(Dialog::Review {
+            draft: Draft {
+                op,
+                sources: vec![item(0)],
+                target: "/目录".into(),
+            },
+            plan: preview,
+            conflict_task: None,
+            decisions: vec![decision],
+            summary: None,
+            loading: None,
+            cursor: Default::default(),
+            button: 0,
+        });
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(text.contains(expected), "{text}");
+        for label in [
+            "上传0项",
+            "下载0项",
+            "新增0",
+            "替换0",
+            "跳过0",
+            "暂缓0",
+            "冲突0",
+        ] {
+            assert!(!text.contains(label), "{text}");
+        }
+        assert_eq!(
+            text.contains("预计0B"),
+            expected.contains("预计0B"),
+            "{text}"
+        );
+        app.dialogs.pop();
+    }
+}
