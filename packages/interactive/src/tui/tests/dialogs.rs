@@ -462,6 +462,30 @@ fn rule_edit_cancels_checks_and_saves_only_the_current_preview() {
 }
 
 #[test]
+fn rule_issues_show_persistent_deferrals_only_from_the_requested_snapshot() {
+    let mut app = app_with_rule();
+    let task = Task {
+        rule: Some("rule".into()),
+        name: "占用.txt".into(),
+        op: Operation::Upload,
+        ..recovery::task(Status::Deferred)
+    };
+    app.tasks.push(task.clone());
+    for code in [Enter, Char('i'), Char('e')] {
+        key(&mut app, code);
+    }
+    assert_eq!(app.filtered_tasks().count(), 0);
+    snapshot(&mut app, 1, Account::Ready, vec![task]);
+    let text = cells(&render(&mut app, 100, 30));
+    assert!(
+        text.contains("持续暂缓") && text.contains("占用.txt"),
+        "{text}"
+    );
+    app.rule_scope = None;
+    assert_eq!(app.filtered_tasks().count(), 0);
+}
+
+#[test]
 fn rule_detail_and_log_keep_actions_in_scope() {
     let mut app = app_with_rule();
     for (w, h) in [(80, 24), (100, 30), (120, 36)] {

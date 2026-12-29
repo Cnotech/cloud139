@@ -732,15 +732,18 @@ impl App {
     }
 
     pub(super) fn filtered_tasks(&self) -> impl Iterator<Item = &Task> {
-        self.tasks.iter().filter(|task| {
-            (self.filter.matches(task)
-                || (self.rule_scope.is_some()
-                    && self.filter == Filter::Unknown
-                    && (task.status == Status::Failed || task.evidence.blocked)))
-                && self
-                    .rule_scope
-                    .as_ref()
-                    .is_none_or(|rule| task.rule.as_ref() == Some(rule))
+        // 规则待处理页由服务端按暂缓轮次等条件筛选，切换查询时不能复用旧页。
+        let issues = self.rule_scope.is_some() && self.filter == Filter::Unknown;
+        let query = &self.totals.query;
+        self.tasks.iter().filter(move |task| {
+            if self.rule_scope.is_some() && task.rule != self.rule_scope {
+                return false;
+            }
+            if issues {
+                query.filter == self.filter && query.rule == self.rule_scope
+            } else {
+                self.filter.matches(task)
+            }
         })
     }
 }
