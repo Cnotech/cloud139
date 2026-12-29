@@ -47,12 +47,16 @@ NOTES
 
 ## 3. 同步版本并提交
 
-在根目录 `Cargo.toml` 中，将 `[workspace.package].version` 和 `[workspace.dependencies]` 下 `cloud139` 的 `version` 都更新为新版本号，保留本地 `path`。检查差异，确保仅包含本次升级的版本变更，第三方依赖升级另行处理。
+在根目录 `Cargo.toml` 中，将 `[workspace.package].version` 和 `[workspace.dependencies]` 下 `cloud139` 的 `version` 都更新为新版本号，保留本地 `path`。
+
+每次升级都检查 `README.md`「以 crate 形式使用」中的 `Cargo.toml` 示例，确保 `[dependencies]` 下的 `cloud139` 使用新版本的主版本号（`${next%%.*}`）。例如，发布 `7.2.1` 时应写成 `cloud139 = "7"`。若已一致则无需修改。
+
+检查差异，确保仅包含本次升级的版本变更，第三方依赖升级另行处理。
 
 ```bash
 cargo update --workspace
-git diff HEAD -- Cargo.toml Cargo.lock
-git commit --only --cleanup=whitespace -F "$message" -- Cargo.toml Cargo.lock
+git diff HEAD -- Cargo.toml Cargo.lock README.md
+git commit --only --cleanup=whitespace -F "$message" -- Cargo.toml Cargo.lock README.md
 git log -1 --format=%B
 ```
 
