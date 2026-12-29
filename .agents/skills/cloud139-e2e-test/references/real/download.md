@@ -12,7 +12,7 @@
 | 5.6 | 下载不存在的远端文件到 `"$DL/missing.bin"`。 | 1。标明缺失的远程源路径，目标文件未创建。 |
 | 5.7 | 尝试下载 `"$DLSRC"` 到新路径，另用 `-r` 下载到另一个新路径。 | 前者 1，stderr 标明远程源路径并提示 `-r / --recursive`，不创建目标。后者 0 且完整清单一致。 |
 | 5.8 | `c139 download -r "$DLSRC/empty" "$DL/empty-new"` | 0。目标是空目录，文本回执只列下载完成和实际目标路径。 |
-| 5.9 | 分别用普通文件占住目标 `"$DL/conflict-new"` 和递归目标中的 `"$DL/conflict-parent/tree/empty"`，再下载到 `conflict-new` 和已存在的 `conflict-parent`。 | 均为 1。写入前拒绝冲突，原文件和全部清单不变。 |
+| 5.9 | 分别用普通文件占住目标 `"$DL/conflict-new"` 和递归目标中的 `"$DL/conflict-parent/tree/empty"`，再下载到 `conflict-new` 和已存在的 `conflict-parent`。 | 均为 1。写入前拒绝冲突，指出实际冲突的本地路径及已有文件，建议改名或更换下载目标目录，不提示使用 `--overwrite`。原文件和全部清单不变。 |
 | 5.10 | 将 `root.txt` 分别下载到缺少父目录的 `"$DL/new-parent/renamed.txt"` 和以斜杠结尾的 `"$DL/new-output/"`。 | 0。创建各自父目录，结果分别是 `renamed.txt` 与 `new-output/root.txt`，SHA-256 一致。 |
 | 5.11 | 在 `"$DL/replace.txt"` 写入与源不同的字节，再执行 `c139 download --overwrite "$DLSRC/root.txt" "$DL/replace.txt"`。 | 0。原文件被完整替换，大小及 SHA-256 与源一致。中途失败和停止后续下载见离线用例 13.8。 |
 | 5.12 | 在空工作目录执行 `REQUEST_LIMITS='/file/getDownloadUrl=1 cdn_download=0' c139 download --get-url "$DLSRC/root.txt"`，分别用默认文本、`--format json` 和 `--format ndjson` 验证。仅在内存中检查 stdout，不回显或归档直链。 | 各返回 0。文本只有一行 URL，结构化结果见 13.19a。每次获取一次直链，不请求文件内容，无下载文件、传输进度或完成摘要。日志不含签名。 |

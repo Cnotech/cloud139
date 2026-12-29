@@ -29,6 +29,9 @@ fn hint(error: &ClientError) -> Option<&'static str> {
         cloud139::ClientErrorDetail::FileConflict { .. } => {
             Some("如需由云端为同名新文件分配名称，请使用 --force 参数确认继续")
         }
+        cloud139::ClientErrorDetail::RemoteNotDirectory { .. } => {
+            Some("请重命名已有文件或更换上传目标目录")
+        }
         cloud139::ClientErrorDetail::UploadDirectoryNotFound { .. } => {
             Some("请先用 cloud139 mkdir -p 创建远程目录，或指定已有目录下的文件名")
         }

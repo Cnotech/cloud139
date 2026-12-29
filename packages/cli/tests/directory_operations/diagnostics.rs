@@ -98,6 +98,16 @@ fn directory_conflicts_never_suggest_force_even_when_already_supplied() {
     );
     assert!(msg.contains("远程目标文件 /docs/b 已存在"), "{msg}");
     assert_eq!(msg.matches("--force").count(), 1);
+    fs::create_dir(tmp.path().join("b")).unwrap();
+    for args in [
+        vec!["upload", "b", "/docs"],
+        vec!["upload", "-f", "b", "/docs"],
+    ] {
+        let msg = diagnostic(s.cli(tmp.path()).args(args).output().unwrap(), 1);
+        assert!(msg.contains("远程路径 /docs/b 是文件"), "{msg}");
+        assert!(msg.contains("请重命名已有文件或更换上传目标目录"), "{msg}");
+        assert!(!msg.contains("--force"), "{msg}");
+    }
     assert!(s.mutations().is_empty());
 }
 
@@ -113,7 +123,7 @@ fn local_write_failures_identify_the_actual_destination() {
         (&["download", "-r", "/docs", "out"][..], "已存在同名目录"),
         (
             &["download", "-r", "/docs", "occupied"],
-            "本地目标 occupied 已存在且为文件",
+            "本地目标 occupied 已存在同名文件",
         ),
         (
             &["ls", "-o", "absent/list.json", "/"],
@@ -122,6 +132,10 @@ fn local_write_failures_identify_the_actual_destination() {
     ] {
         let msg = diagnostic(s.cli(tmp.path()).args(args).output().unwrap(), 1);
         assert!(msg.contains(expected), "{msg}");
+        if args[0] == "download" {
+            assert!(msg.contains("请重命名已有条目或更换下载目标目录"), "{msg}");
+            assert!(!msg.contains("--overwrite"), "{msg}");
+        }
         if args.last() == Some(&"out") {
             assert!(
                 msg.contains(

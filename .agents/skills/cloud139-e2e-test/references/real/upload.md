@@ -11,7 +11,7 @@
 | 3.5 | 建好 `"$UP/same"` 后上传 `"$FIX/same-v1/same.bin"`。 | 0。下载内容为 AAAA，记录 SHA-256。 |
 | 3.6 | 向同一目标上传 `"$FIX/same-v2/same.bin"`。 | 1。报告冲突的远程目标文件并提示 `--force` 会由云端分配名称。原名仍为 AAAA，清单不变。 |
 | 3.7 | 重做 3.6，增加 `--force`。 | 0。原名为 AAAA，新名称为 BBBB。下载分别核对 SHA-256，登记新名称。 |
-| 3.8 | 建好 `"$UP/file-conflict"`，将 `"$FIX/tree-as-file/tree"` 上传到其中。再上传 `"$FIX/tree"` 到同一目录，各试一次默认和 `--force`。 | 首次 0，两个目录上传均为 1。普通文件 `tree` 及目录清单不变。 |
+| 3.8 | 建好 `"$UP/file-conflict"`，将 `"$FIX/tree-as-file/tree"` 上传到其中。再上传 `"$FIX/tree"` 到同一目录，各试一次默认和 `--force`。 | 首次 0，两个目录上传均为 1。指出远程冲突路径及已有文件，建议改名或更换上传目标目录，不提示使用 `--force`。普通文件 `tree` 及目录清单不变。 |
 | 3.9 | `c139 mkdir -p "$UP/dir-conflict/same.bin"` 后用 `--force` 上传 `"$FIX/same-v2/same.bin"` 到 `"$UP/dir-conflict"`。 | 1。目标的同名目录与清单不变。 |
 | 3.10 | 尝试上传不存在的本地文件。再分别将 `"$FIX/files/a.txt"` 上传到 `"$UP/absent/"` 和 `"$UP/absent/b.txt"`。 | 均为 1。前者标出本地路径，后两次标出缺失的云端目录并提示 `cloud139 mkdir -p`。不创建云端条目。 |
 | 3.10a | 先执行 `c139 mkdir -p "$UP/named"`，再执行 `c139 upload "$FIX/same-v1/same.bin" "$UP/named/test.img.gz"`。 | 0。直接创建 `named/test.img.gz`，未改名或回收，下载内容为 AAAA。 |

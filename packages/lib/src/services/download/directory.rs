@@ -1,7 +1,7 @@
 //! 递归下载前先检查整棵目录树的本地落点。
 use super::transfer::{download_to_path, local_file_metadata};
 use crate::client::api::personal::client::PersonalClient;
-use crate::error::{ClientError, invalid};
+use crate::error::client::{ClientError, ClientErrorDetail};
 use crate::progress::{ProgressFactory, complete_progress};
 use crate::services::{directory as dirs, entry::ResolvedEntry};
 use crate::utils::path::{check_destination_collisions, safe_local};
@@ -19,10 +19,12 @@ pub(super) async fn download_directory(
         .await
         .is_ok_and(|meta| meta.is_file())
     {
-        return Err(invalid(format!(
-            "本地目标 {} 已存在且为文件",
-            crate::display_native_path(local)
-        )));
+        return Err(ClientError::new(
+            ClientErrorDetail::LocalDirectoryConflict {
+                path: local.to_owned(),
+                existing_is_dir: false,
+            },
+        ));
     }
     let entries = dirs::tree_with_listing(personal, remote.clone(), id).await?;
     let root = local.to_owned();
@@ -76,22 +78,19 @@ fn plan_directory_download(
         let rel = node
             .path
             .strip_prefix(remote.trim_end_matches('/'))
-            .ok_or(ClientError::new(crate::ClientErrorDetail::InvalidFilePath))?
+            .ok_or(ClientError::new(ClientErrorDetail::InvalidFilePath))?
             .trim_start_matches('/');
         let relative = PathBuf::from(rel);
         let dest = root.join(&relative);
         safe_local(&dest)?;
         if dest.exists() {
             if dest.is_dir() != node.entry.is_folder() {
-                let kind = if node.entry.is_folder() {
-                    "文件"
-                } else {
-                    "目录"
-                };
-                return Err(invalid(format!(
-                    "本地路径 {} 已存在同名{kind}",
-                    crate::display_native_path(&dest)
-                )));
+                return Err(ClientError::new(
+                    ClientErrorDetail::LocalDirectoryConflict {
+                        path: dest,
+                        existing_is_dir: !node.entry.is_folder(),
+                    },
+                ));
             }
             if !node.entry.is_folder() {
                 local_file_metadata(&dest)?;

@@ -24,6 +24,9 @@ fn context(args: &DownloadArgs) -> CommandContext {
             cloud139::ClientErrorDetail::UnsupportedDownloadDirectory => {
                 Some("下载目录需要显式指定 -r / --recursive")
             }
+            cloud139::ClientErrorDetail::LocalDirectoryConflict { .. } => {
+                Some("请重命名已有条目或更换下载目标目录")
+            }
             _ if error.kind() == cloud139::ClientErrorKind::FileConflict => {
                 Some("如需替换本地同名文件，请指定 --overwrite")
             }

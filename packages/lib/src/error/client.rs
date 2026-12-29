@@ -133,6 +133,15 @@ pub enum ClientErrorDetail {
         /// 已有条目是否为目录。
         existing_is_dir: bool,
     },
+    /// 递归下载时，本地已有条目与要写入的条目类型不同。
+    #[error("本地目标 {target} 已存在同名{kind}", target = crate::display_native_path(.path), kind = if *.existing_is_dir { "目录" } else { "文件" })]
+    #[non_exhaustive]
+    LocalDirectoryConflict {
+        /// 发生冲突的本地路径。
+        path: std::path::PathBuf,
+        /// 已有条目是否为目录。
+        existing_is_dir: bool,
+    },
     /// 源路径无效。
     #[error("无效的源文件路径")]
     InvalidSourcePath,
@@ -386,9 +395,10 @@ impl ClientError {
             Config(_) => K::Config,
             Api(_) | ApiTransient(_) | Json(_) => K::Api,
             FileConflict { .. } => K::FileConflict,
-            DirectoryConflict { .. } | DirectoryExists { .. } | RemoteNotDirectory { .. } => {
-                K::DirectoryConflict
-            }
+            DirectoryConflict { .. }
+            | LocalDirectoryConflict { .. }
+            | DirectoryExists { .. }
+            | RemoteNotDirectory { .. } => K::DirectoryConflict,
             InvalidEntryId => K::InvalidEntryId,
             LookupLimitExceeded(_) => K::LookupLimitExceeded,
             EntryChanged(_) => K::EntryChanged,
