@@ -69,8 +69,11 @@ impl State {
                 bytes_confirmed: self.bytes_confirmed,
                 total_bytes: self.total_bytes,
                 elapsed_ms: elapsed.as_millis() as u64,
-                average_bytes_per_sec: (seconds > 0.0)
-                    .then(|| (self.bytes_processed as f64 / seconds) as u64),
+                average_bytes_per_sec: if seconds > 0.0 {
+                    Some((self.bytes_processed as f64 / seconds) as u64)
+                } else {
+                    None
+                },
                 status,
             },
         );
