@@ -391,8 +391,64 @@ async fn counted_listing_rejects_missing_or_inconsistent_totals() {
             when.method(POST).path("/file/search");
             then.json_body(json!({"success":true,"data":{"items":[],"totalCount":total}}));
         });
-        assert!(client(&server).personal().list("/").await.is_err());
-        first.assert_calls(1);
+        let err = client(&server).personal().list("/").await.unwrap_err();
+        if total.is_null() {
+            first.assert_calls(1);
+            assert_eq!(err.retries(), 0);
+        } else {
+            first.assert_calls(4);
+            assert_eq!(err.retries(), 3);
+            assert_eq!(err.kind(), cloud139::ClientErrorKind::EntryChanged);
+        }
+    }
+}
+
+#[tokio::test]
+async fn inconsistent_total_restarts_both_listings_without_mixing_pages() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for recursive in [false, true] {
+        let server = MockServer::start();
+        let first = server.mock(|when, then| {
+            when.method(POST).path("/file/search").json_body_includes(
+                json!({"recursive":recursive,"pageInfo":{"pageCursor":""}}).to_string(),
+            );
+            let calls = AtomicUsize::new(0);
+            then.respond_with(move |_| {
+                let stale = calls.fetch_add(1, Ordering::Relaxed) == 0;
+                let id = if stale { "old" } else { "new" };
+                let body = json!({"success":true,"data":{
+                    "items":[{"fileId":id,"name":id,"type":"file","parentFileId":"/"}],
+                    "totalCount": if stale {2} else {1},
+                    "nextPageCursor":if stale {"more"} else {""}
+                }});
+                httpmock::HttpMockResponse::builder()
+                    .status(200)
+                    .body(body.to_string())
+                    .build()
+            });
+        });
+        let second = server.mock(|when, then| {
+            when.method(POST)
+                .path("/file/search")
+                .json_body_includes(json!({"pageInfo":{"pageCursor":"more"}}).to_string());
+            then.json_body(json!({"success":true,"data":{"items":[],"totalCount":1}}));
+        });
+        let drive = client(&server);
+        let result = if recursive {
+            drive
+                .personal()
+                .list_recursive("/")
+                .await
+                .unwrap()
+                .remove(0)
+        } else {
+            drive.personal().list("/").await.unwrap()
+        };
+        assert_eq!(result.total, 1);
+        assert_eq!(result.items.len(), 1);
+        assert_eq!(result.items[0].id, "new");
+        first.assert_calls(2);
+        second.assert_calls(1);
     }
 }
 

@@ -251,6 +251,32 @@ impl<'a> ListPages<'a> {
     }
 }
 
+// 写入后搜索结果与总数可能短暂不同步。固定已解析的目录 ID，每轮从头读取，
+// 只对尚未交付给调用方的完整查询重试，不能在流式游标中重放已经交付的页。
+async fn consistent_listing<T>(
+    mut read: impl AsyncFnMut() -> Result<T, ClientError>,
+) -> Result<T, ClientError> {
+    let mut delays = [300, 800, 2000].into_iter();
+    let mut retries = 0;
+    loop {
+        let error = match read().await {
+            Ok(value) => return Ok(value),
+            Err(error) => error,
+        };
+        if matches!(
+            error.detail(),
+            crate::ClientErrorDetail::InconsistentDirectoryTotal
+        ) && let Some(ms) = delays.next()
+        {
+            retries += 1;
+            debug!("重新读取目录 retry={retries} delay_ms={ms}");
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        } else {
+            return Err(error.retried(retries));
+        }
+    }
+}
+
 pub(crate) async fn list_personal(
     config: PersonalConfig<&Config>,
     client: &HttpClientWrapper,
@@ -269,10 +295,21 @@ pub(crate) async fn list_personal(
             .with_thumbnails(args.thumbnails),
     )
     .await?;
+    pages.options.mode = ListMode::Counted;
+    consistent_listing(async || {
+        pages.cursor = DirectoryCursor::default();
+        counted_page(&mut pages, args).await
+    })
+    .await
+}
+
+async fn counted_page(
+    pages: &mut ListPages<'_>,
+    args: ListOptions,
+) -> Result<ListResult, ClientError> {
     let page_size = args.page_size as usize;
     let start = (args.page as usize - 1).saturating_mul(page_size);
     // 页码是逻辑分页。云端可能返回短页或空页，收齐目标页后无需继续统计。
-    pages.options.mode = ListMode::Counted;
     let mut items = Vec::new();
     let mut received = 0usize;
     while let Some(page) = pages.next_page_with_info().await? {
@@ -291,7 +328,7 @@ pub(crate) async fn list_personal(
     let total = pages.cursor.total()?;
     debug!("云端目录列表读取完成 count={} total={}", items.len(), total);
     Ok(ListResult {
-        path: pages.path,
+        path: pages.path.take(),
         has_more: start.saturating_add(items.len()) < total,
         total: i32::try_from(total).map_err(|_| ClientError::api("目录条目数超过范围".into()))?,
         items,
@@ -307,13 +344,22 @@ pub(crate) async fn list_recursive(
     let listing = PersonalClient::connect(config, client, ListingRetry::None).await?;
     let entry::ResolvedEntry { path: root, entry } = entry::resolve_entry(&listing, target).await?;
     let id = dirs::require_directory(entry, &root)?;
+    consistent_listing(async || recursive_tree(&listing, &id).await)
+        .await?
+        .group(root, id)
+}
+
+async fn recursive_tree(
+    listing: &PersonalClient<'_>,
+    id: &str,
+) -> Result<DirectoryTree, ClientError> {
     let mut cursor = DirectoryCursor::default();
     let options = ListPageOptions {
         mode: ListMode::Recursive,
         ..Default::default()
     };
     let mut tree = DirectoryTree::default();
-    while let Some(items) = cursor.next_page(&listing, &id, options).await? {
+    while let Some(items) = cursor.next_page(listing, id, options).await? {
         if cursor.total()? > 100_000 {
             return Err(crate::error::invalid("目录条目超过安全上限 100000"));
         }
@@ -330,7 +376,7 @@ pub(crate) async fn list_recursive(
             tree.children.entry(parent).or_default().push(entry);
         }
     }
-    tree.group(root, id)
+    Ok(tree)
 }
 
 /// 父目录可能比子项晚到，收齐后只从指定根开始重建，拒绝任何无法归属的条目。

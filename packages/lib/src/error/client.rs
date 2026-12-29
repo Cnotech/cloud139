@@ -92,6 +92,9 @@ pub enum ClientErrorDetail {
     /// 路径、对象身份或版本与预期不符。
     #[error("{0}")]
     EntryChanged(String),
+    /// 云端返回的目录总数与同一次查询的分页结果不符。
+    #[error("目录条目总数与分页结果不一致")]
+    InconsistentDirectoryTotal,
     /// 操作系统报告共享或锁冲突。
     #[error("文件被占用")]
     FileBusy,
@@ -401,7 +404,7 @@ impl ClientError {
             | RemoteNotDirectory { .. } => K::DirectoryConflict,
             InvalidEntryId => K::InvalidEntryId,
             LookupLimitExceeded(_) => K::LookupLimitExceeded,
-            EntryChanged(_) => K::EntryChanged,
+            EntryChanged(_) | InconsistentDirectoryTotal => K::EntryChanged,
             FileBusy => K::FileBusy,
             FileUnstable(_) => K::FileUnstable,
             FileChanging => K::FileChanging,

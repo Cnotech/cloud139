@@ -103,7 +103,14 @@ impl DirectoryCursor {
                 || received > total
                 || (next.is_none() && received != total)
             {
-                return Err(ClientError::entry_changed("目录条目总数与分页结果不一致"));
+                crate::debug!(
+                    "目录分页计数不一致 previous_total={:?} total={total} received={received} has_more={}",
+                    self.total,
+                    next.is_some()
+                );
+                return Err(ClientError::new(
+                    crate::ClientErrorDetail::InconsistentDirectoryTotal,
+                ));
             }
         }
         let items = map(page.items)?;
