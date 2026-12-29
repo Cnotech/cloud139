@@ -8,7 +8,7 @@
 
 ## 任务索引
 
-按任务读取具体矩阵。全量时 O00 统一运行 Rust 工作区和脚本测试，留存命中测试名、退出码与失败。各任务复用记录，补齐独立 CLI、伪终端、release 或故障断言。下面的定向命令只按需运行，避免重复等待 13.22。零命中、只有实现描述或内部单测时不能认定对应 E2E 已通过。
+按任务读取具体矩阵。全量时 O00 统一运行 Rust 工作区和脚本测试，留存命中测试名、退出码与失败。O00 在[终端构建](interactive.md#分组)就绪后运行 fixture、cli-output 和 real-entry 三组 Node 测试。O03、O07 复用 cli-output 的逐项结果，定向执行时由首个需要的任务运行一次。real-entry 只核验模拟环境下 R11 导航与预览，不计入真实回执。各任务复用记录，补齐独立 CLI、伪终端、release 或故障断言。下面的定向命令只按需运行，避免重复等待 13.22。零命中、只有实现描述或内部单测时不能认定对应 E2E 已通过。
 
 - O01 [参数与业务错误](offline/arguments.md)
 - O02 [认证与容量](offline/authentication.md)
@@ -32,7 +32,7 @@ cargo test --locked --offline -p cloud139-cli --test directory_operations_test b
 cargo test --locked --offline -p cloud139-cli --test directory_operations_test ndjson_sync_limits
 cargo test --locked --offline -p cloud139 --lib services::upload::transfer::tests
 node --test .agents/skills/cloud139-e2e-test/scripts/*.test.mjs
-node --test .agents/skills/cloud139-e2e-test/scripts/tui/{fixture,cli-output}.test.mjs
+node --test .agents/skills/cloud139-e2e-test/scripts/tui/{fixture,cli-output,real-entry}.test.mjs
 cargo test --locked --offline -p cloud139-cli --test sync_retry_test
 cargo test --locked --offline -p cloud139-cli --test log_file_test
 cargo test --locked --offline -p cloud139 --lib api_path_paging_test

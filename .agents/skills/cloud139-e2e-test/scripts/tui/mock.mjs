@@ -17,7 +17,7 @@ const page = (items, nextPageCursor = '') => ({ success: true, data: { items, ne
 const success = data => ({ success: true, data });
 
 export async function startMock({
-  latestRelease, releaseRedirect, quotaDelayMs = 0, emptySearch = false,
+  latestRelease, releaseRedirect, quotaDelayMs = 0, emptySearch = false, directories,
   failSecondPage = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
   trashEntries, holdPurge = false, denyRootOn = [], holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
 } = {}) {
@@ -123,6 +123,7 @@ export async function startMock({
           if (denyRootOn.length && parent === '/' && cursor === '' && denyRootOn.includes(++rootAttempts)) {
             return send({ message: '模拟拒绝详情' }, 403);
           }
+          if (directories?.has(parent) && cursor === '') return send(page(directories.get(parent)));
           if (nestedMkdir && cursor === '') {
             const timeout = () => send({ success: false, code: '04000015', message: '模拟超时详情' });
             if (parent === '/' && ++rootAttempts === 3) return timeout();
