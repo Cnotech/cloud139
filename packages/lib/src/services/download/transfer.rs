@@ -12,6 +12,7 @@ use futures_util::TryStreamExt;
 use sha2::{Digest, Sha256};
 use std::io::ErrorKind;
 use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::AsyncWriteExt;
 
 pub(in crate::services) struct ScannedDownload<'a> {
@@ -161,11 +162,7 @@ pub(super) async fn write_download(
         safe_local(&destination)?;
         // 时间戳随临时文件一起发布，避免在回执后按路径误改新文件。
         if let Some(seconds) = mtime {
-            filetime::set_file_handle_times(
-                file.as_file(),
-                None,
-                Some(filetime::FileTime::from_unix_time(seconds, 0)),
-            )?;
+            file.as_file().set_modified(download_mtime(seconds)?)?;
         }
         if let Some(replacement) = replacement {
             replacement.verify(&destination)?;
@@ -198,6 +195,16 @@ pub(super) async fn write_download(
     link.execution().emit(Event::Receipt(Receipt::Done))
 }
 
+fn download_mtime(seconds: i64) -> std::io::Result<SystemTime> {
+    let offset = Duration::from_secs(seconds.unsigned_abs());
+    if seconds < 0 {
+        UNIX_EPOCH.checked_sub(offset)
+    } else {
+        UNIX_EPOCH.checked_add(offset)
+    }
+    .ok_or_else(|| std::io::Error::new(ErrorKind::InvalidData, "云端修改时间超出本机范围"))
+}
+
 pub(super) fn local_file_metadata(path: &Path) -> Result<Option<std::fs::Metadata>, ClientError> {
     match std::fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_file() && !metadata.permissions().readonly() => {
@@ -215,6 +222,14 @@ pub(super) fn local_file_metadata(path: &Path) -> Result<Option<std::fs::Metadat
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn download_mtime_preserves_signed_unix_seconds() {
+        let second = Duration::from_secs(1);
+        assert_eq!(download_mtime(-1).unwrap(), UNIX_EPOCH - second);
+        assert_eq!(download_mtime(0).unwrap(), UNIX_EPOCH);
+        assert_eq!(download_mtime(1).unwrap(), UNIX_EPOCH + second);
+    }
 
     #[tokio::test]
     async fn managed_download_cannot_replace_or_publish_without_permission() {
