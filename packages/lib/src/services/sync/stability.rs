@@ -116,7 +116,7 @@ fn probe(file: &File, replace: bool) -> Result<(), ClientError> {
         if supported(&err) {
             return Err(err.into());
         }
-    } else if i32::from(lock.l_type) != i32::from(libc::F_UNLCK) {
+    } else if lock.l_type != libc::F_UNLCK as libc::c_short {
         return Err(ClientError::new(Detail::FileBusy));
     }
     // 只让本次打开的描述符持有瞬时锁，返回即关闭。
