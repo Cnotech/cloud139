@@ -1,0 +1,78 @@
+//! 仅随原会话传递，不得写入任务、诊断或共享快照。
+use super::Item;
+use serde::{Deserialize, Serialize};
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Action {
+    Check(Vec<Item>),
+    Create {
+        items: Vec<Item>,
+        days: Option<u8>,
+        auto: bool,
+    },
+    List(usize),
+    Detail(String),
+    Open {
+        input: String,
+        code: Option<String>,
+        path: String,
+        page: usize,
+    },
+    Cancel(Vec<String>),
+}
+impl Action {
+    pub fn writes(&self) -> bool {
+        matches!(self, Self::Create { .. } | Self::Cancel(_))
+    }
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Record {
+    pub id: String,
+    pub name: String,
+    pub state: String,
+    pub counts: String,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Detail {
+    pub title: String,
+    pub state: String,
+    pub counts: String,
+    pub url: Option<String>,
+    pub code: Option<String>,
+    pub auto: Option<bool>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Node {
+    pub path: String,
+    pub name: String,
+    pub folder: bool,
+    pub size: Option<u64>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Reply {
+    Checked(Vec<Item>),
+    List {
+        records: Vec<Record>,
+        total: usize,
+    },
+    Detail(Detail),
+    Folder {
+        items: Vec<Node>,
+        title: String,
+        total: Option<usize>,
+    },
+    Cancelled(Vec<(String, bool)>),
+    Error {
+        code: String,
+        message: String,
+    },
+}
+impl std::fmt::Debug for Action {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ShareAction(..)")
+    }
+}
+impl std::fmt::Debug for Reply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ShareReply(..)")
+    }
+}

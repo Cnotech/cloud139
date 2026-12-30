@@ -1,0 +1,534 @@
+//! 分享弹窗只属于当前终端。请求号同时隔离切换视图后的迟到响应。
+use super::{App, Hit, Item, NoticeKind, Request};
+use crate::protocol::share::{Action, Detail, Node, Record, Reply};
+use crossterm::event::{Event, KeyCode as K, KeyEventKind, MouseButton, MouseEventKind};
+use ratatui::layout::Position;
+use std::collections::HashSet;
+
+#[derive(Default, PartialEq, Eq, Clone, Copy)]
+pub(in crate::tui) enum Mode {
+    Settings,
+    Confirm,
+    #[default]
+    Sent,
+    Detail,
+    Cancel,
+    Input,
+    Code,
+    Folder,
+    Report,
+}
+#[derive(Default)]
+pub(in crate::tui) struct Directory {
+    pub path: String,
+    pub title: String,
+    pub nodes: Vec<Node>,
+    pub index: usize,
+    pub total: Option<usize>,
+}
+#[derive(Default)]
+pub(in crate::tui) struct Panel {
+    pub mode: Mode,
+    pub sources: Vec<Item>,
+    pub expiry: usize,
+    pub auto: bool,
+    pub records: Vec<Record>,
+    pub selected: HashSet<String>,
+    pub cancel: Vec<Record>,
+    pub total: usize,
+    pub detail: Option<Detail>,
+    pub input: String,
+    pub code: String,
+    pub folder: Directory,
+    history: Vec<Directory>,
+    pub pending: Option<(u64, Action)>,
+    pub status: String,
+    pub index: usize,
+    pub focus: Option<usize>,
+    pub report: Vec<String>,
+    pub scroll: usize,
+}
+type Button = (K, &'static str);
+impl Panel {
+    pub fn days(&self) -> Option<u8> {
+        [None, Some(7), Some(1)][self.expiry]
+    }
+    pub fn editing(&self) -> bool {
+        matches!(self.mode, Mode::Input | Mode::Code)
+    }
+    pub fn buttons(&self) -> Vec<Button> {
+        use K::*;
+        if let Some((_, action)) = &self.pending {
+            return if action.writes() {
+                vec![]
+            } else {
+                vec![(Esc, "Esc 取消")]
+            };
+        }
+        match self.mode {
+            Mode::Input => vec![(Esc, "Esc 取消"), (F(9), "F9 打开")],
+            Mode::Code => vec![(Esc, "Esc 上一步"), (F(9), "F9 提取")],
+            Mode::Settings => vec![
+                (Esc, "Esc 取消"),
+                (Char('t'), "t 切换自动填充"),
+                (F(9), "F9 下一步"),
+            ],
+            Mode::Confirm => vec![(Esc, "Esc 上一步"), (Char('y'), "y 生成链接")],
+            Mode::Cancel => vec![(Esc, "Esc 取消"), (Char('y'), "y 确认取消分享")],
+            Mode::Sent => {
+                let mut b = vec![
+                    (Esc, "Esc 关闭"),
+                    (Char('o'), "o 打开链接"),
+                    (F(5), "F5 刷新"),
+                ];
+                if !self.records.is_empty() {
+                    b.extend([
+                        (Char(' '), "Space 勾选"),
+                        (Delete, "Del 取消分享"),
+                        (Char('i'), "i 详情"),
+                    ])
+                }
+                b
+            }
+            Mode::Detail => {
+                let mut b = vec![(Esc, "Esc 关闭")];
+                if let Some(d) = &self.detail
+                    && d.url.is_some()
+                {
+                    let plain = (Char('c'), "c 复制链接");
+                    let both = (Char('p'), "p 复制链接及提取码");
+                    if d.code.is_none() {
+                        b.push(plain)
+                    } else if d.auto == Some(true) {
+                        b.extend([both, plain])
+                    } else {
+                        b.extend([plain, both])
+                    }
+                }
+                b
+            }
+            Mode::Folder => {
+                let mut b = vec![(Esc, "Esc 关闭")];
+                if !self.history.is_empty() {
+                    b.push((Backspace, "退格 上一级"))
+                }
+                if self
+                    .folder
+                    .nodes
+                    .get(self.folder.index)
+                    .is_some_and(|n| n.folder)
+                {
+                    b.push((Char('i'), "i 进入"))
+                }
+                b
+            }
+            Mode::Report => vec![(Esc, "Esc 关闭")],
+        }
+    }
+    fn visit(&self, path: String, page: usize) -> Action {
+        Action::Open {
+            input: self.input.clone(),
+            code: (!self.code.is_empty()).then(|| self.code.clone()),
+            path,
+            page,
+        }
+    }
+    fn count(&self) -> usize {
+        match self.mode {
+            Mode::Sent => self.records.len(),
+            Mode::Cancel => self.cancel.len(),
+            Mode::Folder => self.folder.nodes.len(),
+            Mode::Report => self.report.len(),
+            _ => self.sources.len(),
+        }
+    }
+    pub fn cursor(&self) -> usize {
+        match self.mode {
+            Mode::Sent => self.index,
+            Mode::Folder => self.folder.index,
+            _ => self.scroll,
+        }
+    }
+    fn move_to(&mut self, i: usize) -> Option<Action> {
+        let n = self.count();
+        let i = i.min(n.saturating_sub(1));
+        self.focus = None;
+        match self.mode {
+            Mode::Sent => {
+                self.index = i;
+                if n < self.total && i + 3 >= n {
+                    return Some(Action::List(n / 100 + 1));
+                }
+            }
+            Mode::Folder => {
+                self.folder.index = i;
+                if self.folder.total.is_none_or(|t| n < t) && i + 3 >= n {
+                    return Some(self.visit(self.folder.path.clone(), n / 100 + 1));
+                }
+            }
+            _ => self.scroll = i,
+        }
+        None
+    }
+    fn paste(&mut self, s: &str) {
+        self.focus = None;
+        let value = match self.mode {
+            Mode::Input => &mut self.input,
+            Mode::Code => &mut self.code,
+            _ => return,
+        };
+        if value.len() + s.len() <= 16384 {
+            value.extend(s.chars().map(|c| if c.is_control() { ' ' } else { c }));
+        }
+    }
+    fn edit(&mut self, key: K) -> Option<Action> {
+        let field = if self.mode == Mode::Code {
+            &mut self.code
+        } else {
+            &mut self.input
+        };
+        match key {
+            K::Char(c) => self.paste(&c.to_string()),
+            K::Backspace => {
+                field.pop();
+            }
+            K::F(9) | K::Enter => {
+                let code = (self.mode == Mode::Code).then_some(self.code.as_str());
+                match cloud139::share::ShareLink::parse(&self.input, code) {
+                    Ok(_) => return Some(self.visit("/".into(), 1)),
+                    Err(e) => self.status = e.to_string(),
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+    fn respond(&mut self, action: Action, reply: Reply) {
+        self.status.clear();
+        self.focus = None;
+        match reply {
+            Reply::Checked(items) => {
+                self.sources = items;
+                self.mode = Mode::Confirm;
+                self.focus = Some(0);
+                self.scroll = 0;
+            }
+            Reply::Detail(d) => {
+                self.detail = Some(d);
+                self.mode = Mode::Detail;
+            }
+            Reply::List { records, total } => {
+                if matches!(action, Action::List(1)) {
+                    self.records.clear();
+                    self.selected.clear();
+                } else if total != self.total
+                    || records
+                        .iter()
+                        .any(|r| self.records.iter().any(|old| old.id == r.id))
+                {
+                    self.status = "列表有变化，请按 F5 刷新".into();
+                    return;
+                }
+                self.total = total;
+                self.records.extend(records);
+                self.index = self.index.min(self.records.len().saturating_sub(1));
+            }
+            Reply::Folder {
+                items,
+                title,
+                total,
+            } => {
+                let Action::Open { path, page, .. } = action else {
+                    return;
+                };
+                if page == 1 {
+                    if self.mode == Mode::Folder {
+                        self.history.push(std::mem::take(&mut self.folder))
+                    }
+                    self.folder = Directory {
+                        path,
+                        title,
+                        ..Default::default()
+                    };
+                }
+                self.mode = Mode::Folder;
+                self.folder.nodes.extend(items);
+                self.folder.total = total;
+            }
+            Reply::Cancelled(results) => {
+                self.report = results
+                    .into_iter()
+                    .map(|(id, ok)| {
+                        format!(
+                            "{}  {}  {}",
+                            if ok {
+                                "已取消"
+                            } else {
+                                "未取消或未确认"
+                            },
+                            self.records
+                                .iter()
+                                .find(|v| v.id == id)
+                                .map_or("", |r| r.name.as_str()),
+                            id
+                        )
+                    })
+                    .collect();
+                self.mode = Mode::Report;
+                self.scroll = 0;
+            }
+            Reply::Error { code, message } => {
+                if code == "share_code_required"
+                    || code == "share_code_invalid" && self.mode == Mode::Code
+                {
+                    self.mode = Mode::Code;
+                    self.code.clear();
+                } else if code == "share_unconfirmed" {
+                    self.mode = Mode::Report;
+                    self.report = vec!["请在发出的分享中核对结果，勿重复提交".into()];
+                } else if self.mode == Mode::Confirm {
+                    self.mode = Mode::Settings;
+                } else if self.mode == Mode::Cancel {
+                    self.mode = Mode::Sent;
+                } else if matches!(
+                    code.as_str(),
+                    "share_expired"
+                        | "share_cancelled"
+                        | "share_access_denied"
+                        | "share_verification_required"
+                ) {
+                    self.mode = Mode::Report;
+                    self.report = vec![message.clone()];
+                    self.input.clear();
+                    self.code.clear();
+                    self.folder = Directory::default();
+                    self.history.clear();
+                }
+                self.status = message;
+            }
+        }
+    }
+}
+impl App {
+    pub(super) fn start_share(&mut self, sources: Vec<Item>, mode: Mode) {
+        let mut panel = Panel {
+            sources,
+            mode,
+            ..Default::default()
+        };
+        if mode == Mode::Sent {
+            self.share_action(&mut panel, Action::List(1))
+        }
+        self.share = Some(panel);
+    }
+    fn share_action(&mut self, p: &mut Panel, action: Action) {
+        let id = self.next_id();
+        p.pending = Some((id, action.clone()));
+        p.focus = None;
+        p.status = if action.writes() {
+            "正在提交…"
+        } else {
+            "正在读取…"
+        }
+        .into();
+        self.outgoing.push(Request::Share { id, action });
+    }
+    pub(super) fn share_reply(&mut self, id: u64, reply: Reply) {
+        let Some(mut p) = self.share.take() else {
+            return;
+        };
+        if let Some((expected, action)) = p.pending.take() {
+            if id == expected {
+                let cancelled = matches!(&reply,Reply::Cancelled(r) if r.iter().all(|(_,ok)|*ok));
+                p.respond(action, reply);
+                if cancelled {
+                    p.mode = Mode::Sent;
+                    self.share_action(&mut p, Action::List(1));
+                    self.notify(NoticeKind::Success, "已取消分享");
+                }
+            } else {
+                p.pending = Some((expected, action))
+            }
+        }
+        self.share = Some(p);
+    }
+    pub(super) fn share_input(&mut self, event: Event) {
+        let Some(mut p) = self.share.take() else {
+            return;
+        };
+        let mut key = match event {
+            Event::Key(k)
+                if k.kind == KeyEventKind::Press
+                    || k.kind == KeyEventKind::Repeat
+                        && matches!(k.code, K::Up | K::Down | K::Backspace) =>
+            {
+                k.code
+            }
+            Event::Paste(s) if p.pending.is_none() => {
+                p.paste(&s);
+                K::Null
+            }
+            Event::Mouse(m) => match m.kind {
+                MouseEventKind::ScrollUp => K::Up,
+                MouseEventKind::ScrollDown => K::Down,
+                MouseEventKind::Down(MouseButton::Left) => match self
+                    .hits
+                    .iter()
+                    .rev()
+                    .find(|(r, _)| r.contains(Position::new(m.column, m.row)))
+                    .map(|(_, h)| *h)
+                {
+                    Some(Hit::Key(k)) => k,
+                    Some(Hit::Row(n)) if p.pending.is_none() => {
+                        if let Some(a) = p.move_to(n) {
+                            self.share_action(&mut p, a)
+                        }
+                        K::Null
+                    }
+                    _ => K::Null,
+                },
+                _ => K::Null,
+            },
+            _ => K::Null,
+        };
+        let buttons = p.buttons();
+        if key == K::Enter
+            && let Some((k, _)) = p.focus.and_then(|i| buttons.get(i))
+        {
+            key = *k
+        }
+        if let Some((_, action)) = &p.pending {
+            if key == K::Esc && !action.writes() {
+                p.pending = None;
+                p.status.clear();
+            }
+            self.share = Some(p);
+            return;
+        }
+        if key == K::Esc {
+            p.focus = None;
+            p.status.clear();
+            match p.mode {
+                Mode::Code => {
+                    p.code.clear();
+                    p.mode = Mode::Input;
+                }
+                Mode::Confirm => p.mode = Mode::Settings,
+                Mode::Cancel => p.mode = Mode::Sent,
+                Mode::Detail if p.sources.is_empty() => {
+                    p.detail = None;
+                    p.mode = Mode::Sent;
+                }
+                Mode::Report if !p.cancel.is_empty() => {
+                    p.mode = Mode::Sent;
+                    self.share_action(&mut p, Action::List(1))
+                }
+                _ => return,
+            }
+        } else if matches!(key, K::Tab | K::Right | K::BackTab | K::Left) {
+            let n = buttons.len();
+            let prev = matches!(key, K::BackTab | K::Left);
+            p.focus = Some(p.focus.map_or(if prev { n - 1 } else { 0 }, |i| {
+                (i + if prev { n - 1 } else { 1 }) % n
+            }));
+        } else if p.editing() {
+            if let Some(a) = p.edit(key) {
+                self.share_action(&mut p, a)
+            }
+        } else {
+            let action = self.share_key(&mut p, key);
+            if let Some(a) = action {
+                self.share_action(&mut p, a)
+            }
+        }
+        self.share = Some(p);
+    }
+    fn share_key(&mut self, p: &mut Panel, key: K) -> Option<Action> {
+        use K::*;
+        match (p.mode, key) {
+            (Mode::Settings, Up | Down) => {
+                p.expiry = (p.expiry + if key == Up { 2 } else { 1 }) % 3
+            }
+            (Mode::Settings, Char('t')) => p.auto = !p.auto,
+            (Mode::Settings, F(9)) => return Some(Action::Check(p.sources.clone())),
+            (Mode::Confirm, Char('y')) => {
+                return Some(Action::Create {
+                    items: p.sources.clone(),
+                    days: p.days(),
+                    auto: p.auto,
+                });
+            }
+            (Mode::Sent, Char('o')) => {
+                p.focus = None;
+                p.mode = Mode::Input;
+            }
+            (Mode::Sent, F(5)) => return Some(Action::List(1)),
+            (Mode::Sent, Char(' ')) => {
+                if let Some(r) = p.records.get(p.index)
+                    && !p.selected.remove(&r.id)
+                {
+                    p.selected.insert(r.id.clone());
+                }
+            }
+            (Mode::Sent, Enter | Char('i')) => {
+                return Some(Action::Detail(p.records.get(p.index)?.id.clone()));
+            }
+            (Mode::Sent, Delete) if !p.records.is_empty() => {
+                p.cancel = p
+                    .records
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, r)| {
+                        if p.selected.is_empty() {
+                            *i == p.index
+                        } else {
+                            p.selected.contains(&r.id)
+                        }
+                    })
+                    .map(|(_, r)| r.clone())
+                    .collect();
+                p.mode = Mode::Cancel;
+                p.focus = Some(0);
+                p.scroll = 0;
+            }
+            (Mode::Cancel, Char('y')) => {
+                return Some(Action::Cancel(
+                    p.cancel.iter().map(|r| r.id.clone()).collect(),
+                ));
+            }
+            (Mode::Folder, Backspace) => {
+                if let Some(prev) = p.history.pop() {
+                    p.folder = prev
+                }
+            }
+            (Mode::Folder, Enter | Char('i')) => {
+                let row = p.folder.nodes.get(p.folder.index)?;
+                if row.folder {
+                    return Some(p.visit(row.path.clone(), 1));
+                }
+            }
+            (Mode::Detail, Char('c' | 'p')) => {
+                let d = p.detail.as_ref()?;
+                let url = d.url.clone()?;
+                self.clipboard = Some(if key == Char('p') {
+                    format!("{url} 提取码：{}", d.code.as_ref()?)
+                } else {
+                    url
+                });
+            }
+            (_, Up | Down | PageUp | PageDown | Home | End) => {
+                let i = p.cursor();
+                return p.move_to(match key {
+                    Up => i.saturating_sub(1),
+                    Down => i + 1,
+                    PageUp => i.saturating_sub(8),
+                    PageDown => i + 8,
+                    Home => 0,
+                    _ => p.count(),
+                });
+            }
+            _ => {}
+        }
+        None
+    }
+}

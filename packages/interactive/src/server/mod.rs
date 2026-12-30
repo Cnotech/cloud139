@@ -2,6 +2,7 @@ mod account;
 mod browse;
 pub(crate) mod discovery;
 mod session;
+mod share;
 #[cfg(test)]
 mod tests;
 

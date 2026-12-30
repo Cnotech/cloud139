@@ -8,6 +8,10 @@ use std::time::{Duration, Instant};
 
 impl App {
     pub(in crate::tui) fn input(&mut self, event: Event) {
+        if self.share.is_some() {
+            self.share_input(event);
+            return;
+        }
         if self.submitting.is_some() {
             return;
         }

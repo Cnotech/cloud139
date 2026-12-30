@@ -14,6 +14,7 @@ mod rates;
 mod rule_editor;
 pub(super) use rule_editor::RuleEditor;
 mod service_path;
+pub(super) mod share;
 mod sort;
 mod submission;
 
@@ -587,6 +588,7 @@ pub(super) struct App {
     pub hits: Vec<(Rect, Hit)>,
     pub quit: Option<Quit>,
     pub clipboard: Option<String>,
+    pub share: Option<share::Panel>,
     pub fatal: Option<String>,
     pub tools: Option<usize>,
     epoch: Option<u64>,
@@ -649,6 +651,7 @@ impl App {
             hits: Vec::new(),
             quit: None,
             clipboard: None,
+            share: None,
             fatal: None,
             tools: None,
             epoch: None,
@@ -688,6 +691,15 @@ impl App {
     }
 
     pub(super) fn copy_notice(&mut self, kind: NoticeKind, text: &str) {
+        if let Some(panel) = &mut self.share {
+            panel.status = if kind == NoticeKind::Success {
+                "已向终端请求复制分享信息"
+            } else {
+                text
+            }
+            .into();
+            return;
+        }
         if kind == NoticeKind::Success && matches!(self.dialogs.last(), Some(Dialog::Files(_))) {
             self.close_dialog();
             self.notify(kind, text);

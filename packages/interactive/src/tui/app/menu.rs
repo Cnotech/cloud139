@@ -35,6 +35,7 @@ impl App {
                 ("移动到…", "m", Char('m')),
                 ("移入回收站", "Del", Delete),
             ]);
+            actions.push(("生成分享链接…", "g", Char('g')));
         }
         let directory_start = actions.len();
         if more && !search {
@@ -42,6 +43,12 @@ impl App {
             if self.can_sort() {
                 actions.push(("排序方式…", "s", Char('s')));
             }
+        }
+        if more {
+            actions.extend([
+                ("发出的分享", "h", Char('h')),
+                ("打开分享链接…", "o", Char('o')),
+            ]);
         }
         if !actions.is_empty() {
             self.dialogs.push(Dialog::Files(FileMenu {
@@ -78,7 +85,11 @@ impl App {
             return;
         };
         let op = match code {
-            Char('n' | 'u' | 's') => {
+            Char('g') => {
+                self.start_share(menu.items, super::share::Mode::Settings);
+                return;
+            }
+            Char('n' | 'u' | 's' | 'h' | 'o') => {
                 self.page_key(code);
                 return;
             }

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+pub(crate) mod share;
 pub(crate) mod wire;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct Item {
@@ -346,6 +347,10 @@ pub struct LocalFilter {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
+    Share {
+        id: u64,
+        action: share::Action,
+    },
     Shutdown,
     LoginCancel,
     Login {
@@ -399,6 +404,10 @@ pub enum Account {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Event {
+    Share {
+        id: u64,
+        reply: share::Reply,
+    },
     ServerStopping,
     Heartbeat,
     Connected {

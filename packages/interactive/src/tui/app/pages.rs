@@ -293,6 +293,8 @@ impl App {
             KeyCode::Delete => self.operation(Operation::Remove, self.files.selection(parent)),
             KeyCode::Char('s') => self.sort_menu(),
             KeyCode::Char('a') => self.file_menu(self.files.selection(parent), false),
+            KeyCode::Char('h') => self.start_share(vec![], super::share::Mode::Sent),
+            KeyCode::Char('o') => self.start_share(vec![], super::share::Mode::Input),
             KeyCode::F(10) => self.file_menu(self.files.selection(parent), true),
             KeyCode::Char('i') => {
                 if !self.files.stale
@@ -549,6 +551,7 @@ impl App {
         match self.page {
             Page::Files => {
                 rows.push(("Space", "勾选多项后按 F10 批量操作"));
+                rows.push(("h / o", "发出的分享 / 打开链接，F10 后按 g 创建"));
                 if !self.files.checked.is_empty() {
                     rows.push(("Esc", "清除选择"));
                 } else if self.has_parent() {

@@ -113,6 +113,7 @@ impl App {
                 username,
                 state,
             } => self.snapshot(epoch, account, username, state),
+            Event::Share { id, reply } => self.share_reply(id, reply),
             Event::Quota { used, total } => self.quota = Some((used, total)),
             Event::Login { id, status } => self.login_update(id, status),
             Event::Page {
@@ -319,6 +320,10 @@ impl App {
             return;
         }
         if first {
+            self.share = None;
+            self.clipboard = None;
+            self.outgoing
+                .retain(|r| !matches!(r, Request::Share { .. }));
             self.sorting = None;
             self.pending_tasks = None;
         } else if let Some(query) = &self.pending_tasks {
@@ -496,6 +501,10 @@ impl App {
     }
 
     pub(in crate::tui) fn disconnected(&mut self, message: &str) {
+        self.share = None;
+        self.clipboard = None;
+        self.outgoing
+            .retain(|r| !matches!(r, Request::Share { .. }));
         self.connected = false;
         self.server_version = None;
         self.sorting = None;
@@ -513,6 +522,15 @@ impl App {
 
     pub(in crate::tui) fn send_failed(&mut self, request: Request) {
         match request {
+            Request::Share { id, .. } => {
+                return self.share_reply(
+                    id,
+                    crate::protocol::share::Reply::Error {
+                        code: "failed".into(),
+                        message: "请求未送达，请核对后重试".into(),
+                    },
+                );
+            }
             Request::Browse {
                 view, local_filter, ..
             } => {

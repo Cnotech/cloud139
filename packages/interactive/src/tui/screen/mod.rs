@@ -13,6 +13,7 @@ mod picker;
 mod popup;
 mod review;
 mod rule_editor;
+mod share;
 mod status_bar;
 mod transfers;
 
@@ -112,6 +113,12 @@ fn draw_frame(frame: &mut Frame<'_>, app: &mut App) -> Option<Position> {
     if !app.dialogs.is_empty() {
         screen.hits.clear();
         screen.popup(area, app);
+    }
+    if let Some(panel) = &app.share {
+        screen.hits.clear();
+        if !app.small {
+            screen.share(area, panel)
+        }
     }
     app.hits = screen.hits;
     screen.hidden_cursor

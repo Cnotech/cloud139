@@ -11,6 +11,7 @@ mod recovery;
 mod relogin;
 mod rename;
 mod search;
+mod share;
 mod sort;
 mod submission;
 mod upload;

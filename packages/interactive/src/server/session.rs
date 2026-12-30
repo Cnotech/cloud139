@@ -81,6 +81,7 @@ pub(super) async fn serve(
     let mut detail = None;
     let mut last_sent = tokio::time::Instant::now();
     let mut views = Views::new();
+    let mut last_share = None;
     let mut tasks = JoinSet::new();
     let mut scans = JoinSet::<Event>::new();
     let mut qr: Option<mpsc::Receiver<Event>> = None;
@@ -100,6 +101,7 @@ pub(super) async fn serve(
             scans = JoinSet::new();
             plans = Plans(backend.queue.clone(), format!("{id}/{}", user.epoch));
             views.clear();
+            last_share = None;
             (tx, events) = mpsc::channel(32);
             epoch = Some(user.epoch);
         }
@@ -178,6 +180,20 @@ pub(super) async fn serve(
                                 continue;
                             }
                             _ if user.cloud.is_none() => Some(Event::Error("请先登录".into())),
+                            Request::Share{id,action} if user.cloud.is_some()=>{
+                                // 同一连接、账号内只接受递增的操作号。重复帧不得重放写入。
+                                if last_share.is_some_and(|last|last>=id){continue;}
+                                last_share=Some(id);
+                                let cloud=user.cloud.clone().unwrap();
+                                let tx=tx.clone();
+                                if tasks.len()>=64{Some(Event::Share{id,reply:crate::protocol::share::Reply::Error{code:"busy".into(),message:"会话忙，请稍后重试".into()}})}else{
+                                tasks.spawn(async move{
+                                    let reply=super::share::handle(cloud,action).await;
+                                    let _=tx.send(Event::Share{id,reply}).await;
+                                });
+                                continue;
+                                }
+                            }
                             request => {
                                 dispatch(request, &backend, &user, scope, &mut views, &mut tasks, &tx)?;
                                 continue;
@@ -469,6 +485,7 @@ fn dispatch(
             });
         }
         Request::Shutdown
+        | Request::Share { .. }
         | Request::BackgroundPage(_)
         | Request::Tasks(_)
         | Request::PreviewPage { .. }

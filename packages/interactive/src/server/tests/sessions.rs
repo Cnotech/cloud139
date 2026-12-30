@@ -508,3 +508,39 @@ async fn damaged_records_report_the_cause_and_keep_shutdown_available() -> Resul
     }
     Ok(())
 }
+#[tokio::test]
+async fn share_details_only_reach_the_requesting_session() -> Result<()> {
+    use crate::protocol::share::{Action, Reply};
+    let s = MockServer::start();
+    let list=s.mock(|w,t|{w.path("/orchestration/personalCloud-rebuild/outlink/v1.0/getOutLinkList");t.json_body(json!({"success":true,"code":"0","data":{"result":{"resultCode":"0"},"getOutLinkLstRes":{"count":"1","outLinks":[{"linkID":"Demo","lkName":"test","url":"https://caiyun.139.com/w/i/Demo","passwd":"0abc"}]}}}));});
+    let mut a = Session::open(&s).await?;
+    let mut b = Session::open(&s).await?;
+    let req = Request::Share {
+        id: 1,
+        action: Action::Detail("Demo".into()),
+    };
+    let r = a.request(req.clone()).await?;
+    assert!(!format!("{r:?}").contains("0abc"));
+    assert!(
+        matches!(r,Event::Share{id:1,reply:Reply::Detail(d)} if d.code.as_deref()==Some("0abc"))
+    );
+    a.send(req).await?;
+    for client in [&mut a, &mut b] {
+        let event = client
+            .request(Request::Share {
+                id: 2,
+                action: Action::List(1),
+            })
+            .await?;
+        assert!(matches!(
+            event,
+            Event::Share {
+                id: 2,
+                reply: Reply::List { .. }
+            }
+        ));
+        assert!(!serde_json::to_string(&event)?.contains("0abc"));
+    }
+    list.assert_calls(3);
+    Ok(())
+}
