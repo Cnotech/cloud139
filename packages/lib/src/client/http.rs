@@ -220,6 +220,7 @@ impl HttpClientWrapper {
     pub(crate) fn with_client_for_test(client: Client) -> Self {
         Self {
             execution: Default::default(),
+            share: client.clone(),
             upload_parts: client.clone(),
             client,
         }
