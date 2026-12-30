@@ -18,6 +18,7 @@
 - O06 [同步与清理](offline/sync.md)
 - O07 [终端输出与传输进度](offline/progress.md)
 - O08 [SDK 专项](offline/sdk.md)
+- OSH [分享管理](share.md)
 - O09 [本地恢复](offline/clean.md)
 
 ```bash

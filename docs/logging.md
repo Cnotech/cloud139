@@ -22,6 +22,8 @@ cloud139 -v debug ls /
 
 两种 JSON 格式都不显示终端进度条。各命令的结果字段见[命令参考](cli.md)。
 
+分享命令的 `result` 含 `action`。列表省略链接和提取码，创建与详情输出需要保密。`share open` 缺码时结构化模式不交互，`command_finished.error_code` 提供分享错误分类。见[分享命令](cli.md#share)。
+
 ### NDJSON 事件
 
 每个事件包含 `schema_version`（当前为 `1`）、`command` 和 `event`。脚本可按 `event` 区分以下内容。

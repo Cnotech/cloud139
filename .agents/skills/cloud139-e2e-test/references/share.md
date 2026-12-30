@@ -1,0 +1,13 @@
+# 分享链接管理
+
+只使用个人云和本轮独立目录。真实任务先记录本人发出 ID 集合，原值只保留在内存或权限受限的临时目录。调用使用 real.sh 的 c139，禁止保存原始命令行、分享结果、链接和码。证据仅记脱敏数量、布尔判断及静态端点次数。写入失败只读核对，不重发。只撤销属于本轮的分享。
+
+| 编号 | 步骤与断言 |
+| --- | --- |
+| SH.create | 在隔离根 s-share 子树创建普通子目录及小文件。share create 同级合并，验证默认长期、--expires 1d、--expires 7d 和 --auto-fill。每条只提交一次，按返回 ID 和打开内容核对，同源多条独立 |
+| SH.manage | share ls 默认第 1 页每页 100 条，-p 1 -s 1 与 --page 1 --page-size 1 等价。share show 按 ID 核对链接和码。列表不得返回链接和码，保留零计数。JSON 一行，NDJSON 三事件 |
+| SH.open | share open 分别用两种链接、带码文案、--code 和 --code-stdin。--path 下钻，按页读取，检查空目录及直属项。不输出输入码和会话字段。外部分享只做正常访问 |
+| SH.cancel | share cancel -y 或 --yes 按 ID 撤销。单撤保留另一条，批撤后发出记录恢复，旧链接报取消，原件仍在。核对每次仅一个取消请求 |
+| SH.local | 运行 cargo test --locked -p cloud139-cli --test share_cli 及 cargo test --locked -p cloud139 --features test-support --test share_protocol --test share_inputs。覆盖冲突、歧义 URL、缺确认、退出码、分页、受限项、错码和脱敏。非法参数不续期、不联网 |
+
+交互模式另核对分享预检、确认、复制、关闭、失败恢复和双客户端隔离。

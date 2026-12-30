@@ -5,6 +5,7 @@
 | 用途 | 命令 |
 | --- | --- |
 | 登录与管理 | [interactive](#interactive) · [login](#login) · [quota](#quota) · [clean](#clean) |
+| 分享 | [share](#share) |
 | 查找 | [ls](#ls) · [search](#search) |
 | 传输 | [upload](#upload) · [download](#download) · [sync](#sync) |
 | 整理 | [mkdir](#mkdir) · [mv](#mv) · [cp](#cp) · [rename](#rename) · [rm](#rm) |
@@ -99,6 +100,51 @@ cloud139 clean
 按 `Space` 切换选项，`F9` 核对路径，`y` 确认，`Esc` 返回或取消。仅清理配置时，先取消勾选运行数据。
 
 标准输入和标准错误须连接文本终端。无需登录或联网，不接受 `--config`，不写日志文件。
+
+## share
+
+创建、查看和撤销本人发出的分享，或通过链接只读浏览分享内容。登录个人云后使用。
+
+```sh
+cloud139 share create [--expires forever|7d|1d] [--auto-fill] <路径...>
+cloud139 share ls [-p <页码>] [-s <每页条数>]
+cloud139 share show <分享ID>
+cloud139 share open [--path <分享内目录>] [--code <提取码>|--code-stdin] [-p <页码>] [-s <每页条数>] <链接>
+cloud139 share cancel --yes <分享ID...>
+```
+
+| 参数 | 简写 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| 路径 | | 创建时必填 | 同级文件、目录一次生成一条分享。根、固定目录、重复项或不同父目录会阻止整批提交 |
+| `--expires` | | 否 | 默认 `forever` 长期有效，可选 `7d`、`1d` |
+| `--auto-fill` | | 否 | 自动填充提取码，默认关闭 |
+| 分享ID | | 查看、撤销时必填 | 取自发出列表。撤销可输入多个不同 ID，保留原件和已转存副本 |
+| `--yes` | `-y` | 撤销时必填 | 确认取消全部指定记录 |
+| 链接 | | 打开时必填 | 支持 caiyun.139.com 的 /w/i/ 链接、yun.139.com 的 /shareweb/#/w/i/ 链接和含单个链接的文案 |
+| `--code`、`--code-stdin` | | 否 | 四位提取码或从标准输入读取一行。与文案中的提取码互斥。仅文本终端会在需要时隐藏输入 |
+| `--path` | | 否 | 分享内的绝对目录，默认 `/`，保留唯一顶层目录 |
+| `--page`、`--page-size` | `-p`、`-s` | 否 | ls 和 open 默认第 1 页，每页 100 条，允许 1–100 条 |
+
+```sh
+# 同时分享文件和目录，有效期 7 天
+cloud139 share create --expires 7d '/项目/说明.pdf' '/项目/图片'
+
+# 获取本人发出的分享 ID
+cloud139 share ls -s 20
+
+# 按 ID 找回复制信息
+cloud139 share show "$share_id"
+
+# 从标准输入提取并查看下一级目录
+printf '%s\\n' "$code" | cloud139 share open --code-stdin --path '/图片' "$url"
+
+# 撤销指定分享
+cloud139 share cancel -y "$share_id"
+```
+
+命令行参数可能保留在进程列表和历史记录中。请保护 ID、链接、提取码及创建和详情输出。创建会回读分享根，访问可能增加浏览次数。提示结果未确认时请先核对发出记录，避免重复创建。
+
+JSON 和 NDJSON 的结果按 `action` 区分。字段、可空值和退出状态见[分享输出](specs/share.md#输出和错误)。取消部分失败仍返回逐项结果，退出 1。
 
 ## ls
 

@@ -10,6 +10,7 @@ mod mv;
 mod quota;
 mod rename;
 mod search;
+pub(crate) mod share;
 mod sync;
 mod upload;
 
@@ -105,6 +106,7 @@ async fn dispatch(
         )
     };
     let result: Box<dyn Present> = match command {
+        Commands::Share(args) => share::execute(args, client, format).await?,
         Commands::Quota => Box::new(quota::execute(&client.await?).await?),
         Commands::Ls(args) => {
             let options = list::preflight(&args)?;

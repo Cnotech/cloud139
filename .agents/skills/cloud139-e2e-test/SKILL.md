@@ -35,6 +35,7 @@ description: 维护或并行执行当前仓库 cloud139 的 CLI、交互终端�
 | --- | --- |
 | O00–O09 | [离线 CLI、故障、SDK 和脚本](references/offline.md) |
 | T01–T12 | [交互 A01–A15、性能、clean](references/interactive.md) |
+| OSH、RSH | [分享验证](references/share.md) |
 | R01、R12 | [登录、配置隔离与收尾](references/real-run.md) |
 | R02–R10、容量与真实交互 | [云端任务表](references/orchestration.md#真实任务) |
 

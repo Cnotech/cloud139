@@ -11,6 +11,10 @@ pub(crate) fn report(error: &anyhow::Error, config: Option<&Path>) {
         config,
     };
     if let Some(cause) = error.downcast_ref::<ClientError>() {
+        if let Some(reason) = cloud139::share::ShareError::from_error(cause) {
+            crate::error!("{}  ·  {}", reason.code(), cause);
+            return;
+        }
         if let cloud139::ClientErrorDetail::UploadIncomplete(result) = cause.detail() {
             return upload::report_failures(result, &diagnostics);
         }

@@ -10,5 +10,6 @@ pub(crate) mod mv;
 pub(crate) mod quota;
 pub(crate) mod rename;
 pub(crate) mod search;
+mod share;
 pub(crate) mod sync;
 pub(crate) mod upload;

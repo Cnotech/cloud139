@@ -1,4 +1,6 @@
 {
+  "RSH": {"doc":"share.md","checks":["exit","output","requests","state"],"cases":["SH.create","SH.manage","SH.open","SH.cancel"]},
+  "OSH": {"doc":"share.md","checks":["exit","output"],"cases":["SH.local"]},
   "R01": {
     "doc": "real-run.md",
     "checks": ["isolation", "result"],

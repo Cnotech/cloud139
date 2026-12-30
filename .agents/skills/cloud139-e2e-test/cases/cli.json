@@ -1,4 +1,42 @@
 {
+  "share": {
+    "@": ["SH.local"],
+    "-h --help": ["SH.local"]
+  },
+  "share create": {
+    "@": ["SH.create"],
+    "-h --help": ["SH.local"],
+    "paths!": ["SH.create"],
+    "--expires=forever|forever|7d|1d": ["SH.create"],
+    "--auto-fill=false": ["SH.create"]
+  },
+  "share ls": {
+    "@": ["SH.manage"],
+    "-h --help": ["SH.local"],
+    "-p --page=1": ["SH.manage"],
+    "-s --page-size=100": ["SH.manage"]
+  },
+  "share show": {
+    "@": ["SH.manage"],
+    "-h --help": ["SH.local"],
+    "id!": ["SH.manage"]
+  },
+  "share open": {
+    "@": ["SH.open"],
+    "-h --help": ["SH.local"],
+    "link!": ["SH.open"],
+    "--path=/": ["SH.open"],
+    "--code": ["SH.open"],
+    "--code-stdin=false": ["SH.open"],
+    "-p --page=1": ["SH.open"],
+    "-s --page-size=100": ["SH.open"]
+  },
+  "share cancel": {
+    "@": ["SH.cancel"],
+    "-h --help": ["SH.local"],
+    "ids!": ["SH.cancel"],
+    "-y --yes!=false": ["SH.cancel"]
+  },
   "clean": {
     "@": ["CLEAN.recovery", "CLEAN.busy"],
     "-h --help": ["13.entry"]

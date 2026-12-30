@@ -6,7 +6,7 @@ use serde::Serializer;
 pub(super) const HEADER: &str = "修改时间 (UTC+8)";
 const FORMAT: &str = "%Y-%m-%d %H:%M:%S";
 
-pub(super) fn text(value: Option<DateTime<Utc>>) -> String {
+pub(in crate::presentation) fn text(value: Option<DateTime<Utc>>) -> String {
     let offset = FixedOffset::east_opt(8 * 3600).expect("UTC+8 是有效偏移量");
     value
         .map(|time| time.with_timezone(&offset).format(FORMAT).to_string())

@@ -41,6 +41,9 @@ pub(crate) enum OutputFormat {
 
 #[derive(Subcommand)]
 pub(crate) enum Commands {
+    /// 管理本人发出的分享或打开分享链接
+    #[command(subcommand)]
+    Share(ShareCommand),
     /// 清理本机运行数据和可选的登录配置，无需登录或联网
     ///
     /// 默认选择全部实例的任务记录、同步规则及基线。两处默认配置需手动勾选。
@@ -84,12 +87,75 @@ pub(crate) enum Commands {
     Sync(SyncArgs),
 }
 
+/// 分享管理子命令。
+#[derive(Subcommand)]
+pub(crate) enum ShareCommand {
+    /// 合并同级文件和目录，创建一条分享
+    Create {
+        /// 个人云路径，不能包含根或固定目录
+        #[arg(required = true)]
+        paths: Vec<String>,
+        /// 期限，默认长期
+        #[arg(long, value_enum, default_value = "forever")]
+        expires: ShareExpiry,
+        /// 允许自动填充提取码
+        #[arg(long)]
+        auto_fill: bool,
+    },
+    /// 列出本人发出的分享，不展示链接和码
+    Ls(Pagination),
+    /// 按分享 ID 取回链接和提取信息
+    Show { id: String },
+    /// 只读浏览分享的一层目录，可粘贴单链接文案
+    Open {
+        /// 官方分享链接或文案
+        link: String,
+        /// 分享内的绝对目录路径
+        #[arg(long, default_value = "/")]
+        path: String,
+        /// 四位提取码，可能保留在命令历史中
+        #[arg(long, conflicts_with = "code_stdin")]
+        code: Option<String>,
+        /// 标准输入读取一行提取码
+        #[arg(long)]
+        code_stdin: bool,
+        #[command(flatten)]
+        page: Pagination,
+    },
+    /// 撤销一条或多条本人发出的分享，保留云盘原件
+    Cancel {
+        /// 分享 ID，来自 share ls
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// 确认取消分享
+        #[arg(short, long, required = true)]
+        yes: bool,
+    },
+}
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum ShareExpiry {
+    Forever,
+    #[value(name = "7d")]
+    Week,
+    #[value(name = "1d")]
+    Day,
+}
+#[derive(clap::Args, Clone, Copy)]
+pub(crate) struct Pagination {
+    /// 页码，从 1 开始
+    #[arg(short, long, default_value_t = 1)]
+    pub page: usize,
+    /// 每页条数，范围 1 到 100
+    #[arg(short = 's', long, default_value_t = 100)]
+    pub page_size: usize,
+}
 impl Commands {
     pub(crate) fn name(&self) -> &'static str {
         match self {
             Self::Clean => "clean",
             Self::Interactive(_) => "interactive",
             Self::Login(_) => "login",
+            Self::Share(_) => "share",
             Self::Quota => "quota",
             Self::Ls(_) => "ls",
             Self::Search(_) => "search",

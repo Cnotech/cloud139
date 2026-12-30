@@ -30,6 +30,7 @@ R01、R12 归主代理。真实任务先完成 1.1、1.2，使用生产构建。
 | R09 | [10 回收](real/remove.md) | s10 |
 | R10 | [11 同步](real/sync.md) | s11 |
 | R11 | [真实交互专项](real/interactive.md) | s-tui，按本轮范围隔离 |
+| RSH | [分享管理](share.md) | s-share |
 | R12 | [12 归属复核、清理、报告](real-run.md) | 根 |
 
 ## 派发模板

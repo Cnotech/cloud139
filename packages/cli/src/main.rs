@@ -60,8 +60,9 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     } else {
         transfers.start_ticker(report_percent)
     };
-    let use_progress_interrupt =
-        !matches!(cli.command, Commands::Interactive(_)) && transfers.has_terminal_progress();
+    let share_command = matches!(cli.command, Commands::Share(_));
+    let use_progress_interrupt = share_command
+        || !matches!(cli.command, Commands::Interactive(_)) && transfers.has_terminal_progress();
     let result = tokio::select! {
         result = execute(cli, console, &transfers) => result,
         Ok(()) = tokio::signal::ctrl_c(), if use_progress_interrupt => {
@@ -84,7 +85,14 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 .map_or(1, CommandExit::code);
             debug!("命令执行失败 exit_code={code}");
             presentation::error::report(&err, config_path.as_deref());
-            let error_code = if err.chain().any(is_timeout) {
+            let error_code = if let Some(reason) = err
+                .downcast_ref::<ClientError>()
+                .and_then(cloud139::share::ShareError::from_error)
+            {
+                reason.code()
+            } else if let Some(partial) = err.downcast_ref::<commands::share::cancel::Partial>() {
+                partial.0
+            } else if err.chain().any(is_timeout) {
                 "timeout"
             } else if code == 2 {
                 "invalid_arguments"
@@ -110,14 +118,19 @@ fn parse_cli() -> Cli {
     if args.len() == 1 {
         args.push("interactive".into());
     }
-    let sensitive = args.iter().skip(1).any(|arg| {
-        let arg = arg.to_string_lossy();
-        matches!(
-            arg.as_ref(),
-            "interactive" | "login" | "--server" | "--connect"
-        ) || arg.starts_with("--token")
-            || arg.starts_with("-t")
-    });
+    let share = args
+        .iter()
+        .skip(1)
+        .any(|a| a == "share" || a.to_string_lossy().starts_with("--code"));
+    let sensitive = share
+        || args.iter().skip(1).any(|arg| {
+            let arg = arg.to_string_lossy();
+            matches!(
+                arg.as_ref(),
+                "interactive" | "login" | "--server" | "--connect"
+            ) || arg.starts_with("--token")
+                || arg.starts_with("-t")
+        });
     match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(error)
@@ -134,7 +147,11 @@ fn parse_cli() -> Cli {
                 _ => "无法解析命令参数",
             };
             crate::error!("{reason}");
-            crate::logger::hint("查看 cloud139 interactive --help 或 cloud139 login --help");
+            crate::logger::hint(if share {
+                "查看 cloud139 share --help"
+            } else {
+                "查看 cloud139 interactive --help 或 cloud139 login --help"
+            });
             std::process::exit(2);
         }
         Err(error) => error.exit(),

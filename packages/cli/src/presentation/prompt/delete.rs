@@ -11,11 +11,11 @@ use rustix::termios::{OptionalActions, Termios, tcgetattr, tcsetattr};
 
 /// 绘制前就启用单键输入，避免快速按键被终端按行缓存。
 #[cfg(unix)]
-struct Keyboard(Termios);
+pub(super) struct Keyboard(Termios);
 
 #[cfg(unix)]
 impl Keyboard {
-    fn enable() -> io::Result<Self> {
+    pub(super) fn enable() -> io::Result<Self> {
         let saved = tcgetattr(io::stdin())?;
         let mut raw = saved.clone();
         raw.make_raw();
