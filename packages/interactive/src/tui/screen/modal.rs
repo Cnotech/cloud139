@@ -113,8 +113,8 @@ impl Screen<'_, '_> {
             self.text(Rect::new(x, y, w, 1), &label, STRONG);
             y += 2;
         }
-        let groups = menu.directory_start > 0 && menu.directory_start < menu.actions.len();
-        for (index, &(label, key, code)) in menu.actions.iter().enumerate() {
+        let groups = menu.directory_start > 0 && menu.directory_start < menu.footer_start;
+        for (index, &(label, key, code)) in menu.actions[..menu.footer_start].iter().enumerate() {
             if index == menu.directory_start {
                 if groups {
                     self.divider(Rect::new(x, y, w, 1), y);
@@ -137,7 +137,20 @@ impl Screen<'_, '_> {
             y += 1;
         }
         let inner = Rect::new(x, area.y + 2, w, area.height - 4);
-        let divider = self.menu_close(inner, menu.selected == menu.actions.len());
+        let mut footer = vec![super::actions::Action::new(
+            "Esc",
+            "关闭",
+            Hit::Key(KeyCode::Esc),
+        )];
+        for &(label, key, code) in &menu.actions[menu.footer_start..] {
+            footer.push(super::actions::Action::new(key, label, Hit::Key(code)));
+        }
+        let focus = if menu.selected == menu.actions.len() {
+            Some(0)
+        } else {
+            menu.selected.checked_sub(menu.footer_start).map(|i| i + 1)
+        };
+        let divider = self.actions(inner, &footer, focus);
         if let Some(notice) = &menu.notice {
             self.notice(Rect::new(x, divider - 1, w, 1), notice);
         }

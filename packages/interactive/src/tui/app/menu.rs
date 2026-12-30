@@ -7,6 +7,7 @@ pub(in crate::tui) struct FileMenu {
     pub items: Vec<Item>,
     pub selected: usize,
     pub directory_start: usize,
+    pub footer_start: usize,
     pub directory: String,
     pub actions: Vec<(&'static str, &'static str, KeyCode)>,
     pub notice: Option<Notice>,
@@ -35,7 +36,6 @@ impl App {
                 ("移动到…", "m", Char('m')),
                 ("移入回收站", "Del", Delete),
             ]);
-            actions.push(("生成分享链接…", "g", Char('g')));
         }
         let directory_start = actions.len();
         if more && !search {
@@ -44,11 +44,12 @@ impl App {
                 actions.push(("排序方式…", "s", Char('s')));
             }
         }
+        let footer_start = actions.len();
         if more {
-            actions.extend([
-                ("发出的分享", "h", Char('h')),
-                ("打开分享链接…", "o", Char('o')),
-            ]);
+            actions.extend([("已发出", "h", Char('h')), ("打开链接", "o", Char('o'))]);
+        }
+        if !items.is_empty() {
+            actions.push(("生成链接", "g", Char('g')));
         }
         if !actions.is_empty() {
             self.dialogs.push(Dialog::Files(FileMenu {
@@ -56,6 +57,7 @@ impl App {
                 items,
                 selected: 0,
                 directory_start,
+                footer_start,
                 directory: self.cwd_cloud(),
                 actions,
                 notice: None,

@@ -244,6 +244,35 @@ impl App {
                         } else {
                             code
                         };
+                        if matches!(
+                            code,
+                            KeyCode::Tab | KeyCode::Right | KeyCode::BackTab | KeyCode::Left
+                        ) {
+                            if plain_press || code == KeyCode::BackTab {
+                                let end = menu.actions.len();
+                                let start = menu.footer_start;
+                                let pos = if menu.selected == end {
+                                    start
+                                } else if menu.selected >= start {
+                                    menu.selected + 1
+                                } else {
+                                    menu.selected
+                                };
+                                let next = if matches!(code, KeyCode::Tab | KeyCode::Right) {
+                                    (pos + 1) % (end + 1)
+                                } else {
+                                    pos.checked_sub(1).unwrap_or(end)
+                                };
+                                menu.selected = if next == start {
+                                    end
+                                } else if next > start {
+                                    next - 1
+                                } else {
+                                    next
+                                };
+                            }
+                            return;
+                        }
                         let shortcut = menu.actions.iter().position(|(_, _, key)| *key == code);
                         (&mut menu.selected, menu.actions.len(), shortcut)
                     }
