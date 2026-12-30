@@ -141,6 +141,20 @@ impl<'a> Api<'a> {
                 (INFO, "02080306") => E::CodeInvalid,
                 (GENERAL | INFO, "200000727" | "02080305") => E::Cancelled,
                 (GENERAL | INFO, "02080304") => E::Expired,
+                // 指定好友与安全验证尚无稳定业务码，只接受明确提示。
+                (GENERAL | INFO, _) => [&v["message"], &v["resultDesc"], &v["desc"]]
+                    .into_iter()
+                    .filter_map(V::as_str)
+                    .find_map(|text| match text.trim() {
+                        "无权访问" | "无权访问该分享" | "您不是指定好友" => {
+                            Some(E::AccessDenied)
+                        }
+                        "需要安全验证" | "请完成安全验证" => {
+                            Some(E::VerificationRequired)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or(E::RemoteError),
                 _ => E::RemoteError,
             };
             let safe =

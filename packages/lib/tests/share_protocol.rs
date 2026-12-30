@@ -244,15 +244,17 @@ async fn rejects_redirect_even_with_success_envelope() {
 }
 #[tokio::test]
 async fn unknown_codes_are_not_credentials_and_expired_links_stop_before_info() {
-    for (code, reason) in [
-        ("02080304", ShareError::Expired),
-        ("200000727", ShareError::Cancelled),
-        ("999999", ShareError::RemoteError),
+    for (code, message, reason) in [
+        ("02080304", "", ShareError::Expired),
+        ("200000727", "", ShareError::Cancelled),
+        ("999999", "无权访问该分享", ShareError::AccessDenied),
+        ("999999", "请完成安全验证", ShareError::VerificationRequired),
+        ("999999", "sentinel-secret", ShareError::RemoteError),
     ] {
         let s = MockServer::start();
         s.mock(|w, t| {
             w.path(GENERAL);
-            t.json_body(json!({"success":true,"code":code,"resultCode":code}));
+            t.json_body(json!({"success":true,"code":code,"resultCode":code,"message":message}));
         });
         routes(&s);
         let read = s.mock(|w, t| {
@@ -267,6 +269,81 @@ async fn unknown_codes_are_not_credentials_and_expired_links_stop_before_info() 
             .unwrap_err();
         assert_eq!(ShareError::from_error(&e), Some(reason));
         assert_eq!(e.api_code(), Some(code));
+        assert!(!format!("{e:?} {e}").contains("sentinel-secret"));
         read.assert_calls(0);
+    }
+}
+
+#[tokio::test]
+async fn creation_never_delivers_a_mismatched_or_ambiguous_receipt() {
+    for n in [1, 2] {
+        let s = MockServer::start();
+        routes(&s);
+        s.mock(|w, t| {
+            w.path("/file/list");
+            t.json_body(ok(json!({"items":[
+                {"fileId":"source","parentFileId":"/","name":"demo","type":"file"}
+            ],"totalCount":1})));
+        });
+        s.mock(|w, t| {
+            w.path("/user/status/query");
+            t.json_body(ok(json!({"userDomainId":"domain"})));
+        });
+        let create = s.mock(|w,t| {
+            w.path(CREATE);
+            let receipt = json!({"linkID":"Demo","linkUrl":"https://caiyun.139.com/w/i/Demo","passwd":"0abC","fileCount":1});
+            t.json_body(ok(json!({"getOutLinkResSet":vec![receipt;n]})));
+        });
+        let read = s.mock(|w, t| {
+            w.path(READ);
+            t.json_body(ok(json!({"lkName":"demo","caLength":"0","coLength":"1",
+                "coLst":[{"coID":"different","coName":"demo"}]})));
+        });
+        let result = client(&s)
+            .personal()
+            .create_share(&["/demo".into()], ShareOptions::default())
+            .await;
+        let err = result.err().expect("范围未确认时不应交付链接");
+        assert_eq!(ShareError::from_error(&err), Some(ShareError::Unconfirmed));
+        assert!(!format!("{err:?}").contains("0abC"));
+        create.assert_calls(1);
+        read.assert_calls(if n == 1 { 3 } else { 0 });
+    }
+}
+
+#[tokio::test]
+async fn path_resolution_rejects_cross_window_ambiguity_and_repeated_ids() {
+    for repeated in [false, true] {
+        let s = MockServer::start();
+        routes(&s);
+        let mut rows: Vec<_> = (1..=200)
+            .map(|n| json!({"caID":n.to_string(),"caName":format!("目录 {n}")}))
+            .collect();
+        rows[0]["caName"] = json!("中文 目录");
+        s.mock(|w, t| {
+            w.path(READ).body_includes("\"bNum\":1,");
+            t.json_body(ok(
+                json!({"lkName":"demo","caLength":"200","coLength":"0","caLst":rows}),
+            ));
+        });
+        let second = s.mock(|w, t| {
+            w.path(READ).body_includes("\"bNum\":201,");
+            let id = if repeated { "1" } else { "201" };
+            t.json_body(ok(json!({"lkName":"demo","caLength":"1","coLength":"0",
+                "caLst":[{"caID":id,"caName":"中文 目录"}]})));
+        });
+        let link = ShareLink::parse("https://caiyun.139.com/w/i/Demo", None).unwrap();
+        let err = client(&s)
+            .personal()
+            .open_share(&link, "/中文 目录", SharePage::default())
+            .await
+            .unwrap_err();
+        let expected = if repeated {
+            ShareError::ProtocolError
+        } else {
+            ShareError::PathAmbiguous
+        };
+        assert_eq!(ShareError::from_error(&err), Some(expected));
+        second.assert_calls(1);
     }
 }
