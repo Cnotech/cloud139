@@ -1,6 +1,6 @@
 # 个人云分享链接管理规格
 
-本规格定义拟交付的行为。以下命令尚未实现。实现分层、失败处理和用例见[技术设计](share-sdd.md)，网页与独立客户端证据见[验证记录](share-validation.md)，接口、字段与接入限制见[分享协议](../development/share.md)，界面要求见[交互模式 §7.3](interactive/interactive-prd.md#73-分享与接收)。
+首期已实现个人云分享命令和终端交互。实现分层、失败处理和用例见[技术设计](share-sdd.md)，网页与独立客户端证据见[验证记录](share-validation.md)，接口、字段与接入限制见[分享协议](../development/share.md)，界面要求见[交互模式 §7.3](interactive/interactive-prd.md#73-分享与接收)。
 
 ## 范围
 
@@ -76,7 +76,7 @@ printf '%s\n' "$code" | cloud139 share open "$url" --code-stdin --format json
 
 ## 输出和错误
 
-以下为首期拟定的稳定字段。用字符串表示 ID，时间使用带时区的 RFC 3339。未知值用 `null`，长期有效通过独立字段区分。人读时间沿用终端时间规范。
+以下为首期的稳定字段。用字符串表示 ID，时间使用带时区的 RFC 3339。未知值用 `null`，长期有效通过独立字段区分。人读时间沿用终端时间规范。
 
 | 动作 | JSON 结果 |
 | --- | --- |

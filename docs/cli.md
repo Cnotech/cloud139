@@ -136,11 +136,13 @@ cloud139 share ls -s 20
 cloud139 share show "$share_id"
 
 # 从标准输入提取并查看下一级目录
-printf '%s\\n' "$code" | cloud139 share open --code-stdin --path '/图片' "$url"
+printf '%s\n' "$code" | cloud139 share open --code-stdin --path '/图片' "$url"
 
 # 撤销指定分享
 cloud139 share cancel -y "$share_id"
 ```
+
+交互模式在文件页按 `F10` 再按 `g` 生成链接，按 `h` 管理发出的分享，按 `o` 打开链接。`share open` 只读浏览，不转存、下载或订阅。
 
 命令行参数可能保留在进程列表和历史记录中。请保护 ID、链接、提取码及创建和详情输出。创建会回读分享根，访问可能增加浏览次数。提示结果未确认时请先核对发出记录，避免重复创建。
 
