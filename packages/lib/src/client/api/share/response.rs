@@ -6,6 +6,42 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 
+/// 实测只有整批回执。遇到逐项结果时只信任 ID 明确且唯一的状态。
+pub(super) fn cancellation(data: &V, ids: &[ShareId]) -> Vec<Option<bool>> {
+    fn collect<'a>(
+        v: &'a V,
+        rows: &mut std::collections::HashMap<&'a str, Option<bool>>,
+        failed: &mut bool,
+    ) {
+        match v {
+            V::Object(map) => {
+                let status = v["success"].as_bool();
+                *failed |= status == Some(false);
+                if let Some(id) = v["linkID"].as_str() {
+                    rows.entry(id).and_modify(|s| *s = None).or_insert(status);
+                }
+                for child in map.values() {
+                    collect(child, rows, failed)
+                }
+            }
+            V::Array(a) => {
+                for v in a {
+                    collect(v, rows, failed)
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut rows = std::collections::HashMap::new();
+    let mut failed = false;
+    collect(data, &mut rows, &mut failed);
+    if rows.is_empty() && !failed {
+        return vec![Some(true); ids.len()];
+    }
+    ids.iter()
+        .map(|id| rows.get(id.as_str()).copied().flatten())
+        .collect()
+}
 fn bad() -> ClientError {
     E::ProtocolError.error()
 }

@@ -27,5 +27,8 @@ pub(super) async fn query_route_policy(
             build_route_headers,
         )
         .await?;
+    if !response.success || !matches!(response.code.as_str(), "0" | "0000") {
+        return Err(ClientError::api("云端路由查询失败".into()));
+    }
     Ok(response.data.route_policy_list)
 }

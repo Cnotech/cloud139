@@ -158,10 +158,14 @@ impl<'a> Api<'a> {
         Ok(v["data"].take())
     }
     pub(crate) async fn list(&self, begin: usize, end: usize) -> Result<Page, ClientError> {
-        let d=self.request(LIST,json!({"getOutLinkLstReq":{"needSetAccount":true,"srt":1,"srtDr":0,"bNum":begin,"eNum":end,"qryType":1,"commonAccountInfo":self.account()}}),false).await?;
+        let body = json!({"getOutLinkLstReq":{
+         "needSetAccount":true,"srt":1,"srtDr":0,"bNum":begin,"eNum":end,
+         "qryType":1,"commonAccountInfo":self.account()
+        }});
+        let d = self.request(LIST, body, false).await?;
         response::page(&d["getOutLinkLstRes"])
     }
-    pub(crate) async fn cancel(&self, ids: &[ShareId]) -> Result<(), ClientError> {
+    pub(crate) async fn cancel(&self, ids: &[ShareId]) -> Result<Vec<Option<bool>>, ClientError> {
         let keys = ids.iter().map(ShareId::as_str).collect::<Vec<_>>();
         let d = self
             .request(
@@ -170,10 +174,7 @@ impl<'a> Api<'a> {
                 false,
             )
             .await?;
-        if !super::response::is_mutation_successful(&json!({"success":true,"data":d})) {
-            return Err(E::RemoteError.error());
-        }
-        Ok(())
+        Ok(response::cancellation(&d, ids))
     }
     pub(crate) async fn general(&self, id: &ShareId) -> Result<(), ClientError> {
         self.request(
@@ -196,7 +197,11 @@ impl<'a> Api<'a> {
             .checked_add(199)
             .filter(|&x| x <= i32::MAX as usize)
             .ok_or_else(|| E::ProtocolError.error())?;
-        let d=self.request(INFO,json!({"getOutLinkInfoReq":{"account":self.cfg.account,"linkID":id.as_str(),"passwd":code,"pCaID":parent,"caSrt":1,"coSrt":1,"srtDr":0,"bNum":begin,"eNum":end}}),!code.is_empty()).await?;
+        let body = json!({"getOutLinkInfoReq":{
+         "account":self.cfg.account,"linkID":id.as_str(),"passwd":code,"pCaID":parent,
+         "caSrt":1,"coSrt":1,"srtDr":0,"bNum":begin,"eNum":end
+        }});
+        let d = self.request(INFO, body, !code.is_empty()).await?;
         response::window(&d, path)
     }
     pub(crate) async fn create(
@@ -208,7 +213,12 @@ impl<'a> Api<'a> {
         options: ShareOptions,
     ) -> Result<Receipt, ClientError> {
         self.base().await?;
-        let mut body = json!({"getOutLinkReq":{"linkType":0,"subLinkType":0,"encrypt":1,"coIDLst":{"item":files},"caIDLst":{"item":folders},"pubType":1,"dedicatedName":name,"periodUnit":1,"viewerLst":{},"userDomainId":domain,"extInfo":{"isWatermark":0,"shareChannel":"3001"},"passwdAutoFill":u8::from(options.auto_fill),"commonAccountInfo":self.account()}});
+        let mut body = json!({"getOutLinkReq":{
+         "linkType":0,"subLinkType":0,"encrypt":1,"coIDLst":{"item":files},
+         "caIDLst":{"item":folders},"pubType":1,"dedicatedName":name,"periodUnit":1,
+         "viewerLst":{},"userDomainId":domain,"extInfo":{"isWatermark":0,"shareChannel":"3001"},
+         "passwdAutoFill":u8::from(options.auto_fill),"commonAccountInfo":self.account()
+        }});
         if options.expires != Expiry::Forever {
             body["getOutLinkReq"]["period"] = json!(if options.expires == Expiry::Week {
                 7

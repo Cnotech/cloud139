@@ -143,3 +143,130 @@ async fn creation_checks_exact_identity() {
     assert_eq!(r.item_count, 2);
     create.assert_calls(1);
 }
+
+const CANCEL: &str = "/orchestration/personalCloud-rebuild/outlink/v1.0/delOutLink";
+
+#[tokio::test]
+async fn partial_cancel_waits_for_individual_visibility_without_resending() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let s = MockServer::start();
+    let read = AtomicUsize::new(0);
+    let list = s.mock(|w, t| {
+        w.path(LIST);
+        t.respond_with(move |_| {
+            let rows = if read.fetch_add(1, Ordering::SeqCst) < 2 {
+                vec![row("a"), row("b")]
+            } else {
+                vec![row("b")]
+            };
+            let n = rows.len();
+            httpmock::HttpMockResponse::builder()
+                .status(200)
+                .body(page(rows, n).to_string())
+                .build()
+        });
+    });
+    let cancel=s.mock(|w,t|{
+ w.path(CANCEL);
+ t.json_body(ok(json!({"result":{"resultCode":"0"},"items":[{"linkID":"a","success":true},{"linkID":"b","success":false}]})));
+ });
+    let c = client(&s);
+    let result = c
+        .personal()
+        .cancel_shares(&[ShareId::parse("b").unwrap(), ShareId::parse("a").unwrap()])
+        .await
+        .unwrap();
+    assert_eq!(result.items[0].status, CancelStatus::Failed);
+    assert_eq!(result.items[1].status, CancelStatus::Cancelled);
+    list.assert_calls(3);
+    cancel.assert_calls(1);
+}
+
+#[tokio::test]
+async fn lost_cancel_receipt_needs_revocation_evidence() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let s = MockServer::start();
+    let before = AtomicBool::new(true);
+    s.mock(|w, t| {
+        w.path(LIST);
+        t.respond_with(move |_| {
+            let data = if before.swap(false, Ordering::SeqCst) {
+                page(vec![row("a")], 1)
+            } else {
+                page(vec![], 0)
+            };
+            httpmock::HttpMockResponse::builder()
+                .status(200)
+                .body(data.to_string())
+                .build()
+        });
+    });
+    let cancel = s.mock(|w, t| {
+        w.path(CANCEL);
+        t.status(502);
+    });
+    let general = s.mock(|w, t| {
+        w.path(GENERAL);
+        t.json_body(json!({"success":true,"code":"200000727","resultCode":"200000727"}));
+    });
+    routes(&s);
+    let r = client(&s)
+        .personal()
+        .cancel_shares(&[ShareId::parse("a").unwrap()])
+        .await
+        .unwrap();
+    assert_eq!(r.items[0].status, CancelStatus::Cancelled);
+    cancel.assert_calls(1);
+    general.assert_calls(1);
+}
+
+#[tokio::test]
+async fn rejects_redirect_even_with_success_envelope() {
+    let s = MockServer::start();
+    let next = s.mock(|w, t| {
+        w.path("/other");
+        t.status(200);
+    });
+    s.mock(|w, t| {
+        w.path(LIST);
+        t.status(302)
+            .header("location", s.url("/other"))
+            .json_body(page(vec![], 0));
+    });
+    assert!(
+        client(&s)
+            .personal()
+            .list_shares(SharePage::default())
+            .await
+            .is_err()
+    );
+    next.assert_calls(0);
+}
+#[tokio::test]
+async fn unknown_codes_are_not_credentials_and_expired_links_stop_before_info() {
+    for (code, reason) in [
+        ("02080304", ShareError::Expired),
+        ("200000727", ShareError::Cancelled),
+        ("999999", ShareError::RemoteError),
+    ] {
+        let s = MockServer::start();
+        s.mock(|w, t| {
+            w.path(GENERAL);
+            t.json_body(json!({"success":true,"code":code,"resultCode":code}));
+        });
+        routes(&s);
+        let read = s.mock(|w, t| {
+            w.path(READ);
+            t.status(500);
+        });
+        let link = ShareLink::parse("https://caiyun.139.com/w/i/Demo", None).unwrap();
+        let e = client(&s)
+            .personal()
+            .open_share(&link, "/", SharePage::default())
+            .await
+            .unwrap_err();
+        assert_eq!(ShareError::from_error(&e), Some(reason));
+        assert_eq!(e.api_code(), Some(code));
+        read.assert_calls(0);
+    }
+}

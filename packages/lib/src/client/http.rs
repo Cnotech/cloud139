@@ -69,6 +69,10 @@ impl HttpClientWrapper {
             response.error_for_status()?.json().await
         }
         .await;
+        if status.is_some_and(|s| s.is_redirection()) {
+            trace.record(status, "redirect");
+            return Err(ClientError::api("签名请求不接受重定向响应".into()));
+        }
         trace.finish(status, &result);
         result.map_err(|error| {
             if error.is_decode()

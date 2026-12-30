@@ -90,10 +90,11 @@ pub(crate) async fn cancel(api: &Api<'_>, ids: &[ShareId]) -> Result<CancelRepor
     if find(api, ids).await?.len() != ids.len() {
         return Err(E::NotFound.error());
     }
-    let result = api.cancel(ids).await;
-    let rejected = result
-        .as_ref()
-        .is_err_and(|e| E::from_error(e) == Some(E::RemoteError));
+    // 批次拒绝或回执丢失都不能推断每一项的状态。
+    let receipts = api
+        .cancel(ids)
+        .await
+        .unwrap_or_else(|_| vec![None; ids.len()]);
     let mut items = ids
         .iter()
         .map(|id| CancelItem {
@@ -107,16 +108,16 @@ pub(crate) async fn cancel(api: &Api<'_>, ids: &[ShareId]) -> Result<CancelRepor
         let Ok(remaining) = find(api, ids).await else {
             continue;
         };
-        for item in &mut items {
+        for (item, receipt) in items.iter_mut().zip(&receipts) {
             if item.status != CancelStatus::Unconfirmed {
                 continue;
             }
             if remaining.contains_key(&item.id) {
-                if rejected {
+                if *receipt == Some(false) {
                     item.status = CancelStatus::Failed;
                     item.error_code = Some(E::RemoteError.code());
                 }
-            } else if result.is_ok()
+            } else if *receipt == Some(true)
                 || api
                     .general(&item.id)
                     .await

@@ -70,7 +70,12 @@ pub(crate) async fn select(
         };
         let kind = EntryKind::from(item.file_type.ok_or_else(invalid)?);
         let system = if kind == EntryKind::Folder && item.system_dir.is_none() {
-            listing.detail_in(&parent, id).await?.system_dir
+            let detail = listing.detail_in(&parent, id).await?;
+            if detail.name.as_deref() != Some(n) || detail.file_type != item.file_type {
+                problems.push(path);
+                continue;
+            }
+            detail.system_dir
         } else {
             item.system_dir
         };

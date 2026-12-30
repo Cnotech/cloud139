@@ -332,6 +332,9 @@ impl std::fmt::Display for ClientError {
 
 impl error::Error for ClientError {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+        if let ClientErrorDetail::Share { source, .. } = &self.detail {
+            return source.as_deref().map(|e| e as &dyn error::Error);
+        }
         self.detail.source()
     }
 }
