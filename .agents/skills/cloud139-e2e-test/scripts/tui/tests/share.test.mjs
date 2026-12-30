@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { join } from 'node:path';
+import { headless } from '../fixture.mjs';
 import { readFileSync } from 'node:fs';
 import { see } from '../session.mjs';
 import { bin, runCase } from '../suite.mjs';
@@ -79,5 +81,41 @@ test('TSH.prompt 命令行隐藏提取码，错码重试和中断', async t => {
       assert.doesNotMatch(text + readFileSync(ui.log, 'utf8'), /0ab1|bad1|w\/i\/Demo/);
     }
     assert.equal(fx.mock.requests.filter(r => r.endpoint.endsWith('getOutLinkInfoV6')).length, 5);
+  });
+});
+
+test('TSH.clients 创建只提交一次，详情只送达发起连接', async t => {
+  const rootEntries = [{ parentFileId: '/', fileId: 'F1', type: 'file', name: '分享文档.txt', size: 21 }];
+  await runCase(t, { ...options, rootEntries }, async (fx, session) => {
+    const log = join(fx.logs, 'headless.log');
+    const service = await headless(bin, fx, ['--log-file', log]);
+    const first = session('TSH.clients');
+    const second = session('TSH.clients');
+    for (const ui of [first, second]) {
+      await ui.run(bin, ['interactive', '--connect', service.address, '--token', service.token]);
+      await see(ui.term, '分享文档.txt');
+    }
+    const writes = () => fx.mock.requests.filter(r => r.endpoint.endsWith('/getOutLink')).length;
+    const { term } = first;
+    await term.press('F10', 'g');
+    await see(term, '分享设置');
+    await term.press('F9');
+    await see(term, '确认生成链接');
+    await term.press('Escape');
+    await see(term, '分享设置');
+    assert.equal(writes(), 0);
+    await term.press('F9');
+    await see(term, '确认生成链接');
+    await term.press('y', 'y');
+    await see(term, '0ab1');
+    assert.equal(writes(), 1);
+    assert.doesNotMatch((await second.term.state()).text, /分享详情|0ab1|w\/i\/Demo/);
+    await term.press('Escape');
+    await see(term, '分享文档.txt');
+    await first.quit();
+    await second.quit();
+    for (const file of [log, first.log, second.log]) {
+      assert.doesNotMatch(readFileSync(file, 'utf8'), /0ab1|w\/i\/Demo/);
+    }
   });
 });

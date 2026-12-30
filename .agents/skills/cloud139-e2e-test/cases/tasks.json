@@ -196,7 +196,7 @@
     "checks": ["terminal", "requests"],
     "cases": [],
     "group": "share",
-    "tests": ["TSH.open", "TSH.manage", "TSH.prompt"]
+    "tests": ["TSH.open", "TSH.manage", "TSH.prompt", "TSH.clients"]
   },
   "T12": {
     "doc": "offline/clean.md",

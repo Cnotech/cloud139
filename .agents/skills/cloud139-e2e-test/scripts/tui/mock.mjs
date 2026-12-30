@@ -86,6 +86,12 @@ export async function startMock({
     if (method === 'POST') {
       if (shareFixture) {
         const share = data => send({ success: true, code: '0', resultCode: '0', data });
+        if (url === '/yun-share/richlifeApp/devapp/IOutLink/getOutLink') {
+          if (body.getOutLinkReq?.coIDLst?.item?.[0] !== 'F1') return send({}, 400);
+          return share({ getOutLinkResSet: [
+            { linkID: 'Demo', linkUrl: 'https://caiyun.139.com/w/i/Demo', passwd: '0ab1', fileCount: 1 },
+          ] });
+        }
         if (url === '/yun-share/richlifeApp/devapp/IOutLink/getOutLinkGeneral') return share({ isPasswd: 1 });
         if (url === '/yun-share/richlifeApp/devapp/IOutLink/getOutLinkInfoV6') {
           if (body.getOutLinkInfoReq?.passwd !== '0ab1') return send({ success: true, code: '9188', resultCode: '9188' });
