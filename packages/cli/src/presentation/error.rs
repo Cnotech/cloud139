@@ -41,9 +41,7 @@ pub(crate) fn report(error: &anyhow::Error, config: Option<&Path>) {
         }
     }
     if error.is::<cloud139_interactive::TaskDatabaseError>() {
-        crate::logger::hint(
-            "请先停服并备份实例目录。运行 cloud139 clean 可移除本机所有实例的任务记录、同步规则和基线",
-        );
+        crate::logger::hint("尝试运行 cloud139 clean 删除损坏的数据库");
     }
 }
 

@@ -106,14 +106,14 @@ test('CLEAN.busy 运行中的服务及其登录文件受保护，停止后可清
     await failed.waitExit();
     const text = await frame(failed.term, 'database-recovery');
     assert.match(text, /❌ 错误 +不支持任务数据库版本 9999/);
-    assert.match(text, /\n💡 提示 +请先停服并备份实例目录。运行 cloud139 clean 可移除本机所有实例的任务记录、同步规则和基线/);
+    assert.match(text, /\n💡 提示 +尝试运行 cloud139 clean 删除损坏的数据库$/m);
     assert.equal(text.match(/cloud139 clean/g)?.length, 1);
     assert.deepEqual(readFileSync(db), bytes);
 
     const server = await pipe(bin, fx, ['interactive', '--server']);
     assert.equal(server.code, 1);
     assert.equal(server.stdout, '');
-    assert.match(server.stderr, /^错误 +不支持任务数据库版本 9999.*\r?\n提示 +请先停服并备份实例目录。运行 cloud139 clean/);
+    assert.match(server.stderr, /^错误 +不支持任务数据库版本 9999.*\r?\n提示 +尝试运行 cloud139 clean 删除损坏的数据库\r?\n$/);
     assert.doesNotMatch(server.stderr, /❌|💡/);
     assert.deepEqual(readFileSync(db), bytes);
     const ui = session('CLEAN.old');
