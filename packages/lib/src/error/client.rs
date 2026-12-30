@@ -47,6 +47,16 @@ impl From<String> for ApiError {
 #[non_exhaustive]
 #[derive(Error, Debug)]
 pub enum ClientErrorDetail {
+    /// 分享业务失败。
+    #[error("{reason}")]
+    #[non_exhaustive]
+    Share {
+        /// 业务分类。
+        reason: crate::share::ShareError,
+        /// 底层诊断。
+        #[source]
+        source: Option<Box<ClientError>>,
+    },
     /// 网络传输或 HTTP 状态错误。
     #[error("HTTP 错误: {0}")]
     Http(#[source] Box<dyn error::Error + Send + Sync>),
@@ -250,6 +260,8 @@ pub enum ClientErrorDetail {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ClientErrorKind {
+    /// 分享业务错误。
+    Share,
     /// 条目、路径或配置缺失。
     NotFound,
     /// 普通文件同名。
@@ -396,6 +408,7 @@ impl ClientError {
             Io(_) => K::Io,
             Http(_) => K::Http,
             Config(_) => K::Config,
+            Share { .. } => K::Share,
             Api(_) | ApiTransient(_) | Json(_) => K::Api,
             FileConflict { .. } => K::FileConflict,
             DirectoryConflict { .. }

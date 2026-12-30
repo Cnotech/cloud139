@@ -107,6 +107,7 @@ mod models;
 pub mod progress;
 mod protocol;
 mod services;
+pub mod share;
 mod utils;
 
 pub use client::auth;
