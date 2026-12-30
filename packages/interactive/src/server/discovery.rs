@@ -144,8 +144,8 @@ pub(crate) async fn automatic(paths: &Paths, log: Option<&std::path::Path>) -> R
         if let Ok(Some(record)) = discover(paths) {
             return Ok(record);
         }
-        // 自动启动不转发子进程的标准错误，单独报告阻止启动的数据库版本。
-        crate::store::Store::check_version(&paths.instance.join("tasks.sqlite3"))?;
+        // 自动启动不转发子进程的标准错误，只读复查任务库，保留版本、完整性及表结构错误。
+        crate::store::Store::check_existing(&paths.instance.join("tasks.sqlite3"))?;
         bail!("后台服务未能就绪，请检查状态目录权限或使用 interactive --server 查看原因");
     }
     let record = discover(paths)?.context("未发现就绪的后台服务")?;

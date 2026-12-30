@@ -123,7 +123,11 @@ async fn run(
                 tx.send(Ok(Event::Disconnected("连接已断开，正在重新连接…".into())))
                     .await?;
             }
-            Ok(Err(e)) if first || e.is::<ProtocolMismatch>() => return Err(e),
+            Ok(Err(e))
+                if first || e.is::<ProtocolMismatch>() || e.is::<crate::TaskDatabaseError>() =>
+            {
+                return Err(e);
+            }
             Err(_) if first => bail!("连接超时，请检查服务地址与端口"),
             _ => {
                 tx.send(Ok(Event::Disconnected(

@@ -7,6 +7,8 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod check;
+
 const VERSION: i64 = 7;
 
 /// 任务数据库无法正常加载，供命令行单独展示恢复提示。
@@ -42,40 +44,14 @@ struct Database {
 }
 
 impl Store {
-    pub(crate) fn check_version(path: &Path) -> Result<()> {
-        blocking(|| {
-            if path.try_exists()? {
-                // 拒绝其他版本前不以读写方式打开，避免关闭连接时合并已有的 WAL。
-                let db =
-                    Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-                let version: i64 = db
-                    .pragma_query_value(None, "user_version", |row| row.get(0))
-                    .with_context(|| {
-                        TaskDatabaseError(format!(
-                            "无法读取任务数据库版本。数据库位于 {}",
-                            cloud139::display_native_path(path)
-                        ))
-                    })?;
-                ensure!(
-                    version == VERSION,
-                    TaskDatabaseError(format!(
-                        "不支持任务数据库版本 {version}，仅支持版本 {VERSION}。数据库位于 {}",
-                        cloud139::display_native_path(path)
-                    ))
-                );
-            }
-            Ok(())
-        })
+    pub(crate) fn check_existing(path: &Path) -> Result<()> {
+        blocking(|| check::existing(path))
     }
 
     pub(crate) fn open(path: &Path) -> Result<Self> {
-        Self::check_version(path)?;
-        blocking(|| Self::open_inner(path)).with_context(|| {
-            TaskDatabaseError(format!(
-                "无法初始化任务数据库 {}",
-                cloud139::display_native_path(path)
-            ))
-        })
+        Self::check_existing(path)?;
+        blocking(|| Self::open_inner(path))
+            .map_err(|error| check::diagnose(error, path, "无法初始化任务数据库"))
     }
 
     fn open_inner(path: &Path) -> Result<Self> {
@@ -104,8 +80,6 @@ impl Store {
                 == VERSION,
             "任务数据库版本已变化"
         );
-        let check: String = connection.pragma_query_value(None, "quick_check", |row| row.get(0))?;
-        ensure!(check == "ok", "任务数据库完整性检查失败");
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "FULL")?;

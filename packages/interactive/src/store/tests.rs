@@ -111,3 +111,60 @@ fn current_schema_reopens_with_settings_and_removal_index() -> Result<()> {
     })?;
     Ok(())
 }
+
+#[test]
+fn invalid_schema_settings_and_integrity_are_diagnosed_before_writing() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    for (index, (sql, message)) in [
+        ("DROP TABLE items", "表结构异常"),
+        ("ALTER TABLE rules DROP COLUMN last_error", "表结构异常"),
+        ("DELETE FROM service_settings", "缺少有效的服务设置"),
+        (
+            // 在临时库中留下无所属表的数据页。
+            "CREATE TABLE probe(x); PRAGMA writable_schema=ON; DELETE FROM sqlite_schema WHERE name='probe'",
+            "完整性检查失败",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = root.path().join(format!("{index}.sqlite3"));
+        let db = Connection::open(&path)?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.pragma_update(None, "user_version", VERSION)?;
+        db.execute_batch(sql)?;
+        drop(db);
+        let original = std::fs::read(&path)?;
+        let error = Store::open(&path).err().expect("应拒绝损坏的数据库");
+        assert!(error.is::<TaskDatabaseError>(), "{error:#}");
+        assert!(error.to_string().contains(message), "{error:#}");
+        assert_eq!(std::fs::read(&path)?, original);
+    }
+    Ok(())
+}
+
+#[test]
+fn environmental_failures_never_recommend_cleaning() -> Result<()> {
+    use rusqlite::ffi;
+    let root = tempfile::tempdir()?;
+    let path = root.path();
+    let error = Store::open(path).err().expect("目录不能用作数据库");
+    assert!(!error.is::<TaskDatabaseError>());
+    for (code, message) in [
+        (ffi::SQLITE_BUSY, "占用"),
+        (ffi::SQLITE_LOCKED, "占用"),
+        (ffi::SQLITE_PERM, "权限"),
+        (ffi::SQLITE_READONLY, "权限"),
+        (ffi::SQLITE_CANTOPEN, "权限"),
+        (ffi::SQLITE_FULL, "空间不足"),
+        (ffi::SQLITE_IOERR, "磁盘"),
+        (ffi::SQLITE_ERROR, "状态目录"),
+    ] {
+        let source = rusqlite::Error::SqliteFailure(ffi::Error::new(code), None);
+        let error = check::diagnose(source.into(), path, "无法初始化任务数据库");
+        assert!(!error.is::<TaskDatabaseError>());
+        assert!(error.is::<rusqlite::Error>());
+        assert!(error.to_string().contains(message), "{error:#}");
+    }
+    Ok(())
+}
