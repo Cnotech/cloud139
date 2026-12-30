@@ -14,7 +14,7 @@
 
 **网页观察。** 本次同一登录会话内，文件列表、创建、分享列表、提取和下载请求的 Authorization 值一致。仅在内存中比对，未记录值。五类请求均有 Basic 认证、三段式 `mcloud-sign`、`x-yun-module-type=100` 和 `x-yun-api-version=v1`。创建、管理的请求和回执可直接解析为 JSON。接收页 `getOutLinkInfoV6` 的请求和响应在本次观测中均不能直接按 JSON 解析，即使请求头声明 JSON。
 
-**独立验证。** 使用[现有请求头](../../packages/lib/src/client/api/headers.rs)和 [signed_post](../../packages/lib/src/client/http.rs)，以接口相对路径作为签名路径参数，将包装后的 JSON 直接传入。管理列表、创建、General、Info V6 和取消都能接收并返回 JSON，无需移植网页报文封装或导入浏览器会话。[实测记录](../specs/share-validation.md#独立客户端实测)覆盖一个分区。仅在创建上额外设置 `x-yun-userdomainid: enabled`，这里是字面开关，正文的 `userDomainId` 则使用 [account_domain](../../packages/lib/src/instance/quota.rs) 返回的账号域。缺少该头时本次创建返回 `200000401`，不据此对其他接口归类为登录过期。
+**独立验证。** 使用[现有请求头](../../packages/lib/src/client/api/headers.rs)和 [signed_post](../../packages/lib/src/client/http.rs)，将包装后的 JSON 交由库签名发送。相对路径作为静态请求追踪标签使用。管理列表、创建、General、Info V6 和取消都能接收并返回 JSON，无需移植网页报文封装或导入浏览器会话。[实测记录](../specs/share-validation.md#独立客户端实测)覆盖一个分区。仅在创建上额外设置 `x-yun-userdomainid: enabled`，这里是字面开关，正文的 `userDomainId` 则使用 [account_domain](../../packages/lib/src/instance/quota.rs) 返回的账号域。缺少该头时本次创建返回 `200000401`，不据此对其他接口归类为登录过期。
 
 **业务结果。** 外层 `success=true` 也可能失败。先检查 HTTP、解码和外层 `code`，管理接口再检查 `data.result.resultCode`，shared 接口检查顶层 `resultCode`。本次成功码都是字符串 `"0"`。失败时 `data` 可能为空，应先提取外层业务码。缺必要字段或结果矛盾时按协议异常处理，写请求可能已提交时保留未确认状态。不要输出原始响应。
 
