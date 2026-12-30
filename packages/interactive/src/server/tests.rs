@@ -402,7 +402,7 @@ async fn quit_only_closes_one_session_and_shutdown_releases_instance() -> Result
     for _ in 0..2 {
         let mut link = connect();
         timeout(Duration::from_secs(3), async {
-            while let Some(event) = link.events.recv().await {
+            while let Some(event) = link.recv().await.unwrap() {
                 if matches!(
                     event,
                     Event::Snapshot {

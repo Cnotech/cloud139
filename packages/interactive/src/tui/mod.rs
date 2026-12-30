@@ -49,8 +49,8 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                 app.update = version::Update::finished(result.and_then(Result::ok).flatten());
                 dirty = true;
             }
-            response = link.events.recv(), if open => {
-                match response {
+            response = link.recv(), if open => {
+                match response? {
                     Some(response) => {
                         app.receive(response);
                         if let Some(error) = app.fatal.clone() {

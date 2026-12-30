@@ -21,7 +21,7 @@ use tokio::{
 
 pub(crate) struct Link {
     pub commands: mpsc::Sender<Request>,
-    pub events: mpsc::Receiver<Event>,
+    events: mpsc::Receiver<Result<Event>>,
 }
 
 #[derive(Debug)]
@@ -39,6 +39,11 @@ impl std::fmt::Display for ProtocolMismatch {
 }
 
 impl Link {
+    // 本地启动错误保留原始类型，终端恢复后由 CLI 输出对应的操作提示。
+    pub async fn recv(&mut self) -> Result<Option<Event>> {
+        self.events.recv().await.transpose()
+    }
+
     /// 只在当前连接发送一次停止请求。失联后不能把它重放到新实例。
     pub async fn shutdown(mut self) -> Result<()> {
         timeout(Duration::from_secs(8), async {
@@ -46,7 +51,7 @@ impl Link {
                 .send(Request::Shutdown)
                 .await
                 .context("服务连接已关闭")?;
-            while let Some(event) = self.events.recv().await {
+            while let Some(event) = self.recv().await? {
                 match event {
                     Event::ServerStopping => return Ok(()),
                     Event::Fatal(message) => bail!("{message}"),
@@ -76,7 +81,9 @@ pub(crate) fn connect(options: ClientOptions) -> Link {
     tokio::spawn(async move {
         tokio::select! {
             _=tx.closed()=>{},
-            result=run(options,rx,&tx)=>if let Err(e)=result { let _=tx.send(Event::Fatal(e.to_string())).await; },
+            result = run(options, rx, &tx) => if let Err(error) = result {
+                let _ = tx.send(Err(error)).await;
+            },
         }
     });
     Link { commands, events }
@@ -85,7 +92,7 @@ pub(crate) fn connect(options: ClientOptions) -> Link {
 async fn run(
     options: ClientOptions,
     mut rx: mpsc::Receiver<Request>,
-    tx: &mpsc::Sender<Event>,
+    tx: &mpsc::Sender<Result<Event>>,
 ) -> Result<()> {
     // 显式连接绝不访问账号文件，也不根据 IP 猜测路径归属。
     let paths = if options.connect.is_some() {
@@ -113,15 +120,15 @@ async fn run(
                 if result.is_ok() || rx.is_closed() {
                     return Ok(());
                 }
-                tx.send(Event::Disconnected("连接已断开，正在重新连接…".into()))
+                tx.send(Ok(Event::Disconnected("连接已断开，正在重新连接…".into())))
                     .await?;
             }
             Ok(Err(e)) if first || e.is::<ProtocolMismatch>() => return Err(e),
             Err(_) if first => bail!("连接超时，请检查服务地址与端口"),
             _ => {
-                tx.send(Event::Disconnected(
+                tx.send(Ok(Event::Disconnected(
                     "重连失败，正在重试，请检查服务或最新连接命令".into(),
-                ))
+                )))
                 .await?;
             }
         }
@@ -174,7 +181,7 @@ async fn open(options: &ClientOptions, paths: Option<&Paths>) -> Result<(TcpStre
 
 async fn session(
     stream: TcpStream,
-    tx: &mpsc::Sender<Event>,
+    tx: &mpsc::Sender<Result<Event>>,
     rx: &mut mpsc::Receiver<Request>,
     local: bool,
     welcome: &Welcome,
@@ -215,7 +222,7 @@ async fn session(
         ensure!(update.revision == revision + 1, "事件序号不连续");
         revision = update.revision;
         if matches!(update.event, Event::ServerStopping) {
-            tx.send(Event::ServerStopping).await?;
+            tx.send(Ok(Event::ServerStopping)).await?;
             return Ok(());
         }
         if matches!(update.event, Event::Heartbeat) {
@@ -229,13 +236,13 @@ async fn session(
         {
             ensure!(*next == update.epoch, "快照代次无效");
             if epoch.is_none() {
-                tx.send(Event::Connected {
+                tx.send(Ok(Event::Connected {
                     peer: peer.clone(),
                     server_version: welcome.server_version.clone(),
                     config_path: welcome.config_path.clone(),
                     home_dir: welcome.home_dir.clone(),
                     local,
-                })
+                }))
                 .await?;
             }
             if epoch.is_some() && epoch != Some(*next) {
@@ -262,7 +269,7 @@ async fn session(
             if let Event::Receipt { id, .. } = &update.event {
                 pending.remove(id);
             }
-            tx.send(update.event).await?;
+            tx.send(Ok(update.event)).await?;
         }
     }
     // 让服务端读到 EOF，等它释放本会话的读取任务并关闭写端。

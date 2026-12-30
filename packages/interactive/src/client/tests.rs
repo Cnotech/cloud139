@@ -96,7 +96,7 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                 )
                 .await?;
                 assert!(matches!(
-                    events.recv().await,
+                    events.recv().await.transpose()?,
                     Some(Event::Connected {
                         local: false,
                         server_version: version,
@@ -106,12 +106,12 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                     }) if path == "/服务主机/账号.toml" && home == "/home/user" && version.to_string() == env!("CARGO_PKG_VERSION")
                 ));
                 assert!(matches!(
-                    events.recv().await,
+                    events.recv().await.transpose()?,
                     Some(Event::Snapshot { epoch: 0, .. })
                 ));
                 wire::send(&mut peer, &snapshot(2, round, Account::Ready)).await?;
                 assert!(matches!(
-                    events.recv().await,
+                    events.recv().await.transpose()?,
                     Some(Event::Snapshot {
                         account: Account::Ready,
                         ..
@@ -160,7 +160,7 @@ async fn lost_receipt_only_triggers_lookup_after_initial_snapshot() -> Result<()
                         },
                     )
                     .await?;
-                    assert!(matches!(events.recv().await, Some(Event::Receipt { .. })));
+                    assert!(matches!(events.recv().await.transpose()?, Some(Event::Receipt { .. })));
                     // 跳号后必须重新取快照，不把新内容混入已有状态。
                     wire::send(&mut peer, &snapshot(6, round, Account::Ready)).await?;
                 }

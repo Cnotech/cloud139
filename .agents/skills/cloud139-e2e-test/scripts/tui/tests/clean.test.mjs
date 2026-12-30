@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { headless } from '../fixture.mjs';
+import { headless, pipe } from '../fixture.mjs';
 import { see } from '../session.mjs';
 import { bin, frame, runCase } from '../suite.mjs';
 
@@ -101,6 +101,21 @@ test('CLEAN.busy 运行中的服务及其登录文件受保护，停止后可清
     assert.equal(bytes.toString('ascii', 0, 15), 'SQLite format 3');
     bytes.writeUInt32BE(9999, 60);
     writeFileSync(db, bytes);
+    const failed = session('CLEAN.old.client', 'client', 1, [120, 30]);
+    await failed.run(bin, ['interactive']);
+    await failed.waitExit();
+    const text = await frame(failed.term, 'database-recovery');
+    assert.match(text, /❌ 错误 +不支持任务数据库版本 9999/);
+    assert.match(text, /\n💡 提示 +请先停服并备份实例目录。运行 cloud139 clean 可移除本机所有实例的任务记录、同步规则和基线/);
+    assert.equal(text.match(/cloud139 clean/g)?.length, 1);
+    assert.deepEqual(readFileSync(db), bytes);
+
+    const server = await pipe(bin, fx, ['interactive', '--server']);
+    assert.equal(server.code, 1);
+    assert.equal(server.stdout, '');
+    assert.match(server.stderr, /^错误 +不支持任务数据库版本 9999.*\r?\n提示 +请先停服并备份实例目录。运行 cloud139 clean/);
+    assert.doesNotMatch(server.stderr, /❌|💡/);
+    assert.deepEqual(readFileSync(db), bytes);
     const ui = session('CLEAN.old');
     await ui.run(bin, ['clean']);
     await see(ui.term, '已选择 1 项');

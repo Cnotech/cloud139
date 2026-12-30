@@ -15,19 +15,15 @@ fn refuses_unsupported_and_corrupt_stores_without_mutating_files() -> Result<()>
         let saved = std::fs::read(&path)?;
         let error = Store::open(&path).err().expect("应拒绝其他版本");
         assert!(format!("{error:#}").contains(&format!("不支持任务数据库版本 {version}")));
-        assert!(error.to_string().contains("cloud139 clean"));
+        assert!(error.is::<TaskDatabaseError>());
         assert_eq!(std::fs::read(&path)?, saved);
     }
 
     let broken = directory.path().join("corrupt.sqlite3");
     std::fs::write(&broken, b"corrupt").unwrap();
-    assert!(
-        Store::open(&broken)
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("cloud139 clean")
-    );
+    let error = Store::open(&broken).err().expect("应拒绝损坏的数据库");
+    assert!(error.is::<TaskDatabaseError>());
+    assert!(error.to_string().contains("无法读取任务数据库版本"));
     assert_eq!(std::fs::read(&broken).unwrap(), b"corrupt");
     Ok(())
 }

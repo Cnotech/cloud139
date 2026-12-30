@@ -8,8 +8,18 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const VERSION: i64 = 7;
-const RECOVERY: &str =
-    "请先停服并备份实例目录。运行 cloud139 clean 可移除本机所有实例的任务记录、同步规则和基线";
+
+/// 任务数据库无法正常加载，供命令行单独展示恢复提示。
+#[derive(Debug)]
+pub struct TaskDatabaseError(String);
+
+impl std::fmt::Display for TaskDatabaseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for TaskDatabaseError {}
 
 // SQLite 是同步接口。多线程运行时让出执行器线程，单线程测试和普通线程直接执行。
 pub(crate) fn blocking<T>(work: impl FnOnce() -> T) -> T {
@@ -40,11 +50,18 @@ impl Store {
                     Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
                 let version: i64 = db
                     .pragma_query_value(None, "user_version", |row| row.get(0))
-                    .with_context(|| format!("无法读取任务数据库版本。{RECOVERY}"))?;
+                    .with_context(|| {
+                        TaskDatabaseError(format!(
+                            "无法读取任务数据库版本。数据库位于 {}",
+                            cloud139::display_native_path(path)
+                        ))
+                    })?;
                 ensure!(
                     version == VERSION,
-                    "不支持任务数据库版本 {version}，仅支持版本 {VERSION}。{RECOVERY}。数据库位于 {}",
-                    cloud139::display_native_path(path)
+                    TaskDatabaseError(format!(
+                        "不支持任务数据库版本 {version}，仅支持版本 {VERSION}。数据库位于 {}",
+                        cloud139::display_native_path(path)
+                    ))
                 );
             }
             Ok(())
@@ -54,10 +71,10 @@ impl Store {
     pub(crate) fn open(path: &Path) -> Result<Self> {
         Self::check_version(path)?;
         blocking(|| Self::open_inner(path)).with_context(|| {
-            format!(
-                "无法初始化任务数据库 {}。{RECOVERY}",
+            TaskDatabaseError(format!(
+                "无法初始化任务数据库 {}",
                 cloud139::display_native_path(path)
-            )
+            ))
         })
     }
 
