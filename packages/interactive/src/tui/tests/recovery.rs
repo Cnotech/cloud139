@@ -187,3 +187,76 @@ fn unknown_target_displays_only_available_location_evidence() {
     assert!(!cells(&terminal).contains("复制路径"));
     assert!(app.take_requests().is_empty());
 }
+
+#[test]
+fn damaged_records_offer_backup_first_and_confirm_exit() {
+    use crate::store::InvalidRecord;
+    for reason in [InvalidRecord::TASK, InvalidRecord::RULE] {
+        let mut app = online(true);
+        app.emoji = true;
+        snapshot(&mut app, 1, Account::Invalid(reason.to_string()), vec![]);
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(text.contains(reason.0), "{text}");
+        assert!(text.contains("💡提示退出后先保留原库"));
+        assert_eq!(text.matches("cloud139clean").count(), 1);
+        assert!(text.contains("所有实例"));
+        assert!(!text.contains("配置无法读取"));
+        key(&mut app, KeyCode::Char('q'));
+        let text = cells(&render(&mut app, 80, 24));
+        assert!(text.contains("无法读取任务状态"), "{text}");
+        key(&mut app, KeyCode::Esc);
+        assert!(app.quit.is_none());
+        assert!(cells(&render(&mut app, 80, 24)).contains("cloud139clean"));
+    }
+}
+
+#[test]
+fn only_unreadable_evidence_suggests_cleanup_in_task_details() {
+    for local in [true, false] {
+        for damaged in [true, false] {
+            let mut app = online(local);
+            app.emoji = true;
+            let mut entry = task(Status::Unknown);
+            if damaged {
+                entry.detail = crate::store::InvalidRecord::EVIDENCE.to_string();
+            }
+            snapshot(&mut app, 1, Account::Ready, vec![entry]);
+            key(&mut app, KeyCode::Char('2'));
+            key(&mut app, KeyCode::Enter);
+            let text = cells(&render(&mut app, 80, 24));
+            assert_eq!(text.contains("cloud139clean"), damaged, "{text}");
+            assert_eq!(text.contains("先核实结果并备份"), damaged, "{text}");
+            assert_eq!(text.contains("在服务主机"), damaged && !local, "{text}");
+        }
+    }
+}
+
+#[test]
+fn background_evidence_recovery_hint_is_shown_once() {
+    use crate::{protocol::Background, store::InvalidRecord};
+    let mut app = online(false);
+    app.emoji = true;
+    app.totals.background.push(Background {
+        job: "job".into(),
+        op: Operation::Remove,
+        total: 2,
+        done: 0,
+        pending: 0,
+        running: 0,
+        checking: 0,
+        unknown: 2,
+        skipped: 0,
+        label: "资料".into(),
+        offset: Some(0),
+        objects: vec![],
+        issues: (1..=2)
+            .map(|i| format!("{i}. 资料 · 结果未确认  {}", InvalidRecord::EVIDENCE))
+            .collect(),
+    });
+    key(&mut app, KeyCode::F(8));
+    key(&mut app, KeyCode::Enter);
+    let text = cells(&render(&mut app, 80, 24));
+    assert_eq!(text.matches("cloud139clean").count(), 1, "{text}");
+    assert!(text.contains("💡先核实结果并备份"));
+    assert!(text.contains("在服务主机"));
+}

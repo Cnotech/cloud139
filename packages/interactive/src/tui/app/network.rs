@@ -21,6 +21,12 @@ fn affected(view: &View, paths: &[String]) -> bool {
     })
 }
 
+impl Account {
+    pub(in crate::tui) fn records_unavailable(&self) -> bool {
+        matches!(self, Account::Invalid(reason) if crate::store::InvalidRecord::blocks_view(reason))
+    }
+}
+
 impl App {
     pub(super) fn flush_refresh(&mut self, now: std::time::Instant) {
         if !(self.files_due || self.trash_due || self.quota_due)
@@ -333,7 +339,7 @@ impl App {
             }
             _ => None,
         });
-        if epoch_changed || !was_connected {
+        if epoch_changed || !was_connected || (first && account.records_unavailable()) {
             self.created_rule = None;
             self.filter = super::Filter::All;
             self.transfer = Default::default();
@@ -476,7 +482,10 @@ impl App {
                 }
                 self.message = "登录已失效，请重新登录".into();
             }
-            Account::Invalid(message) if message == crate::protocol::INVALID_DEFAULT_CONFIG => {
+            Account::Invalid(message)
+                if message == crate::protocol::INVALID_DEFAULT_CONFIG
+                    || self.account.records_unavailable() =>
+            {
                 self.message.clear();
             }
             Account::Invalid(message) if message != crate::protocol::VERIFYING_ACCOUNT => {

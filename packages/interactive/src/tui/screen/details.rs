@@ -258,7 +258,18 @@ impl Screen<'_, '_> {
             self.info(area, 9, "来源", &task.source);
         } else {
             self.info(area, 9, "来源：", &task.source);
-            self.info(area, 11, "说明", &task.detail);
+            if task.status == Status::Unknown
+                && task.detail == crate::store::InvalidRecord::EVIDENCE.0
+            {
+                self.info(area, 10, "说明", &task.detail);
+                self.text(
+                    Rect::new(area.x, area.y + 11, area.width, 1),
+                    &self.evidence_hint(local),
+                    GOLD,
+                );
+            } else {
+                self.info(area, 11, "说明", &task.detail);
+            }
         }
     }
 

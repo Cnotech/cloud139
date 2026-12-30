@@ -304,7 +304,7 @@ pub enum Write {
         revision: u64,
     },
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct State {
     pub totals: Totals,
     pub limit: u8,

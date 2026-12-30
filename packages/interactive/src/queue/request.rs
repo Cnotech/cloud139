@@ -1,3 +1,4 @@
+use crate::store::InvalidRecord;
 use anyhow::{Context, Result, ensure};
 use cloud139::Cloud139;
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -85,9 +86,9 @@ impl Queue {
                 .context("同步冲突不存在或已处理")?;
             Ok(row)
         })?;
-        let step: Step = serde_json::from_str(&step)?;
+        let step: Step = InvalidRecord::TASK.decode(&step)?;
         ensure!(!step.source.dir, "该项没有可处理的同步冲突");
-        let spec: RuleSpec = serde_json::from_str(&raw_spec)?;
+        let spec: RuleSpec = InvalidRecord::RULE.decode(&raw_spec)?;
         let drive = cloud.personal();
         crate::sync::check_roots(&self.guard, drive, &step).await?;
         let rows = crate::sync::prepare(self, drive, &spec).await?;

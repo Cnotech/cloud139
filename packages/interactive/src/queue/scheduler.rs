@@ -1,3 +1,4 @@
+use crate::store::InvalidRecord;
 use crate::{protocol::Operation, store::now};
 use anyhow::Result;
 use cloud139::Cloud139;
@@ -100,7 +101,7 @@ fn work(row: &rusqlite::Row<'_>) -> Result<Work> {
         job: row.get(0)?,
         id: row.get(1)?,
         rule: row.get(2)?,
-        step: serde_json::from_str(row.get_ref(3)?.as_str()?)?,
+        step: InvalidRecord::TASK.read(row, 3)?,
         state: row.get(4)?,
         attempt: row.get(5)?,
     })
@@ -251,13 +252,17 @@ pub(super) fn works_for_test(conn: &rusqlite::Connection, account: &str) -> Resu
 
 fn foreign_local_holds(conn: &rusqlite::Connection, account: &str) -> Result<Vec<String>> {
     let mut statement = conn.prepare(
-        "SELECT json_extract(step,'$.target') FROM items
-        WHERE account<>?1 AND state IN ('unknown','running','checking','recheck')
-          AND json_extract(step,'$.op')='Download'",
+        "SELECT step FROM items WHERE account<>?1 AND state IN ('unknown','running','checking','recheck')",
     )?;
-    Ok(statement
-        .query_map([account], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?)
+    let mut rows = statement.query([account])?;
+    let mut targets = Vec::new();
+    while let Some(row) = rows.next()? {
+        let step: super::Step = InvalidRecord::TASK.read(row, 0)?;
+        if step.op == Operation::Download {
+            targets.push(step.target);
+        }
+    }
+    Ok(targets)
 }
 
 fn local_overlap(left: &str, right: &str) -> bool {
@@ -353,6 +358,28 @@ pub(super) fn sweep(tx: &Transaction<'_>, account: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::protocol::Item;
+
+    #[test]
+    fn unreadable_foreign_holds_block_dispatch_without_disabling_writes() -> Result<()> {
+        let (_dir, queue) = crate::queue::tests::fixture();
+        queue.store.write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO jobs(account,id,priority,created) VALUES('a','j',0,0);
+                INSERT INTO items(account,job,id,ordinal,priority,step,state)
+                VALUES('a','j','i',0,0,'{','unknown')",
+            )?;
+            Ok(())
+        })?;
+        let error = queue
+            .store
+            .write(|tx| foreign_local_holds(tx, "b"))
+            .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<InvalidRecord>(),
+            Some(&InvalidRecord::TASK)
+        );
+        queue.store.write(|_| Ok(()))
+    }
 
     #[test]
     fn cursor_skips_conflicts_and_stops_decoding_when_full() -> Result<()> {

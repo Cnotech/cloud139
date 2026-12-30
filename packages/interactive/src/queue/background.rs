@@ -1,5 +1,6 @@
 use super::Step;
 use crate::protocol::{Background, Operation};
+use crate::store::InvalidRecord;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, Transaction, params};
 
@@ -26,7 +27,7 @@ pub(super) fn records(
     let mut rows = statement.query(params![account, job])?;
     let mut records = Vec::new();
     while let Some(row) = rows.next()? {
-        let head: Step = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        let head: Step = InvalidRecord::TASK.read(row, 1)?;
         let mut entry = Background {
             job: row.get(0)?,
             op: head.op,
@@ -72,7 +73,7 @@ fn fill_page(
             .min(entry.total)
     ])?;
     while let Some(row) = rows.next()? {
-        let step: Step = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        let step: Step = InvalidRecord::TASK.read(row, 1)?;
         let index = row.get::<_, usize>(0)? + 1;
         let source = if step.source.path.is_empty() {
             &step.source.name

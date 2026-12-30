@@ -258,12 +258,13 @@ pub(super) async fn monitor(path: PathBuf, queue: Queue, tx: watch::Sender<Ident
         }
         let current = tx.borrow().clone();
         if let Some(cloud) = current.cloud
-            && queue.tick(&current.key, cloud).await.is_err()
+            && let Err(error) = queue.tick(&current.key, cloud).await
         {
             queue.suspend();
-            let mut failed = Identity::empty(Account::Invalid(
-                "调度失败，请检查状态目录和可用空间".into(),
-            ));
+            let reason = error
+                .downcast_ref::<crate::store::InvalidRecord>()
+                .map_or("调度失败，请检查状态目录和可用空间", |record| record.0);
+            let mut failed = Identity::empty(Account::Invalid(reason.into()));
             failed.epoch = current.epoch + 1;
             tx.send_replace(failed);
         }

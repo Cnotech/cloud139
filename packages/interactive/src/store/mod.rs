@@ -8,6 +8,9 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod check;
+mod record;
+
+pub(crate) use record::InvalidRecord;
 
 const VERSION: i64 = 7;
 

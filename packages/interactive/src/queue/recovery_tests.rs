@@ -475,3 +475,41 @@ async fn rename_mkdir_and_batch_recovery_require_matching_evidence() -> Result<(
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn damaged_evidence_never_replays_a_write_or_discards_the_original() -> Result<()> {
+    let server = MockServer::start();
+    let writes = server.mock(|when, then| {
+        when.method(POST);
+        then.status(500);
+    });
+    for raw in [
+        "{",
+        r#"{"version":2,"data":{"Mkdir":{"parent":"a","name":"b"}}}"#,
+    ] {
+        let (_dir, queue) = fixture();
+        let step = plan::basic(Operation::Upload, Item::default(), "target".into(), None);
+        queue.store.write(|tx| {
+            insert_job(tx, "a", None, &[step])?;
+            tx.execute("UPDATE items SET state='recheck',attempt=1", [])?;
+            tx.execute(
+                "INSERT INTO effects(account,job,item,attempt,sequence,intent)
+                SELECT account,job,id,attempt,1,?1 FROM items",
+                [raw],
+            )?;
+            Ok(())
+        })?;
+        queue.tick("a", fake_cloud(&server)).await?;
+        queue.drain().await?;
+        let state = queue.state_for_test("a")?;
+        let task = &state.tasks[0];
+        assert_eq!(task.status, crate::protocol::Status::Unknown);
+        assert_eq!(task.detail, crate::store::InvalidRecord::EVIDENCE.0);
+        let saved: String = queue
+            .store
+            .read(|db| Ok(db.query_row("SELECT intent FROM effects", [], |row| row.get(0))?))?;
+        assert_eq!(saved, raw);
+    }
+    writes.assert_calls(0);
+    Ok(())
+}

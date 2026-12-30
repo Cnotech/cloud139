@@ -4,6 +4,7 @@ use super::{
     record::{control, evidence, record, writable},
     recover::{Recovery, recover},
 };
+use crate::store::InvalidRecord;
 use crate::{
     protocol::Operation,
     sync::trace::{SyncPhase, trace_sync},
@@ -56,6 +57,9 @@ pub(super) async fn run(
             Ok(Ok(Recovery::Done(actual))) => ("done", "已通过只读核查确认", actual),
             Ok(Ok(Recovery::Failed)) => ("failed", "只读核查确认该项失败", None),
             Ok(Ok(Recovery::Unknown)) => ("unknown", "证据不足，未重复写入", None),
+            Ok(Err(error)) if error.is::<InvalidRecord>() => {
+                ("unknown", InvalidRecord::EVIDENCE.0, None)
+            }
             _ => ("unknown", "核查暂不可用，未重复写入", None),
         }
     } else {
@@ -87,6 +91,8 @@ pub(super) async fn run(
         match result {
             Ok(actual) => ("done", "已完成", actual),
             Err(error) => match evidence(queue, account, work) {
+                Err(e) if e.is::<InvalidRecord>() => ("unknown", InvalidRecord::EVIDENCE.0, None),
+                Err(_) => ("recheck", "无法读取写入证据，等待只读核查", None),
                 Ok(records) if work.step.decision != crate::protocol::Decision::Overwrite && records.last().is_some_and(|(_, receipts)|
                     receipts.iter().any(|receipt| matches!(receipt, Receipt::BatchResults(results) if results.iter().all(|result| *result == BatchItem::Failed)))) =>
                     ("failed", "云端确认操作失败", None),
@@ -149,7 +155,7 @@ pub(super) async fn run(
             tx.execute("UPDATE rules SET next_run=min(next_run,?3) WHERE account=?1 AND id=?2",params![account,rule,due])?;
             return Ok(());
         }
-        if state=="unknown" && work.state=="checking" {
+        if state=="unknown" && work.state=="checking" && detail != InvalidRecord::EVIDENCE.0 {
             // 释放并发名额，在数据库里保留目标占用和退避时间。到期只进入核查分支。
             tx.execute("UPDATE items SET checks=checks+1,
                 state=CASE WHEN checks<2 THEN 'recheck' ELSE 'unknown' END,

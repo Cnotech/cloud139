@@ -26,12 +26,15 @@ impl App {
         let waiting = count(Status::Waiting, self.totals.waiting);
         let paused = count(Status::Paused, self.totals.paused);
         let total = running + waiting + paused;
-        let transfers = [("进行中", running), ("排队", waiting), ("已暂停", paused)]
+        let mut transfers = [("进行中", running), ("排队", waiting), ("已暂停", paused)]
             .into_iter()
             .filter(|(_, n)| *n > 0)
             .map(|(label, n)| format!("{label} {n} 项"))
             .collect::<Vec<_>>()
             .join(" · ");
+        if self.account.records_unavailable() {
+            transfers = "无法读取任务状态".into();
+        }
         let rules: Vec<_> = self
             .rules
             .iter()
@@ -49,6 +52,8 @@ impl App {
             "仅退出客户端时，后台任务会继续运行。".into()
         } else if !self.local {
             "当前服务端的所有会话都会断开。".into()
+        } else if self.account.records_unavailable() {
+            "无法确认是否还有后台任务。".into()
         } else {
             match (total > 0, background > 0, sync) {
                 (false, false, true) => String::new(),
@@ -62,6 +67,7 @@ impl App {
         };
         let impact = match (running + waiting > 0, background > 0, sync) {
             _ if !shutdown => None,
+            _ if self.account.records_unavailable() => Some("退出可能中断传输和自动同步。"),
             (true, true, true) => Some("退出后，传输和自动同步将暂停，后台操作可能中断。"),
             (true, true, false) => Some("退出后，传输将暂停，后台操作可能中断。"),
             (false, true, true) => Some("退出后，自动同步将暂停，后台操作可能中断。"),

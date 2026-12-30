@@ -8,6 +8,7 @@ use crate::protocol::{
     wire::{self, Command, Update},
 };
 use crate::queue::WriteReceipt;
+use crate::store::InvalidRecord;
 use anyhow::{Result, ensure};
 use std::{collections::BTreeMap, time::Duration};
 use tokio::{
@@ -75,7 +76,7 @@ pub(super) async fn serve(
     let mut pulse = interval(Duration::from_millis(350));
     pulse.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut last = None;
-    let mut cached: Option<crate::protocol::State> = None;
+    let mut cached: Option<Result<crate::protocol::State, InvalidRecord>> = None;
     let mut query = crate::protocol::TaskQuery::default();
     let mut detail = None;
     let mut last_sent = tokio::time::Instant::now();
@@ -246,7 +247,7 @@ pub(super) async fn serve(
                     && last
                         .as_ref()
                         .is_some_and(|(version, _)| *version == fingerprint.0)
-                    && let Some(page) = &mut cached
+                    && let Some(Ok(page)) = &mut cached
                 {
                     for task in &mut page.tasks {
                         if let Some((_, bytes)) =
@@ -256,15 +257,26 @@ pub(super) async fn serve(
                         }
                     }
                 } else {
-                    cached = Some(crate::store::blocking(|| {
+                    let page = crate::store::blocking(|| {
                         backend.queue.page(&user.key, &query, detail.as_ref())
-                    })?);
+                    });
+                    // 损坏的记录不能让会话反复断线。保留连接，仍可正常退出和停止服务。
+                    cached = Some(match page {
+                        Ok(page) => Ok(page),
+                        Err(error) => Err(error.downcast::<InvalidRecord>()?),
+                    });
                 }
-                let state = cached.as_ref().unwrap().clone();
+                let (account, state) = match cached.as_ref().unwrap() {
+                    Ok(page) => (user.status, page.clone()),
+                    Err(record) => (
+                        Account::Invalid(record.to_string()),
+                        crate::protocol::State::default(),
+                    ),
+                };
                 last = Some(fingerprint);
                 Event::Snapshot {
                     epoch: user.epoch,
-                    account: user.status,
+                    account,
                     username: user
                         .cloud
                         .as_ref()

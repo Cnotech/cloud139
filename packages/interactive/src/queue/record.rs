@@ -1,5 +1,6 @@
 use super::journal::{Event, Receipt, Step as Effect};
-use anyhow::{Result, ensure};
+use crate::store::InvalidRecord;
+use anyhow::{Context, Result, ensure};
 use rusqlite::{OptionalExtension, params};
 use std::path::Path;
 
@@ -105,9 +106,9 @@ pub(super) fn evidence(queue: &Queue, account: &str, work: &Work) -> Result<Vec<
         let mut rows = query.query(params![account, work.job, work.id, work.attempt])?;
         let mut records = Vec::new();
         while let Some(row) = rows.next()? {
-            let intent = super::journal::decode(&row.get::<_, String>(0)?)?;
-            let raw: Option<String> = row.get(1)?;
-            let receipts = raw.map(|data| super::journal::decode(&data)).transpose()?.unwrap_or_default();
+            let intent = super::journal::decode(row.get_ref(0)?.as_str().context(InvalidRecord::EVIDENCE)?)?;
+            let raw = row.get_ref(1)?.as_str_or_null().context(InvalidRecord::EVIDENCE)?;
+            let receipts = raw.map(super::journal::decode).transpose()?.unwrap_or_default();
             records.push((intent, receipts));
         }
         Ok(records)

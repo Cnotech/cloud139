@@ -473,3 +473,38 @@ async fn search_preview_rejects_a_duplicate_on_a_later_page() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn damaged_records_report_the_cause_and_keep_shutdown_available() -> Result<()> {
+    use crate::store::InvalidRecord;
+    let server = MockServer::start();
+    for (sql, reason) in [
+        (
+            "INSERT INTO jobs(account,id,priority,created) VALUES('alice','j',0,0);
+          INSERT INTO items(account,job,id,ordinal,priority,step,state)
+            VALUES('alice','j','i',0,0,'{}','paused')",
+            InvalidRecord::TASK,
+        ),
+        (
+            "INSERT INTO rules(account,id,version,definition,next_run)
+            VALUES('alice','r',1,'malformed',0)",
+            InvalidRecord::RULE,
+        ),
+    ] {
+        let mut session = Session::open(&server).await?;
+        session.backend.queue.store.write(|tx| {
+            tx.execute_batch(sql)?;
+            Ok(())
+        })?;
+        session.send(Request::Tasks(TaskQuery::default())).await?;
+        let event = receive(&mut session.stream).await?.event;
+        assert!(
+            matches!(event, Event::Snapshot { account: Account::Invalid(ref message), .. }
+            if message == reason.0),
+            "{event:?}"
+        );
+        let event = session.request(Request::Shutdown).await?;
+        assert!(matches!(event, Event::ServerStopping));
+    }
+    Ok(())
+}

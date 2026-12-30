@@ -306,8 +306,16 @@ impl Screen<'_, '_> {
         self.text(Rect::new(end.saturating_sub(w), y, w, 1), text, color);
     }
 
+    fn evidence_hint(&self, local: bool) -> String {
+        let icon = if self.emoji { "💡 " } else { "" };
+        let host = if local { "" } else { "在服务主机" };
+        format!("{icon}先核实结果并备份，必要时{host}运行 cloud139 clean")
+    }
+
     fn connection(&mut self, area: Rect, app: &App) {
-        let title = if app.connected {
+        let title = if app.account.records_unavailable() {
+            "运行数据"
+        } else if app.connected {
             "登录"
         } else {
             "连接服务"
@@ -322,11 +330,29 @@ impl Screen<'_, '_> {
             return;
         }
         if let Account::Invalid(reason) = &app.account {
-            if reason == crate::protocol::INVALID_DEFAULT_CONFIG {
+            if reason == crate::protocol::INVALID_DEFAULT_CONFIG
+                || app.account.records_unavailable()
+            {
                 let y = area.y + area.height / 2;
                 let row = |y| Rect::new(area.x + 1, y, area.width - 2, 1);
-                self.center(row(y - 2), "登录配置格式或编码错误", RED);
                 let icon = if self.emoji { "💡 " } else { "" };
+                if app.account.records_unavailable() {
+                    self.center(row(y - 2), reason, RED);
+                    let action = if app.local {
+                        "退出后先保留原库，尝试从备份恢复"
+                    } else {
+                        "停服后在服务主机保留原库，尝试从备份恢复"
+                    };
+                    self.center(row(y), &format!("{icon}提示  {action}"), GOLD);
+                    self.center(row(y + 1), "无法恢复时再运行 cloud139 clean", GOLD);
+                    self.center(
+                        row(y + 2),
+                        "清理会删除所有实例的任务记录、同步规则和基线",
+                        GRAY,
+                    );
+                    return;
+                }
+                self.center(row(y - 2), "登录配置格式或编码错误", RED);
                 let action = if app.local {
                     "退出后尝试运行 cloud139 clean"
                 } else {

@@ -1,5 +1,6 @@
 use super::{Queue, Step, Work, plan};
 use crate::protocol::Decision;
+use crate::store::InvalidRecord;
 use anyhow::{Context, Result, ensure};
 use cloud139::{Entry, EntryRef, PersonalDrive};
 use rusqlite::params;
@@ -121,7 +122,7 @@ pub(super) async fn copied(
             |row| row.get(0),
         )?)
     })?;
-    let (hash, before): (String, HashSet<String>) = serde_json::from_str(&raw)?;
+    let (hash, before): (String, HashSet<String>) = InvalidRecord::EVIDENCE.decode(&raw)?;
     let entries = siblings(drive, step).await?;
     let mut candidates = entries.iter().filter(|entry| {
         entry.is_file()

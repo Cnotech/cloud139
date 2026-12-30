@@ -1,3 +1,4 @@
+use crate::store::InvalidRecord;
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -115,7 +116,7 @@ pub(crate) fn rules(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
             stable_at,
             last_error,
             id: row.get(0)?,
-            spec: serde_json::from_str(&row.get::<_, String>(1)?)?,
+            spec: InvalidRecord::RULE.read(row, 1)?,
             paused: row.get::<_, i64>(2)? == 0,
             detail,
             revision: row.get(5)?,
@@ -143,7 +144,7 @@ pub(crate) fn edit(
         !spec.name.trim().is_empty() && spec.interval_minutes > 0,
         "请检查规则名称和运行间隔"
     );
-    let old: RuleSpec = serde_json::from_str(&raw)?;
+    let old: RuleSpec = InvalidRecord::RULE.decode(&raw)?;
     let roots = !old.same_roots(spec);
     let scope = roots || old.excludes != spec.excludes;
     if !old.same_scan(spec) {
@@ -301,7 +302,7 @@ pub(crate) async fn tick(queue: &Queue, account: &str, client: cloud139::Cloud13
     let Some((id, revision, raw, local_id, cloud_id)) = due else {
         return Ok(());
     };
-    let spec: RuleSpec = serde_json::from_str(&raw)?;
+    let spec: RuleSpec = InvalidRecord::RULE.decode(&raw)?;
     let scan = prepare(queue, client.personal(), &spec).await;
     if !queue.accepting(account) {
         return Ok(());

@@ -1,4 +1,5 @@
 //! 队列独立管理写入证据的存储格式。
+use crate::store::InvalidRecord;
 use cloud139::{ClientError, execution as sdk};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -13,8 +14,8 @@ pub(super) fn encode<T: Serialize>(data: &T) -> anyhow::Result<String> {
 }
 
 pub(super) fn decode<T: DeserializeOwned>(raw: &str) -> anyhow::Result<T> {
-    let record: Record<T> = serde_json::from_str(raw)?;
-    anyhow::ensure!(record.version == 1, "不支持的任务证据版本");
+    let record: Record<T> = InvalidRecord::EVIDENCE.decode(raw)?;
+    anyhow::ensure!(record.version == 1, InvalidRecord::EVIDENCE);
     Ok(record.data)
 }
 

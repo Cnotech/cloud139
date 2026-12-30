@@ -3,7 +3,13 @@ use crate::{protocol::Background, tui::app::Activity};
 use ratatui::layout::Rect;
 
 impl Screen<'_, '_> {
-    pub(super) fn activity(&mut self, area: Rect, view: &mut Activity, records: &[Background]) {
+    pub(super) fn activity(
+        &mut self,
+        area: Rect,
+        view: &mut Activity,
+        records: &[Background],
+        local: bool,
+    ) {
         let buttons = view.actions(records);
         let actions: Vec<_> = buttons
             .iter()
@@ -37,6 +43,14 @@ impl Screen<'_, '_> {
             let separator = if self.row_gap == 0 { "\n" } else { "\n\n" };
             if !record.issues.is_empty() {
                 lines.push(record.issues.join(separator));
+                if record.unknown > 0
+                    && record
+                        .issues
+                        .iter()
+                        .any(|issue| issue.ends_with(crate::store::InvalidRecord::EVIDENCE.0))
+                {
+                    lines.push(self.evidence_hint(local));
+                }
                 if record.failed() > 0 {
                     lines.push("请返回原列表，重新核对失败条目后再操作。".into());
                 }

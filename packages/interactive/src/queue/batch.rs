@@ -48,7 +48,14 @@ pub(super) async fn run_trash_group(queue: &Queue, account: &str, cloud: Cloud13
     }
     let mut finalized = Vec::new();
     for (index, work) in group.iter().enumerate() {
-        let records = evidence(queue, account, work).unwrap_or_default();
+        let records = match evidence(queue, account, work) {
+            Ok(records) => records,
+            Err(_) => {
+                // 证据读取失败时不能当作尚未提交，转入只读核查。
+                finalized.push((work, "recheck", "无法读取写入证据，等待只读核查", None));
+                continue;
+            }
+        };
         let result = records.last().and_then(|(_, receipts)| {
             receipts.iter().find_map(|receipt| match receipt {
                 Receipt::BatchResults(results) => results.get(index),

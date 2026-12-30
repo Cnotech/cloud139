@@ -2,6 +2,7 @@ use super::{Queue, Step, request::revision_of};
 use crate::protocol::{
     Background, Evidence, Filter, Operation, State, Status, TASK_PAGE, Task, TaskQuery, Totals,
 };
+use crate::store::InvalidRecord;
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use std::sync::atomic::Ordering;
@@ -53,8 +54,22 @@ impl Queue {
             .map_err(|_| anyhow::anyhow!("任务队列不可用"))?
             .active
             .clone();
-        self.store
-            .read(|conn| snapshot(conn, account, view, &active, detail))
+        self.store.read(|conn| {
+            let result = snapshot(conn, account, view, &active, detail);
+            // 上传和下载筛选先由 SQLite 解析步骤，失败时单独核实坏记录，不扩大批量操作范围。
+            if let Err(error) = &result
+                && matches!(view.filter, Filter::Upload | Filter::Download)
+                && error.downcast_ref::<rusqlite::Error>().and_then(rusqlite::Error::sqlite_error_code)
+                    == Some(rusqlite::ErrorCode::Unknown)
+                && conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM items WHERE account=?1 AND NOT json_valid(step))",
+                    [account], |row| row.get::<_, bool>(0),
+                ).unwrap_or(false)
+            {
+                return result.map_err(|err| err.context(InvalidRecord::TASK));
+            }
+            result
+        })
     }
 }
 
@@ -192,7 +207,7 @@ fn snapshot(
             break;
         }
         let id: String = row.get(0)?;
-        let step: Step = serde_json::from_str(&row.get::<_, String>(3)?)?;
+        let step: Step = InvalidRecord::TASK.read(row, 3)?;
         let state = row.get::<_, String>(4)?;
         let status = status(&state);
         let bytes = active.get(&id).map_or_else(
@@ -280,7 +295,7 @@ fn failed_parent(
     let Some((id, raw, detail, revision)) = failed else {
         return Ok(None);
     };
-    let step: Step = serde_json::from_str(&raw)?;
+    let step: Step = InvalidRecord::TASK.decode(&raw)?;
     Ok(Some(Box::new(Task {
         evidence: Evidence::default(),
         id,
@@ -316,6 +331,36 @@ fn status(state: &str) -> Status {
 mod tests {
     use super::*;
     use crate::queue::{plan, tests::fixture};
+
+    #[test]
+    fn damaged_steps_are_reported_even_when_sqlite_filters_first() -> Result<()> {
+        let (_temp, queue) = fixture();
+        queue.store.write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO jobs(account,id,priority,created) VALUES('a','j',0,0);
+                INSERT INTO items(account,job,id,ordinal,priority,step,state)
+                VALUES('a','j','i',0,0,'{','unknown')",
+            )?;
+            Ok(())
+        })?;
+        for filter in [Filter::All, Filter::Upload, Filter::Download] {
+            let error = queue
+                .page_for_test(
+                    "a",
+                    &TaskQuery {
+                        filter,
+                        ..Default::default()
+                    },
+                )
+                .unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<InvalidRecord>(),
+                Some(&InvalidRecord::TASK),
+                "{error:#}"
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn removed_records_are_excluded_from_transfers() -> Result<()> {

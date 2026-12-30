@@ -148,7 +148,9 @@ impl Screen<'_, '_> {
                 app.dialog_error.is_some(),
             ),
             Dialog::Login(login) => self.login(rect, login),
-            Dialog::Background(view) => self.activity(interior, view, &app.totals.background),
+            Dialog::Background(view) => {
+                self.activity(interior, view, &app.totals.background, app.local)
+            }
             Dialog::TaskMenu { actions, selected } => {
                 for (index, (label, choice)) in actions.iter().enumerate() {
                     let y = interior.y + index as u16 * (1 + self.row_gap);
