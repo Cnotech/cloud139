@@ -4,22 +4,20 @@
 
 ![交互演示](https://raw.githubusercontent.com/Cnotech/cloud139/main/docs/assets/interactive.webp)
 
-## 快速开始
+## 安装
 
-### 安装
-
-#### 通过 Cargo 安装
+### 通过 Cargo 安装
 
 ```sh
 cargo install cloud139-cli
 cloud139 --version
 ```
 
-#### 通过预构建二进制安装
+### 通过预构建二进制安装
 
 从 [GitHub Releases](https://github.com/Cnotech/cloud139/releases) 下载对应平台的压缩包，解压后将可执行文件所在目录加入 `PATH`。
 
-#### 从源码构建
+### 从源码构建
 
 在仓库根目录运行以下命令：
 
@@ -27,7 +25,9 @@ cloud139 --version
 cargo build -r
 ```
 
-### 交互模式（推荐）
+## 快速开始
+
+### 【推荐】运行交互模式
 
 运行以下命令进入交互模式，支持键盘和鼠标操作：
 
@@ -37,12 +37,13 @@ cloud139
 
 支持服务端与客户端分离运行，详见[交互模式](https://github.com/Cnotech/cloud139/blob/main/docs/cli.md#interactive)。
 
-### 命令行模式
+### 使用命令行模式
 
 如果需要执行单次操作或编写自动化脚本，可以使用命令行模式：
 
 ```sh
-# Token 登录
+# 扫码或 Token 登录
+cloud139 login qrcode
 cloud139 login -t "YOUR_TOKEN_HERE"
 
 # 列出根目录
@@ -61,7 +62,7 @@ cloud139 download /photo.jpg ./photo-copy.jpg
 
 交互模式与命令行模式的配置文件读写策略是一致的。默认情况下，CLI 优先使用当前目录下的 `cloud139rc.toml`，如果不存在则使用 `~/.config/cloud139/cloud139rc.toml`。支持通过 `-c <路径>` 或 `--config <路径>` 指定自定义配置文件路径。
 
-> 执行非登录命令前，CLI 会检查凭据的有效期并尝试自动续期，如果需要在 CI 或 docker 等场景下使用请考虑给配置文件启用读写权限。
+> CLI 会自动检查凭据的有效期并尝试自动续期，如果需要在 docker 等场景下使用请考虑给配置文件启用读写权限。
 
 ## 以 crate 形式使用
 
