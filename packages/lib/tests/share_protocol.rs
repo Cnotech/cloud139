@@ -20,7 +20,10 @@ fn ok(data: Value) -> Value {
     json!({"success":true,"code":"0","resultCode":"0","data":data})
 }
 fn routes(s: &MockServer) {
-    s.mock(|w,t|{w.path("/user/route/qryRoutePolicy");t.json_body(json!({"success":true,"code":"0","message":"","data":{"routePolicyList":[{"modName":"shared","httpsUrl":s.url("/yun-share")}]}}));});
+    s.mock(|w,t|{
+        w.path("/user/route/qryRoutePolicy");
+        t.json_body(json!({"success":true,"code":"0","message":"","data":{"routePolicyList":[{"modName":"shared","httpsUrl":s.url("/yun-share")}]}}));
+    });
     s.mock(|w, t| {
         w.path(GENERAL);
         t.json_body(ok(json!({"isPasswd":0})));
@@ -100,7 +103,10 @@ async fn windows_are_contiguous_and_ignore_node_count() {
         let items = (start..=end)
             .map(|n| json!({"coID":n.to_string(),"coName":format!("f{n}"),"coSize":n}))
             .collect::<Vec<_>>();
-        s.mock(|w,t|{w.path(READ).body_includes(format!("\"bNum\":{start},"));t.json_body(ok(json!({"lkName":"test","coLength":items.len().to_string(),"coLst":items,"caLength":"0","nodNum":999})));});
+        s.mock(|w,t|{
+        w.path(READ).body_includes(format!("\"bNum\":{start},"));
+        t.json_body(ok(json!({"lkName":"test","coLength":items.len().to_string(),"coLst":items,"caLength":"0","nodNum":999})));
+    });
     }
     let c = client(&s);
     let link = ShareLink::parse("https://caiyun.139.com/w/i/demo", None).unwrap();
@@ -120,13 +126,24 @@ async fn windows_are_contiguous_and_ignore_node_count() {
 async fn creation_checks_exact_identity() {
     let s = MockServer::start();
     routes(&s);
-    s.mock(|w,t|{w.path("/file/list");t.json_body(ok(json!({"items":[{"fileId":"11","parentFileId":"/","name":"a","type":"folder","systemDir":false},{"fileId":"22","parentFileId":"/","name":"b","type":"file"},{"fileId":"33","parentFileId":"/","name":"手机图片","type":"folder","systemDir":false}],"totalCount":3})));});
+    s.mock(|w,t|{
+        w.path("/file/list");
+        t.json_body(ok(json!({"items":[{"fileId":"11","parentFileId":"/","name":"a","type":"folder","systemDir":false},
+            {"fileId":"22","parentFileId":"/","name":"b","type":"file"},
+            {"fileId":"33","parentFileId":"/","name":"手机图片","type":"folder","systemDir":false}],"totalCount":3})));
+    });
     s.mock(|w, t| {
         w.path("/user/status/query");
         t.json_body(ok(json!({"userDomainId":"domain"})));
     });
-    let create=s.mock(|w,t|{w.path(CREATE).header("x-yun-userdomainid","enabled").body_includes("\"caIDLst\":{\"item\":[\"11\"]}").body_includes("\"coIDLst\":{\"item\":[\"22\"]}");t.json_body(ok(json!({"getOutLinkResSet":[{"linkID":"Demo","linkUrl":"https://caiyun.139.com/w/i/Demo","passwd":"0abC","fileCount":1}]})));});
-    s.mock(|w,t|{w.path(READ);t.json_body(ok(json!({"lkName":"a","caLength":"1","coLength":"1","caLst":[{"caID":"11","caName":"a"}],"coLst":[{"coID":"22","coName":"b"}]})));});
+    let create=s.mock(|w,t|{
+        w.path(CREATE).header("x-yun-userdomainid","enabled").body_includes("\"caIDLst\":{\"item\":[\"11\"]}").body_includes("\"coIDLst\":{\"item\":[\"22\"]}");
+        t.json_body(ok(json!({"getOutLinkResSet":[{"linkID":"Demo","linkUrl":"https://caiyun.139.com/w/i/Demo","passwd":"0abC","fileCount":1}]})));
+    });
+    s.mock(|w,t|{
+        w.path(READ);
+        t.json_body(ok(json!({"lkName":"a","caLength":"1","coLength":"1","caLst":[{"caID":"11","caName":"a"}],"coLst":[{"coID":"22","coName":"b"}]})));
+    });
     let c = client(&s);
     let d = c.personal();
     for b in ["/手机图片", "/a", "/sub/c"] {
@@ -303,7 +320,7 @@ async fn creation_never_delivers_a_mismatched_or_ambiguous_receipt() {
             .personal()
             .create_share(&["/demo".into()], ShareOptions::default())
             .await;
-        let err = result.err().expect("范围未确认时不应交付链接");
+        let err = result.expect_err("范围未确认时不应交付链接");
         assert_eq!(ShareError::from_error(&err), Some(ShareError::Unconfirmed));
         assert!(!format!("{err:?}").contains("0abC"));
         create.assert_calls(1);
@@ -346,4 +363,61 @@ async fn path_resolution_rejects_cross_window_ambiguity_and_repeated_ids() {
         assert_eq!(ShareError::from_error(&err), Some(expected));
         second.assert_calls(1);
     }
+}
+
+#[tokio::test]
+async fn fixed_directory_rules_use_real_parent_and_system_flag() {
+    let s = MockServer::start();
+    for parent in ["/", "ordinary"] {
+        let mut items = vec![];
+        for (n, name) in ["手机图片", "AI空间", "我的应用收藏", "同步盘"]
+            .iter()
+            .enumerate()
+        {
+            items.push(json!({
+                "fileId":format!("dir{n}"), "parentFileId":parent, "name":name,
+                "type":"folder", "systemDir":parent == "/" && n==2
+            }));
+        }
+        if parent == "/" {
+            items.push(json!({"fileId":"ordinary","name":"普通","parentFileId":"/","type":"folder","systemDir":false}));
+        }
+        s.mock(|w, t| {
+            w.path("/file/list")
+                .body_includes(format!("\"parentFileId\":\"{parent}\""));
+            t.json_body(ok(json!({"items":items,"totalCount":items.len()})));
+        });
+    }
+    let write = s.mock(|w, t| {
+        w.path(CREATE);
+        t.status(500);
+    });
+    let c = client(&s);
+    let d = c.personal();
+    d.check_share_sources(&["/同步盘".into(), "/普通".into()])
+        .await
+        .unwrap();
+    for name in ["手机图片", "AI空间", "我的应用收藏"] {
+        let path = format!("/{name}");
+        let rejected = d
+            .create_share(
+                &["/同步盘".into(), path.as_str().into()],
+                ShareOptions::default(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            ShareError::from_error(&rejected),
+            Some(ShareError::SelectionInvalid)
+        );
+        assert!(rejected.to_string().contains(name));
+    }
+    d.check_share_sources(&[
+        "/普通/手机图片".into(),
+        "/普通/AI空间".into(),
+        "/普通/我的应用收藏".into(),
+    ])
+    .await
+    .unwrap();
+    write.assert_calls(0);
 }
