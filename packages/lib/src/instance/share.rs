@@ -45,12 +45,7 @@ impl<'a> PersonalDrive<'a> {
         self,
         entries: &[EntryRef<'_>],
     ) -> Result<share::create::Selection, ClientError> {
-        if entries.is_empty() {
-            return Err(ShareError::SelectionInvalid.error());
-        }
-        for entry in entries {
-            entry.validate_non_root()?;
-        }
+        validate_sources(entries)?;
         let listing =
             PersonalClient::connect(self.client.config(), &self.client.http, ListingRetry::None)
                 .await?;

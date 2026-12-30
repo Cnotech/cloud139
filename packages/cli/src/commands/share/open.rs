@@ -19,10 +19,9 @@ pub(super) async fn execute(
             Ok(contents) => return Ok(OpenOutput(contents, p)),
             Err(e)
                 if interactive
-                    && matches!(
-                        ShareError::from_error(&e),
-                        Some(ShareError::CodeRequired | ShareError::CodeInvalid)
-                    ) =>
+                    && (ShareError::from_error(&e) == Some(ShareError::CodeRequired)
+                        || link.has_code()
+                            && ShareError::from_error(&e) == Some(ShareError::CodeInvalid)) =>
             {
                 let mut retry = link.has_code();
                 loop {

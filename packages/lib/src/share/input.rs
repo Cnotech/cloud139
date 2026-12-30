@@ -138,3 +138,37 @@ impl Default for SharePage {
         Self { begin: 1, end: 100 }
     }
 }
+
+/// 本地核对分享来源。仅指定 ID 的来源在获取实际路径后继续校验。
+pub fn validate_sources(entries: &[crate::EntryRef<'_>]) -> Result<(), ClientError> {
+    use crate::models::entry::Target;
+    use std::collections::HashSet;
+    let mut ids = HashSet::new();
+    let mut paths = HashSet::new();
+    let mut base = None;
+    let bad = || invalid("请选择非空且不重复的同级条目");
+    if entries.is_empty() {
+        return Err(bad());
+    }
+    for entry in entries {
+        let target = Target::non_root(*entry)?;
+        if let Target::Id(id) = target {
+            if !ids.insert(id) {
+                return Err(bad());
+            }
+            continue;
+        }
+        let (path, id) = target.into_path()?;
+        let parent = crate::utils::remote_path::parent(&path);
+        if base.as_deref().is_some_and(|s: &str| s != parent)
+            || id.is_some_and(|id| !ids.insert(id))
+        {
+            return Err(bad());
+        }
+        base.get_or_insert_with(|| parent.to_owned());
+        if !paths.insert(path) {
+            return Err(bad());
+        }
+    }
+    Ok(())
+}

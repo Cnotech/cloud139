@@ -4,7 +4,9 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use std::fmt;
 mod input;
-pub use input::{ShareId, ShareLink, SharePage, validate_code, validate_directory};
+pub use input::{
+    ShareId, ShareLink, SharePage, validate_code, validate_directory, validate_sources,
+};
 
 /// 分享业务错误，独立于登录及网络错误。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

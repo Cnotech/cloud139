@@ -4,7 +4,17 @@ use std::io::{self, BufRead, IsTerminal, Read};
 pub(crate) fn can_prompt() -> bool {
     io::stdin().is_terminal() && io::stderr().is_terminal()
 }
-pub(crate) fn line() -> anyhow::Result<String> {
+pub(crate) async fn line() -> anyhow::Result<String> {
+    // 未关闭的管道可能无限等待。中断时不让运行时等待阻塞读取线程。
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("share-stdin".into())
+        .spawn(move || {
+            let _ = tx.send(read_line());
+        })?;
+    rx.await?
+}
+fn read_line() -> anyhow::Result<String> {
     let mut s = String::new();
     io::stdin()
         .lock()

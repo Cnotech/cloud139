@@ -17,6 +17,8 @@ fn share_invalid_before_login_without_echo() {
         vec!["cancel", "-y", "PrivateSentinel", "PrivateSentinel"],
         vec!["create", "/"],
         vec!["create", "/x", "/x"],
+        vec!["create", "/x", "x/"],
+        vec!["create", "/one/x", "/two/y"],
         vec!["create", "/x", "--expires", "3d"],
         vec!["ls", "--received"],
         vec!["ls", "-s", "101"],

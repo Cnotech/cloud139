@@ -26,17 +26,7 @@ pub(super) async fn execute(
             auto_fill,
         } => {
             let entries = paths.iter().map(EntryRef::from).collect::<Vec<_>>();
-            for e in &entries {
-                e.validate_non_root().map_err(invalid)?
-            }
-            if entries
-                .iter()
-                .collect::<std::collections::HashSet<_>>()
-                .len()
-                != entries.len()
-            {
-                return Err(CommandExit::new(2, "不能重复选择同一路径").into());
-            }
+            validate_sources(&entries).map_err(invalid)?;
             let expires = match expires {
                 ShareExpiry::Forever => Expiry::Forever,
                 ShareExpiry::Day => Expiry::Day,
@@ -73,7 +63,7 @@ pub(super) async fn execute(
                 if input.has_code() {
                     return Err(CommandExit::new(2, "提取码来源冲突").into());
                 }
-                input = input.with_code(&prompt::line()?).map_err(invalid)?;
+                input = input.with_code(&prompt::line().await?).map_err(invalid)?;
             }
             Box::new(open::execute(client.await?.personal(), input, &path, range, p, format).await?)
         }
