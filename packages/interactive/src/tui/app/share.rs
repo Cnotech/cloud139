@@ -1,6 +1,7 @@
 //! 分享弹窗只属于当前终端。请求号同时隔离切换视图后的迟到响应。
 use super::{App, Hit, Item, NoticeKind, Request};
 use crate::protocol::share::{Action, Detail, Node, Record, Reply};
+use cloud139::share::CancelStatus;
 use crossterm::event::{Event, KeyCode as K, KeyEventKind, MouseButton, MouseEventKind};
 use ratatui::layout::Position;
 use std::collections::HashSet;
@@ -215,6 +216,7 @@ impl Panel {
             }
             Reply::Detail(d) => {
                 self.detail = Some(d);
+                self.scroll = 0;
                 self.mode = Mode::Detail;
             }
             Reply::List { records, total } => {
@@ -258,13 +260,13 @@ impl Panel {
             Reply::Cancelled(results) => {
                 self.report = results
                     .into_iter()
-                    .map(|(id, ok)| {
+                    .map(|(id, status)| {
                         format!(
                             "{}  {}  {}",
-                            if ok {
-                                "已取消"
-                            } else {
-                                "未取消或未确认"
+                            match status {
+                                CancelStatus::Cancelled => "已取消",
+                                CancelStatus::Failed => "取消失败",
+                                CancelStatus::Unconfirmed => "结果未确认",
                             },
                             self.records
                                 .iter()
@@ -275,6 +277,7 @@ impl Panel {
                     })
                     .collect();
                 self.mode = Mode::Report;
+                self.status = "关闭后刷新发出列表，请核对未确认项，勿重复提交".into();
                 self.scroll = 0;
             }
             Reply::Error { code, message } => {
@@ -339,7 +342,8 @@ impl App {
         };
         if let Some((expected, action)) = p.pending.take() {
             if id == expected {
-                let cancelled = matches!(&reply,Reply::Cancelled(r) if r.iter().all(|(_,ok)|*ok));
+                let cancelled = matches!(&reply, Reply::Cancelled(r)
+                    if !r.is_empty() && r.iter().all(|(_, status)| *status == CancelStatus::Cancelled));
                 p.respond(action, reply);
                 if cancelled {
                     p.mode = Mode::Sent;
@@ -414,7 +418,10 @@ impl App {
                     p.mode = Mode::Input;
                 }
                 Mode::Confirm => p.mode = Mode::Settings,
-                Mode::Cancel => p.mode = Mode::Sent,
+                Mode::Cancel => {
+                    p.cancel.clear();
+                    p.mode = Mode::Sent;
+                }
                 Mode::Detail if p.sources.is_empty() => {
                     p.detail = None;
                     p.mode = Mode::Sent;
@@ -460,6 +467,7 @@ impl App {
             }
             (Mode::Sent, Char('o')) => {
                 p.focus = None;
+                p.cancel.clear();
                 p.mode = Mode::Input;
             }
             (Mode::Sent, F(5)) => return Some(Action::List(1)),

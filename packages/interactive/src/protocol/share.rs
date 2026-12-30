@@ -60,7 +60,7 @@ pub enum Reply {
         title: String,
         total: Option<usize>,
     },
-    Cancelled(Vec<(String, bool)>),
+    Cancelled(Vec<(String, cloud139::share::CancelStatus)>),
     Error {
         code: String,
         message: String,

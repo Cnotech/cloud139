@@ -1,6 +1,7 @@
 use super::*;
 use crate::protocol::share::{Action, Detail, Node, Record, Reply};
 use KeyCode::*;
+use cloud139::share::CancelStatus;
 fn setup() -> App {
     let mut a = online(true);
     let id = a.files.id;
@@ -131,7 +132,89 @@ fn share_cancel_preserves_range_and_refreshes() {
     assert!(matches!(r,Action::Cancel(ids) if ids==["A"]));
     a.receive(Event::Share {
         id,
-        reply: Reply::Cancelled(vec![("A".into(), true)]),
+        reply: Reply::Cancelled(vec![("A".into(), CancelStatus::Cancelled)]),
     });
+    assert!(matches!(request(&mut a).1, Action::List(1)));
+}
+
+#[test]
+fn interrupted_share_write_is_never_replayed() {
+    let mut a = setup();
+    for k in [F(10), Char('g'), F(9)] {
+        key(&mut a, k);
+    }
+    let (id, _) = request(&mut a);
+    a.receive(Event::Share {
+        id,
+        reply: Reply::Checked(vec![item(1)]),
+    });
+    key(&mut a, Char('y'));
+    assert!(matches!(request(&mut a).1, Action::Create { .. }));
+    a.receive(Event::Disconnected("断线".into()));
+    assert!(a.share.is_none());
+    snapshot(&mut a, 1, Account::Ready, vec![]);
+    assert!(
+        a.notice
+            .as_ref()
+            .unwrap()
+            .text
+            .contains("分享操作结果未确认")
+    );
+    assert!(
+        !a.take_requests()
+            .iter()
+            .any(|r| matches!(r, Request::Share { .. }))
+    );
+}
+
+#[test]
+fn partial_share_cancellation_keeps_each_outcome() {
+    let mut a = setup();
+    key(&mut a, Char('h'));
+    let (id, _) = request(&mut a);
+    let records = ["A", "B", "C"]
+        .into_iter()
+        .map(|id| Record {
+            id: id.into(),
+            name: "同名".into(),
+            state: "有效".into(),
+            counts: String::new(),
+        })
+        .collect();
+    a.receive(Event::Share {
+        id,
+        reply: Reply::List { total: 3, records },
+    });
+    for k in [
+        Char(' '),
+        Down,
+        Char(' '),
+        Down,
+        Char(' '),
+        Delete,
+        Char('y'),
+    ] {
+        key(&mut a, k)
+    }
+    let (id, _) = request(&mut a);
+    a.receive(Event::Share {
+        id,
+        reply: Reply::Cancelled(vec![
+            ("A".into(), CancelStatus::Cancelled),
+            ("B".into(), CancelStatus::Failed),
+            ("C".into(), CancelStatus::Unconfirmed),
+        ]),
+    });
+    let panel = a.share.as_ref().unwrap();
+    assert_eq!(
+        panel.report,
+        [
+            "已取消  同名  A",
+            "取消失败  同名  B",
+            "结果未确认  同名  C"
+        ]
+    );
+    assert!(a.take_requests().is_empty());
+    key(&mut a, Esc);
     assert!(matches!(request(&mut a).1, Action::List(1)));
 }

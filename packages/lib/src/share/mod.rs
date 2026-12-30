@@ -228,7 +228,7 @@ pub struct SharedDirectory {
     pub items: Vec<SharedEntry>,
 }
 /// 单条取消结果。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CancelStatus {
     /// 已确认撤销。

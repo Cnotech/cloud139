@@ -171,12 +171,7 @@ async fn run(cloud: Cloud139, action: Action) -> Result<Reply, ClientError> {
             Reply::Cancelled(
                 r.items
                     .into_iter()
-                    .map(|v| {
-                        (
-                            v.id.as_str().to_owned(),
-                            v.status == CancelStatus::Cancelled,
-                        )
-                    })
+                    .map(|v| (v.id.as_str().to_owned(), v.status))
                     .collect(),
             )
         }

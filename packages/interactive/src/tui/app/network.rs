@@ -437,7 +437,12 @@ impl App {
         }
         match &self.account {
             Account::Ready if first => {
-                if saved == Some(false) {
+                if std::mem::take(&mut self.share_unconfirmed) {
+                    self.notify(
+                        super::NoticeKind::Warning,
+                        "断线前的分享操作结果未确认，请核对发出的分享，勿重复提交",
+                    );
+                } else if saved == Some(false) {
                     self.notify(super::NoticeKind::Success, "已重新登录");
                 } else if restored {
                     self.notify(super::NoticeKind::Success, "已重新连接");
@@ -501,7 +506,11 @@ impl App {
     }
 
     pub(in crate::tui) fn disconnected(&mut self, message: &str) {
-        self.share = None;
+        self.share_unconfirmed |= self
+            .share
+            .take()
+            .and_then(|p| p.pending)
+            .is_some_and(|(_, action)| action.writes());
         self.clipboard = None;
         self.outgoing
             .retain(|r| !matches!(r, Request::Share { .. }));
