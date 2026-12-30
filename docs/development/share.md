@@ -12,9 +12,11 @@
 
 复用[路由查询](../../packages/lib/src/client/api/route.rs)与[路由模型](../../packages/lib/src/models/route.rs)，按账号隔离、校验受信任 HTTPS 服务地址。禁止从输入链接中获取 API 主机，禁止向任意重定向地址附带账号凭据。不要硬编码实测分区。
 
-**已观察。** 本次同一登录会话内，文件列表、创建、分享列表、提取和下载请求的 Authorization 值一致。仅在内存中比对，未记录值。五类请求均有 Basic 认证、三段式 `mcloud-sign`、`x-yun-module-type=100` 和 `x-yun-api-version=v1`。创建、管理的请求和回执可直接解析为 JSON。接收页 `getOutLinkInfoV6` 的请求和响应在本次观测中均不能直接按 JSON 解析，即使请求头声明 JSON。
+**网页观察。** 本次同一登录会话内，文件列表、创建、分享列表、提取和下载请求的 Authorization 值一致。仅在内存中比对，未记录值。五类请求均有 Basic 认证、三段式 `mcloud-sign`、`x-yun-module-type=100` 和 `x-yun-api-version=v1`。创建、管理的请求和回执可直接解析为 JSON。接收页 `getOutLinkInfoV6` 的请求和响应在本次观测中均不能直接按 JSON 解析，即使请求头声明 JSON。
 
-**待联调。** [现有请求头](../../packages/lib/src/client/api/headers.rs)具备同类字段，[signed_post](../../packages/lib/src/client/http.rs)直接序列化 JSON 并解码 JSON。头部相同不足以证明独立客户端能完成调用。先用隔离登录配置核对管理页首屏，再用一个受控的有效分享验证访问封装、签名输入、会话要求和错误响应。不得把浏览器登录态、Cookie、签名或临时票据写入夹具。此次未实现或运行新的客户端请求。
+**独立验证。** 使用[现有请求头](../../packages/lib/src/client/api/headers.rs)和 [signed_post](../../packages/lib/src/client/http.rs)，以接口相对路径作为签名路径参数，将包装后的 JSON 直接传入。管理列表、创建、General、Info V6 和取消都能接收并返回 JSON，无需移植网页报文封装或导入浏览器会话。[实测记录](../specs/share-validation.md#独立客户端实测)覆盖一个分区。仅在创建上额外设置 `x-yun-userdomainid: enabled`，这里是字面开关，正文的 `userDomainId` 则使用 [account_domain](../../packages/lib/src/instance/quota.rs) 返回的账号域。缺少该头时本次创建返回 `200000401`，不据此对其他接口归类为登录过期。
+
+**业务结果。** 外层 `success=true` 也可能失败。先检查 HTTP、解码和外层 `code`，管理接口再检查 `data.result.resultCode`，shared 接口检查顶层 `resultCode`。本次成功码都是字符串 `"0"`。失败时 `data` 可能为空，应先提取外层业务码。缺必要字段或结果矛盾时按协议异常处理，写请求可能已提交时保留未确认状态。不要输出原始响应。
 
 ## 发出与管理
 
@@ -22,10 +24,26 @@
 | --- | --- | --- |
 | 创建 | `shared` 下 `/richlifeApp/devapp/IOutLink/getOutLink`，`getOutLinkReq` 含 `coIDLst.item`（文件 ID）、`caIDLst.item`（目录 ID）、`userDomainId`、`commonAccountInfo` | 两个数组都发送，未选的一类为空。实测单文件 ID 与个人云列表 `fileId` 一致，混选为各一个 ID。多项一次提交 |
 | 有效期与提取 | `periodUnit=1`，长期省略 `period`，1 天和 7 天分别传整数 1 和 7。`passwdAutoFill` 为 0 或 1 | 实测两种模式均 `encrypt=1`，不应按提取码是否存在推断自动填充 |
-| 创建回执 | `data.getOutLinkResSet[]` | 核对 `linkID`、`linkUrl`、`passwd`、`autoFillPasswdLink`、`firstFileName`、`fileCount`。按实际响应验证数量，缺失、异常多条或计数不符均不可盲目取首项或重发 |
-| 管理列表 | `getOutLinkList`，请求包装名为 `getOutLinkLstReq`。`qryType=1` 发出、`2` 收到，网页首屏 `needSetAccount=true`、`srt=1`、`srtDr=0`、`bNum=1`、`eNum=100`，含 `commonAccountInfo` | `data.getOutLinkLstRes.count` 为字符串，条目在 `outLinks[]`。网页实现使用 1 起算闭区间，已加载数小于总数时下一段为 101–200。仅首段有真实流量证据，排序枚举含义待核实 |
+| 创建回执 | `data.getOutLinkResSet[]` | 核对 `linkID`、`linkUrl`、`passwd`、`autoFillPasswdLink`、`firstFileName`、`fileCount`。独立双选样本的计数为 1。唯一回执还需回读分享根，对比类型和 ID，不能以名称或计数判断范围 |
+| 管理列表 | `getOutLinkList`，请求包装名为 `getOutLinkLstReq`。`qryType=1` 发出、`2` 收到，网页首屏 `needSetAccount=true`、`srt=1`、`srtDr=0`、`bNum=1`、`eNum=100`，含 `commonAccountInfo` | `data.getOutLinkLstRes.count` 为字符串，条目在 `outLinks[]`。网页实现使用 1 起算闭区间，已加载数小于总数时下一段为 101–200。单项窗口已实测。越界可能返回空页及计数 0，不能覆盖先前读到的总数。排序枚举含义待核实 |
 | 发出条目 | 按 `linkID` 匹配，`lkName` 仅供显示 | `url`、`passwd` 与创建回执一致。列表未见自动填充标志。时间 `ctTime`、`expireTime` 形如 `yyyyMMddHHmmss`，长期到期时间为数组条目内的空字符串。计数分别为 `dlTimes`、`svTimes`、`brwTimes`。网页将 `isOutLinkInvalid=1` 与过期分别判断 |
 | 取消 | `delOutLink`，`delOutLinkReq.linkIDs` 为非空数组，含 `commonAccountInfo` | 实测 1、2、3 个 ID。检查外层结果及 `data.result`，重新读取发出列表，不能凭当前页缺项断定全部取消。未验证原子性或批量上限 |
+
+独立创建的请求示例使用虚构值。`commonAccountInfo` 同样用于管理请求。本次未验证减少字段的效果。
+
+```json
+{
+  "getOutLinkReq": {
+    "linkType": 0, "subLinkType": 0, "encrypt": 1, "pubType": 1,
+    "coIDLst": {"item": []}, "caIDLst": {"item": ["folder-a", "folder-b"]},
+    "dedicatedName": "a", "period": 1, "periodUnit": 1,
+    "viewerLst": {}, "userDomainId": "<domain>",
+    "extInfo": {"isWatermark": 0, "shareChannel": "3001"},
+    "passwdAutoFill": 0,
+    "commonAccountInfo": {"account": "<account>", "accountType": 1}
+  }
+}
+```
 
 管理页前端的复制逻辑会在 `encrypt=1` 且 `pubType!=2` 时附加提取码。创建页另有自动填充标志。不要把管理页按钮名称或 URL 形状当成该标志。网页另有「退出分享」及指定好友分支，尚无对应收到记录可供验证。
 
@@ -33,15 +51,28 @@
 
 两种实测地址均使用同一分享标识。旧地址 `https://caiyun.139.com/w/i/<id>` 在浏览器中落到 `https://yun.139.com/shareweb/#/w/i/<id>`。后者的标识位于 URL 片段。解析时保留大小写，不需要先跟随跳转。
 
-以下为实际访问路径。请求内部字段和业务码依据网页前端的参数构造及状态映射整理，未将非 JSON 报文推断为已验证的明文接口。
+在 `shared` 路由下使用 `/richlifeApp/devapp/IOutLink/` 前缀。以下为独立验证的两种请求体，字段值已替换。General 可用于检查链接状态，不能仅根据 `data.isPasswd` 判定是否需要提取码。
 
-| 阶段 | 证据与处理 |
-| --- | --- |
-| 初次打开 | 分享者打开自己的链接观察到 `/richlifeApp/devapp/IOutLink/getOutLinkGeneral` 和同目录 `getOutLinkInfoV6`。三个外部样本在输入前显示提取页，输入完整提取码后均调用 `getOutLinkInfoV6` |
-| 目录查询 | 网页构造 `getOutLinkInfoReq`，含 `account`、`linkID`、`passwd`、`pCaID`、`caSrt`、`coSrt`、`srtDr`、`bNum`、`eNum`。根用 `root`，子目录用分享内的目录 ID。验证后的会话值不可假设总等于用户输入的四位文本 |
-| 分页 | 访问页实现从 1 开始，窗口 200，末端为起点加窗口减一。页面读取 `nodNum`、`nextPageCursor`，滚动分支按区间推进。与管理页的 100 项分开验证。实测 50 项目录滚到底没有追加请求，不能据此设定 50 项上限 |
-| 条目 | `caLst[]` 读取 `caID/caName/udTime`，`coLst[]` 读取 `coID/coName/coSize/udTime/coType/coSuffix`。保留目录与文件两类身份，不能将其当成本人个人云条目直接操作 |
-| 失败映射 | 前端将 `02080301` 映射为需要提取码、`02080306` 为提取码错误、`02080304` 为过期、`02080305` 为已取消。保留前导零。仅作为待验证映射，需用受控样本验证实际回包。未知失败不得触发提取码循环 |
+```json
+{
+  "getOutLinkGeneralReq": {"account": "<account>", "linkID": "<share-id>"}
+}
+```
+
+```json
+{
+  "getOutLinkInfoReq": {
+    "account": "<account>", "linkID": "<share-id>", "passwd": "<code>",
+    "pCaID": "root", "caSrt": 1, "coSrt": 1, "srtDr": 0,
+    "bNum": 1, "eNum": 200
+  }
+}
+```
+
+- `getOutLinkInfoV6` 以空字符串表示未提供提取码。子目录使用当前分享的 `caID`。三个外部样本中 `data.password` 与输入相同，后续请求携带原码成功。返回值仍按敏感字段处理，不能假定始终是四位明文。
+- 元数据取 `data.lkName/ctTime/expireTime`。目录读取 `caLst[].caID/caName/udTime`，文件读取 `coLst[].coID/coName/coSize/udTime`，样本大小为数值，修改时间为 14 位字符串。空集合可为 null。不要直接转发带缩略图、下载地址和账号字段的原始条目。
+- `caLength/coLength` 为字符串，本次等于本页对应条目数。`nodNum` 不能用作直属项总数。窗口按 1 起算闭区间推进，网页窗口 200。Socket 越界小窗口会重复末项。[分页设计](../specs/share.md#通过链接查看)按连续窗口切片，核对 `nextPageCursor`、实际条目和重复身份。没有验证非空的 201–400 窗口。
+- 实测 Info 返回 `9188` 时，无输入对应需要提取码，已经提交则为提取码错误。受控撤销后 General 和 Info 均返回 `200000727`。这两个映射限分享访问接口。网页分支另有 `02080301` 需码、`02080306` 错码、`02080304` 过期、`02080305` 已取消，尚无独立样本。原样保留前导零，未知失败不得触发提取码循环。
 
 ## 下载与转存
 
