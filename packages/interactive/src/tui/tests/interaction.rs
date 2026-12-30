@@ -41,8 +41,14 @@ fn mouse_wheel_navigation_and_toolbar_activation_do_not_change_selection() {
     assert!(!app.nav && app.page == Page::Files);
     keys(&mut app, &[Tab, Right, Left, Enter]);
     assert!(matches!(app.dialogs.last(), Some(Dialog::Files(_))));
-    keys(&mut app, &[Left, Right, BackTab, Enter]);
-    assert!(app.dialogs.is_empty() && app.files.checked.is_empty());
+    keys(&mut app, &[Left, Right, BackTab]);
+    // 从首项逆向先到生成链接，再到关闭。
+    let Some(Dialog::Files(menu)) = app.dialogs.last() else {
+        panic!("文件菜单应保持打开");
+    };
+    assert_eq!(menu.actions[menu.selected].2, Char('g'));
+    keys(&mut app, &[BackTab, Enter]);
+    assert!(app.dialogs.is_empty() && app.share.is_none() && app.files.checked.is_empty());
     render(&mut app, 120, 36);
     click(&mut app, Hit::Check(1));
     assert!(app.files.checked.contains(&item(1).id));
