@@ -9,10 +9,11 @@ import { see } from '../session.mjs';
 import { bin, checkRows, frame, runCase } from '../suite.mjs';
 
 test('TUI-A10.interrupt 终端缩放与 Ctrl+C', async t => {
-  await runCase(t, {}, async (fx, session) => {
+  await runCase(t, { latestRelease: () => 'v999.1.2' }, async (fx, session) => {
     const ui = session('TUI-A10.interrupt', 'client', 130, [80, 24]);
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '项目');
+    await until(async () => (await ui.term.state()).title.includes('有新版本'), '中断前已检测到新版');
     await ui.term.resize(120, 36);
     // 侧栏只在宽屏自动出现，确保缩放重绘已完成。
     await see(ui.term, '>cloud139');
@@ -22,7 +23,7 @@ test('TUI-A10.interrupt 终端缩放与 Ctrl+C', async t => {
     await ui.term.press('Ctrl+C');
     await ui.waitExit();
     const { text } = await ui.term.state();
-    assert.doesNotMatch(text, /下次见/);
+    assert.doesNotMatch(text, /下次见|别忘了更新到/);
     assert.match(text, /错误 +客户端已被强制退出.*\r?\n.*提示 +后续可按 q 优雅退出/);
     assert.equal(text.match(/客户端已被强制退出/g)?.length, 1);
     assert.equal(text.match(/后续可按 q 优雅退出/g)?.length, 1);
@@ -156,7 +157,7 @@ const releaseRequests = fx => fx.mock.requests
   .filter(row => row.endpoint.endsWith('/releases/latest')).map(row => row.method);
 
 test('TUI-A10.version 启动时异步检查一次，关闭详情不取消，失败和超时静默', async t => {
-  for (const scenario of ['newer', 'current', 'failure', 'timeout']) {
+  for (const scenario of ['newer', 'current', 'failure', 'timeout', 'pending']) {
     const api = Promise.withResolvers();
     const redirect = Promise.withResolvers();
     let started, fallback;
@@ -177,6 +178,13 @@ test('TUI-A10.version 启动时异步检查一次，关闭详情不取消，失�
       await ui.run(bin, ['interactive', '-c', fx.config]);
       await see(term, '项目/');
       await until(() => releaseRequests(fx).length, '首次按键前已发起版本查询');
+      if (scenario === 'pending') {
+        await ui.quit();
+        api.resolve('v999.1.2');
+        assert.equal((await term.state()).text.trim(), '👋 下次见！');
+        assert.deepEqual(releaseRequests(fx), ['GET']);
+        return;
+      }
       const initial = await term.state();
       const current = initial.title.match(/^cloud139 (v\S+)$/)[1];
       assert.doesNotMatch(initial.text, /检查更新|版本更新|有新版本/);
@@ -240,6 +248,8 @@ test('TUI-A10.version 启动时异步检查一次，关闭详情不取消，失�
       await term.press('Escape');
       await see(term, 'Enter 版本详情');
       await ui.quit();
+      assert.equal((await term.state()).text.trim(), scenario === 'newer'
+        ? '👋 下次见！ 别忘了更新到 v999.1.2 哦～' : '👋 下次见！');
       assert.deepEqual(releaseRequests(fx), scenario === 'newer' ? ['GET'] : ['GET', 'HEAD']);
       assert.doesNotMatch(readFileSync(ui.log, 'utf8'), /mock-version-(primary|secondary)/);
     });
@@ -278,6 +288,7 @@ test('TUI-A10.mismatch 版本差异写入标题和日志，断线和同版本重
     });
     t.after(() => { first?.destroy(); gate.close(); });
     await new Promise((resolve, reject) => gate.on('error', reject).listen(0, host, resolve));
+    fx.env.NO_EMOJI = '1';
     const ui = session('TUI-A10.mismatch');
     const { term } = ui;
     await ui.run(bin, ['interactive', '--connect', host + ':' + gate.address().port, '--token', service.token]);
@@ -293,6 +304,7 @@ test('TUI-A10.mismatch 版本差异写入标题和日志，断线和同版本重
     assert.equal(log.match(/event=version_mismatch /g).length, 1);
     assert.ok(log.includes(`版本不一致 event=version_mismatch client_version=${current} server_version=v0.0.1`));
     await ui.quit();
+    assert.equal((await term.state()).text.trim(), '下次见！ 别忘了更新到 v999.1.2 哦～');
     assert.deepEqual(releaseRequests(fx), ['GET']);
   });
 });

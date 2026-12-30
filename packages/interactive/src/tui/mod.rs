@@ -125,7 +125,9 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
                     app::Quit::Client if app.connected => link.close().await,
                     app::Quit::Client => {}
                 }
-                Ok(Exit::Quit)
+                Ok(Exit::Quit {
+                    available_version: app.update.available().map(str::to_owned),
+                })
             };
             return tokio::select! {
                 result = close => result,

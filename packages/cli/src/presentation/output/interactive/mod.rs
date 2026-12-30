@@ -22,7 +22,9 @@ impl Present for InteractiveOutput {
             Handle::current().block_on(async move {
                 match *self {
                     Self::Client(options) => match run_client(options).await? {
-                        Exit::Quit => farewell("下次见！"),
+                        Exit::Quit { available_version } => {
+                            farewell("下次见！", available_version.as_deref())
+                        }
                         Exit::ServerStopping => Ok(()),
                         Exit::Interrupted => Err(CommandExit::new(130, "客户端已被强制退出")
                             .with_hint("后续可按 q 优雅退出")
@@ -98,15 +100,22 @@ async fn serve(server: Server) -> anyhow::Result<()> {
     }
     drop(panel);
     if reason == ServerExit::ClientRequest {
-        farewell("服务端已被客户端主动关闭")?;
+        farewell("服务端已被客户端主动关闭", None)?;
     }
     Ok(())
 }
 
-fn farewell(message: &str) -> anyhow::Result<()> {
+fn farewell(message: &str, available_version: Option<&str>) -> anyhow::Result<()> {
     stdout_text(|out, columns| {
         if columns.is_some() {
-            writeln!(out, "{}\x1b[1;32m{message}\x1b[0m", icon("👋 "))?;
+            write!(out, "{}\x1b[1;32m{message}\x1b[0m", icon("👋 "))?;
+            if let Some(version) = available_version {
+                write!(
+                    out,
+                    " \x1b[33m别忘了更新到 \x1b[1m{version}\x1b[22m 哦～\x1b[0m"
+                )?;
+            }
+            writeln!(out)?;
         }
         Ok(())
     })?;

@@ -48,7 +48,10 @@ pub struct ServerOptions {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
     /// 用户主动退出，可能同时请求停止服务。
-    Quit,
+    Quit {
+        /// 本次会话检测到的新版本号，含 v 前缀。
+        available_version: Option<String>,
+    },
     /// 其他会话停止了服务。
     ServerStopping,
     Interrupted,
