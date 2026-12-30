@@ -127,7 +127,7 @@
     "checks": ["terminal", "requests", "state"],
     "cases": ["A02.expired", "A02.broken", "A02.concurrent", "A02.cancel"],
     "group": "authentication",
-    "tests": ["1.4.rejected", "TUI-A02.qrcode", "TUI-A02.token", "TUI-A02.login", "TUI-A02.relogin", "TUI-A02.rescan", "TUI-A02.refresh", "1.7.json", "1.7.ndjson"]
+    "tests": ["1.4.rejected", "TUI-A02.qrcode", "TUI-A02.token", "TUI-A02.login", "TUI-A02.relogin", "TUI-A02.rescan", "TUI-A02.refresh", "TUI-A02.fallback", "1.7.json", "1.7.ndjson"]
   },
   "T03": {
     "doc": "interactive/browser.md",

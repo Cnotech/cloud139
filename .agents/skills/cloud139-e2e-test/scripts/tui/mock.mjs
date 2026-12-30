@@ -25,7 +25,7 @@ const success = data => ({ success: true, data });
 
 export async function startMock({
   latestRelease, releaseRedirect, quotaDelayMs = 0, emptySearch = false, directories,
-  failSecondPage = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
+  failSecondPage = false, rejectRefresh = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
   trashEntries, holdPurge = false, denyRootOn = [], holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
 } = {}) {
   const rename = Promise.withResolvers();
@@ -107,6 +107,7 @@ export async function startMock({
           return send({ code: '0000', data: { account, token } });
         case '/tellin/authTokenRefresh.do':
           res.setHeader('Content-Type', 'application/xml');
+          if (rejectRefresh) return res.end('<root><return>1</return></root>');
           return res.end('<root><return>0</return><token>a|b|c|4102444800000</token><expiretime>2592000</expiretime></root>');
         case '/recyclebin/list':
           if (listingDelayMs) await delay(listingDelayMs);

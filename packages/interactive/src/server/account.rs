@@ -141,6 +141,70 @@ async fn refresh(store: &ConfigStore) -> Result<Config> {
     }
 }
 
+fn load_config(store: &ConfigStore, path: &Path) -> Result<Config, Account> {
+    match store.load() {
+        Ok(config) if config.require_personal().is_ok() => Ok(config),
+        Err(ConfigError::NotFound) => Err(Account::Missing),
+        Err(ConfigError::TomlDe(_))
+            if ConfigStore::default()
+                .candidates()
+                .iter()
+                .any(|candidate| candidate.canonicalize().is_ok_and(|p| p == path)) =>
+        {
+            Err(Account::Invalid(
+                "配置格式错误，请修复或停服后在服务主机运行 cloud139 clean，仅勾选损坏的配置"
+                    .into(),
+            ))
+        }
+        _ => Err(Account::Invalid(format!(
+            "请修复服务主机配置 {} 后重试",
+            cloud139::display_native_path(path)
+        ))),
+    }
+}
+
+fn fingerprint(config: &Config) -> [u8; 32] {
+    Sha256::digest(serde_json::to_vec(config).unwrap_or_default()).into()
+}
+
+async fn verify_current(
+    store: &ConfigStore,
+    path: &Path,
+    config: Config,
+) -> Result<(Identity, [u8; 32]), Account> {
+    #[cfg(any(test, feature = "offline-tui"))]
+    if !mock().is_ok_and(|origin| config.personal_cloud_host.as_deref() == Some(&origin)) {
+        return Err(Account::Expired);
+    }
+    let config = if config.is_token_refresh_due() && config.refresh_token.is_some() {
+        match refresh(store).await {
+            Ok(updated) => updated,
+            Err(_) => {
+                // 提前续期失败时原凭据可能仍有效，其他进程也可能已经写入新凭据。
+                log::warn!(target: "cloud139::warn", "自动续期失败，重新读取配置并验证现有凭据");
+                load_config(store, path)?
+            }
+        }
+    } else {
+        config
+    };
+    let version = fingerprint(&config);
+    let verified = verify(config).await.map_err(|error| {
+        if error
+            .downcast_ref::<cloud139::ClientError>()
+            .is_some_and(|e| e.is_transient() || e.is_timeout())
+        {
+            Account::Invalid("网络暂不可用，等待重试".into())
+        } else {
+            Account::Expired
+        }
+    })?;
+    if fingerprint(&load_config(store, path)?) != version {
+        return Err(Account::Invalid("配置已变化，正在重新核验账号".into()));
+    }
+    Ok((verified, version))
+}
+
 pub(super) async fn monitor(path: PathBuf, queue: Queue, tx: watch::Sender<Identity>) {
     let store = ConfigStore::new(&path);
     let mut last = None;
@@ -153,34 +217,14 @@ pub(super) async fn monitor(path: PathBuf, queue: Queue, tx: watch::Sender<Ident
             _ = tick.tick() => {},
             _ = queue.wake.notified() => tokio::time::sleep(Duration::from_millis(15)).await,
         }
-        let invalid = || {
-            Identity::empty(Account::Invalid(format!(
-                "请修复服务主机配置 {} 后重试",
-                cloud139::display_native_path(&path)
-            )))
-        };
-        let loaded = store.load();
-        if !matches!(&loaded, Ok(config) if config.require_personal().is_ok()) {
-            last = None;
-        }
-        let next = match loaded {
-            Err(ConfigError::NotFound) => Some(Identity::empty(Account::Missing)),
-            Err(ConfigError::TomlDe(_))
-                if cloud139::ConfigStore::default()
-                    .candidates()
-                    .iter()
-                    .any(|candidate| candidate.canonicalize().is_ok_and(|p| p == path)) =>
-            {
-                Some(Identity::empty(Account::Invalid(
-                    "配置格式错误，请修复或停服后在服务主机运行 cloud139 clean，仅勾选损坏的配置"
-                        .into(),
-                )))
+        let next = match load_config(&store, &path) {
+            Err(status) => {
+                last = None;
+                Some(Identity::empty(status))
             }
-            Err(_) => Some(invalid()),
-            Ok(config) if config.require_personal().is_err() => Some(invalid()),
             Ok(config) => {
-                let fingerprint = Sha256::digest(serde_json::to_vec(&config).unwrap_or_default());
-                let changed = last.as_ref() != Some(&fingerprint);
+                let version = fingerprint(&config);
+                let changed = last != Some(version);
                 if changed
                     || checked.elapsed()
                         >= Duration::from_secs(if tx.borrow().cloud.is_some() { 300 } else { 15 })
@@ -194,37 +238,15 @@ pub(super) async fn monitor(path: PathBuf, queue: Queue, tx: watch::Sender<Ident
                         }
                     }
                     checked = tokio::time::Instant::now();
-                    last = Some(fingerprint);
-                    let result = async {
-                        #[cfg(any(test, feature = "offline-tui"))]
-                        ensure!(
-                            config.personal_cloud_host.as_deref() == Some(mock()?.as_str()),
-                            "离线构建拒绝外部配置"
-                        );
-                        let config =
-                            if config.is_token_refresh_due() && config.refresh_token.is_some() {
-                                refresh(&store).await?
-                            } else {
-                                config
-                            };
-                        let verified = verify(config.clone()).await?;
-                        ensure!(
-                            serde_json::to_vec(&store.load()?)? == serde_json::to_vec(&config)?,
-                            "配置已变化"
-                        );
-                        Ok::<_, anyhow::Error>(verified)
-                    }
-                    .await;
-                    Some(match result {
-                        Ok(user) => user,
-                        Err(error)
-                            if error
-                                .downcast_ref::<cloud139::ClientError>()
-                                .is_some_and(|e| e.is_transient() || e.is_timeout()) =>
-                        {
-                            Identity::empty(Account::Invalid("网络暂不可用，等待重试".into()))
+                    Some(match verify_current(&store, &path, config).await {
+                        Ok((user, verified_version)) => {
+                            last = Some(verified_version);
+                            user
                         }
-                        Err(_) => Identity::empty(Account::Expired),
+                        Err(status) => {
+                            last = Some(version);
+                            Identity::empty(status)
+                        }
                     })
                 } else {
                     None

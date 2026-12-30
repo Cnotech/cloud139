@@ -180,3 +180,20 @@ test('TUI-A02.refresh 模拟启动续期', async t => {
     await ui.quit();
   });
 });
+
+test('TUI-A02.fallback 提前续期失败后验证现有凭据并加载根目录', async t => {
+  await runCase(t, { config: 'due', rejectRefresh: true }, async (fx, session) => {
+    const previous = readFileSync(fx.config);
+    const ui = session('TUI-A02.fallback');
+    await ui.run(bin, ['interactive', '-c', fx.config]);
+    await see(ui.term, '项目');
+    const endpoints = fx.mock.requests.map(row => row.endpoint);
+    const refresh = '/tellin/authTokenRefresh.do';
+    assert.equal(endpoints.filter(endpoint => endpoint === refresh).length, 1);
+    const verified = endpoints.indexOf('/user/status/query');
+    assert.ok(verified > endpoints.indexOf(refresh));
+    assert.ok(endpoints.indexOf('/file/list') > verified);
+    assert.ok(readFileSync(fx.config).equals(previous));
+    await ui.quit();
+  });
+});
