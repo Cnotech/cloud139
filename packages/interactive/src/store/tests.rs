@@ -118,6 +118,8 @@ fn invalid_schema_settings_and_integrity_are_diagnosed_before_writing() -> Resul
     for (index, (sql, message)) in [
         ("DROP TABLE items", "表结构异常"),
         ("ALTER TABLE rules DROP COLUMN last_error", "表结构异常"),
+        ("DROP INDEX items_recent", "缺少必要的队列索引"),
+        ("DROP INDEX jobs_priority", "缺少必要的队列索引"),
         ("DELETE FROM service_settings", "缺少有效的服务设置"),
         (
             // 在临时库中留下无所属表的数据页。
@@ -140,6 +142,20 @@ fn invalid_schema_settings_and_integrity_are_diagnosed_before_writing() -> Resul
         assert!(error.to_string().contains(message), "{error:#}");
         assert_eq!(std::fs::read(&path)?, original);
     }
+    Ok(())
+}
+
+#[test]
+fn optional_index_absence_does_not_trigger_cleanup() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("tasks.sqlite3");
+    let store = Store::open(&path)?;
+    store.write(|tx| {
+        tx.execute_batch("DROP INDEX jobs_history")?;
+        Ok(())
+    })?;
+    drop(store);
+    assert_eq!(Store::open(&path)?.parallelism()?, 5);
     Ok(())
 }
 

@@ -73,6 +73,15 @@ fn validate(db: &Connection, path: &Path) -> Result<()> {
             &format!("任务数据库表结构异常（{table}.{column}）")
         ));
     }
+    // 队列查询显式使用 INDEXED BY。只有这些索引缺失时，查询才无法执行。
+    let indexes: bool = db.query_row(
+        "SELECT count(*) = 4 FROM sqlite_schema WHERE type='index' AND (
+            (tbl_name='items' AND name IN ('items_active','items_recent','items_waiting'))
+            OR (tbl_name='jobs' AND name='jobs_priority'))",
+        [],
+        |row| row.get(0),
+    )?;
+    ensure!(indexes, damaged(path, "任务数据库缺少必要的队列索引"));
     let check: String = db.pragma_query_value(None, "quick_check", |row| row.get(0))?;
     ensure!(check == "ok", damaged(path, "任务数据库完整性检查失败"));
 
