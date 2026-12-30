@@ -48,6 +48,7 @@ pub(in crate::tui) struct Panel {
     pub focus: Option<usize>,
     pub report: Vec<String>,
     pub scroll: usize,
+    pub text_rows: usize,
 }
 type Button = (K, &'static str);
 impl Panel {
@@ -137,10 +138,8 @@ impl Panel {
     fn count(&self) -> usize {
         match self.mode {
             Mode::Sent => self.records.len(),
-            Mode::Cancel => self.cancel.len(),
             Mode::Folder => self.folder.nodes.len(),
-            Mode::Report => self.report.len(),
-            _ => self.sources.len(),
+            _ => self.text_rows,
         }
     }
     pub fn cursor(&self) -> usize {
@@ -221,6 +220,12 @@ impl Panel {
             }
             Reply::List { records, total } => {
                 if matches!(action, Action::List(1)) {
+                    if let Some(current) = self.records.get(self.index)
+                        && let Some(index) = records.iter().position(|r| r.id == current.id)
+                    {
+                        self.index = index;
+                    }
+                    self.cancel.clear();
                     self.records.clear();
                     self.selected.clear();
                 } else if total != self.total
@@ -252,12 +257,21 @@ impl Panel {
                         title,
                         ..Default::default()
                     };
+                } else if path != self.folder.path
+                    || total.is_some_and(|n| n < self.folder.nodes.len() + items.len())
+                    || items
+                        .iter()
+                        .any(|entry| self.folder.nodes.iter().any(|old| old.path == entry.path))
+                {
+                    self.status = "分享内容有变化或重名，请重新打开核对".into();
+                    return;
                 }
                 self.mode = Mode::Folder;
                 self.folder.nodes.extend(items);
                 self.folder.total = total;
             }
             Reply::Cancelled(results) => {
+                self.selected.clear();
                 self.report = results
                     .into_iter()
                     .map(|(id, status)| {

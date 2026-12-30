@@ -2,7 +2,7 @@ use super::{FG, GOLD, GRAY, Hit, Rect, STRONG, Screen, bytes, width};
 use crate::tui::app::share::{Mode, Panel};
 
 impl Screen<'_, '_> {
-    pub(super) fn share(&mut self, area: Rect, p: &Panel) {
+    pub(super) fn share(&mut self, area: Rect, p: &mut Panel) {
         let w = area.width.saturating_sub(4).min(104);
         let h = area.height.saturating_sub(3).min(32);
         if w < 60 || h < 15 {
@@ -126,6 +126,19 @@ impl Screen<'_, '_> {
                 }
             }
             Mode::Report => labels.clone_from(&p.report),
+        }
+        if !matches!(p.mode, Mode::Sent | Mode::Folder) {
+            labels = labels
+                .into_iter()
+                .flat_map(|text| {
+                    super::files::wrapped(&text, w - 6)
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            p.text_rows = labels.len();
+            p.scroll = p.scroll.min(labels.len().saturating_sub(1));
         }
         self.text(row(2), &header, GOLD);
         let gap = 1 + self.row_gap;

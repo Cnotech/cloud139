@@ -114,7 +114,7 @@ fn draw_frame(frame: &mut Frame<'_>, app: &mut App) -> Option<Position> {
         screen.hits.clear();
         screen.popup(area, app);
     }
-    if let Some(panel) = &app.share {
+    if let Some(panel) = &mut app.share {
         screen.hits.clear();
         if !app.small {
             screen.share(area, panel)

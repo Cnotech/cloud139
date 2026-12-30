@@ -218,3 +218,36 @@ fn partial_share_cancellation_keeps_each_outcome() {
     key(&mut a, Esc);
     assert!(matches!(request(&mut a).1, Action::List(1)));
 }
+
+#[test]
+fn share_preview_wraps_long_paths_and_returns_to_the_top_for_details() {
+    let mut a = setup();
+    key(&mut a, F(10));
+    key(&mut a, Char('g'));
+    key(&mut a, F(9));
+    let (id, _) = request(&mut a);
+    let mut source = item(1);
+    source.path = format!("/{}末尾", "长路径".repeat(240));
+    a.receive(Event::Share {
+        id,
+        reply: Reply::Checked(vec![source]),
+    });
+    assert!(!cells(&render(&mut a, 80, 24)).contains("末尾"));
+    key(&mut a, End);
+    assert!(cells(&render(&mut a, 80, 24)).contains("末尾"));
+    key(&mut a, Char('y'));
+    let (id, _) = request(&mut a);
+    a.receive(Event::Share {
+        id,
+        reply: Reply::Detail(Detail {
+            title: "已分享".into(),
+            state: "长期有效".into(),
+            counts: String::new(),
+            url: Some("demo".into()),
+            code: None,
+            auto: Some(false),
+        }),
+    });
+    assert_eq!(a.share.as_ref().unwrap().scroll, 0);
+    assert!(cells(&render(&mut a, 80, 24)).contains("长期有效"));
+}
