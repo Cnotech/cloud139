@@ -57,17 +57,49 @@ fn clean_explains_scope_and_rejects_implicit_deletion() {
 }
 
 #[test]
-fn broken_default_config_points_to_recovery_without_modifying_it() {
+fn only_damaged_configs_in_clean_scope_get_recovery_hints() {
     let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("cloud139rc.toml");
-    fs::write(&config, b"[").unwrap();
+    for contents in [b"[".as_slice(), &[0xff]] {
+        for (name, explicit, recoverable) in [
+            ("cloud139rc.toml", false, true),
+            ("cloud139rc.toml", true, true),
+            ("other.toml", true, false),
+        ] {
+            let config = dir.path().join(name);
+            fs::write(&config, contents).unwrap();
+            let mut command = Command::new(env!("CARGO_BIN_EXE_cloud139"));
+            command.current_dir(dir.path()).arg("quota");
+            if explicit {
+                command.arg("--config").arg(&config);
+            }
+            let output = command.output().unwrap();
+            assert_eq!(output.status.code(), Some(1));
+            let text = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(text.contains("UTF-8"), contents == [0xff], "{text}");
+            assert_eq!(text.contains("cloud139 clean"), recoverable, "{text}");
+            if recoverable {
+                assert!(
+                    text.lines().any(|line| line
+                        == "提示  尝试运行 cloud139 clean，仅删除损坏的配置文件后重新登录"),
+                    "{text}"
+                );
+            }
+            assert_eq!(fs::read(config).unwrap(), contents);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_default_config_is_outside_clean_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("target.toml"), b"[").unwrap();
+    std::os::unix::fs::symlink("target.toml", dir.path().join("cloud139rc.toml")).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_cloud139"))
         .current_dir(dir.path())
         .arg("quota")
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
-    let text = String::from_utf8_lossy(&output.stderr);
-    assert!(text.contains("cloud139 clean"), "{text}");
-    assert_eq!(fs::read(config).unwrap(), b"[");
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("cloud139 clean"));
 }

@@ -194,6 +194,6 @@
     "checks": ["terminal", "requests", "state"],
     "cases": [],
     "group": "clean",
-    "tests": ["CLEAN.recovery", "CLEAN.select", "CLEAN.narrow", "CLEAN.busy", "CLEAN.partial", "CLEAN.empty"]
+    "tests": ["CLEAN.config", "CLEAN.recovery", "CLEAN.select", "CLEAN.narrow", "CLEAN.busy", "CLEAN.partial", "CLEAN.empty"]
   }
 }

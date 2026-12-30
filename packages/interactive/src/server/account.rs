@@ -145,17 +145,9 @@ fn load_config(store: &ConfigStore, path: &Path) -> Result<Config, Account> {
     match store.load() {
         Ok(config) if config.require_personal().is_ok() => Ok(config),
         Err(ConfigError::NotFound) => Err(Account::Missing),
-        Err(ConfigError::TomlDe(_))
-            if ConfigStore::default()
-                .candidates()
-                .iter()
-                .any(|candidate| candidate.canonicalize().is_ok_and(|p| p == path)) =>
-        {
-            Err(Account::Invalid(
-                "配置格式错误，请修复或停服后在服务主机运行 cloud139 clean，仅勾选损坏的配置"
-                    .into(),
-            ))
-        }
+        Err(error) if crate::clean::can_recover_config(store, &error) => Err(Account::Invalid(
+            crate::protocol::INVALID_DEFAULT_CONFIG.into(),
+        )),
         _ => Err(Account::Invalid(format!(
             "请修复服务主机配置 {} 后重试",
             cloud139::display_native_path(path)

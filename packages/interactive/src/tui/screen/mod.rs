@@ -322,6 +322,20 @@ impl Screen<'_, '_> {
             return;
         }
         if let Account::Invalid(reason) = &app.account {
+            if reason == crate::protocol::INVALID_DEFAULT_CONFIG {
+                let y = area.y + area.height / 2;
+                let row = |y| Rect::new(area.x + 1, y, area.width - 2, 1);
+                self.center(row(y - 2), "登录配置格式或编码错误", RED);
+                let icon = if self.emoji { "💡 " } else { "" };
+                let action = if app.local {
+                    "退出后尝试运行 cloud139 clean"
+                } else {
+                    "停服后在服务主机运行 cloud139 clean"
+                };
+                self.center(row(y), &format!("{icon}提示  {action}"), GOLD);
+                self.center(row(y + 1), "仅删除损坏的配置文件后重新登录", GOLD);
+                return;
+            }
             let message = if reason == crate::protocol::VERIFYING_ACCOUNT {
                 crate::protocol::VERIFYING_ACCOUNT
             } else {

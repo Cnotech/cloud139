@@ -813,3 +813,25 @@ fn completion_bursts_refresh_once_more_after_the_pending_page() {
         [Request::Browse { .. }]
     ));
 }
+
+#[test]
+fn damaged_default_config_shows_recovery_once_on_the_correct_host() {
+    for local in [true, false] {
+        let mut app = App::new(local);
+        app.receive(connected(local, env!("CARGO_PKG_VERSION")));
+        snapshot(
+            &mut app,
+            1,
+            Account::Invalid(crate::protocol::INVALID_DEFAULT_CONFIG.into()),
+            vec![],
+        );
+        for icons in [true, false] {
+            app.emoji = icons;
+            let text = cells(&render(&mut app, 80, 24));
+            assert_eq!(text.matches("cloud139clean").count(), 1, "{text}");
+            assert_eq!(text.contains("服务主机"), !local);
+            assert_eq!(text.contains("💡"), icons);
+            assert!(text.contains("仅删除损坏的配置文件后重新登录"));
+        }
+    }
+}

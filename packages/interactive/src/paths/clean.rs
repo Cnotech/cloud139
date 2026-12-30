@@ -273,6 +273,46 @@ impl Scan {
     }
 }
 
+fn config_paths() -> [(Kind, Result<PathBuf>); 2] {
+    #[cfg(not(feature = "offline-tui"))]
+    let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_owned());
+    #[cfg(feature = "offline-tui")]
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    [
+        (
+            Kind::Current,
+            std::env::current_dir()
+                .map(|p| p.join("cloud139rc.toml"))
+                .map_err(|e| anyhow::anyhow!("无法定位当前目录 · {e}")),
+        ),
+        (
+            Kind::User,
+            home.filter(|p| p.is_absolute())
+                .map(|p| p.join(".config/cloud139/cloud139rc.toml"))
+                .context("无法定位用户目录配置"),
+        ),
+    ]
+}
+
+/// 仅对内容损坏且位于清理范围内的普通配置文件提供恢复入口。
+pub fn can_recover_config(store: &cloud139::ConfigStore, error: &cloud139::ConfigError) -> bool {
+    use cloud139::ConfigError;
+    match error {
+        ConfigError::TomlDe(_) => {}
+        ConfigError::Io(e)
+            if e.get_ref()
+                .is_some_and(|cause| cause.is::<std::str::Utf8Error>()) => {}
+        _ => return false,
+    }
+    let Ok(path) = store.path() else { return false };
+    config_paths().into_iter().any(|(kind, candidate)| {
+        candidate
+            .ok()
+            .and_then(|p| stamp(&p, kind).ok().flatten())
+            .is_some_and(|file| file.canonical == path)
+    })
+}
+
 /// 三个位置独立发现。即使工作目录已失效，仍可清理用户目录。
 pub fn discover() -> Scan {
     let mut scan = Scan::default();
@@ -286,22 +326,11 @@ pub fn discover() -> Scan {
     if let Some(path) = &state {
         scan.add(Kind::Instances, path.clone(), None);
     }
-    match std::env::current_dir() {
-        Ok(cwd) => scan.add(Kind::Current, cwd.join("cloud139rc.toml"), state.clone()),
-        Err(e) => scan.errors.push(format!("无法定位当前目录 · {e}")),
-    }
-    #[cfg(not(feature = "offline-tui"))]
-    let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_owned());
-    #[cfg(feature = "offline-tui")]
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    if let Some(home) = home.filter(|p| p.is_absolute()) {
-        scan.add(
-            Kind::User,
-            home.join(".config/cloud139/cloud139rc.toml"),
-            state,
-        );
-    } else {
-        scan.errors.push("无法定位用户目录配置".into());
+    for (kind, path) in config_paths() {
+        match path {
+            Ok(path) => scan.add(kind, path, state.clone()),
+            Err(error) => scan.errors.push(error.to_string()),
+        }
     }
     scan
 }

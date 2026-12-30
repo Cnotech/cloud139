@@ -387,6 +387,8 @@ pub enum Request {
     Lookup(String),
 }
 pub const VERIFYING_ACCOUNT: &str = "正在核验账号…";
+pub const INVALID_DEFAULT_CONFIG: &str =
+    "配置格式错误，请修复或停服后在服务主机运行 cloud139 clean，仅勾选损坏的配置";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Account {

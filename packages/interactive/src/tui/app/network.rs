@@ -476,6 +476,9 @@ impl App {
                 }
                 self.message = "登录已失效，请重新登录".into();
             }
+            Account::Invalid(message) if message == crate::protocol::INVALID_DEFAULT_CONFIG => {
+                self.message.clear();
+            }
             Account::Invalid(message) if message != crate::protocol::VERIFYING_ACCOUNT => {
                 self.message.clone_from(message)
             }

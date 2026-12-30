@@ -6,6 +6,21 @@ import { headless, pipe } from '../fixture.mjs';
 import { see } from '../session.mjs';
 import { bin, frame, runCase } from '../suite.mjs';
 
+test('CLEAN.config 配置损坏时单独提示清理目标并保留原件', async t => {
+  await runCase(t, { config: 'broken' }, async (fx, session) => {
+    const invalid = session('CLEAN.config', 'client', 0, [80, 24]);
+    await invalid.run(bin, ['interactive', '--config', fx.config]);
+    await see(invalid.term, '登录配置格式或编码错误');
+    const message = await frame(invalid.term, 'config-recovery');
+    assert.match(message, /💡 提示 +退出后尝试运行 cloud139 clean/);
+    assert.match(message, /仅删除损坏的配置文件后重新登录/);
+    assert.equal(message.match(/cloud139 clean/g)?.length, 1);
+    await invalid.quit();
+    assert.equal(readFileSync(fx.config, 'utf8'), '[');
+    assert.ok(fx.mock.requests.every(row => ['/repos/Cnotech/cloud139/releases/latest', '/Cnotech/cloud139/releases/latest'].includes(row.endpoint)));
+  });
+});
+
 test('CLEAN.recovery 损坏的配置和任务库不阻碍独立恢复，默认保留配置', async t => {
   await runCase(t, { config: 'broken' }, async (fx, session) => {
     const root = join(fx.state, 'cloud139', 'instances');

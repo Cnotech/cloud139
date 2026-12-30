@@ -135,10 +135,13 @@ impl Diagnostics<'_> {
                     "运行 cloud139 login qrcode 登录"
                 }
             }
-            cloud139::ClientErrorDetail::Config(ConfigError::TomlDe(_))
-                if self.config.is_none() =>
+            cloud139::ClientErrorDetail::Config(cause)
+                if cloud139_interactive::clean::can_recover_config(
+                    &crate::config::store_for_path(self.config),
+                    cause,
+                ) =>
             {
-                "请修复配置，或运行 cloud139 clean，取消勾选运行数据，仅删除损坏的配置后重新登录"
+                "尝试运行 cloud139 clean，仅删除损坏的配置文件后重新登录"
             }
             cloud139::ClientErrorDetail::DirectoryConflict { .. } => {
                 "涉及目录的同名冲突不能强制处理，请更换目标目录或重命名源条目"
@@ -175,6 +178,13 @@ pub(crate) fn io_reason(error: &io::Error) -> String {
 
 fn config_reason(error: &ConfigError) -> String {
     match error {
+        ConfigError::Io(io)
+            if io
+                .get_ref()
+                .is_some_and(|cause| cause.is::<std::str::Utf8Error>()) =>
+        {
+            "配置文件不是有效的 UTF-8 文本".to_owned()
+        }
         ConfigError::Io(io) => io_reason(io),
         ConfigError::TomlDe(reason) => reason.to_string(),
         _ => error.to_string(),
