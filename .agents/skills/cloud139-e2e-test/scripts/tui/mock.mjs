@@ -26,7 +26,7 @@ const success = data => ({ success: true, data });
 export async function startMock({
   latestRelease, releaseRedirect, quotaDelayMs = 0, emptySearch = false, directories,
   failSecondPage = false, rejectRefresh = false, qr = 'confirm', directoryEntries = 230, listingDelayMs = 0, holdDownloads = false,
-  trashEntries, holdPurge = false, denyRootOn = [], holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project],
+  trashEntries, holdPurge = false, denyRootOn = [], holdRename = false, allowMkdir = false, nestedRead = false, nestedMkdir = false, rootEntries = [project], shareFixture = false,
 } = {}) {
   const rename = Promise.withResolvers();
   const purge = Promise.withResolvers();
@@ -84,12 +84,28 @@ export async function startMock({
       return;
     }
     if (method === 'POST') {
+      if (shareFixture) {
+        const share = data => send({ success: true, code: '0', resultCode: '0', data });
+        if (url === '/yun-share/richlifeApp/devapp/IOutLink/getOutLinkGeneral') return share({ isPasswd: 1 });
+        if (url === '/yun-share/richlifeApp/devapp/IOutLink/getOutLinkInfoV6') {
+          if (body.getOutLinkInfoReq?.passwd !== '0ab1') return send({ success: true, code: '9188', resultCode: '9188' });
+          return share({ lkName: '测试分享', caLength: '0', coLength: '1',
+            coLst: [{ coID: 'F1', coName: '分享文档.txt', coSize: 21 }] });
+        }
+        if (url === '/orchestration/personalCloud-rebuild/outlink/v1.0/getOutLinkList') {
+          return share({ result: { resultCode: '0' }, getOutLinkLstRes: { count: '1', outLinks: [
+            { lkName: '发出文档', linkID: 'Demo', passwd: '0ab1', isOutLinkInvalid: 0, expireTime: '',
+              url: 'https://caiyun.139.com/w/i/Demo' },
+          ] } });
+        }
+      }
       switch (url) {
         case '/user/route/qryRoutePolicy':
           return send({
             success: true, code: '0000', message: '',
             data: { routePolicyList: [
               { modName: 'personal', httpsUrl: origin },
+              ...(shareFixture ? [{ modName: 'shared', httpsUrl: origin + '/yun-share' }] : []),
               { modName: 'search', httpsUrl: origin + '/search' },
             ] },
           });

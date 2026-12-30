@@ -10,4 +10,12 @@
 | SH.cancel | share cancel -y 或 --yes 按 ID 撤销。单撤保留另一条，批撤后发出记录恢复，旧链接报取消，原件仍在。核对每次仅一个取消请求 |
 | SH.local | 运行 cargo test --locked -p cloud139-cli --test share_cli 及 cargo test --locked -p cloud139 --features test-support --test share_protocol --test share_inputs。覆盖冲突、歧义 URL、缺确认、退出码、分页、受限项、错码和脱敏。非法参数不续期、不联网 |
 
-交互模式另核对分享预检、确认、复制、关闭、失败恢复和双客户端隔离。
+离线终端组 `TSH` 使用 `node scripts/tui/run.mjs share` 和本机模拟服务，按交互任务流程预构建。只使用虚构链接与提取码。
+
+| 编号 | 步骤与断言 |
+| --- | --- |
+| TSH.open | 文件页 o 打开链接，F9 提交和提取。两次输入均隐藏，仅读取两次目录，Esc 回到原页 |
+| TSH.manage | 文件页 h 查看发出列表，i 进入详情，Esc 回列表，Del 后取消。列表与日志无敏感值，无撤销请求 |
+| TSH.prompt | 文本终端空码访问、错码重试、正确提取和 Ctrl+C 中断。核对退出 0 和 130，屏幕与日志均无回显 |
+
+另核对分享预检、确认、复制、失败恢复和双客户端隔离。

@@ -191,6 +191,13 @@
     "checks": ["samples", "requests", "content"],
     "cases": ["perf.idle", "perf.downloads"]
   },
+  "TSH": {
+    "doc": "share.md",
+    "checks": ["terminal", "requests"],
+    "cases": [],
+    "group": "share",
+    "tests": ["TSH.open", "TSH.manage", "TSH.prompt"]
+  },
   "T12": {
     "doc": "offline/clean.md",
     "checks": ["terminal", "requests", "state"],
