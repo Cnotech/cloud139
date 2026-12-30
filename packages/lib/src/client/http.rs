@@ -16,6 +16,7 @@ pub(crate) struct HttpClientWrapper {
     pub(crate) execution: crate::execution::Execution,
     pub(crate) client: Client,
     pub(crate) upload_parts: Client,
+    share: Client,
 }
 
 impl HttpClientWrapper {
@@ -27,6 +28,12 @@ impl HttpClientWrapper {
         let builder = || Client::builder().connect_timeout(connect);
         Ok(Self {
             execution: Default::default(),
+            share: builder()
+                .read_timeout(read)
+                .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never())
+                .build()
+                .map_err(ClientError::http)?,
             client: builder()
                 .read_timeout(read)
                 .build()
@@ -34,6 +41,13 @@ impl HttpClientWrapper {
             // 分片上传按传输活动计时，连接仍使用通用超时。
             upload_parts: builder().build().map_err(ClientError::http)?,
         })
+    }
+
+    pub(in crate::client) fn for_share(&self) -> Self {
+        Self {
+            client: self.share.clone(),
+            ..self.clone()
+        }
     }
 
     pub(in crate::client) async fn signed_post<T: for<'de> serde::Deserialize<'de>>(

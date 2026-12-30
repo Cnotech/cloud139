@@ -24,6 +24,8 @@ pub(crate) struct PersonalListData {
 
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct PersonalEntry {
+    #[serde(rename = "systemDir", default)]
+    pub system_dir: Option<bool>,
     #[serde(rename = "parentFileId")]
     pub parent_id: Option<String>,
     #[serde(rename = "fileId", default)]

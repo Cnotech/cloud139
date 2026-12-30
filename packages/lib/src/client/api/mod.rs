@@ -6,4 +6,5 @@ pub(crate) mod quota;
 mod response;
 mod route;
 pub(crate) mod search;
+pub(crate) mod share;
 pub(crate) mod upload;

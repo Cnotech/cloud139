@@ -10,6 +10,7 @@ mod local_scan;
 pub(crate) mod mkdir;
 pub(crate) mod rename;
 pub(crate) mod search;
+pub(crate) mod share;
 pub mod sync;
 pub(crate) mod transfer;
 pub(crate) mod trash;

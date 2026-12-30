@@ -5,6 +5,7 @@ mod entry;
 mod list;
 mod quota;
 mod search;
+mod share;
 mod sync;
 mod trash;
 mod upload;
