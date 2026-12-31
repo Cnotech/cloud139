@@ -80,6 +80,7 @@ fn share_settings_submit_once_then_copy() {
     });
     let text = cells(&render(&mut a, 80, 24));
     assert!(text.contains("提取方式无需提取码") && text.contains("c复制链接"));
+    assert!(!text.contains("正在提交") && !text.contains("正在检查分享内容"));
     for hidden in ["Del删除分享", "0123", "复制链接及提取码"] {
         assert!(!text.contains(hidden), "{text}");
     }
@@ -525,8 +526,87 @@ fn file_menu_mouse_creation_targets_checked_items_and_keeps_settings() {
         });
         let s = cells(&render(&mut a, w, h));
         assert!(s.contains("✓1天") && s.contains("[✓]无需提取码"));
+        assert!(!s.contains("正在检查分享内容") && !s.contains("正在提交"));
         key(&mut a, Esc);
         assert!(a.share.is_none() && a.files.checked.len() == 2 && a.take_requests().is_empty());
+    }
+}
+
+#[test]
+fn creation_feedback_stays_above_the_action_divider() {
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let mut a = setup();
+        for k in [F(10), Char('g'), Char('t')] {
+            key(&mut a, k);
+        }
+        if w == 80 {
+            a.share.as_mut().unwrap().sources = (1..=32).map(item).collect();
+            render(&mut a, w, h);
+            key(&mut a, PageDown);
+        }
+        render(&mut a, w, h);
+        let cancel = hit(&a, Hit::Key(Esc));
+        let option = hit(&a, Hit::Key(Char('t')));
+        let status_y = cancel.y - 3;
+        assert_eq!(status_y, option.y + 2);
+        let scroll = a.share.as_ref().unwrap().scroll;
+        let check = |a: &mut App, message: &str| {
+            let frame = render(a, w, h);
+            let text = cells(&frame);
+            let buffer = frame.backend().buffer();
+            for prompt in ["正在检查分享内容…", "正在提交…", "来源已变化", "创建失败"]
+            {
+                assert_eq!(
+                    text.matches(prompt).count(),
+                    usize::from(message == prompt),
+                    "{text}"
+                );
+            }
+            assert!(
+                text.lines().nth(status_y.into()).unwrap().contains(message),
+                "{text}"
+            );
+            assert!(message.starts_with(buffer[(cancel.x, status_y)].symbol()));
+            assert_eq!(buffer[(cancel.x, status_y + 1)].symbol(), "─");
+            assert_eq!(buffer[(option.x, option.y)].symbol(), "[");
+            assert_eq!(a.share.as_ref().unwrap().scroll, scroll);
+        };
+
+        key(&mut a, F(9));
+        let (id, _) = request(&mut a);
+        a.receive(Event::Share {
+            id,
+            reply: Reply::Error {
+                code: "changed".into(),
+                message: "来源已变化".into(),
+            },
+        });
+        check(&mut a, "来源已变化");
+        key(&mut a, F(9));
+        let (id, Action::Check(items)) = request(&mut a) else {
+            panic!()
+        };
+        check(&mut a, "正在检查分享内容…");
+        assert_eq!(a.hits, [(cancel, Hit::Key(Esc))]);
+        a.receive(Event::Share {
+            id,
+            reply: Reply::Checked(items),
+        });
+        let (id, Action::Create { .. }) = request(&mut a) else {
+            panic!()
+        };
+        check(&mut a, "正在提交…");
+        assert!(a.hits.is_empty());
+        a.receive(Event::Share {
+            id,
+            reply: Reply::Error {
+                code: "failed".into(),
+                message: "创建失败".into(),
+            },
+        });
+        check(&mut a, "创建失败");
+        assert_eq!(hit(&a, Hit::Key(Esc)), cancel);
+        assert_eq!(hit(&a, Hit::Key(Char('t'))), option);
     }
 }
 

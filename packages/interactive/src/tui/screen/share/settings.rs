@@ -1,5 +1,5 @@
 use super::super::{RED, actions::Action};
-use super::{FG, GRAY, Hit, Panel, Rect, STRONG, Screen, files, safe, width};
+use super::{FG, GOLD, GRAY, Hit, Panel, Rect, STRONG, Screen, files, safe, width};
 use crate::tui::app::share::{CREATE_BUTTONS, Setting};
 use crossterm::event::KeyCode;
 
@@ -38,23 +38,26 @@ impl Screen<'_, '_> {
 
         let multiple = p.sources.len() > 1;
         let first = 4 + u16::from(multiple);
-        let fixed = first + 10 + self.row_gap;
+        let fixed = first + 11 + self.row_gap;
         let h = (fixed + paths.len().min(18) as u16).min(area.height - 2);
         let rect = Rect::new((area.width - w) / 2, (area.height - h) / 2, w, h);
         self.modal(rect, "创建分享链接", false);
         let body = Rect::new(rect.x + 3, rect.y + 2, inner, h - 4);
         let row = |y| Rect::new(body.x, y, inner, 1);
         let ready = p.pending.is_none();
-        let buttons: Vec<_> = CREATE_BUTTONS
+        // 预检只保留取消，提交时停用全部按钮。两阶段共用表单的提示行。
+        let visible_buttons = match &p.pending {
+            None => &CREATE_BUTTONS[..],
+            Some((_, action)) if action.writes() => &[],
+            Some(_) => &CREATE_BUTTONS[..1],
+        };
+        let buttons: Vec<_> = visible_buttons
             .iter()
-            .take(if ready { 2 } else { 1 })
             .map(|&(key, name, label)| Action::new(name, label, Hit::Key(key)))
             .collect();
         let divider = self.actions(body, &buttons, if ready { p.focus } else { None });
-        if !self.submitting {
-            self.text(row(divider - 1), &p.status, if ready { RED } else { GRAY });
-        }
-        let code_row = divider - 2;
+        self.text(row(divider - 1), &p.status, if ready { RED } else { GOLD });
+        let code_row = divider - 3;
         let expiry = code_row - 1 - self.row_gap;
         self.divider(body, expiry - 2);
         let start = rect.y + first;
