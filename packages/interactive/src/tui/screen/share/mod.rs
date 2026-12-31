@@ -3,11 +3,12 @@ mod sent;
 mod settings;
 
 use super::{App, FG, GOLD, GRAY, Hit, Rect, STRONG, Screen, bytes, width};
-use super::{GREEN, datetime, files, safe};
+use super::{GREEN, RED, actions::Action, datetime, files, safe};
 use crate::protocol::share::Record;
 use crate::tui::app::share::Kind;
 use crate::tui::app::share::{Mode, Panel};
 use cloud139::share::Status;
+use crossterm::event::KeyCode;
 use ratatui::style::Color;
 use std::collections::HashMap;
 
@@ -23,7 +24,7 @@ impl Screen<'_, '_> {
         }
         let gap = 1 + self.row_gap;
         let (width_limit, height_limit) = match p.mode {
-            Mode::Input | Mode::Code => (68, 11),
+            Mode::Input | Mode::Code => (68, 12),
             Mode::Cancel if p.cancel.len() <= 3 => (84, 10 + 5 * gap),
             _ => (104, 32),
         };
@@ -32,7 +33,6 @@ impl Screen<'_, '_> {
         let h = area.height.saturating_sub(3).min(height_limit);
         let rect = Rect::new((area.width - w) / 2, (area.height - h) / 2, w, h);
         let first_row = 4;
-        let list_end = h - 4;
         let title = match p.mode {
             Mode::Settings => unreachable!(),
             Mode::Sent => return,
@@ -44,6 +44,8 @@ impl Screen<'_, '_> {
             Mode::Report => "分享结果",
         };
         self.modal(rect, title, false);
+        let feedback = self.share_buttons(rect, p);
+        let list_end = feedback.y - rect.y;
         let row = |i| Rect::new(rect.x + 3, rect.y + i, w - 6, 1);
         let mut header = String::new();
         match p.mode {
@@ -131,30 +133,36 @@ impl Screen<'_, '_> {
                 self.hit(area, Hit::Row(i));
             }
         }
-        self.text(
-            row(h - 4),
-            &p.status,
-            if p.status.is_empty() { GRAY } else { GOLD },
-        );
-        self.share_buttons(rect, p);
     }
 
-    fn share_buttons(&mut self, rect: Rect, p: &Panel) {
-        let mut right = rect.right() - 3;
-        for (i, (key, label)) in p.buttons().into_iter().enumerate().rev() {
-            let x = if i == 0 {
-                rect.x + 3
+    fn share_buttons(&mut self, rect: Rect, p: &Panel) -> Rect {
+        let body = Rect::new(rect.x + 3, rect.y + 2, rect.width - 6, rect.height - 4);
+        let buttons: Vec<_> = p
+            .buttons()
+            .into_iter()
+            .map(|(code, key, label)| {
+                Action::new(key, label, Hit::Key(code)).danger(
+                    code == KeyCode::Delete
+                        || (p.mode == Mode::Cancel && code == KeyCode::Char('y')),
+                )
+            })
+            .collect();
+        let feedback = self.actions(
+            body,
+            &buttons,
+            if p.pending.is_none() { p.focus } else { None },
+        );
+        if let Some(notice) = &p.copy_notice {
+            self.notice(feedback, notice);
+        } else {
+            let color = if p.pending.is_some() || p.mode == Mode::Report {
+                GOLD
             } else {
-                right.saturating_sub(width(label))
+                RED
             };
-            self.button(
-                Rect::new(x, rect.bottom() - 2, width(label), 1),
-                label,
-                Hit::Key(key),
-                p.focus == Some(i),
-            );
-            right = x.saturating_sub(2);
+            self.text(feedback, &p.status, color);
         }
+        feedback
     }
 }
 

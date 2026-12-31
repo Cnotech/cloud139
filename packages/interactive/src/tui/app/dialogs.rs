@@ -84,6 +84,7 @@ impl App {
         buttons: Vec<(&'static str, Choice)>,
         danger: bool,
     ) {
+        self.dialog_error = None;
         let content = content.into();
         debug_assert!(
             buttons.iter().enumerate().all(|(i, (_, choice))| {
@@ -202,6 +203,7 @@ impl App {
     }
 
     fn choose(&mut self, choice: Choice) {
+        self.dialog_error = None;
         match choice {
             Choice::Close => self.close_dialog(),
             Choice::TaskMore(actions) => self.dialogs.push(Dialog::TaskMenu {

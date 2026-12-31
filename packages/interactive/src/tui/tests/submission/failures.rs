@@ -160,7 +160,9 @@ fn download_conflict_rename_validates_leaf_and_rejected_commit_stays_in_review()
     assert!(
         matches!(&request,Request::Write{write:Write::Commit{decisions,..},..} if decisions==&[Decision::Rename("另存.txt".into())])
     );
+    feedback::assert_dialog_feedback(&mut app, "正在提交…", true);
     app.send_failed(request);
+    feedback::assert_dialog_feedback(&mut app, "请求暂未发送，请重试", false);
     assert!(matches!(
         app.dialogs.last(),
         Some(Dialog::Review { button: 0, .. })

@@ -9,15 +9,17 @@ impl Screen<'_, '_> {
         view: &mut Activity,
         records: &[Background],
         local: bool,
+        error: Option<&str>,
     ) {
         let buttons = view.actions(records);
         let actions: Vec<_> = buttons
             .iter()
             .map(|&(key, shortcut, label)| Action::new(shortcut, label, Hit::Key(key)))
             .collect();
-        let divider = self.actions(area, &actions, view.button);
+        let feedback = self.actions(area, &actions, view.button);
+        let busy = self.operation_feedback(feedback, error);
         let body = Rect {
-            height: divider.saturating_sub(area.y + 1),
+            height: feedback.y.saturating_sub(area.y),
             ..area
         };
         if let Some(id) = &view.detail {
@@ -26,7 +28,9 @@ impl Screen<'_, '_> {
                 return;
             };
             if record.offset.is_none() {
-                self.center(body, "正在读取详情…", GRAY);
+                if !busy {
+                    self.text(feedback, "正在读取详情…", GOLD);
+                }
                 return;
             }
             let mut lines = vec![format!(
@@ -59,8 +63,8 @@ impl Screen<'_, '_> {
                 }
             }
             lines.push(record.objects.join(separator));
-            if record.offset != Some(view.offset) {
-                lines.push("正在加载更多…".into());
+            if !busy && record.offset != Some(view.offset) {
+                self.text(feedback, "正在加载更多…", GOLD);
             }
             view.max_scroll = self.message(body, &lines, &mut view.scroll, true, false);
             return;
@@ -115,10 +119,10 @@ impl Screen<'_, '_> {
             self.right(row.right(), y, &status, color);
             self.hit(row, Hit::BackgroundRow(index));
         }
-        if records.len() > capacity {
+        if !busy && records.len() > capacity {
             self.right(
                 body.right(),
-                divider - 1,
+                feedback.y,
                 &format!("↑↓ 滚动  {} / {}", view.cursor.index + 1, records.len()),
                 GRAY,
             );

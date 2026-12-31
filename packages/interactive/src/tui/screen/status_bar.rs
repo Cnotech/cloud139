@@ -19,7 +19,10 @@ impl Screen<'_, '_> {
         }
         let bottom = area.bottom() - 1;
         let y = bottom.saturating_sub(1);
-        if !app.dialogs.is_empty() || app.ready() && !app.wide && app.nav {
+        if !app.dialogs.is_empty()
+            || app.share.as_ref().is_some_and(|p| p.modal())
+            || app.ready() && !app.wide && app.nav
+        {
             return;
         }
         let mut right = area.right() - 2;
@@ -32,11 +35,10 @@ impl Screen<'_, '_> {
                 break;
             }
             right -= w;
-            self.button(
+            self.shortcut(
                 Rect::new(right, y, w, 1),
                 label,
                 Hit::Key(KeyCode::Char(code)),
-                false,
             );
             right = right.saturating_sub(2);
         }
@@ -48,7 +50,7 @@ impl Screen<'_, '_> {
                 } else {
                     (KeyCode::Char('m'), "m 菜单")
                 };
-                x += self.button(Rect::new(x, y, 7, 1), label, Hit::Key(key), false) + 2;
+                x += self.shortcut(Rect::new(x, y, 7, 1), label, Hit::Key(key)) + 2;
             }
             if app.nav {
                 self.text(

@@ -1,6 +1,5 @@
-use super::super::{RED, actions::Action};
-use super::{FG, GOLD, GRAY, Hit, Panel, Rect, STRONG, Screen, files, safe, width};
-use crate::tui::app::share::{CREATE_BUTTONS, Setting};
+use super::{FG, GRAY, Hit, Panel, Rect, STRONG, Screen, files, safe, width};
+use crate::tui::app::share::Setting;
 use crossterm::event::KeyCode;
 
 fn summary(panel: &Panel) -> (String, &'static str) {
@@ -45,19 +44,8 @@ impl Screen<'_, '_> {
         let body = Rect::new(rect.x + 3, rect.y + 2, inner, h - 4);
         let row = |y| Rect::new(body.x, y, inner, 1);
         let ready = p.pending.is_none();
-        // 预检只保留取消，提交时停用全部按钮。两阶段共用表单的提示行。
-        let visible_buttons = match &p.pending {
-            None => &CREATE_BUTTONS[..],
-            Some((_, action)) if action.writes() => &[],
-            Some(_) => &CREATE_BUTTONS[..1],
-        };
-        let buttons: Vec<_> = visible_buttons
-            .iter()
-            .map(|&(key, name, label)| Action::new(name, label, Hit::Key(key)))
-            .collect();
-        let divider = self.actions(body, &buttons, if ready { p.focus } else { None });
-        self.text(row(divider - 1), &p.status, if ready { RED } else { GOLD });
-        let code_row = divider - 3;
+        let feedback = self.share_buttons(rect, p);
+        let code_row = feedback.y - 2;
         let expiry = code_row - 1 - self.row_gap;
         self.divider(body, expiry - 2);
         let start = rect.y + first;

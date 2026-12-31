@@ -251,6 +251,7 @@ impl App {
         match code {
             Esc => self.close_dialog(),
             Enter => {
+                self.dialog_error = None;
                 let job = records[view.cursor.index].job.clone();
                 self.outgoing
                     .push(Request::BackgroundPage(Some((job.clone(), 0))));

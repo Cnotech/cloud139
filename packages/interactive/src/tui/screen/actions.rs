@@ -1,4 +1,4 @@
-use super::{FG, GRAY, Hit, RED, SOFT, STRONG, Screen, width};
+use super::{FG, GOLD, GRAY, Hit, RED, SOFT, Screen, width};
 use ratatui::layout::Rect;
 
 pub(super) struct Action<'a> {
@@ -37,19 +37,13 @@ impl Screen<'_, '_> {
     }
 
     // 关闭、取消和返回固定在左侧。操作较多时先收紧留白，再按焦点顺序换行。
-    // 返回分隔线位置，供正文计算可用高度。
+    // 返回分隔线正上方的提示行。提交时沿用原按钮布局，避免提示和正文跳动。
     pub(super) fn actions(
         &mut self,
         area: Rect,
         actions: &[Action<'_>],
         selected: Option<usize>,
-    ) -> u16 {
-        if self.submitting {
-            let divider = area.bottom() - 3;
-            self.divider(area, divider);
-            self.right(area.right(), area.bottom() - 1, "正在提交…", STRONG);
-            return divider;
-        }
+    ) -> Rect {
         let needed = actions.iter().map(|a| a.columns() + 5).sum::<u16>();
         let pad = if needed <= area.width + 1 { 2 } else { 1 };
         let mut rows = vec![(0, 0u16)];
@@ -65,6 +59,11 @@ impl Screen<'_, '_> {
         let first = area.bottom().saturating_sub(rows.len() as u16).max(area.y);
         let divider = first.saturating_sub(2).max(area.y);
         self.divider(area, divider);
+        let feedback = Rect::new(area.x, divider.saturating_sub(1), area.width, 1);
+        if self.submitting {
+            self.text(feedback, "正在提交…", GOLD);
+            return feedback;
+        }
         for (i, &(start, used)) in rows.iter().enumerate() {
             let end = rows.get(i + 1).map_or(actions.len(), |row| row.0);
             let mut x = area.right() - used;
@@ -84,7 +83,19 @@ impl Screen<'_, '_> {
                 x += w + 1;
             }
         }
-        divider
+        feedback
+    }
+
+    // 提交和失败优先于同一行的辅助提示、摘要和旧回执。
+    pub(super) fn operation_feedback(&mut self, line: Rect, error: Option<&str>) -> bool {
+        if self.submitting {
+            return true;
+        }
+        if let Some(error) = error {
+            self.text(line, error, RED);
+            return true;
+        }
+        false
     }
 
     pub(super) fn action(&mut self, rect: Rect, action: &Action<'_>, pad: u16, selected: bool) {

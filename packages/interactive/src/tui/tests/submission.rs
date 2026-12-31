@@ -290,7 +290,7 @@ fn mkdir_keeps_input_until_accepted_and_rechecks_after_rejection() {
     )]);
     for accepted in [false, true] {
         key(&mut app, Enter);
-        assert!(cells(&render(&mut app, 80, 24)).contains("正在核实目标名称"));
+        feedback::assert_dialog_feedback(&mut app, "正在核实目标名称…", true);
         assert!(
             matches!(app.take_requests().as_slice(), [Request::Prepare(d)] if d.target == "/项目")
         );
@@ -315,7 +315,7 @@ fn mkdir_keeps_input_until_accepted_and_rechecks_after_rejection() {
         for code in [Enter, F(9), Esc, Char('q')] {
             key(&mut app, code);
         }
-        assert!(cells(&render(&mut app, 80, 24)).contains("正在提交"));
+        feedback::assert_dialog_feedback(&mut app, "正在提交…", true);
         assert!(app.hits.is_empty() && app.quit.is_none() && app.take_requests().is_empty());
         app.receive(Event::Receipt {
             background: None,
@@ -330,7 +330,7 @@ fn mkdir_keeps_input_until_accepted_and_rechecks_after_rejection() {
         });
         if !accepted {
             assert!(matches!(app.dialogs.last(), Some(Dialog::Input {value, ..}) if value=="项目"));
-            assert!(cells(&render(&mut app, 80, 24)).contains("服务繁忙"));
+            feedback::assert_dialog_feedback(&mut app, "服务繁忙", false);
             assert!(matches!(
                 app.take_requests().as_slice(),
                 [Request::Discard(_)]

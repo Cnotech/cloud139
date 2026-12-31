@@ -195,18 +195,10 @@ impl Screen<'_, '_> {
         }
     }
 
-    fn button(&mut self, mut area: Rect, label: &str, hit: Hit, focus: bool) -> u16 {
+    fn shortcut(&mut self, mut area: Rect, label: &str, hit: Hit) -> u16 {
         area.width = area.width.min(width(label));
         area.height = 1;
-        if focus {
-            self.focused_button(area, label);
-        } else {
-            let ink = match hit {
-                Hit::Key(KeyCode::Delete) => RED,
-                _ => GRAY,
-            };
-            self.text(area, label, ink);
-        }
+        self.text(area, label, GRAY);
         self.hit(area, hit);
         area.width
     }
@@ -405,17 +397,15 @@ impl Screen<'_, '_> {
         }
         let y = area.y + area.height / 2;
         let x = area.x + (area.width - 30) / 2;
-        self.button(
+        self.shortcut(
             Rect::new(x, y, 14, 1),
             "r 扫码登录",
             Hit::Key(KeyCode::Char('r')),
-            false,
         );
-        self.button(
+        self.shortcut(
             Rect::new(x + 16, y, 14, 1),
             "F8 Token 登录",
             Hit::Key(KeyCode::F(8)),
-            false,
         );
     }
 }

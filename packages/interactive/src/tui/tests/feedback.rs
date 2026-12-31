@@ -213,3 +213,60 @@ fn copy_feedback_expires_inside_task_target_without_closing_them() {
     let text = cells(&render(&mut app, 80, 24));
     assert!(!text.contains("复制失败") && text.contains("复制路径"));
 }
+
+// 按钮在提交时隐藏，直接检查消息出现次数、颜色及其与分隔线的相对位置。
+pub(super) fn assert_dialog_feedback(app: &mut App, message: &str, pending: bool) {
+    app.color = true;
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let frame = render(app, w, h);
+        let text = cells(&frame);
+        assert_eq!(text.matches(message).count(), 1, "{text}");
+        let y = text
+            .lines()
+            .position(|line| line.contains(message))
+            .unwrap() as u16;
+        let buffer = frame.backend().buffer();
+        let x = (0..w)
+            .find(|&x| buffer[(x, y + 1)].symbol() == "─")
+            .expect("提示行下方应为操作栏分隔线");
+        let cell = &buffer[(x, y)];
+        assert!(message.starts_with(cell.symbol()), "{text}");
+        let color = if pending {
+            Color::Rgb(226, 185, 124)
+        } else {
+            Color::Rgb(230, 161, 148)
+        };
+        assert_eq!(cell.fg, color, "{text}");
+        if app.submitting.is_some() {
+            assert!(app.hits.is_empty());
+            assert!(!frame.backend().cursor_visible());
+        }
+    }
+}
+
+#[test]
+fn task_menu_keeps_submission_error_and_retry_on_one_line() {
+    use KeyCode::{Char, Enter, Esc, F};
+    let mut app = online(true);
+    snapshot(
+        &mut app,
+        1,
+        Account::Ready,
+        vec![recovery::task(Status::Waiting)],
+    );
+    app.take_requests();
+    for code in [Char('2'), Enter, F(10), Char('d')] {
+        key(&mut app, code);
+    }
+    assert_dialog_feedback(&mut app, "正在提交…", true);
+    let request = app.take_requests().pop().unwrap();
+    app.send_failed(request);
+    assert_dialog_feedback(&mut app, "请求暂未发送，请重试", false);
+    key(&mut app, Enter);
+    assert_dialog_feedback(&mut app, "正在提交…", true);
+    assert!(!cells(&render(&mut app, 80, 24)).contains("请求暂未发送"));
+    let request = app.take_requests().pop().unwrap();
+    app.send_failed(request);
+    key(&mut app, Esc);
+    assert!(!cells(&render(&mut app, 80, 24)).contains("请求暂未发送"));
+}

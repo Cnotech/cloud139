@@ -138,18 +138,14 @@ impl Screen<'_, '_> {
         } else {
             "上一步"
         };
-        let mut error_y = interior.bottom() - 2;
+        let error = app.dialog_error.as_deref();
         match dialog {
-            Dialog::Advanced(editor) => self.rule_editor(
-                interior,
-                editor,
-                stack.last(),
-                app.local,
-                app.dialog_error.is_some(),
-            ),
+            Dialog::Advanced(editor) => {
+                self.rule_editor(interior, editor, stack.last(), app.local, error)
+            }
             Dialog::Login(login) => self.login(rect, login),
             Dialog::Background(view) => {
-                self.activity(interior, view, &app.totals.background, app.local)
+                self.activity(interior, view, &app.totals.background, app.local, error)
             }
             Dialog::TaskMenu { actions, selected } => {
                 for (index, (label, choice)) in actions.iter().enumerate() {
@@ -163,7 +159,7 @@ impl Screen<'_, '_> {
                         false,
                     );
                 }
-                self.actions(
+                let feedback = self.actions(
                     interior,
                     &[Action::new(
                         "Esc",
@@ -172,6 +168,7 @@ impl Screen<'_, '_> {
                     )],
                     (*selected == actions.len()).then_some(0),
                 );
+                self.operation_feedback(feedback, error);
             }
             Dialog::Files(menu) => self.file_menu(rect, menu, h.saturating_sub(height)),
             Dialog::Sort(menu) => self.sort_menu(interior, menu, app.order, app.sorting.is_some()),
@@ -209,19 +206,21 @@ impl Screen<'_, '_> {
                         Action::new(key, label, Hit::DialogButton(i)).danger(destructive)
                     })
                     .collect();
-                let divider = self.actions(interior, &actions, Some(*button));
-                error_y = divider + 1;
-                let mut body = Rect {
-                    height: divider - interior.y,
+                let feedback = self.actions(interior, &actions, Some(*button));
+                let busy = self.operation_feedback(feedback, error);
+                // 可提交或复制的弹窗预留提示行，避免等待和回执改变正文可见范围。
+                let reserve = matches!(
+                    content,
+                    Content::Task(_) | Content::Rule(_) | Content::Message(_)
+                );
+                let body = Rect {
+                    height: feedback.bottom()
+                        - interior.y
+                        - u16::from(reserve || busy || notice.is_some()),
                     ..interior
                 };
-                if let Some(notice) = notice
-                    && body.height > 1
-                    && !self.submitting
-                    && app.dialog_error.is_none()
-                {
-                    body.height -= 1;
-                    self.notice(Rect::new(body.x, divider - 1, body.width, 1), notice);
+                if !busy && let Some(notice) = notice {
+                    self.notice(feedback, notice);
                 }
                 if let Content::Exit(prompt) = content {
                     self.exit_prompt(body, prompt, scroll);
@@ -256,7 +255,7 @@ impl Screen<'_, '_> {
                             .iter()
                             .find(|rule| &rule.id == id)
                             .map_or("已删除", |rule| rule.spec.name.as_str());
-                        self.info(body, 13, "同步规则", name);
+                        self.info(body, 12, "同步规则", name);
                     }
                 }
             }
@@ -268,15 +267,10 @@ impl Screen<'_, '_> {
                 self.form(interior, dialog, &app.message, base, escape);
             }
             Dialog::Picker(picker) => self.picker(interior, picker, &app.message, app.local),
-            Dialog::Review { .. } => {
-                self.review(interior, dialog, app.dialog_error.is_some(), escape)
-            }
+            Dialog::Review { .. } => self.review(interior, dialog, error, escape),
         }
-        if self.submitting {
+        if self.submitting || matches!(dialog, Dialog::Login(login) if login.committing) {
             self.hits.clear();
-        } else if let Some(error) = &app.dialog_error {
-            let line = Rect::new(interior.x, error_y, interior.width, 1);
-            self.text(line, error, super::RED);
         }
     }
 

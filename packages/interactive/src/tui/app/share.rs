@@ -86,7 +86,7 @@ pub(in crate::tui) struct Panel {
     pub scroll: usize,
     pub text_rows: usize,
 }
-type Button = (K, &'static str);
+type Button = (K, &'static str, &'static str);
 impl Panel {
     pub fn modal(&self) -> bool {
         self.mode != Mode::Sent
@@ -125,38 +125,39 @@ impl Panel {
             return if action.writes() {
                 vec![]
             } else {
-                vec![(Esc, "Esc 取消")]
+                vec![(Esc, "Esc", "取消")]
             };
         }
         match self.mode {
-            Mode::Input => vec![(Esc, "Esc 取消"), (F(9), "F9 打开")],
-            Mode::Code => vec![(Esc, "Esc 上一步"), (F(9), "F9 提取并打开")],
-            Mode::Settings => unreachable!(),
-            Mode::Cancel => vec![(Esc, "Esc 取消"), (Char('y'), "y 确认删除")],
+            Mode::Input => vec![(Esc, "Esc", "取消"), (F(9), "F9", "打开")],
+            Mode::Code => vec![(Esc, "Esc", "上一步"), (F(9), "F9", "提取并打开")],
+            Mode::Settings => CREATE_BUTTONS.to_vec(),
+            Mode::Cancel => vec![(Esc, "Esc", "取消"), (Char('y'), "y", "确认删除")],
             Mode::Sent => vec![],
             Mode::Detail => {
-                let mut b = vec![(Esc, "Esc 关闭")];
+                let mut b = vec![(Esc, "Esc", "关闭")];
                 if let Some(d) = &self.detail
                     && d.url.is_some()
                 {
                     b.push((
                         Char('c'),
+                        "c",
                         if d.code.is_some() {
-                            "c 复制链接及提取码"
+                            "复制链接及提取码"
                         } else {
-                            "c 复制链接"
+                            "复制链接"
                         },
                     ));
                 }
                 if self.detail_id.is_some() {
-                    b.push((Delete, "Del 删除分享"));
+                    b.push((Delete, "Del", "删除分享"));
                 }
                 b
             }
             Mode::Folder => {
-                let mut b = vec![(Esc, "Esc 关闭")];
+                let mut b = vec![(Esc, "Esc", "关闭")];
                 if !self.history.is_empty() {
-                    b.push((Backspace, "退格 上一级"))
+                    b.push((Backspace, "退格", "上一级"))
                 }
                 if self
                     .folder
@@ -164,11 +165,11 @@ impl Panel {
                     .get(self.folder.index)
                     .is_some_and(|n| n.folder)
                 {
-                    b.push((Char('i'), "i 进入"))
+                    b.push((Char('i'), "i", "进入"))
                 }
                 b
             }
-            Mode::Report => vec![(Esc, "Esc 关闭")],
+            Mode::Report => vec![(Esc, "Esc", "关闭")],
         }
     }
     fn scroll_paths(&mut self, delta: isize) {
@@ -270,6 +271,7 @@ impl Panel {
     }
     fn paste(&mut self, s: &str) {
         self.focus = None;
+        self.status.clear();
         let value = match self.mode {
             Mode::Input => &mut self.input,
             Mode::Code => &mut self.code,
@@ -289,6 +291,7 @@ impl Panel {
             K::Char(c) => self.paste(&c.to_string()),
             K::Backspace => {
                 self.focus = None;
+                self.status.clear();
                 field.pop();
             }
             K::F(9) | K::Enter => {
@@ -438,11 +441,13 @@ impl Panel {
                         | "share_verification_required"
                 ) {
                     self.mode = Mode::Report;
-                    self.report = vec![message.clone()];
+                    self.report = vec![message];
+                    self.scroll = 0;
                     self.input.clear();
                     self.code.clear();
                     self.folder = Directory::default();
                     self.history.clear();
+                    return;
                 }
                 if self.mode == Mode::Settings {
                     self.focus = focus;
@@ -702,7 +707,7 @@ impl App {
             return;
         }
         if key == K::Enter
-            && let Some((k, _)) = p.focus.and_then(|i| buttons.get(i))
+            && let Some((k, _, _)) = p.focus.and_then(|i| buttons.get(i))
         {
             key = *k
         }

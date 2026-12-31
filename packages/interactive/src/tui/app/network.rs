@@ -579,8 +579,12 @@ impl App {
             Request::Write { id, .. } => {
                 return self.receipt(&id, false, "请求暂未发送，请重试".into());
             }
-            Request::BackgroundPage(Some(_)) => {
-                self.dialog_error = Some("详情请求未发送，请返回后重新打开".into());
+            Request::BackgroundPage(Some((job, offset))) => {
+                if matches!(self.dialogs.last(), Some(Dialog::Background(view))
+                    if view.detail.as_ref() == Some(&job) && view.offset == offset)
+                {
+                    self.dialog_error = Some("详情请求未发送，请返回后重新打开".into());
+                }
                 return;
             }
             Request::Login { id, .. } | Request::SaveLogin(id) => {

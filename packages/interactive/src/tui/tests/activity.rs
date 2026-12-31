@@ -128,7 +128,7 @@ fn double_click_opens_selected_detail_and_ignores_stale_pages() {
     assert!(
         matches!(app.take_requests().as_slice(),[Request::BackgroundPage(Some((id,0)))] if id=="target")
     );
-    assert!(cells(&render(&mut app, 80, 24)).contains("正在读取详情"));
+    feedback::assert_dialog_feedback(&mut app, "正在读取详情…", true);
     let first = Background {
         offset: Some(0),
         issues: vec!["异常条目".into()],
@@ -141,6 +141,7 @@ fn double_click_opens_selected_detail_and_ignores_stale_pages() {
     key(&mut app, PageDown);
     key(&mut app, PageUp);
     key(&mut app, KeyCode::End);
+    feedback::assert_dialog_feedback(&mut app, "正在加载更多…", true);
     let waiting = cells(&render(&mut app, 80, 24));
     assert!(waiting.contains("正在加载更多") && waiting.contains("第一项"));
     update(

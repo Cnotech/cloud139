@@ -1,5 +1,5 @@
 use super::super::app::{FileMenu, SORTS, SortMenu};
-use super::{App, EDGE, FG, GRAY, Hit, Page, RED, STRONG, Screen, width};
+use super::{App, EDGE, FG, GOLD, GRAY, Hit, Page, RED, STRONG, Screen, width};
 use cloud139::list::ListOrder;
 use crossterm::event::KeyCode;
 use ratatui::{
@@ -52,11 +52,10 @@ impl Screen<'_, '_> {
         if !menu || self.submitting {
             return;
         }
-        self.button(
+        self.shortcut(
             Rect::new(rect.right() - w - 2, rect.y, w, 1),
             close,
             Hit::Key(KeyCode::Esc),
-            false,
         );
     }
 
@@ -130,9 +129,9 @@ impl Screen<'_, '_> {
             y += 1;
         }
         let inner = Rect::new(x, area.y + 2, w, area.height - 4);
-        let divider = self.menu_close(inner, menu.selected == menu.actions.len());
+        let feedback = self.menu_close(inner, menu.selected == menu.actions.len());
         if let Some(notice) = &menu.notice {
-            self.notice(Rect::new(x, divider - 1, w, 1), notice);
+            self.notice(feedback, notice);
         }
     }
 
@@ -155,10 +154,9 @@ impl Screen<'_, '_> {
                 false,
             );
         }
-        let divider = self.menu_close(area, menu.selected == SORTS.len());
-        let line = Rect::new(area.x, divider - 1, area.width, 1);
+        let line = self.menu_close(area, menu.selected == SORTS.len());
         if pending {
-            self.text(line, "正在排序…", GRAY);
+            self.text(line, "正在排序…", GOLD);
         } else if let Some(message) = &menu.error {
             self.text(line, message, RED);
         }
@@ -194,7 +192,7 @@ impl Screen<'_, '_> {
         self.hit(row, Hit::DialogButton(index));
     }
 
-    fn menu_close(&mut self, inner: Rect, focused: bool) -> u16 {
+    fn menu_close(&mut self, inner: Rect, focused: bool) -> Rect {
         self.actions(
             inner,
             &[super::actions::Action::new(

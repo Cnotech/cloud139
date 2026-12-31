@@ -44,6 +44,7 @@ impl App {
                         .filter(|&c| !c.is_control() || (multiline && c == '\n'))
                         .collect();
                     *button = None;
+                    self.message.clear();
                     field.insert_str(*at, &value);
                     *at += value.len();
                 } else if let Some(Dialog::Picker(p)) = self.dialogs.last_mut()
@@ -217,6 +218,7 @@ impl App {
                     | KeyCode::Backspace
                     | KeyCode::Delete => {
                         *button = None;
+                        self.message.clear();
                         edit_text(value, at, key);
                     }
                     _ if button.is_none() => edit_text(value, at, key),

@@ -1,4 +1,4 @@
-use super::{FG, GOLD, GRAY, Hit, Screen, actions::Action};
+use super::{GOLD, GRAY, Hit, RED, Screen, actions::Action};
 use crate::tui::app::LoginDialog;
 use crate::ui::login::{LoginPanel, Mode, ScanState};
 use crossterm::event::KeyCode;
@@ -6,18 +6,21 @@ use ratatui::layout::Rect;
 
 impl Screen<'_, '_> {
     pub(super) fn login(&mut self, rect: Rect, login: &LoginDialog) {
-        if login.committing {
-            self.center(rect, &login.message, FG);
-            return;
-        }
         let area = Rect::new(rect.x + 3, rect.y + 2, rect.width - 6, rect.height - 4);
-        let mut actions = vec![Action::new("Esc", "取消", Hit::Key(KeyCode::Esc))];
-        if !login.verifying() {
+        let mut actions = Vec::new();
+        if !login.committing {
+            actions.push(Action::new("Esc", "取消", Hit::Key(KeyCode::Esc)));
+        }
+        if !login.committing && !login.verifying() {
             actions.push(Action::new("F8", "扫码登录", Hit::Key(KeyCode::F(8))));
             actions.push(Action::new("F9", "登录", Hit::Key(KeyCode::F(9))));
         }
-        let divider = self.actions(area, &actions, login.button);
-        let ink = if login.failed { GOLD } else { GRAY };
+        let feedback = self.actions(area, &actions, login.button);
+        self.text(
+            feedback,
+            &login.message,
+            if login.failed { RED } else { GOLD },
+        );
         let row = |y| Rect::new(area.x, y, area.width, 1);
         if let Some(token) = &login.token {
             self.text(row(area.y), "输入或粘贴移动云盘 Token", GRAY);
@@ -31,7 +34,6 @@ impl Screen<'_, '_> {
                 login.at,
                 !login.verifying() && login.button.is_none(),
             );
-            self.text(row(divider - 1), &login.message, ink);
         }
     }
 

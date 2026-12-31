@@ -13,7 +13,7 @@ impl Screen<'_, '_> {
         editor: &RuleEditor,
         parent: Option<&Dialog>,
         local: bool,
-        failed: bool,
+        error: Option<&str>,
     ) {
         let rule = &editor.rule;
         let editing = editor.editing.is_some();
@@ -46,7 +46,7 @@ impl Screen<'_, '_> {
                 (
                     super::review::preview_summary(plan, decisions, &draft.op).0,
                     if conflict { GOLD } else { FG },
-                    if editing && failed {
+                    if editing && error.is_some() {
                         "重新检查"
                     } else if editing {
                         "保存"
@@ -60,14 +60,16 @@ impl Screen<'_, '_> {
             Some(Dialog::Checking(check)) if check.error.is_some() => {
                 (check.error.clone().unwrap(), RED, "重新检查")
             }
-            _ => ("正在比较本地与云端目录…".into(), GRAY, ""),
+            _ => ("正在比较本地与云端目录…".into(), GOLD, ""),
         };
         if !action.is_empty() {
             actions.push(Action::new("F9", action, Hit::Key(KeyCode::F(9))));
         }
-        let divider = self.actions(area, &actions, editor.button);
-        let line = |y| Rect::new(area.x, y, area.width, 1);
-        self.text(line(divider - 1), &summary, ink);
+        let feedback = self.actions(area, &actions, editor.button);
+        let divider = feedback.bottom();
+        if !self.operation_feedback(feedback, error) {
+            self.text(feedback, &summary, ink);
+        }
         let (from, to) = super::rule_paths(rule);
         let room = (area.width - 4) / 2;
         self.tail_text(Rect::new(area.x, divider - 2, room, 1), &from, GRAY);

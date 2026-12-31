@@ -171,7 +171,7 @@ impl Screen<'_, '_> {
     pub(super) fn picker(&mut self, area: Rect, picker: &mut Picker, message: &str, local: bool) {
         let stride = 1 + self.row_gap;
         if let Some(cursor) = &mut picker.chosen {
-            let divider = self.actions(
+            let feedback = self.actions(
                 area,
                 &[Action::new("Esc", "上一步", Hit::Key(KeyCode::Esc))],
                 None,
@@ -180,7 +180,7 @@ impl Screen<'_, '_> {
             if count == 0 {
                 self.center(
                     Rect {
-                        height: divider - area.y,
+                        height: feedback.y - area.y,
                         ..area
                     },
                     "尚未选择上传来源",
@@ -195,7 +195,7 @@ impl Screen<'_, '_> {
                 GRAY,
             );
             self.divider(area, area.y + 2);
-            let capacity = (divider - area.y - 5).div_ceil(stride) as usize;
+            let capacity = (feedback.y - area.y - 4).div_ceil(stride) as usize;
             cursor.fit(count, capacity);
             for (offset, item) in picker
                 .selected
@@ -221,11 +221,7 @@ impl Screen<'_, '_> {
                 );
                 self.right(area.right(), line.y, &size(item), GRAY);
             }
-            self.text(
-                Rect::new(area.x, divider - 1, area.width, 1),
-                "Space 取消勾选",
-                GRAY,
-            );
+            self.text(feedback, "Space 取消勾选", GRAY);
             return;
         }
         let source = picker.is_source();
@@ -243,10 +239,10 @@ impl Screen<'_, '_> {
                 Action::new(key, label, Hit::Key(code))
             })
             .collect();
-        let controls_y = self.actions(area, &tools, picker.button);
+        let feedback = self.actions(area, &tools, picker.button);
         self.picker_filter(Rect::new(area.x, rule + 1, area.width, 1), picker);
         let y = rule + 3;
-        let hint_y = controls_y - 1 - u16::from(source);
+        let hint_y = feedback.y - u16::from(source);
         let body = Rect::new(area.x, y, area.width, hint_y.saturating_sub(y));
         let viewport = body.height.div_ceil(stride);
         let count = picker.row_count();
@@ -285,7 +281,7 @@ impl Screen<'_, '_> {
             );
         }
         if !message.is_empty() && !(picker.listing.page == 0 && list.error.is_some()) {
-            self.text(Rect::new(area.x, hint_y, area.width, 1), message, GRAY);
+            self.text(feedback, message, super::RED);
         }
         for (offset, index) in (top..count).take(viewport as usize).enumerate() {
             let line = Rect::new(area.x, y + offset as u16 * stride, area.width, 1);
@@ -347,7 +343,7 @@ impl Screen<'_, '_> {
         }
         if source && !picker.selected.is_empty() {
             self.text(
-                Rect::new(area.x, controls_y - 1, area.width, 1),
+                Rect::new(area.x, hint_y, area.width, 1),
                 &format!("已选 {} 项", picker.selected.len()),
                 GRAY,
             );

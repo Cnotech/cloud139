@@ -200,14 +200,15 @@ fn trash_summary(draft: &Draft, decisions: Option<&[Decision]>) -> (String, usiz
     (text, dirs)
 }
 
-fn page_info(plan: &Plan) -> String {
+fn page_info(plan: &Plan, confirm: bool) -> String {
     if plan.metrics.len() <= crate::protocol::PLAN_PAGE {
         return String::new();
     }
     format!(
-        "已加载 {} / {} 项 · 确认全部",
+        "已加载 {} / {} 项{}",
         plan.rows.len(),
-        plan.metrics.len()
+        plan.metrics.len(),
+        if confirm { " · 确认全部" } else { "" }
     )
 }
 
@@ -284,7 +285,14 @@ impl Screen<'_, '_> {
         self.divider(area, area.y + 2);
     }
 
-    pub(super) fn review(&mut self, area: Rect, dialog: &mut Dialog, failed: bool, escape: &str) {
+    pub(super) fn review(
+        &mut self,
+        area: Rect,
+        dialog: &mut Dialog,
+        error: Option<&str>,
+        escape: &str,
+    ) {
+        let failed = error.is_some();
         let Dialog::Review {
             draft,
             plan,
@@ -352,8 +360,8 @@ impl Screen<'_, '_> {
                     .danger(*danger && choice == ReviewAction::Commit)
             })
             .collect();
-        let divider = self.actions(area, &actions, Some(*button));
-        let hint_y = divider - 1;
+        let feedback = self.actions(area, &actions, Some(*button));
+        let hint_y = feedback.y;
         let trash = matches!(
             draft.op,
             Operation::Purge | Operation::Restore | Operation::Remove
@@ -362,7 +370,7 @@ impl Screen<'_, '_> {
         let first = cursor.index / page * page;
         let can_change = !trash
             && (first..(first + page).min(plan.rows.len())).any(|i| plan.can_change_conflict(i));
-        if !self.submitting && !failed {
+        if !self.operation_feedback(feedback, error) {
             let hint = if paging {
                 "正在加载更多…"
             } else if !can_change {
@@ -372,7 +380,7 @@ impl Screen<'_, '_> {
             } else {
                 "Space 切换冲突处理"
             };
-            self.text(Rect::new(area.x, hint_y, area.width, 1), hint, GRAY);
+            self.text(feedback, hint, if paging { GOLD } else { GRAY });
         }
         if conflict && let [row] = plan.rows.as_slice() {
             self.conflict(
@@ -387,11 +395,7 @@ impl Screen<'_, '_> {
         if trash {
             self.trash_heading(area, draft, Some((text, *count)));
             if !failed && !self.submitting && !paging {
-                self.text(
-                    Rect::new(area.x, hint_y, area.width, 1),
-                    &page_info(plan),
-                    GRAY,
-                );
+                self.text(feedback, &page_info(plan, true), GRAY);
             }
             self.plan_rows(
                 Rect {
@@ -406,11 +410,7 @@ impl Screen<'_, '_> {
             );
             return;
         }
-        let mut info = if paging {
-            String::new()
-        } else {
-            page_info(plan)
-        };
+        let mut info = page_info(plan, !paging && !failed && !self.submitting);
         if download {
             let base = self.transfer_heading(area, draft);
             let mut y = area.y + 3;

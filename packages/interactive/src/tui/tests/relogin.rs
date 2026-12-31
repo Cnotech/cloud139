@@ -149,7 +149,7 @@ fn masked_token_retries_in_place_and_refreshes_once_after_account_change() {
     };
     assert_eq!(token.0, "Basic sampler");
     assert!(!format!("{requests:?}").contains("sample"));
-    assert!(cells(&render(&mut app, 80, 24)).contains("正在验证Token"));
+    feedback::assert_dialog_feedback(&mut app, "正在验证Token…", true);
     app.receive(Event::Login {
         id: *id,
         status: LoginStatus::Failed("验证失败".into()),
@@ -167,6 +167,7 @@ fn masked_token_retries_in_place_and_refreshes_once_after_account_change() {
             status: LoginStatus::Verified,
         });
     }
+    feedback::assert_dialog_feedback(&mut app, "正在保存登录信息…", true);
     assert!(matches!(app.take_requests().as_slice(), [Request::SaveLogin(next)] if next == id));
     app.receive(Event::Login {
         id: *id,

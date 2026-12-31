@@ -35,7 +35,7 @@ impl Screen<'_, '_> {
         if check.error.is_some() {
             actions.push(Action::new("F9", "重试", Hit::Key(KeyCode::F(9))));
         }
-        let divider = self.actions(area, &actions, None);
+        let feedback = self.actions(area, &actions, None);
         let stride = 1 + self.row_gap;
         let line = |y| Rect::new(area.x, y, area.width, 1);
         let mut y = area.y;
@@ -62,7 +62,7 @@ impl Screen<'_, '_> {
             );
             self.divider(area, summary_y + 1);
             let inset = if download { 2 } else { 0 };
-            let capacity = (divider - 1 - (y + 5)).div_ceil(stride);
+            let capacity = (feedback.y - (y + 5)).div_ceil(stride);
             for (i, item) in draft.sources.iter().take(capacity.into()).enumerate() {
                 self.path(
                     Rect::new(
@@ -122,9 +122,9 @@ impl Screen<'_, '_> {
             Operation::Copy | Operation::Move => "正在核实来源和目标，检查同名冲突…",
         };
         if let Some(error) = &check.error {
-            self.text(line(divider - 1), error, RED);
+            self.text(feedback, error, RED);
         } else {
-            self.text(line(divider - 1), message, GOLD);
+            self.text(feedback, message, GOLD);
         }
     }
 }

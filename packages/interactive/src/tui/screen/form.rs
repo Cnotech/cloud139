@@ -1,5 +1,5 @@
 use super::super::app::{Dialog, Field};
-use super::{GOLD, GRAY, Hit, STRONG, Screen, actions::Action, safe, width};
+use super::{GRAY, Hit, RED, STRONG, Screen, actions::Action, safe, width};
 use crate::protocol::Operation;
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -77,7 +77,8 @@ impl Screen<'_, '_> {
             buttons.push(Action::new("F8", "定位目录", Hit::Key(KeyCode::F(8))));
         }
         buttons.push(Action::new("F9", action, Hit::Key(KeyCode::F(9))));
-        let divider = self.actions(area, &buttons, *button);
+        let feedback = self.actions(area, &buttons, *button);
+        let divider = feedback.bottom();
         if upload {
             self.path(area, base, GRAY);
             self.text(
@@ -146,7 +147,7 @@ impl Screen<'_, '_> {
         let before = safe(value[..at].rsplit('\n').next().unwrap_or(""));
         let after = safe(value[at..].split('\n').next().unwrap_or(""));
         let before = tail(&before, area.width.saturating_sub(3));
-        if button.is_none() {
+        if !self.submitting && button.is_none() {
             self.highlight(Rect::new(area.x, y, area.width, 1));
         }
         self.text(
@@ -170,18 +171,21 @@ impl Screen<'_, '_> {
                 GRAY,
             );
         }
+        if self.submitting {
+            return;
+        }
         if let Field::RulePattern { regex: true, .. } = field
             && !value.is_empty()
             && let Err(error) = regex::Regex::new(value)
         {
             let hint = error.to_string();
             self.text(
-                Rect::new(area.x, divider - 1, area.width, 1),
+                feedback,
                 &format!("正则表达式无效 · {}", hint.lines().last().unwrap_or("")),
-                GOLD,
+                RED,
             );
-        } else if !self.submitting && !message.is_empty() && divider > y + 1 {
-            self.text(Rect::new(area.x, divider - 1, area.width, 1), message, GOLD);
+        } else if !message.is_empty() {
+            self.text(feedback, message, RED);
         }
     }
 }

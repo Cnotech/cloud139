@@ -253,22 +253,23 @@ impl Screen<'_, '_> {
                     .unwrap_or_else(|| "—".into());
                 rate.push_str(&format!(" · 剩余 {eta}"));
             }
-            self.info(area, 11, "传输速度", &rate);
+            self.info(area, 10, "传输速度", &rate);
         } else if matches!(task.status, Status::Paused | Status::Done) {
             self.info(area, 9, "来源", &task.source);
         } else {
-            self.info(area, 9, "来源：", &task.source);
             if task.status == Status::Unknown
                 && task.detail == crate::store::InvalidRecord::EVIDENCE.0
             {
-                self.info(area, 10, "说明", &task.detail);
+                self.info(area, 8, "来源：", &task.source);
+                self.info(area, 9, "说明", &task.detail);
                 self.text(
-                    Rect::new(area.x, area.y + 11, area.width, 1),
+                    Rect::new(area.x, area.y + 10, area.width, 1),
                     &self.evidence_hint(local),
                     GOLD,
                 );
             } else {
-                self.info(area, 11, "说明", &task.detail);
+                self.info(area, 9, "来源：", &task.source);
+                self.info(area, 10, "说明", &task.detail);
             }
         }
     }

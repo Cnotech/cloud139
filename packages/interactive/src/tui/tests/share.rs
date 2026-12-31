@@ -143,6 +143,32 @@ fn masked_share_fields_only_show_the_caret_while_editing() {
 }
 
 #[test]
+fn share_progress_and_errors_are_shown_once() {
+    let mut a = setup();
+    key(&mut a, Char('o'));
+    a.input(Input::Paste("https://caiyun.139.com/w/i/Example".into()));
+    for code in ["failed", "share_expired"] {
+        key(&mut a, F(9));
+        let (id, _) = request(&mut a);
+        feedback::assert_dialog_feedback(&mut a, "正在读取…", true);
+        a.receive(Event::Share {
+            id,
+            reply: Reply::Error {
+                code: code.into(),
+                message: "无法访问分享".into(),
+            },
+        });
+        if code == "failed" {
+            feedback::assert_dialog_feedback(&mut a, "无法访问分享", false);
+        } else {
+            let text = cells(&render(&mut a, 80, 24));
+            assert!(text.contains("分享结果"));
+            assert_eq!(text.matches("无法访问分享").count(), 1);
+        }
+    }
+}
+
+#[test]
 fn share_input_does_not_echo_and_ignores_late_reply() {
     let mut a = setup();
     key(&mut a, Char('o'));
@@ -800,7 +826,11 @@ fn detail_deletes_only_opened_share_and_cancel_returns_to_detail() {
                 } else {
                     assert_eq!(cell.bg, Color::Rgb(32, 32, 32));
                     if button == del {
-                        assert_eq!(cell.fg, Color::Rgb(230, 161, 148));
+                        let label = (del.x..del.right())
+                            .map(|x| &screen.backend().buffer()[(x, del.y)])
+                            .find(|cell| cell.symbol() == "删")
+                            .unwrap();
+                        assert_eq!(label.fg, Color::Rgb(230, 161, 148));
                     }
                 }
             }

@@ -161,11 +161,12 @@ impl Screen<'_, '_> {
         }
 
         // 固定底部回执和操作栏，窄屏长链接只滚动正文。
-        let h = (lines.len() + 7).min(usize::from(area.height - 2)) as u16;
+        let h = (lines.len() + 9).min(usize::from(area.height - 2)) as u16;
         let rect = Rect::new((area.width - w) / 2, (area.height - h) / 2, w, h);
         self.modal(rect, "分享详情", false);
         let row = |y| Rect::new(rect.x + 3, y, inner, 1);
-        let visible = usize::from(h - 7);
+        let feedback = self.share_buttons(rect, p);
+        let visible = usize::from(feedback.y - rect.y - 3);
         let max = lines.len() - visible;
         p.text_rows = max + 1;
         p.scroll = p.scroll.min(max);
@@ -180,17 +181,10 @@ impl Screen<'_, '_> {
         if max > 0 {
             self.right(
                 rect.right() - 3,
-                rect.bottom() - 5,
+                feedback.y - 1,
                 &format!("↑↓ {}/{}", p.scroll + 1, max + 1),
                 GRAY,
             );
         }
-        let feedback = row(rect.bottom() - 4);
-        if let Some(notice) = &p.copy_notice {
-            self.notice(feedback, notice);
-        } else {
-            self.text(feedback, &p.status, GOLD);
-        }
-        self.share_buttons(rect, p);
     }
 }
