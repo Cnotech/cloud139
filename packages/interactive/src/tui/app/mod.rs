@@ -69,16 +69,16 @@ pub(super) enum NavItem {
 }
 
 impl NavItem {
-    pub(super) fn shortcut(self) -> char {
-        match self {
+    pub(super) fn shortcut(self) -> Option<char> {
+        Some(match self {
             Self::Page(Page::Files) => '1',
             Self::Page(Page::Transfers) => '2',
             Self::Page(Page::Sync) => '3',
             Self::Page(Page::Trash) => '4',
             Self::More => '5',
-            Self::Page(Page::Shares) => 'h',
+            Self::Page(Page::Shares) => return None,
             Self::Page(Page::Settings) => '6',
-        }
+        })
     }
 }
 

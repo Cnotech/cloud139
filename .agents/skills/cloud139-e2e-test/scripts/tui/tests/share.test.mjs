@@ -15,7 +15,7 @@ test('TSH.open 链接和提取码不回显，浏览后退回原列表', async t 
     const { term } = ui;
     await ui.run(bin, ['interactive']);
     await see(term, '项目');
-    await term.press('h', 'o');
+    await term.press('5', 'Enter', 'o');
     await see(term, '打开分享链接');
     assert.doesNotMatch((await term.state()).text, /输入四位提取码/);
     await term.type(url);

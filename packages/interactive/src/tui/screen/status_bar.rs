@@ -53,7 +53,7 @@ impl Screen<'_, '_> {
             if app.nav {
                 self.text(
                     Rect::new(x, y, right - x, 1),
-                    "↑↓ 选择   Enter 进入   5 更多   h 分享管理",
+                    "↑↓ 切页   → / Enter 聚焦内容",
                     GRAY,
                 );
             } else {

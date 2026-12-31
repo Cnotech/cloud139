@@ -59,16 +59,13 @@ impl App {
     pub(super) fn navigation_key(&mut self, key: KeyCode) -> bool {
         use KeyCode::*;
         if let Char(ch) = key {
-            if ch == NavItem::More.shortcut() {
+            if Some(ch) == NavItem::More.shortcut() {
                 self.toggle_more();
                 return true;
             }
-            if ch == 'h' {
-                self.set_page(Page::Shares);
-                self.nav = false;
-                return true;
-            }
-            if let Some(NavItem::Page(page)) = self.nav_rows().find(|row| row.shortcut() == ch) {
+            if let Some(NavItem::Page(page)) =
+                self.nav_rows().find(|row| row.shortcut() == Some(ch))
+            {
                 self.set_page(page);
                 self.nav = false;
                 return true;

@@ -292,14 +292,14 @@ impl Screen<'_, '_> {
                     Page::Sync => "🔄",
                     Page::Trash => "🗑️",
                     Page::Settings => "⚙️",
-                    Page::Shares => "└",
+                    Page::Shares => "",
                 },
                 Hit::Nav(page),
             ),
         };
         let child = item == NavItem::Page(Page::Shares);
         let mut x = row.x + 1;
-        if child || self.emoji {
+        if self.emoji {
             self.text(Rect::new(x, row.y, 2, 1), icon, GRAY);
             x += 3;
         }
@@ -324,9 +324,10 @@ impl Screen<'_, '_> {
         self.right(
             row.right() - 1,
             row.y,
-            &badge.unwrap_or_else(|| item.shortcut().to_string()),
-            if child || item == NavItem::Page(Page::Sync) && app.rules.iter().any(|r| r.issues > 0)
-            {
+            &badge
+                .or_else(|| item.shortcut().map(|c| c.to_string()))
+                .unwrap_or_default(),
+            if item == NavItem::Page(Page::Sync) && app.rules.iter().any(|r| r.issues > 0) {
                 GOLD
             } else {
                 GRAY

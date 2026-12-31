@@ -109,7 +109,8 @@ fn share_input_does_not_echo_and_ignores_late_reply() {
 #[test]
 fn share_cancel_preserves_range_and_refreshes() {
     let mut a = setup();
-    key(&mut a, Char('h'));
+    key(&mut a, Char('5'));
+    key(&mut a, Enter);
     let (id, _) = request(&mut a);
     a.receive(Event::Share {
         id,
@@ -171,7 +172,8 @@ fn interrupted_share_write_is_never_replayed() {
 #[test]
 fn partial_share_cancellation_keeps_each_outcome() {
     let mut a = setup();
-    key(&mut a, Char('h'));
+    key(&mut a, Char('5'));
+    key(&mut a, Enter);
     let (id, _) = request(&mut a);
     let records = ["A", "B", "C"]
         .into_iter()
@@ -275,11 +277,22 @@ fn load_sent(a: &mut App) {
 fn more_focus_and_numbered_pages_do_not_change_file_selection() {
     for (w, h) in [(80, 24), (100, 30), (120, 36)] {
         let mut a = setup();
+        key(&mut a, Char('h'));
+        assert!(a.page == Page::Files && a.take_requests().is_empty());
         key(&mut a, Char(' '));
         render(&mut a, w, h);
         key(&mut a, Char('5'));
         assert!(a.nav && a.more_open && a.page == Page::Files);
-        render(&mut a, w, h);
+        let text = cells(&render(&mut a, w, h));
+        assert!(!text.contains("└") && !text.contains("分享管理h") && !text.contains("h分享管理"));
+        if a.wide {
+            assert!(
+                text.contains("↑↓切页→/Enter聚焦内容") && !text.contains("5更多"),
+                "{text}"
+            );
+        }
+        key(&mut a, Char('h'));
+        assert!(a.nav && a.page == Page::Files && a.take_requests().is_empty());
         let top = hit(&a, Hit::Nav(Page::Trash));
         let parent = hit(&a, Hit::More);
         let sub = hit(&a, Hit::Nav(Page::Shares));
@@ -318,7 +331,8 @@ fn more_focus_and_numbered_pages_do_not_change_file_selection() {
 #[test]
 fn share_link_opens_directly_or_asks_for_code_and_preserves_list() {
     let mut a = setup();
-    key(&mut a, Char('h'));
+    key(&mut a, Char('5'));
+    key(&mut a, Enter);
     load_sent(&mut a);
     render(&mut a, 80, 24);
     click(&mut a, Hit::Check(1));
@@ -369,10 +383,12 @@ fn share_link_opens_directly_or_asks_for_code_and_preserves_list() {
 #[test]
 fn leaving_sent_page_discards_late_response() {
     let mut a = setup();
-    key(&mut a, Char('h'));
+    key(&mut a, Char('5'));
+    key(&mut a, Enter);
     let (id, _) = request(&mut a);
     key(&mut a, Char('1'));
-    key(&mut a, Char('h'));
+    render(&mut a, 120, 36);
+    click(&mut a, Hit::Nav(Page::Shares));
     a.receive(Event::Share {
         id,
         reply: Reply::Error {
@@ -391,7 +407,8 @@ fn narrow_nav_close_and_cancelled_read_do_not_fake_an_empty_list() {
     render(&mut a, 80, 24);
     click(&mut a, Hit::Key(Esc));
     assert!(!a.nav && !a.more_open && a.take_requests().is_empty());
-    key(&mut a, Char('h'));
+    key(&mut a, Char('5'));
+    key(&mut a, Enter);
     let (id, _) = request(&mut a);
     key(&mut a, Esc);
     a.receive(Event::Share {
@@ -410,7 +427,8 @@ fn narrow_nav_close_and_cancelled_read_do_not_fake_an_empty_list() {
 #[test]
 fn pending_sent_list_does_not_block_open_or_consume_its_reply() {
     let mut a = setup();
-    key(&mut a, Char('h'));
+    key(&mut a, Char('5'));
+    key(&mut a, Enter);
     let (list_id, _) = request(&mut a);
     key(&mut a, Char('o'));
     a.input(Input::Paste("https://caiyun.139.com/w/i/Example".into()));
