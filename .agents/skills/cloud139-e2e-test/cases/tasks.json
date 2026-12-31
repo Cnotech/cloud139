@@ -122,7 +122,7 @@
     "cases": ["A11.old-token", "A12.protected"],
     "special": ["A11.non-loopback", "A12.remote"],
     "group": "session",
-    "tests": ["TUI-A01.zero", "TUI-A01.invalid", "TUI-A01.connect", "TUI-A01.reconnect", "TUI-A01.shutdown", "TUI-A11.ready", "TUI-A11.sessions", "TUI-A11.short", "TUI-A11.shutdown", "TUI-A11.server"]
+    "tests": ["TUI-A01.zero", "TUI-A01.startup", "TUI-A01.invalid", "TUI-A01.connect", "TUI-A01.reconnect", "TUI-A01.shutdown", "TUI-A11.ready", "TUI-A11.sessions", "TUI-A11.short", "TUI-A11.shutdown", "TUI-A11.server"]
   },
   "T02": {
     "doc": "interactive/authentication.md",

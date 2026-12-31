@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { headless, pipe } from '../fixture.mjs';
 import { until } from '../mock.mjs';
 import { see } from '../session.mjs';
@@ -29,8 +29,12 @@ test('TUI-A01.zero 零参数启动与退出', async t => {
       assert.equal(log.match(/event=interactive_start /g).length, 1);
       assert.doesNotMatch(log, /event=version_mismatch/);
     }
+    const pid = readLog('server').match(/role=server pid=(\d+) /)[1];
+    for (const outcome of ['spawned', 'ready']) {
+      assert.ok(readLog('client').includes('event=server_start child_pid=' + pid + ' outcome=' + outcome));
+    }
+    assert.doesNotMatch(readLog('client') + readLog('server'), /--token|interactive --connect/);
     if (process.platform === 'darwin') {
-      const pid = readLog('server').match(/role=server pid=(\d+) /)[1];
       const group = execFileSync('ps', ['-p', pid, '-o', 'pgid=,tty='], { encoding: 'utf8' });
       assert.deepEqual(group.trim().split(/\s+/), [pid, '??']);
     }
@@ -50,6 +54,37 @@ test('TUI-A01.zero 零参数启动与退出', async t => {
     }
     assert.ok(fx.mock.requests.some(row => row.endpoint === '/file/list'));
     assert.equal(fx.mock.requests.filter(row => row.endpoint === '/tellin/authTokenRefresh.do').length, 0);
+  });
+});
+
+test('TUI-A01.startup 服务就绪前退出时关联两端日志并提示手动排查', async t => {
+  await runCase(t, {}, async (fx, session) => {
+    const service = await headless(bin, fx);
+    await service.process.stop();
+    const root = join(fx.state, 'cloud139', 'instances');
+    // 用空目录阻止服务清除旧发现记录，不改变权限或破坏任务库。
+    const path = join(root, readdirSync(root)[0], 'discovery.json');
+    // Windows 强制停服后可能遗留旧记录。
+    if (existsSync(path)) renameSync(path, path + '.stale');
+    mkdirSync(path);
+    try {
+      const failed = session('TUI-A01.startup', 'client', 1, [150, 30]);
+      await failed.run(bin, ['interactive', '--config', fx.config]);
+      await failed.waitExit();
+      const text = (await failed.term.state()).text;
+      const pid = text.match(/后台服务在就绪前退出（PID (\d+)，退出码 1）/)?.[1];
+      assert.ok(pid, text);
+      assert.match(text, /💡 提示 .*--config .*cloud139 interactive --server/);
+      assert.doesNotMatch(text, /cloud139 clean|状态目录权限/);
+      const log = readFileSync(failed.log, 'utf8');
+      assert.ok(log.includes('event=server_start child_pid=' + pid + ' outcome=exit exit_code=1 elapsed_ms='));
+      const file = readdirSync(dirname(failed.log)).find(name => name.endsWith('-server-' + pid + '.log'));
+      const server = readFileSync(join(dirname(failed.log), file), 'utf8');
+      assert.ok(server.includes('event=server_start_failed pid=' + pid + ' stage=owner kind=io'));
+      assert.doesNotMatch(log + server, /--token|interactive --connect|discovery\.json/);
+    } finally {
+      rmdirSync(path);
+    }
   });
 });
 

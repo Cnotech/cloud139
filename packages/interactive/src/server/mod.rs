@@ -3,6 +3,7 @@ mod browse;
 pub(crate) mod discovery;
 mod session;
 mod share;
+pub(crate) mod startup;
 #[cfg(test)]
 mod tests;
 
@@ -75,10 +76,10 @@ struct Backend {
 /// 初始化用户私有状态，绑定端口并发布连接信息。此时尚未接收客户端。
 pub async fn start_server(options: ServerOptions) -> Result<Server> {
     #[cfg(target_os = "macos")]
-    discovery::detach_if_requested()?;
+    discovery::detach_if_requested().inspect_err(startup::failure("detach"))?;
     #[cfg(feature = "offline-tui")]
     account::mock()?;
-    let paths = Paths::new(options.config.clone())?;
+    let paths = Paths::new(options.config.clone()).inspect_err(startup::failure("paths"))?;
     bind(options, paths).await
 }
 
@@ -88,14 +89,21 @@ async fn bind(options: ServerOptions, paths: Paths) -> Result<Server> {
         !token.trim().is_empty() && token.len() <= 4096 && !token.chars().any(char::is_control),
         "连接令牌无效"
     );
-    let mut owner = Owner::acquire(&paths)?;
+    let mut owner = Owner::acquire(&paths).inspect_err(startup::failure("owner"))?;
     let parent_log = std::env::var_os("CLOUD139_PARENT_LOG").map(PathBuf::from);
-    let guard = paths.guard(options.log_path.into_iter().chain(parent_log))?;
-    let queue = Queue::open(&paths.instance.join("tasks.sqlite3"), guard.clone())?;
+    let guard = paths
+        .guard(options.log_path.into_iter().chain(parent_log))
+        .inspect_err(startup::failure("guard"))?;
+    let queue = Queue::open(&paths.instance.join("tasks.sqlite3"), guard.clone())
+        .inspect_err(startup::failure("database"))?;
     let listener = TcpListener::bind(SocketAddr::new(options.bind, options.port))
         .await
-        .context("监听失败，请检查地址和端口是否被占用")?;
-    let mut addr = listener.local_addr()?;
+        .context("监听失败，请检查地址和端口是否被占用")
+        .inspect_err(startup::failure("listen"))?;
+    let mut addr = listener
+        .local_addr()
+        .context("无法读取服务监听地址")
+        .inspect_err(startup::failure("address"))?;
     if addr.ip().is_unspecified() {
         addr.set_ip(if addr.is_ipv4() {
             IpAddr::V4(Ipv4Addr::LOCALHOST)
@@ -109,7 +117,9 @@ async fn bind(options: ServerOptions, paths: Paths) -> Result<Server> {
         instance: Uuid::new_v4().to_string(),
         pid: std::process::id(),
     };
-    owner.publish(&record)?;
+    owner
+        .publish(&record)
+        .inspect_err(startup::failure("publish"))?;
     Ok(Server {
         listener,
         record: Arc::new(record),

@@ -1,12 +1,8 @@
 use crate::paths::{Paths, try_lock};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{fs::File, path::PathBuf, process::Stdio, time::Duration};
-use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    process::Command,
-    time::{sleep, timeout},
-};
+use tokio::{process::Command, time::sleep};
 
 #[cfg(target_os = "macos")]
 const DETACH: &str = "CLOUD139_DETACH_SERVER";
@@ -68,7 +64,7 @@ impl Drop for Owner {
     }
 }
 
-fn discover(paths: &Paths) -> Result<Option<Record>> {
+pub(super) fn discover(paths: &Paths) -> Result<Option<Record>> {
     if try_lock(&paths.instance, "instance.lock")?.is_some() {
         return Ok(None);
     }
@@ -148,33 +144,13 @@ pub(crate) async fn automatic(paths: &Paths, log: Option<&std::path::Path>) -> R
             });
         }
     }
-    let mut child = cmd.spawn().context("无法启动后台服务")?;
-    let mut line = String::new();
-    let ready = timeout(
-        Duration::from_secs(10),
-        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
-    )
-    .await;
-    if !matches!(ready,Ok(Ok(n)) if n>0) {
-        if let Ok(Some(record)) = discover(paths) {
-            return Ok(record);
-        }
-        // 自动启动不转发子进程的标准错误，只读复查任务库，保留版本、完整性及表结构错误。
-        crate::store::Store::check_existing(&paths.instance.join("tasks.sqlite3"))?;
-        bail!("后台服务未能就绪，请检查状态目录权限或使用 interactive --server 查看原因");
-    }
-    let record = discover(paths)?.context("未发现就绪的后台服务")?;
-    ensure!(Some(record.pid) == child.id(), "服务实例发生变化，请重试");
-    // 客户端存活时回收已退出的子进程；客户端退出不会终止仍在运行的服务。
-    tokio::spawn(async move {
-        let _ = child.wait().await;
-    });
-    Ok(record)
+    super::startup::launch(cmd, paths).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::time::timeout;
     #[tokio::test]
     async fn clients_wait_for_explicit_owner_to_publish_over_stale_record() -> Result<()> {
         let dir = tempfile::tempdir()?;

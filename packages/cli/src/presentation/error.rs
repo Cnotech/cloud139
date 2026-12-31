@@ -46,6 +46,12 @@ pub(crate) fn report(error: &anyhow::Error, config: Option<&Path>) {
     }
     if error.is::<cloud139_interactive::TaskDatabaseError>() {
         crate::logger::hint("尝试运行 cloud139 clean 删除损坏的数据库");
+    } else if error.is::<cloud139_interactive::ServerStartupError>() {
+        crate::logger::hint(if config.is_some() {
+            "请稍后重试。若仍失败，使用相同的 --config 参数运行 cloud139 interactive --server 查看原因"
+        } else {
+            "请稍后重试。若仍失败，运行 cloud139 interactive --server 查看原因"
+        });
     }
 }
 

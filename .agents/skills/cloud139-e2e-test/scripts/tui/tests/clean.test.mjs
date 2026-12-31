@@ -124,6 +124,9 @@ test('CLEAN.busy 运行中的服务及其登录文件受保护，停止后可清
       const failed = session('CLEAN.' + id + '.client', 'client', 1, [120, 30]);
       await failed.run(bin, ['interactive']);
       await failed.waitExit();
+      const log = readFileSync(failed.log, 'utf8');
+      assert.match(log, /event=server_start child_pid=\d+ outcome=exit exit_code=1 elapsed_ms=\d+/);
+      assert.match(log, /event=server_start_failed pid=\d+ stage=database_check /);
       const text = await frame(failed.term, 'database-recovery-' + id);
       assert.ok(text.includes('❌ 错误  ' + reason), text);
       assert.match(text, /\n💡 提示 +尝试运行 cloud139 clean 删除损坏的数据库$/m);

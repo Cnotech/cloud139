@@ -33,6 +33,19 @@
 
 交互客户端每次收到连接事件时按设置页相同的语义版本优先级比较双方版本。版本相同时沿用启动记录，版本不一致时补记 `event=version_mismatch client_version=v6.0.0 server_version=v5.9.0`。重绘不重复记录。
 
+## 交互服务启动
+
+客户端自动创建服务进程后记录 `event=server_start child_pid=… outcome=spawned`。用 `child_pid` 查找同一时段 `role=server` 的启动记录。等待结果带 `elapsed_ms`，从开始创建进程算起。
+
+| `outcome` | 含义 |
+| --- | --- |
+| `ready`、`rediscovered` | 已就绪，或未收到就绪消息但复查发现了可用实例 |
+| `exit`、`signal`、`unknown` | 就绪前退出，分别记录退出码 `exit_code`、Unix 终止信号 `signal` 或未知退出状态 |
+| `timeout`、`eof`、`read_error` | 等待超过 10 秒、管道已关闭但尚未取得退出状态，或读取失败 |
+| `replaced` | 就绪消息与发现记录对应的进程不同 |
+
+`event=server_start_failed` 中的 `pid` 是记录错误的进程。客户端的 `stage` 区分创建进程、读取就绪消息、查询退出状态、发现实例和只读复查任务库。服务端的 `stage` 区分脱离终端、准备目录、获取实例锁和清理旧记录、保护路径、打开任务库、监听、读取地址及发布记录。系统和 SQLite 错误按可用信息附加 `io_kind`、`os_code` 或 `sqlite_code`，不复制子进程输出、连接令牌或错误原文。
+
 ## 扫码登录事件
 
 排查扫码延迟可用 `cloud139 --log-file ./logs/ login qrcode`，每次自动新建文件。也可用 `cloud139 -v debug login qrcode` 在终端查看。对照下列事件的时间戳区分网络等待、提示切换和凭据校验。
