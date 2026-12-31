@@ -226,7 +226,11 @@ fn snapshot(
             && (step.decision == crate::protocol::Decision::KeepBoth
                 && matches!(
                     step.op,
-                    Operation::Copy | Operation::Move | Operation::Rename | Operation::Upload
+                    Operation::SaveShare
+                        | Operation::Copy
+                        | Operation::Move
+                        | Operation::Rename
+                        | Operation::Upload
                 ))
         {
             String::new()

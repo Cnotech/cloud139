@@ -1,6 +1,6 @@
 use crate::protocol::{
     Item,
-    share::{Action, Detail, Node, Record, Reply, Source},
+    share::{Action, Detail, Record, Reply, Source},
 };
 use cloud139::{ClientError, Cloud139, EntryKind, EntryRef, share::*};
 
@@ -125,16 +125,9 @@ async fn run(cloud: Cloud139, action: Action) -> Result<Reply, ClientError> {
             Reply::Folder {
                 title: r.name,
                 total: r.total,
-                items: r
-                    .items
-                    .into_iter()
-                    .map(|v| Node {
-                        path: v.path,
-                        name: v.name,
-                        folder: v.kind == EntryKind::Folder,
-                        size: v.size,
-                    })
-                    .collect(),
+                permanent: r.permanent,
+                expires_at: r.expires_at.map(|v| v.timestamp()),
+                items: r.items.iter().map(crate::protocol::share::item).collect(),
             }
         }
         Action::Cancel(ids) => {

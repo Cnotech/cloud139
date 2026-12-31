@@ -30,6 +30,16 @@ pub(super) async fn recover(
         return Ok(Recovery::Unknown);
     }
     match effect {
+        Effect::SaveShare => {
+            ensure!(
+                step.shared && step.op == crate::protocol::Operation::SaveShare,
+                "转存记录与任务不符"
+            );
+            if let [Receipt::Batch(task)] = receipts.as_slice() {
+                return super::share::verify(drive, step, task).await;
+            }
+            return Ok(Recovery::Unknown);
+        }
         Effect::Batch {
             sources, operation, ..
         } => {

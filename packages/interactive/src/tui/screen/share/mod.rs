@@ -87,7 +87,7 @@ impl Screen<'_, '_> {
                     p.folder.nodes.len()
                 );
                 labels.extend(p.folder.nodes.iter().map(|r| {
-                    if r.folder {
+                    if r.dir {
                         format!("▸ {}/", r.name)
                     } else {
                         format!("  {}   {}", r.name, r.size.map(bytes).unwrap_or_default())

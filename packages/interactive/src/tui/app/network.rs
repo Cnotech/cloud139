@@ -558,6 +558,7 @@ impl App {
                 return;
             }
             Request::Prepare(_)
+            | Request::PrepareShare { .. }
             | Request::PrepareRuleEdit { .. }
             | Request::PrepareConflict { .. }
             | Request::PreviewPage { .. } => {

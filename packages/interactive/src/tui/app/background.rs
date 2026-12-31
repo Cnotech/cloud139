@@ -24,6 +24,7 @@ impl Background {
         match self.op {
             Operation::Mkdir => "新建文件夹",
             Operation::Rename => "重命名",
+            Operation::SaveShare => "转存",
             Operation::Copy => "复制",
             Operation::Move => "移动",
             Operation::Remove => "移入回收站",

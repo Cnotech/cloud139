@@ -24,6 +24,7 @@ impl PickPurpose {
             PickPurpose::RuleLocal(_) | PickPurpose::RuleCloud(_) => "预览同步",
             PickPurpose::PickerTarget => "选用此目录",
             PickPurpose::Draft(d) | PickPurpose::Retarget(d) => match d.op {
+                Operation::SaveShare => "转存到此处",
                 Operation::Copy => "复制到此处",
                 Operation::Move => "移动到此处",
                 Operation::Download => "预览下载",
@@ -128,6 +129,7 @@ impl App {
             PickPurpose::Draft(draft) | PickPurpose::Retarget(draft) => match draft.op {
                 Operation::Download if self.local => "下载到本地",
                 Operation::Download => "下载到服务主机",
+                Operation::SaveShare => "转存到我的云盘",
                 Operation::Copy => "复制到",
                 Operation::Move => "移动到",
                 Operation::Upload if matches!(purpose, PickPurpose::Retarget(_)) => "更改上传位置",

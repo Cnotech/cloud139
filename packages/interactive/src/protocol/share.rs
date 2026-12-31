@@ -56,11 +56,25 @@ pub struct Detail {
     pub no_code: Option<bool>,
 }
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Node {
-    pub path: String,
-    pub name: String,
-    pub folder: bool,
-    pub size: Option<u64>,
+pub struct Access {
+    pub input: String,
+    pub code: Option<String>,
+}
+impl std::fmt::Debug for Access {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ShareAccess(..)")
+    }
+}
+pub(crate) fn item(entry: &cloud139::share::SharedEntry) -> Item {
+    Item {
+        id: entry.fingerprint(),
+        path: entry.path.clone(),
+        name: entry.name.clone(),
+        dir: entry.kind == cloud139::EntryKind::Folder,
+        size: entry.size,
+        modified: entry.modified_at.map(|t| t.timestamp()),
+        remaining_days: None,
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Reply {
@@ -71,7 +85,9 @@ pub enum Reply {
     },
     Detail(Detail),
     Folder {
-        items: Vec<Node>,
+        items: Vec<Item>,
+        permanent: Option<bool>,
+        expires_at: Option<i64>,
         title: String,
         total: Option<usize>,
     },

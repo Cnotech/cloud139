@@ -30,6 +30,7 @@ mod record;
 mod recover;
 mod request;
 mod scheduler;
+mod share;
 mod snapshot;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -50,6 +51,8 @@ pub(crate) struct Queue {
 #[derive(Default)]
 struct Runtime {
     plans: HashMap<String, Preview>,
+    // 授权只随当前账号的未完成任务保存在内存中。
+    shares: HashMap<String, cloud139::share::ShareLink>,
     active_account: Option<String>,
     active: HashMap<String, Arc<Progress>>,
     jobs: tokio::task::JoinSet<()>,
@@ -62,6 +65,7 @@ struct Progress(std::sync::atomic::AtomicU64);
 
 #[derive(Clone)]
 struct Preview {
+    share: Option<cloud139::share::ShareLink>,
     account: String,
     session: String,
     expires: i64,
@@ -81,6 +85,8 @@ struct ConflictPreview {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Step {
+    #[serde(default)]
+    pub(crate) shared: bool,
     pub(crate) op: Operation,
     pub(crate) source: Item,
     pub(crate) target: String,
@@ -182,6 +188,7 @@ impl Queue {
         if let Ok(mut runtime) = self.runtime.lock() {
             runtime.active_account = None;
             runtime.plans.clear();
+            runtime.shares.clear();
         }
     }
 

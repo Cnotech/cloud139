@@ -53,7 +53,7 @@ impl Choice {
                 Operation::Rename => (KeyCode::F(2), "F2"),
                 Operation::Copy => (Char('c'), "c"),
                 Operation::Move => (Char('m'), "m"),
-                Operation::Sync(_) => (Char('s'), "s"),
+                Operation::SaveShare | Operation::Sync(_) => (Char('s'), "s"),
             },
             Self::NewRule(true) => (Char('u'), "u"),
             Self::NewRule(false) => (Char('d'), "d"),

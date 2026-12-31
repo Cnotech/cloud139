@@ -144,10 +144,11 @@ pub(super) fn bounds(
             );
         }
         Operation::Upload => return (74, 18, "确认上传"),
-        Operation::Copy | Operation::Move | Operation::Rename => {
+        Operation::SaveShare | Operation::Copy | Operation::Move | Operation::Rename => {
             let conflict = plan.metrics.iter().any(|m| m.conflict)
                 || plan.rows.iter().any(|r| r.decision == Decision::Skip);
             match (&draft.op, conflict) {
+                (Operation::SaveShare, _) => "转存预览",
                 (Operation::Copy, true) => "复制冲突",
                 (Operation::Move, true) => "移动冲突",
                 (Operation::Rename, true) => "重命名冲突",
@@ -337,6 +338,7 @@ impl Screen<'_, '_> {
                 &upload_label
             }
             Operation::Download => "开始下载",
+            Operation::SaveShare => "确认转存",
             Operation::Copy => "确认复制",
             Operation::Move => "确认移动",
             Operation::Mkdir => "确认创建",

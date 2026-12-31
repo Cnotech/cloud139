@@ -15,6 +15,7 @@ pub struct Item {
 pub enum Operation {
     Upload,
     Download,
+    SaveShare,
     Mkdir,
     Rename,
     Copy,
@@ -179,6 +180,7 @@ impl Operation {
             self,
             Self::Mkdir
                 | Self::Rename
+                | Self::SaveShare
                 | Self::Copy
                 | Self::Move
                 | Self::Remove
@@ -370,6 +372,10 @@ pub enum Request {
         order: cloud139::list::ListOrder,
     },
     Prepare(Draft),
+    PrepareShare {
+        draft: Draft,
+        access: share::Access,
+    },
     PrepareRuleEdit {
         id: String,
         spec: RuleSpec,

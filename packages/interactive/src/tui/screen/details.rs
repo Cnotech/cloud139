@@ -168,6 +168,7 @@ impl Screen<'_, '_> {
             Operation::Upload => "上传到个人云",
             Operation::Download if !local => "下载到服务主机",
             Operation::Download => "下载到本地",
+            Operation::SaveShare => "转存",
             Operation::Copy => "复制",
             Operation::Move => "移动",
             Operation::Rename => "重命名",

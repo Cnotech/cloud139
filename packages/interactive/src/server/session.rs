@@ -147,7 +147,7 @@ pub(super) async fn serve(
                                 backend.queue.discard_session(scope);
                                 Some(Event::PrepareCancelled)
                             }
-                            draft @ (Request::Prepare(_) | Request::PrepareRuleEdit{..} | Request::PrepareConflict {..}) if user.cloud.is_some() => {
+                            draft @ (Request::Prepare(_) | Request::PrepareShare{..} | Request::PrepareRuleEdit{..} | Request::PrepareConflict {..}) if user.cloud.is_some() => {
                                 scans = JoinSet::new();
                                 scans.spawn(preview(backend.queue.clone(), user, scope.clone(), draft));
                                 continue;
@@ -384,6 +384,11 @@ async fn preview(
                 .prepare_rule_edit(&user.key, &scope, cloud, id, spec)
                 .await
         }
+        Request::PrepareShare { draft, access } => {
+            queue
+                .prepare_share(&user.key, &scope, cloud, draft, access)
+                .await
+        }
         Request::Prepare(draft) => queue.prepare(&user.key, &scope, cloud, draft).await,
         Request::PrepareConflict { task } => {
             queue
@@ -490,6 +495,7 @@ fn dispatch(
         | Request::Tasks(_)
         | Request::PreviewPage { .. }
         | Request::Prepare(_)
+        | Request::PrepareShare { .. }
         | Request::PrepareRuleEdit { .. }
         | Request::PrepareConflict { .. }
         | Request::CancelPrepare => {

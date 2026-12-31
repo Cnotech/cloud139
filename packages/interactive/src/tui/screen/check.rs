@@ -10,6 +10,7 @@ pub(super) fn bounds(check: &Check, row_gap: u16) -> (u16, u16, &'static str) {
     match check.draft.op {
         Operation::Mkdir => (62, 14, "新建文件夹"),
         Operation::Rename => (62, 14, "重命名"),
+        Operation::SaveShare => (74, 18, "转存到我的云盘"),
         Operation::Copy => (74, 18, "复制到"),
         Operation::Move => (74, 18, "移动到"),
         Operation::Upload => (74, 18, "确认上传"),
@@ -119,7 +120,9 @@ impl Screen<'_, '_> {
             Operation::Restore | Operation::Purge => "正在核实回收站条目…",
             Operation::Remove => "正在核实云端条目…",
             Operation::Mkdir | Operation::Rename => "正在核实目标名称…",
-            Operation::Copy | Operation::Move => "正在核实来源和目标，检查同名冲突…",
+            Operation::SaveShare | Operation::Copy | Operation::Move => {
+                "正在核实来源和目标，检查同名冲突…"
+            }
         };
         if let Some(error) = &check.error {
             self.text(feedback, error, RED);

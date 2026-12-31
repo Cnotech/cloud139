@@ -44,10 +44,21 @@ impl Queue {
         while let Some(result) = runtime.background.try_join_next() {
             result?;
         }
+        if runtime
+            .active_account
+            .as_deref()
+            .is_some_and(|old| old != account)
+        {
+            runtime.shares.clear();
+        }
         runtime.active_account = Some(account.into());
         let limit = usize::from(self.store.parallelism()?);
         let work = self.store.write(|tx| {
             sweep(tx, account)?;
+            if !runtime.shares.is_empty(){
+                let mut query=tx.prepare("SELECT EXISTS(SELECT 1 FROM items WHERE account=?1 AND job=?2 AND state IN ('waiting','running','paused'))")?;
+                runtime.shares.retain(|job,_|query.query_row(params![account,job],|row|row.get::<_,bool>(0)).unwrap_or(true));
+            }
             // 独立派发一组文件管理操作，传输名额占满时也能执行。
             let slots = limit.saturating_sub(runtime.jobs.len());
             let background = runtime.background.is_empty();

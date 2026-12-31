@@ -34,6 +34,7 @@ fn add(
 
 pub(super) fn basic(op: Operation, source: Item, target: String, parent: Option<usize>) -> Step {
     Step {
+        shared: false,
         op,
         source,
         target,
@@ -84,6 +85,16 @@ pub(crate) async fn build_filtered(
     drive: PersonalDrive<'_>,
     draft: &Draft,
     scope: Option<&crate::sync::Scan<'_>>,
+) -> Result<Vec<(PlanRow, Step)>> {
+    build_with_access(queue, drive, draft, scope, None).await
+}
+
+pub(super) async fn build_with_access(
+    queue: &Queue,
+    drive: PersonalDrive<'_>,
+    draft: &Draft,
+    scope: Option<&crate::sync::Scan<'_>>,
+    link: Option<&cloud139::share::ShareLink>,
 ) -> Result<Vec<(PlanRow, Step)>> {
     let guard = queue.guard();
     let mut rows = Vec::new();
@@ -294,7 +305,9 @@ pub(crate) async fn build_filtered(
             if let Some(scan) = scope {
                 directories.insert(scan.root.id.clone());
             }
-            let mut resolved = if scope.is_none() {
+            let mut resolved = if let Some(link) = link {
+                super::share::selected(drive, link, &draft.sources).await?
+            } else if scope.is_none() {
                 preview_sources(drive, &draft.sources).await?
             } else {
                 Default::default()
@@ -341,6 +354,7 @@ pub(crate) async fn build_filtered(
                     target_str.into(),
                     prerequisite,
                 );
+                step.shared = link.is_some();
                 step.hash = sha(&entry);
                 step.root_local = Some(root.clone());
                 step.root_local_id = Some(root_id.clone());
@@ -417,7 +431,12 @@ pub(crate) async fn build_filtered(
                         "云端源存在重复目录标识"
                     );
                     ensure!(source.path.split('/').count() < 258, "云端源目录嵌套过深");
-                    for entry in list(drive, cloud139::EntryRef::Id(&source.id)).await? {
+                    let children = if let Some(link) = link {
+                        super::share::children(drive, link, &source.path).await?
+                    } else {
+                        list(drive, cloud139::EntryRef::Id(&source.id)).await?
+                    };
+                    for entry in children {
                         name_ok(&entry.name)?;
                         work.push_back((
                             join(&source.path, &entry.name),
@@ -427,6 +446,40 @@ pub(crate) async fn build_filtered(
                         ));
                     }
                 }
+            }
+        }
+        Operation::SaveShare => {
+            let link = link.context("请重新打开分享链接")?;
+            cloud_path(&draft.target)?;
+            let folder = metadata(drive, &draft.target)
+                .await?
+                .filter(Entry::is_folder)
+                .context("转存目录不可用")?;
+            let selected = super::share::selected(drive, link, &draft.sources).await?;
+            let names = selected.values().map(|e| e.name.as_str()).collect();
+            let conflicts =
+                matching(drive, cloud139::EntryRef::Id(&folder.id), &names, true).await?;
+            ensure!(
+                conflicts.is_empty(),
+                "转存目录有同名条目，请更换目录或新建文件夹"
+            );
+            for source in &draft.sources {
+                let mut step = basic(
+                    Operation::SaveShare,
+                    source.clone(),
+                    join(&draft.target, &source.name),
+                    None,
+                );
+                step.shared = true;
+                step.hash = sha(&selected[&source.path]);
+                step.destination_id = Some(folder.id.clone());
+                add(
+                    &mut rows,
+                    step,
+                    Decision::Apply,
+                    vec![Decision::Apply],
+                    "转存到我的云盘",
+                )?;
             }
         }
         Operation::Sync(spec) => return Box::pin(crate::sync::prepare(queue, drive, spec)).await,

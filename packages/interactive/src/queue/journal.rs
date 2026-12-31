@@ -57,10 +57,17 @@ impl From<BatchKind> for sdk::BatchOperation {
 /// 不包含凭据或签名地址的逐步执行记录。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) enum Step {
+    SaveShare,
     /// 创建目录。
-    Mkdir { parent: String, name: String },
+    Mkdir {
+        parent: String,
+        name: String,
+    },
     /// 改名。
-    Rename { id: String, name: String },
+    Rename {
+        id: String,
+        name: String,
+    },
     /// 批量操作。
     Batch {
         operation: BatchKind,

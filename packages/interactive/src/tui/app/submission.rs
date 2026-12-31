@@ -15,7 +15,9 @@ fn matches_selection(draft: &Draft, offset: usize, rows: &[PlanRow]) -> bool {
     sources.iter().zip(rows).all(|(source, row)| {
         let target = match draft.op {
             Operation::Rename => cloud_resolve(&cloud_parent(&source.path), &draft.target),
-            Operation::Copy | Operation::Move => cloud_resolve(&draft.target, &source.name),
+            Operation::SaveShare | Operation::Copy | Operation::Move => {
+                cloud_resolve(&draft.target, &source.name)
+            }
             _ => return false,
         };
         !row.source.id.is_empty()
@@ -49,6 +51,7 @@ fn submitted_notice(dialog: &Dialog) -> Option<String> {
     let name = match op {
         Operation::Upload => "上传",
         Operation::Download => "下载",
+        Operation::SaveShare => "转存",
         Operation::Copy => "复制",
         Operation::Move => "移动",
         Operation::Rename => "重命名",
@@ -200,7 +203,11 @@ impl App {
         let draft = &check.draft;
         if matches!(
             draft.op,
-            Operation::Rename | Operation::Mkdir | Operation::Copy | Operation::Move
+            Operation::Rename
+                | Operation::Mkdir
+                | Operation::SaveShare
+                | Operation::Copy
+                | Operation::Move
         ) {
             let count = plan.metrics.len().max(plan.rows.len());
             let expected = if draft.op == Operation::Mkdir {

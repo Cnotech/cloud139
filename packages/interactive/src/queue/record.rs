@@ -30,6 +30,7 @@ pub(super) fn record(queue: &Queue, account: &str, work: &Work, event: Event) ->
         Event::Intent(intent) => {
             writable(queue, account, work)?;
             match &intent {
+                Effect::SaveShare=>ensure!(work.step.shared && work.step.op==crate::protocol::Operation::SaveShare,"转存范围已变化"),
                 Effect::Upload { parent, name, sha256, .. } => {
                     let staged = work.step.decision == crate::protocol::Decision::Overwrite && name.starts_with(".cloud139-upload-");
                     ensure!(plan::leaf(&work.step.target) == name || staged, "上传落点已变化");

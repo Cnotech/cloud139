@@ -1,6 +1,6 @@
 use super::layout::hit;
 use super::*;
-use crate::protocol::share::{Action, Detail, Node, Record, Reply, Source};
+use crate::protocol::share::{Action, Detail, Record, Reply, Source};
 use KeyCode::*;
 use cloud139::share::CancelStatus;
 use ratatui::style::Modifier;
@@ -211,13 +211,15 @@ fn share_input_redacts_debug_output_and_ignores_late_reply() {
     a.receive(Event::Share {
         id,
         reply: Reply::Folder {
+            permanent: None,
+            expires_at: None,
             total: Some(1),
             title: "样本".into(),
-            items: vec![Node {
+            items: vec![crate::protocol::Item {
                 path: "/sub".into(),
                 name: "sub".into(),
-                folder: true,
-                size: None,
+                dir: true,
+                ..Default::default()
             }],
         },
     });
@@ -228,6 +230,8 @@ fn share_input_redacts_debug_output_and_ignores_late_reply() {
     a.receive(Event::Share {
         id,
         reply: Reply::Folder {
+            permanent: None,
+            expires_at: None,
             items: vec![],
             title: "迟到".into(),
             total: Some(0),
@@ -538,6 +542,8 @@ fn share_link_opens_directly_or_asks_for_code_and_preserves_list() {
         a.receive(Event::Share {
             id,
             reply: Reply::Folder {
+                permanent: None,
+                expires_at: None,
                 title: "示例".into(),
                 items: vec![],
                 total: Some(0),
@@ -617,6 +623,8 @@ fn pending_sent_list_does_not_block_open_or_consume_its_reply() {
     a.receive(Event::Share {
         id: open_id,
         reply: Reply::Folder {
+            permanent: None,
+            expires_at: None,
             title: "示例".into(),
             items: vec![],
             total: Some(0),

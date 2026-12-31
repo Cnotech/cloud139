@@ -30,7 +30,26 @@ impl Queue {
             None
         };
         let rows = plan::build(self, cloud.personal(), &draft).await?;
-        self.retain_preview(account, session, rows, rule, None, None)
+        self.retain_preview(account, session, rows, rule, None, None, None)
+    }
+
+    pub(crate) async fn prepare_share(
+        &self,
+        account: &str,
+        session: &str,
+        cloud: Cloud139,
+        draft: Draft,
+        access: crate::protocol::share::Access,
+    ) -> Result<Plan> {
+        ensure!(!self.stopping.load(Ordering::Acquire), "服务正在停止");
+        ensure!(
+            matches!(draft.op, Operation::SaveShare | Operation::Download),
+            "无效的分享操作"
+        );
+        let link = cloud139::share::ShareLink::parse(&access.input, access.code.as_deref())?;
+        let rows =
+            plan::build_with_access(self, cloud.personal(), &draft, None, Some(&link)).await?;
+        self.retain_preview(account, session, rows, None, None, None, Some(link))
     }
 
     pub(crate) async fn prepare_rule_edit(
@@ -51,7 +70,7 @@ impl Queue {
             crate::sync::validate_scope(conn, account, &spec, Some(&id))
         })?;
         let rows = crate::sync::prepare(self, cloud.personal(), &spec).await?;
-        self.retain_preview(account, session, rows, Some(spec), None, Some(id))
+        self.retain_preview(account, session, rows, Some(spec), None, Some(id), None)
     }
 
     pub(crate) async fn prepare_conflict(
@@ -125,9 +144,11 @@ impl Queue {
                 rule_revision,
             }),
             None,
+            None,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn retain_preview(
         &self,
         account: &str,
@@ -136,6 +157,7 @@ impl Queue {
         rule: Option<RuleSpec>,
         conflict: Option<ConflictPreview>,
         editing: Option<String>,
+        share: Option<cloud139::share::ShareLink>,
     ) -> Result<Plan> {
         let id = Uuid::new_v4().to_string();
         let reply = Plan {
@@ -201,6 +223,7 @@ impl Queue {
         runtime.plans.insert(
             id,
             Preview {
+                share,
                 account: account.into(),
                 session: session.into(),
                 expires: now() + 600,
@@ -249,6 +272,7 @@ impl Queue {
             .runtime
             .lock()
             .map_err(|_| anyhow::anyhow!("任务队列不可用"))?;
+        let mut auth = None;
         let result = self.store.write(|tx| {
             let existing = tx
                 .query_row(
@@ -337,6 +361,7 @@ impl Queue {
                     } else {
                         insert_job(tx, account, None, &steps)?
                     };
+                    auth=preview.share.clone().map(|link|(job.clone(),link));
                     (Some(plan.as_str()), job)
                 }
                 Write::EditRule{id,revision,spec,plan}=>{
@@ -375,6 +400,9 @@ impl Queue {
             bump(tx)?;
             receipt(tx, account, &result)
         })?;
+        if let Some((job, link)) = auth {
+            runtime.shares.insert(job, link);
+        }
         if let Write::Commit { plan, .. }
         | Write::CreateRule { plan, .. }
         | Write::EditRule {
@@ -540,7 +568,7 @@ mod tests {
                 step,
             ));
         }
-        let plan = queue.retain_preview("a", "session", rows, None, None, None)?;
+        let plan = queue.retain_preview("a", "session", rows, None, None, None, None)?;
         assert_eq!(plan.rows.len(), PLAN_PAGE);
         assert_eq!(plan.metrics.len(), PLAN_PAGE + 1);
         assert!(plan.available.is_some());

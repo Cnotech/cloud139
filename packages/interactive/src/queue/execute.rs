@@ -102,6 +102,7 @@ pub(super) async fn run(
                     Ok("pause") => ("paused", "已暂停", None),
                     Ok("cancel") => ("cancelled", "已取消", None),
                     _ if !queue.accepting(account) => ("waiting", "等待有效账号", None),
+                    _ if work.step.shared => ("failed","分享授权失效、来源或目标发生变化，或传输失败，请重新打开分享核对",None),
                     _ => {
                         if work.rule.is_some()
                             && let Some(d) = error
@@ -201,16 +202,27 @@ async fn execute(
     if step.verified {
         return Ok(Some(step.target.clone()));
     }
-    if matches!(
-        step.op,
-        Operation::Download
-            | Operation::Copy
-            | Operation::Move
-            | Operation::Rename
-            | Operation::Remove
-    ) {
+    let shared = if step.shared {
+        Some(super::share::resolve(queue, account, drive, work).await?)
+    } else {
+        None
+    };
+    if !step.shared
+        && matches!(
+            step.op,
+            Operation::Download
+                | Operation::Copy
+                | Operation::Move
+                | Operation::Rename
+                | Operation::Remove
+        )
+    {
         let source = plan::resolve(drive, &step.source).await?;
         ensure!(source == step.source, "云端源已变化，请重新预览");
+    }
+    if step.op == Operation::SaveShare {
+        let (link, source) = shared.context("分享授权已失效")?;
+        return super::share::save(queue, account, drive, work, &link, &source).await;
     }
     if let Some(expected) = &step.destination_id {
         let parent = plan::parent(&step.target);
@@ -302,6 +314,7 @@ async fn execute(
                 }
             }
         }
+        Operation::SaveShare => unreachable!(),
         Operation::Download => {
             let local = queue
                 .guard
@@ -325,9 +338,9 @@ async fn execute(
                     record(queue, account, work, Event::Receipt(Receipt::Object(id)))?;
                 }
             } else {
-                let options = DownloadOptions::default().with_exact_path(&local);
-                if step.decision == Decision::Overwrite {
-                    let version = FileVersion::from_parts(
+                let version;
+                let conflict = if step.decision == Decision::Overwrite {
+                    version = FileVersion::from_parts(
                         step.existing_id
                             .as_deref()
                             .context("缺少确认时的目标文件身份")?,
@@ -335,20 +348,18 @@ async fn execute(
                             .as_deref()
                             .context("缺少确认时的目标文件摘要")?,
                     )?;
-                    drive
-                        .download_with_options(
-                            source_ref,
-                            options.with_conflict(DownloadConflict::ReplaceIfUnchanged(&version)),
-                        )
-                        .await?;
+                    DownloadConflict::ReplaceIfUnchanged(&version)
                 } else {
                     ensure!(!local.try_exists()?, "下载目标已存在");
-                    drive
-                        .download_with_options(
-                            source_ref,
-                            options.with_conflict(DownloadConflict::Reject),
-                        )
-                        .await?;
+                    DownloadConflict::Reject
+                };
+                if let Some((_, entry)) = shared {
+                    drive.download_shared_file(&entry, &local, conflict).await?;
+                } else {
+                    let options = DownloadOptions::default()
+                        .with_exact_path(&local)
+                        .with_conflict(conflict);
+                    drive.download_with_options(source_ref, options).await?;
                 }
             }
             Some(local.to_str().context("本地路径不可表示")?.into())

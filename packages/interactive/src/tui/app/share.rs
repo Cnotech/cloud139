@@ -1,6 +1,6 @@
 //! 分享弹窗只属于当前终端。请求号同时隔离切换视图后的迟到响应。
 use super::{App, Hit, Item, NoticeKind, Request};
-use crate::protocol::share::{Action, Detail, Node, Record, Reply, Source};
+use crate::protocol::share::{Action, Detail, Record, Reply, Source};
 use cloud139::share::CancelStatus;
 use crossterm::event::{
     Event, KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
@@ -41,7 +41,11 @@ pub(in crate::tui) enum Mode {
 pub(in crate::tui) struct Directory {
     pub path: String,
     pub title: String,
-    pub nodes: Vec<Node>,
+    pub nodes: Vec<Item>,
+    pub permanent: Option<bool>,
+    pub expires_at: Option<i64>,
+    pub checked: HashSet<usize>,
+    pub all_pending: bool,
     pub index: usize,
     pub total: Option<usize>,
 }
@@ -163,7 +167,7 @@ impl Panel {
                     .folder
                     .nodes
                     .get(self.folder.index)
-                    .is_some_and(|n| n.folder)
+                    .is_some_and(|n| n.dir)
                 {
                     b.push((Char('i'), "i", "进入"))
                 }
@@ -363,6 +367,8 @@ impl Panel {
             Reply::List { .. } => self.status = "分享响应异常".into(),
             Reply::Folder {
                 items,
+                permanent,
+                expires_at,
                 title,
                 total,
             } => {
@@ -375,6 +381,8 @@ impl Panel {
                     }
                     self.folder = Directory {
                         path,
+                        permanent,
+                        expires_at,
                         title,
                         ..Default::default()
                     };
@@ -813,7 +821,7 @@ impl App {
             }
             (Mode::Folder, Enter | Char('i')) => {
                 let row = p.folder.nodes.get(p.folder.index)?;
-                if row.folder {
+                if row.dir {
                     return Some(p.visit(row.path.clone(), 1));
                 }
             }

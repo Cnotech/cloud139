@@ -381,7 +381,7 @@ impl App {
                 };
                 self.text_input("输入名称", Field::Name(draft), name);
             }
-            Operation::Copy | Operation::Move => {
+            Operation::SaveShare | Operation::Copy | Operation::Move => {
                 self.picker(PickPurpose::Draft(draft), View::Directory("/".into()))
             }
             Operation::Download => {
@@ -490,7 +490,7 @@ impl App {
         };
         let draft = draft.clone();
         let query = match draft.op {
-            Operation::Upload | Operation::Copy | Operation::Move => {
+            Operation::Upload | Operation::SaveShare | Operation::Copy | Operation::Move => {
                 View::Directory(draft.target.clone())
             }
             Operation::Download => View::Local(draft.target.clone()),

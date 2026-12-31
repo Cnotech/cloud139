@@ -390,6 +390,7 @@ async fn prepare_plan(
             ..Item::default()
         };
         let step = Step {
+            shared: false,
             op: operation.clone(),
             source: source.clone(),
             target: target.into(),

@@ -330,3 +330,126 @@ async fn restore_only_checks_a_saved_path_for_the_same_account() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn shared_sources_are_checked_and_never_fall_back_to_personal_files() -> Result<()> {
+    use crate::protocol::share::{Access, item};
+    use cloud139::share::{ShareLink, SharePage};
+    let s = MockServer::start();
+    let mut cfg = Config::default();
+    cfg.personal_cloud_host = Some(s.base_url());
+    cfg.account = "account".into();
+    cfg.authorization = "test".into();
+    let cloud = Cloud139::builder(cfg)
+        .test_endpoint(cloud139::TestEndpoint::loopback(&s.base_url())?)
+        .build()?;
+    let ok = |data: Value| json!({"code":"0","success":true,"resultCode":"0","data":data});
+    s.mock(|w,t|{w.path("/user/route/qryRoutePolicy");t.json_body(json!({"success":true,"code":"0","message":"","data":{"routePolicyList":[{"modName":"shared","httpsUrl":s.url("/yun-share")}]}}));});
+    s.mock(|w, t| {
+        w.path_includes("/getOutLinkGeneral");
+        t.json_body(ok(
+            json!({"getOutLinkGeneralResp":{"outLinkGeneral":[{"ownerUserId":"owner"}]}}),
+        ));
+    });
+    s.mock(|w,t|{w.path_includes("/getOutLinkInfoV6");t.json_body(ok(json!({"lkName":"demo","coLength":1,"caLength":0,"coLst":[{"path":"secret-resource","coID":"abc","coName":"a.txt","coSize":3}]})));});
+    let dl = s.mock(|w, t| {
+        w.path_includes("/dlFromOutLinkV3");
+        t.json_body(ok(json!({"redrUrl":s.url("/shared-file")})));
+    });
+    s.mock(|w, t| {
+        w.path("/shared-file");
+        t.body("abc");
+    });
+    let written = Arc::new(AtomicBool::new(false));
+    listing(
+        &s,
+        "/",
+        &written,
+        json!([]),
+        json!([{"fileId":"created","name":"a.txt","type":"file","size":3}]),
+    );
+    let done = written.clone();
+    let save = s.mock(|w, t| {
+        w.path_includes("/createOuterLinkBatchOprTask");
+        t.respond_with(move |_| {
+            done.store(true, Ordering::Release);
+            httpmock::HttpMockResponse::builder()
+                .status(200)
+                .body(
+                    json!({"code":"0","success":true,"resultCode":"0","data":{"taskID":"task"}})
+                        .to_string(),
+                )
+                .build()
+        });
+    });
+    s.mock(|w,t|{w.path_includes("/queryBatchOprTaskDetail");t.json_body(ok(json!({"batchOprTask":{"taskID":"task","taskStatus":2},"contentList":{"idRspInfo":[{"reason":"0000","rstId":"created"}]}})));});
+    let access = Access {
+        input: "https://caiyun.139.com/w/i/hiddenlink".into(),
+        code: Some("9q3x".into()),
+    };
+    let link = ShareLink::parse(&access.input, access.code.as_deref())?;
+    let list = cloud
+        .personal()
+        .open_share(&link, "/", SharePage::default())
+        .await?;
+    let source = item(&list.items[0]);
+    for (op, lost) in [
+        (Operation::Download, true),
+        (Operation::Download, false),
+        (Operation::SaveShare, false),
+    ] {
+        let (tmp, queue) = fixture();
+        let draft = Draft {
+            op: op.clone(),
+            sources: vec![source.clone()],
+            target: if op == Operation::Download {
+                tmp.path().to_string_lossy().into_owned()
+            } else {
+                "/".into()
+            },
+        };
+        let mut changed = draft.clone();
+        changed.sources[0].id = "replaced".into();
+        assert!(
+            queue
+                .prepare_share("a", "s", cloud.clone(), changed, access.clone())
+                .await
+                .is_err()
+        );
+        let plan = queue
+            .prepare_share("a", "s", cloud.clone(), draft, access.clone())
+            .await?;
+        let submit = Write::Commit {
+            plan: plan.id,
+            decisions: vec![Decision::Apply],
+        };
+        assert!(queue.write("a", "other", "req", submit.clone()).is_err());
+        queue.write("a", "s", "req", submit.clone())?;
+        queue.write("a", "s", "req", submit)?;
+        queue.discard_session("s");
+        if lost {
+            queue.suspend();
+        }
+        queue.tick("a", cloud.clone()).await?;
+        queue.drain().await?;
+        queue.store.read(|db| {
+            let (step, state, detail): (String, String, String) =
+                db.query_row("SELECT step,state,detail FROM items", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })?;
+            assert!(
+                !["hiddenlink", "9q3x", "secret-resource"]
+                    .iter()
+                    .any(|s| step.contains(s))
+            );
+            assert_eq!(state, if lost { "failed" } else { "done" }, "{detail}");
+            Ok(())
+        })?;
+        if op == Operation::Download && !lost {
+            assert_eq!(std::fs::read(tmp.path().join("a.txt"))?, b"abc");
+        }
+    }
+    dl.assert_calls(1);
+    save.assert_calls(1);
+    Ok(())
+}
