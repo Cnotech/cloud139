@@ -57,6 +57,7 @@ impl Screen<'_, '_> {
             Page::Transfers => ("传输".into(), String::new()),
             Page::Sync if app.rules.is_empty() => ("同步".into(), String::new()),
             Page::Sync => ("同步".into(), format!("{} 条规则", app.rules.len())),
+            Page::More => ("更多".into(), String::new()),
             Page::Shares => {
                 let mut count = String::new();
                 if let Some(panel) = &app.share {
@@ -116,6 +117,15 @@ impl Screen<'_, '_> {
             Page::Files | Page::Trash => self.files(area, app),
             Page::Transfers => self.transfers(area, app),
             Page::Sync => self.rules(area, app),
+            Page::More => self.center(
+                area,
+                if app.more_open {
+                    "请将光标移至下方子菜单项"
+                } else {
+                    "按 Enter 展开更多功能"
+                },
+                GRAY,
+            ),
             Page::Shares => self.sent_shares(area, app),
             Page::Settings => self.settings(area, app),
         }

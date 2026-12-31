@@ -17,9 +17,6 @@ impl App {
         if self.submitting.is_some() {
             return;
         }
-        if !self.nav {
-            self.nav_focus = None;
-        }
         match event {
             Event::Key(key) => self.key(key),
             Event::Mouse(mouse) => self.mouse(mouse),
@@ -459,7 +456,7 @@ impl App {
                     -1
                 };
                 if self.dialogs.is_empty() {
-                    if matches!(target, Hit::Nav(_) | Hit::More | Hit::NavArea) {
+                    if matches!(target, Hit::Nav(_) | Hit::NavArea) {
                         self.nav = true;
                         self.shift_nav(amount);
                     } else if matches!(target, Hit::Body | Hit::Row(_) | Hit::Check(_)) {
@@ -597,7 +594,7 @@ impl App {
                 self.tools = None;
                 self.sort_files(order);
             }
-            Hit::More => self.toggle_more(),
+            Hit::Nav(Page::More) => self.toggle_more(),
             Hit::Nav(page) => {
                 self.nav = false;
                 self.set_page(page);

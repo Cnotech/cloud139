@@ -124,6 +124,7 @@ impl App {
                 }
                 tools.push((Char('n'), "n 新建规则"));
             }
+            Page::More => {}
             Page::Shares => {
                 if let Some(p) = &self.share {
                     if p.loading.is_some() || p.pending.is_some() {
@@ -173,8 +174,14 @@ impl App {
             self.clear_transfer_filter();
         }
         self.sorting = None;
-        self.nav_focus = None;
-        if self.page == Page::Shares && page != Page::Shares {
+        // 仅在分组内复用已完成的列表，不把等待中的请求带到其他页面。
+        if !matches!(page, Page::Shares | Page::More)
+            || page == Page::More
+                && self
+                    .share
+                    .as_ref()
+                    .is_some_and(|p| p.loading.is_some() || p.pending.is_some())
+        {
             self.share = None;
         }
         self.page = page;
@@ -202,6 +209,7 @@ impl App {
             Page::Transfers => self.filtered_tasks().count(),
             Page::Sync => self.rules.len(),
             Page::Trash => self.trash.count(false),
+            Page::More => return,
             Page::Shares => return self.sent_key(key),
             Page::Settings => 7,
         };
@@ -236,6 +244,7 @@ impl App {
             Page::Transfers => self.transfer_key(key),
             Page::Sync => self.sync_key(key),
             Page::Trash => self.trash_key(key),
+            Page::More => {}
             Page::Shares => self.sent_key(key),
             Page::Settings => self.settings_key(key),
         }
@@ -268,6 +277,7 @@ impl App {
             Page::Transfers => &mut self.transfer,
             Page::Sync => &mut self.sync,
             Page::Trash => &mut self.trash.cursor,
+            Page::More => unreachable!("更多提示页没有列表"),
             Page::Shares => &mut self.share.as_mut().expect("分享管理已初始化").sent,
             Page::Settings => &mut self.settings,
         }
@@ -615,7 +625,7 @@ impl App {
                 ("F5", "刷新发出的分享"),
             ]),
             Page::Trash => rows.push(("Space", "勾选多项，按 Esc 清除选择")),
-            Page::Transfers | Page::Sync | Page::Settings => {}
+            Page::More | Page::Transfers | Page::Sync | Page::Settings => {}
         }
         if (self.page == Page::Files && self.files.more)
             || (self.page == Page::Trash && self.trash.more)

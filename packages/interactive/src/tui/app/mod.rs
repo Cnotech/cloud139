@@ -45,6 +45,7 @@ pub(super) enum Page {
     Transfers,
     Sync,
     Trash,
+    More,
     Shares,
     Settings,
 }
@@ -56,28 +57,21 @@ impl Page {
             Self::Transfers => "传输",
             Self::Sync => "同步",
             Self::Trash => "回收站",
+            Self::More => "更多",
             Self::Shares => "分享管理",
             Self::Settings => "设置",
         }
     }
-}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum NavItem {
-    Page(Page),
-    More,
-}
-
-impl NavItem {
     pub(super) fn shortcut(self) -> Option<char> {
         Some(match self {
-            Self::Page(Page::Files) => '1',
-            Self::Page(Page::Transfers) => '2',
-            Self::Page(Page::Sync) => '3',
-            Self::Page(Page::Trash) => '4',
+            Self::Files => '1',
+            Self::Transfers => '2',
+            Self::Sync => '3',
+            Self::Trash => '4',
             Self::More => '5',
-            Self::Page(Page::Shares) => return None,
-            Self::Page(Page::Settings) => '6',
+            Self::Shares => return None,
+            Self::Settings => '6',
         })
     }
 }
@@ -315,7 +309,6 @@ impl Listing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Hit {
     Nav(Page),
-    More,
     NavArea,
     ShareExpiry(usize),
     Body,
@@ -561,7 +554,6 @@ pub(super) struct App {
     pub page: Page,
     pub nav: bool,
     pub more_open: bool,
-    nav_focus: Option<NavItem>,
     pub wide: bool,
     pub small: bool,
     pub color: bool,
@@ -627,7 +619,6 @@ impl App {
             page: Page::Files,
             nav: false,
             more_open: false,
-            nav_focus: None,
             wide: false,
             small: false,
             color: !env_flag("NO_COLOR"),

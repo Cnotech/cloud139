@@ -29,7 +29,7 @@ use ratatui::{
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use super::app::{App, Hit, NavItem, Page};
+use super::app::{App, Hit, Page};
 use crate::protocol::{Account, Item, RuleSpec, Status};
 
 fn rule_paths(rule: &RuleSpec) -> (String, String) {
@@ -266,38 +266,30 @@ impl Screen<'_, '_> {
         }
     }
 
-    fn nav_row(&mut self, row: Rect, item: NavItem, app: &App) {
-        let active = app.current_nav() == item;
+    fn nav_row(&mut self, row: Rect, item: Page, app: &App) {
+        let active = app.page == item;
         if active {
             self.highlight(row);
             if app.nav {
                 self.text(row, "›", STRONG);
             }
         }
-        let (label, icon, hit) = match item {
-            NavItem::More => (
-                if app.more_open {
-                    "更多 ▾"
-                } else {
-                    "更多 ▸"
-                },
-                "⋯",
-                Hit::More,
-            ),
-            NavItem::Page(page) => (
-                page.title(),
-                match page {
-                    Page::Files => "📂",
-                    Page::Transfers => "↑↓",
-                    Page::Sync => "🔄",
-                    Page::Trash => "🗑️",
-                    Page::Settings => "⚙️",
-                    Page::Shares => "",
-                },
-                Hit::Nav(page),
-            ),
+        let label = match item {
+            Page::More if app.more_open => "更多 ▾",
+            Page::More => "更多 ▸",
+            _ => item.title(),
         };
-        let child = item == NavItem::Page(Page::Shares);
+        let icon = match item {
+            Page::Files => "📂",
+            Page::Transfers => "↑↓",
+            Page::Sync => "🔄",
+            Page::Trash => "🗑️",
+            Page::More => "⋯",
+            Page::Settings => "⚙️",
+            Page::Shares => "",
+        };
+        let hit = Hit::Nav(item);
+        let child = item == Page::Shares;
         let mut x = row.x + 1;
         if self.emoji {
             self.text(Rect::new(x, row.y, 2, 1), icon, GRAY);
@@ -312,10 +304,10 @@ impl Screen<'_, '_> {
             if active { STRONG } else { GRAY },
         );
         let badge = match item {
-            NavItem::Page(Page::Transfers) if app.wide && status_bar::active(app) > 0 => {
+            Page::Transfers if app.wide && status_bar::active(app) > 0 => {
                 Some(status_bar::active(app).min(999).to_string())
             }
-            NavItem::Page(Page::Sync) if app.wide => {
+            Page::Sync if app.wide => {
                 let n: usize = app.rules.iter().map(|r| r.issues).sum();
                 (n > 0).then(|| format!("! {}", n.min(999)))
             }
@@ -327,7 +319,7 @@ impl Screen<'_, '_> {
             &badge
                 .or_else(|| item.shortcut().map(|c| c.to_string()))
                 .unwrap_or_default(),
-            if item == NavItem::Page(Page::Sync) && app.rules.iter().any(|r| r.issues > 0) {
+            if item == Page::Sync && app.rules.iter().any(|r| r.issues > 0) {
                 GOLD
             } else {
                 GRAY

@@ -321,7 +321,6 @@ impl App {
         }
         if first {
             self.share = None;
-            self.nav_focus = None;
             if epoch_changed || account != Account::Ready {
                 self.more_open = false;
                 if self.page == Page::Shares {

@@ -55,10 +55,13 @@ test('TSH.manage 列表隐藏提取信息，查看详情和放弃撤销均不写
     await see(term, '分享管理');
     assert.doesNotMatch((await term.state()).text, /└|分享管理 +h/);
     assert.match((await term.state()).text, /回收站[\s\S]*更多[\s\S]*分享管理[\s\S]*设置/);
-    assert.ok(!fx.mock.requests.some(r => r.endpoint.endsWith('getOutLinkList')));
+    const lists = () => fx.mock.requests.filter(r => r.endpoint.endsWith('getOutLinkList')).length;
+    await see(term, '发出文档');
+    assert.equal(lists(), 1);
     await term.press('Enter');
     await see(term, '发出文档');
     await see(term, 'o 打开分享链接');
+    assert.equal(lists(), 1);
     assert.doesNotMatch((await term.state()).text, /0ab1|w\/i\/Demo|Del/);
     await term.press('?');
     await see(term, '删除分享，优先处理勾选项');

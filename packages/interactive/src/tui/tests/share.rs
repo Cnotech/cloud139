@@ -284,7 +284,8 @@ fn more_focus_and_numbered_pages_do_not_change_file_selection() {
         key(&mut a, Char(' '));
         render(&mut a, w, h);
         key(&mut a, Char('5'));
-        assert!(a.nav && a.more_open && a.page == Page::Files);
+        assert!(a.nav && a.more_open && a.page == Page::Shares);
+        load_sent(&mut a);
         let text = cells(&render(&mut a, w, h));
         assert!(!text.contains("└") && !text.contains("分享管理h") && !text.contains("h分享管理"));
         if a.wide {
@@ -294,16 +295,19 @@ fn more_focus_and_numbered_pages_do_not_change_file_selection() {
             );
         }
         key(&mut a, Char('h'));
-        assert!(a.nav && a.page == Page::Files && a.take_requests().is_empty());
+        assert!(a.nav && a.page == Page::Shares && a.take_requests().is_empty());
         let top = hit(&a, Hit::Nav(Page::Trash));
-        let parent = hit(&a, Hit::More);
+        let parent = hit(&a, Hit::Nav(Page::More));
         let sub = hit(&a, Hit::Nav(Page::Shares));
         let last = hit(&a, Hit::Nav(Page::Settings));
         assert!(top.y < parent.y && parent.y < sub.y && sub.y < last.y);
         key(&mut a, Char('5'));
-        assert!(!a.more_open && a.take_requests().is_empty());
+        assert!(!a.more_open && a.page == Page::More && a.take_requests().is_empty());
+        if a.wide {
+            assert!(cells(&render(&mut a, w, h)).contains("按Enter展开更多功能"));
+        }
         render(&mut a, w, h);
-        click(&mut a, Hit::More);
+        click(&mut a, Hit::Nav(Page::More));
         assert!(a.take_requests().is_empty());
         render(&mut a, w, h);
         if w == 80 {
@@ -311,8 +315,7 @@ fn more_focus_and_numbered_pages_do_not_change_file_selection() {
         } else {
             click(&mut a, Hit::Nav(Page::Shares))
         }
-        assert!(!a.nav && a.page == Page::Shares);
-        load_sent(&mut a);
+        assert!(!a.nav && a.page == Page::Shares && a.take_requests().is_empty());
         let text = cells(&render(&mut a, w, h));
         assert!(
             text.contains("发出的分享") && text.contains("浏览0下载3转存1"),
@@ -408,9 +411,7 @@ fn narrow_nav_close_and_cancelled_read_do_not_fake_an_empty_list() {
     key(&mut a, Char('5'));
     render(&mut a, 80, 24);
     click(&mut a, Hit::Key(Esc));
-    assert!(!a.nav && !a.more_open && a.take_requests().is_empty());
-    key(&mut a, Char('5'));
-    key(&mut a, Enter);
+    assert!(!a.nav && a.more_open && a.page == Page::Shares);
     let (id, _) = request(&mut a);
     key(&mut a, Esc);
     a.receive(Event::Share {
@@ -647,4 +648,33 @@ fn modified_or_repeated_keys_cannot_create_or_delete_shares() {
     reject_submission(&mut a, Char('y'));
     key(&mut a, Enter);
     assert!(matches!(request(&mut a).1, Action::Cancel(_)));
+}
+
+#[test]
+fn moving_across_more_updates_the_panel_before_enter() {
+    let mut a = setup();
+    render(&mut a, 120, 36);
+    for k in [Char('6'), Left, Up] {
+        key(&mut a, k);
+    }
+    assert!(cells(&render(&mut a, 120, 36)).contains("按Enter展开更多功能"));
+    key(&mut a, Right);
+    assert!(cells(&render(&mut a, 120, 36)).contains("正在读取"));
+    let (old, _) = request(&mut a);
+    key(&mut a, Up);
+    assert!(cells(&render(&mut a, 120, 36)).contains("请将光标移至下方子菜单项"));
+    key(&mut a, Down);
+    a.receive(Event::Share {
+        id: old,
+        reply: Reply::Error {
+            code: "stale".into(),
+            message: "旧响应".into(),
+        },
+    });
+    load_sent(&mut a);
+    assert!(cells(&render(&mut a, 120, 36)).contains("样本A"));
+    for k in [Up, Down, Enter] {
+        key(&mut a, k);
+    }
+    assert!(a.take_requests().is_empty() && !a.nav);
 }

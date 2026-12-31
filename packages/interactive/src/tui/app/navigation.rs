@@ -1,71 +1,52 @@
-//! 导航分组只占据可见行，展开时保留右侧页面和原选择。
-use super::{App, NavItem, Page};
+//! 导航当前行与主面板共用页面，展开状态只决定子项是否可见。
+use super::{App, Page};
 use crossterm::event::KeyCode;
 
 impl App {
-    pub(in crate::tui) fn nav_rows(&self) -> impl Iterator<Item = NavItem> + use<> {
+    pub(in crate::tui) fn nav_rows(&self) -> impl Iterator<Item = Page> + use<> {
         let open = self.more_open;
         [
-            NavItem::Page(Page::Files),
-            NavItem::Page(Page::Transfers),
-            NavItem::Page(Page::Sync),
-            NavItem::Page(Page::Trash),
-            NavItem::More,
-            NavItem::Page(Page::Shares),
-            NavItem::Page(Page::Settings),
+            Page::Files,
+            Page::Transfers,
+            Page::Sync,
+            Page::Trash,
+            Page::More,
+            Page::Shares,
+            Page::Settings,
         ]
         .into_iter()
-        .filter(move |&row| open || row != NavItem::Page(Page::Shares))
-    }
-
-    pub(in crate::tui) fn current_nav(&self) -> NavItem {
-        if self.nav
-            && let Some(item) = self.nav_focus
-        {
-            return item;
-        }
-        if self.page == Page::Shares && !self.more_open {
-            NavItem::More
-        } else {
-            NavItem::Page(self.page)
-        }
+        .filter(move |&row| open || row != Page::Shares)
     }
 
     pub(super) fn toggle_more(&mut self) {
-        self.tools = None;
         self.more_open = !self.more_open;
         self.nav = true;
-        self.nav_focus = Some(if self.more_open {
-            NavItem::Page(Page::Shares)
+        self.set_page(if self.more_open {
+            Page::Shares
         } else {
-            NavItem::More
+            Page::More
         });
     }
 
     pub(super) fn shift_nav(&mut self, delta: isize) {
         let index = self
             .nav_rows()
-            .position(|row| row == self.current_nav())
+            .position(|row| row == self.page)
             .unwrap_or(0);
         let next = (index as isize + delta).rem_euclid(self.nav_rows().count() as isize) as usize;
-        if let Some(item) = self.nav_rows().nth(next) {
-            match item {
-                NavItem::More | NavItem::Page(Page::Shares) => self.nav_focus = Some(item),
-                NavItem::Page(page) => self.set_page(page),
-            }
+        if let Some(page) = self.nav_rows().nth(next) {
+            self.set_page(page);
         }
     }
 
     pub(super) fn navigation_key(&mut self, key: KeyCode) -> bool {
         use KeyCode::*;
         if let Char(ch) = key {
-            if Some(ch) == NavItem::More.shortcut() {
+            if Some(ch) == Page::More.shortcut() {
                 self.toggle_more();
                 return true;
             }
-            if let Some(NavItem::Page(page)) =
-                self.nav_rows().find(|row| row.shortcut() == Some(ch))
-            {
+            if let Some(page) = self.nav_rows().find(|row| row.shortcut() == Some(ch)) {
                 self.set_page(page);
                 self.nav = false;
                 return true;
@@ -76,33 +57,23 @@ impl App {
                 return true;
             }
         }
-        if !self.nav {
+        if !self.nav && self.page != Page::More {
             return false;
         }
         match key {
-            Up => self.shift_nav(-1),
-            Down => self.shift_nav(1),
-            Left if self.more_open
-                && matches!(
-                    self.current_nav(),
-                    NavItem::More | NavItem::Page(Page::Shares)
-                ) =>
-            {
+            Up | Down => {
+                self.nav = true;
+                self.shift_nav(if key == Up { -1 } else { 1 });
+            }
+            Left if self.more_open && matches!(self.page, Page::More | Page::Shares) => {
                 self.toggle_more()
             }
-            Enter | Right => match self.current_nav() {
-                NavItem::More => self.toggle_more(),
-                NavItem::Page(page) => {
-                    if self.page != page {
-                        self.set_page(page);
-                    }
-                    self.nav = false;
-                }
-            },
-            Esc => {
-                self.nav = false;
-                self.more_open = self.page == Page::Shares;
+            Left => self.nav = true,
+            Enter | Right if self.page == Page::More => {
+                self.nav = true;
+                self.set_page(Page::Shares);
             }
+            Enter | Right | Esc => self.nav = false,
             _ => {}
         }
         true
