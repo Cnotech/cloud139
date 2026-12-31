@@ -113,7 +113,7 @@ test('TUI-A02.relogin 重新登录支持刷新、取消、回退和掩码 Token 
     const starts = () => fx.mock.requests.filter(row => row.endpoint.endsWith('/getRsaPublicKey')).length;
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(term, '项目');
-    await term.press('5', 'End', 'Up', 'Enter');
+    await term.press('6', 'End', 'Up', 'Enter');
     await see(term, '等待扫码');
     await see(term, '刷新二维码');
     assert.ok((await term.state()).text.includes('█'));
@@ -156,7 +156,7 @@ test('TUI-A02.rescan 重新扫码确认后自动关闭并恢复焦点', async t 
     const ui = session('TUI-A02.rescan');
     await ui.run(bin, ['interactive', '-c', fx.config]);
     await see(ui.term, '项目');
-    await ui.term.press('5');
+    await ui.term.press('6');
     await see(ui.term, '重新登录');
     await ui.term.getByText('重新登录').click();
     await see(ui.term, '等待扫码');

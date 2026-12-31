@@ -76,7 +76,7 @@ test('TUI-A01.connect 显式连接和错误令牌', async t => {
     await ui.run(bin, ['interactive', '--connect', service.address, '--token', service.token]);
     await see(ui.term, '项目');
     await ui.term.resize(180, 30);
-    await ui.term.press('5');
+    await ui.term.press('6');
     await see(ui.term, fx.home + '  ›');
     await see(ui.term, '配置文件');
     await see(ui.term, realpathSync(config));

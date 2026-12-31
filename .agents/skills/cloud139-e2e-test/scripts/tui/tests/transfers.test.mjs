@@ -293,7 +293,7 @@ test('TUI-A15.limit 两个客户端观察并行任务数并拒绝非法值', asy
     await second.run(bin, options);
     await see(first.term, '项目');
     await see(second.term, '项目');
-    await first.term.press('5');
+    await first.term.press('6');
     await second.term.press('2');
     await see(second.term, '并行任务数 5');
     async function setLimit(value) {

@@ -196,7 +196,7 @@ test('TUI-A10.version 启动时异步检查一次，关闭详情不取消，失�
         assert.match(files, /项目\//);
         assert.doesNotMatch(files, /检查更新|版本更新|有新版本/);
       }
-      await term.press('5', 'End', 'Up', 'Up');
+      await term.press('6', 'End', 'Up', 'Up');
       await see(term, 'Enter 版本详情');
       const settings = await frame(term, 'version-settings-' + scenario);
       assert.ok(settings.includes(current));
@@ -346,6 +346,9 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     const menu = await frame(term, 'menu');
     assert.match(menu, /选中目录[\s\S]*查看详情 +i +│[\s\S]*下载 +d +│[\s\S]*当前目录[\s\S]*新建文件夹[\s\S]*上传/);
     checkRows(menu, '查看详情', '下载', 2);
+    checkRows(menu, '下载', '创建分享链接', 2);
+    checkRows(menu, '创建分享链接', '复制路径', 2);
+    assert.doesNotMatch(menu, /已发出|打开链接/);
     checkRows(menu, '新建文件夹', '上传', 2);
     assert.doesNotMatch(menu, /手动输入路径|下载到本地|新建目录/);
     assert.match(menu, /复制路径 +p +│/);
@@ -378,7 +381,7 @@ test('TUI-A10.layout 文件页、操作菜单和窄屏导航', async t => {
     await see(term, '报告-001.txt');
     await see(term, '..  上一级');
     checkRows((await term.state()).text, '报告-001.txt', '报告-002.txt', 2);
-    await term.press('5');
+    await term.press('6');
     await see(term, '重新登录');
     checkRows((await term.state()).text, '当前版本', '重新登录', 2);
     await term.press('1');

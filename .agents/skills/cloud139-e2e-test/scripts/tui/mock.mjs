@@ -94,7 +94,7 @@ export async function startMock({
         }
         if (url === '/yun-share/richlifeApp/devapp/IOutLink/getOutLinkGeneral') return share({ isPasswd: 1 });
         if (url === '/yun-share/richlifeApp/devapp/IOutLink/getOutLinkInfoV6') {
-          if (body.getOutLinkInfoReq?.passwd !== '0ab1') return send({ success: true, code: '9188', resultCode: '9188' });
+          if (body.getOutLinkInfoReq?.linkID !== 'DirectDemo' && body.getOutLinkInfoReq?.passwd !== '0ab1') return send({ success: true, code: '9188', resultCode: '9188' });
           return share({ lkName: '测试分享', caLength: '0', coLength: '1',
             coLst: [{ coID: 'F1', coName: '分享文档.txt', coSize: 21 }] });
         }
