@@ -6,6 +6,7 @@ mod exit;
 mod input;
 mod login;
 mod menu;
+mod navigation;
 mod network;
 mod pages;
 mod paths;
@@ -44,30 +45,40 @@ pub(super) enum Page {
     Transfers,
     Sync,
     Trash,
+    Shares,
     Settings,
 }
 
 impl Page {
-    pub(super) const ALL: [Self; 5] = [
-        Self::Files,
-        Self::Transfers,
-        Self::Sync,
-        Self::Trash,
-        Self::Settings,
-    ];
-
     pub(super) fn title(self) -> &'static str {
         match self {
             Self::Files => "我的文件",
             Self::Transfers => "传输",
             Self::Sync => "同步",
             Self::Trash => "回收站",
+            Self::Shares => "分享管理",
             Self::Settings => "设置",
         }
     }
+}
 
-    fn shift(self, amount: isize) -> Self {
-        Self::ALL[(self as isize + amount).rem_euclid(Self::ALL.len() as isize) as usize]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NavItem {
+    Page(Page),
+    More,
+}
+
+impl NavItem {
+    pub(super) fn shortcut(self) -> char {
+        match self {
+            Self::Page(Page::Files) => '1',
+            Self::Page(Page::Transfers) => '2',
+            Self::Page(Page::Sync) => '3',
+            Self::Page(Page::Trash) => '4',
+            Self::More => '5',
+            Self::Page(Page::Shares) => 'h',
+            Self::Page(Page::Settings) => '6',
+        }
     }
 }
 
@@ -304,6 +315,7 @@ impl Listing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Hit {
     Nav(Page),
+    More,
     NavArea,
     Body,
     Input,
@@ -547,6 +559,8 @@ impl Notice {
 pub(super) struct App {
     pub page: Page,
     pub nav: bool,
+    pub more_open: bool,
+    nav_focus: Option<NavItem>,
     pub wide: bool,
     pub small: bool,
     pub color: bool,
@@ -611,6 +625,8 @@ impl App {
         Self {
             page: Page::Files,
             nav: false,
+            more_open: false,
+            nav_focus: None,
             wide: false,
             small: false,
             color: !env_flag("NO_COLOR"),

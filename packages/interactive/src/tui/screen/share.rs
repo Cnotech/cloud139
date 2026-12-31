@@ -1,4 +1,4 @@
-use super::{FG, GOLD, GRAY, Hit, Rect, STRONG, Screen, bytes, width};
+use super::{App, FG, GOLD, GRAY, Hit, Rect, STRONG, Screen, bytes, width};
 use crate::tui::app::share::{Mode, Panel};
 
 impl Screen<'_, '_> {
@@ -13,11 +13,11 @@ impl Screen<'_, '_> {
         let title = match p.mode {
             Mode::Settings => "分享设置",
             Mode::Confirm => "确认生成链接",
-            Mode::Sent => "发出的分享",
+            Mode::Sent => return,
             Mode::Detail => "分享详情",
             Mode::Cancel => "确认取消分享",
             Mode::Input => "打开分享链接",
-            Mode::Code => "提取分享",
+            Mode::Code => "输入提取码",
             Mode::Folder => "查看分享",
             Mode::Report => "分享结果",
         };
@@ -40,30 +40,7 @@ impl Screen<'_, '_> {
                 );
                 labels.extend(p.sources.iter().map(|r| r.path.clone()));
             }
-            Mode::Sent => {
-                header = format!(
-                    "已加载 {} / {} 条  ·  已选 {} 条",
-                    p.records.len(),
-                    p.total,
-                    p.selected.len()
-                );
-                if p.pending.is_none() && p.records.is_empty() && p.status.is_empty() {
-                    header = "暂无发出的分享".into()
-                }
-                for r in &p.records {
-                    labels.push(format!(
-                        "{} {}  ·  {}  {}",
-                        if p.selected.contains(&r.id) {
-                            "✓"
-                        } else {
-                            " "
-                        },
-                        r.name,
-                        r.state,
-                        r.counts
-                    ))
-                }
-            }
+            Mode::Sent => return,
             Mode::Detail => {
                 if let Some(d) = &p.detail {
                     header = d.title.clone();
@@ -127,7 +104,7 @@ impl Screen<'_, '_> {
             }
             Mode::Report => labels.clone_from(&p.report),
         }
-        if !matches!(p.mode, Mode::Sent | Mode::Folder) {
+        if !matches!(p.mode, Mode::Folder) {
             labels = labels
                 .into_iter()
                 .flat_map(|text| {
@@ -146,7 +123,7 @@ impl Screen<'_, '_> {
         let first = (p.cursor() + 1).saturating_sub(n);
         for (i, text) in labels.iter().enumerate().skip(first).take(n) {
             let area = row(4 + (i - first) as u16 * gap);
-            let selected = i == p.cursor() && matches!(p.mode, Mode::Sent | Mode::Folder);
+            let selected = i == p.cursor() && matches!(p.mode, Mode::Folder);
             if selected {
                 self.option(area)
             }
@@ -172,6 +149,74 @@ impl Screen<'_, '_> {
                 p.focus == Some(i),
             );
             right = x.saturating_sub(2);
+        }
+    }
+}
+
+impl Screen<'_, '_> {
+    pub(super) fn sent_shares(&mut self, area: Rect, app: &mut App) {
+        let Some(panel) = &mut app.share else { return };
+        let x = area.x + 2;
+        let right = area.right() - 2;
+        let footer = Rect::new(x, area.bottom() - 2, right - x, 1);
+        let focused = !app.nav && app.tools.is_none();
+        if panel.records.is_empty() {
+            let message = if panel.status.is_empty() {
+                "暂无发出的分享"
+            } else {
+                &panel.status
+            };
+            self.center(area, message, GRAY);
+            return;
+        }
+        let stride = 1 + self.row_gap;
+        let top = area.y + 3 + self.row_gap;
+        let visible = (footer.y - top).div_ceil(stride) as usize;
+        panel.sent.fit(panel.records.len(), visible);
+        let col = right - 54;
+        self.text(
+            Rect::new(x + 5, area.y + 1, col - x - 5, 1),
+            "分享内容",
+            GRAY,
+        );
+        self.text(
+            Rect::new(col, area.y + 1, right - col, 1),
+            "状态  /  创建时间  /  有效期",
+            GRAY,
+        );
+        self.divider(footer, area.y + 2);
+        for (n, row) in panel
+            .records
+            .iter()
+            .enumerate()
+            .skip(panel.sent.top)
+            .take(visible)
+        {
+            let y = top + (n - panel.sent.top) as u16 * stride;
+            let selected = focused && panel.sent.index == n;
+            self.entry(Rect::new(x, y, right - x, 1), n, selected);
+            if selected {
+                self.text(Rect::new(x, y, 1, 1), "›", STRONG);
+            }
+            let tick = Rect::new(x + 1, y, 3, 1);
+            let checked = panel.selected.contains(&row.id);
+            self.text(
+                tick,
+                if checked { "[✓]" } else { "[ ]" },
+                if checked { GOLD } else { GRAY },
+            );
+            self.hit(tick, Hit::Check(n));
+            self.text(
+                Rect::new(x + 5, y, col - x - 6, 1),
+                &row.name,
+                if selected { STRONG } else { FG },
+            );
+            self.text(Rect::new(col, y, right - col, 1), &row.state, FG);
+        }
+        if !panel.modal() && !panel.status.is_empty() {
+            self.text(footer, &panel.status, GOLD);
+        } else if let Some(current) = panel.records.get(panel.sent.index) {
+            self.text(footer, &current.counts, GRAY);
         }
     }
 }

@@ -1,3 +1,4 @@
+use super::layout::hit;
 use super::*;
 use crate::protocol::share::{Action, Detail, Node, Record, Reply};
 use KeyCode::*;
@@ -250,4 +251,135 @@ fn share_preview_wraps_long_paths_and_returns_to_the_top_for_details() {
     });
     assert_eq!(a.share.as_ref().unwrap().scroll, 0);
     assert!(cells(&render(&mut a, 80, 24)).contains("长期有效"));
+}
+
+fn load_sent(a: &mut App) {
+    let (id, action) = request(a);
+    assert!(matches!(action, Action::List(1)));
+    let records = ["A", "B"]
+        .into_iter()
+        .map(|id| Record {
+            id: id.into(),
+            name: format!("样本{id}"),
+            state: "有效  创建 2026-12-30 12:34  长期有效".into(),
+            counts: "浏览 0  下载 3  转存 1".into(),
+        })
+        .collect();
+    a.receive(Event::Share {
+        id,
+        reply: Reply::List { records, total: 2 },
+    });
+}
+
+#[test]
+fn more_focus_and_numbered_pages_do_not_change_file_selection() {
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let mut a = setup();
+        key(&mut a, Char(' '));
+        render(&mut a, w, h);
+        key(&mut a, Char('5'));
+        assert!(a.nav && a.more_open && a.page == Page::Files);
+        render(&mut a, w, h);
+        let top = hit(&a, Hit::Nav(Page::Trash));
+        let parent = hit(&a, Hit::More);
+        let sub = hit(&a, Hit::Nav(Page::Shares));
+        let last = hit(&a, Hit::Nav(Page::Settings));
+        assert!(top.y < parent.y && parent.y < sub.y && sub.y < last.y);
+        key(&mut a, Char('5'));
+        assert!(!a.more_open && a.take_requests().is_empty());
+        render(&mut a, w, h);
+        click(&mut a, Hit::More);
+        assert!(a.take_requests().is_empty());
+        render(&mut a, w, h);
+        if w == 80 {
+            key(&mut a, Enter)
+        } else {
+            click(&mut a, Hit::Nav(Page::Shares))
+        }
+        assert!(!a.nav && a.page == Page::Shares);
+        load_sent(&mut a);
+        let text = cells(&render(&mut a, w, h));
+        assert!(
+            text.contains("发出的分享") && text.contains("浏览0下载3转存1"),
+            "{text}"
+        );
+        assert!(text.contains("o打开分享链接"), "{text}");
+        assert_eq!(
+            hit(&a, Hit::Row(1)).y - hit(&a, Hit::Row(0)).y,
+            if h >= 30 { 2 } else { 1 }
+        );
+        key(&mut a, Char('6'));
+        assert!(a.page == Page::Settings && a.share.is_none());
+        key(&mut a, Char('1'));
+        assert_eq!(a.files.checked.len(), 1);
+    }
+}
+
+#[test]
+fn share_link_opens_directly_or_asks_for_code_and_preserves_list() {
+    let mut a = setup();
+    key(&mut a, Char('h'));
+    load_sent(&mut a);
+    render(&mut a, 80, 24);
+    click(&mut a, Hit::Check(1));
+    for needed in [false, true] {
+        key(&mut a, Char('o'));
+        let text = cells(&render(&mut a, 80, 24));
+        assert!(text.contains("打开分享链接") && !text.contains("四位提取码"));
+        a.input(Input::Paste("https://caiyun.139.com/w/i/Example".into()));
+        key(&mut a, F(9));
+        let (mut id, action) = request(&mut a);
+        assert!(matches!(action, Action::Open { code: None, .. }));
+        if needed {
+            for reason in ["share_code_required", "share_code_invalid"] {
+                a.receive(Event::Share {
+                    id,
+                    reply: Reply::Error {
+                        code: reason.into(),
+                        message: "请提取".into(),
+                    },
+                });
+                assert!(cells(&render(&mut a, 80, 24)).contains("输入四位提取码"));
+                for c in "56h1".chars() {
+                    key(&mut a, Char(c));
+                }
+                key(&mut a, Enter);
+                let (next, action) = request(&mut a);
+                assert!(matches!(action,Action::Open{code:Some(x),..} if x=="56h1"));
+                id = next;
+            }
+        }
+        a.receive(Event::Share {
+            id,
+            reply: Reply::Folder {
+                title: "示例".into(),
+                items: vec![],
+                total: Some(0),
+            },
+        });
+        assert!(cells(&render(&mut a, 80, 24)).contains("查看分享"));
+        key(&mut a, Esc);
+        let p = a.share.as_ref().unwrap();
+        assert!(!p.modal() && p.input.is_empty() && p.code.is_empty());
+        assert!(p.selected.contains("B") && p.sent.index == 1);
+        assert!(a.take_requests().is_empty());
+    }
+}
+
+#[test]
+fn leaving_sent_page_discards_late_response() {
+    let mut a = setup();
+    key(&mut a, Char('h'));
+    let (id, _) = request(&mut a);
+    key(&mut a, Char('1'));
+    key(&mut a, Char('h'));
+    a.receive(Event::Share {
+        id,
+        reply: Reply::Error {
+            code: "stale".into(),
+            message: "旧回执".into(),
+        },
+    });
+    load_sent(&mut a);
+    assert!(!cells(&render(&mut a, 100, 30)).contains("旧回执"));
 }

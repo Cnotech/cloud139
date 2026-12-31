@@ -57,6 +57,22 @@ impl Screen<'_, '_> {
             Page::Transfers => ("传输".into(), String::new()),
             Page::Sync if app.rules.is_empty() => ("同步".into(), String::new()),
             Page::Sync => ("同步".into(), format!("{} 条规则", app.rules.len())),
+            Page::Shares => {
+                let mut count = String::new();
+                if let Some(panel) = &app.share {
+                    if panel.total > 0 {
+                        count = if panel.records.len() < panel.total {
+                            format!("已加载 {} / {} 条", panel.records.len(), panel.total)
+                        } else {
+                            format!("{} 条", panel.total)
+                        };
+                    }
+                    if !panel.selected.is_empty() {
+                        count.push_str(&format!(" · 已选 {} 条", panel.selected.len()));
+                    }
+                }
+                ("分享管理 / 发出的分享".into(), count)
+            }
             Page::Settings => ("设置".into(), String::new()),
         };
         let x = area.x + 2;
@@ -100,6 +116,7 @@ impl Screen<'_, '_> {
             Page::Files | Page::Trash => self.files(area, app),
             Page::Transfers => self.transfers(area, app),
             Page::Sync => self.rules(area, app),
+            Page::Shares => self.sent_shares(area, app),
             Page::Settings => self.settings(area, app),
         }
     }

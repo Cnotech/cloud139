@@ -543,7 +543,7 @@ fn rule_detail_and_log_keep_actions_in_scope() {
 fn default_download_validates_current_service_path_and_ignores_cancelled_requests() {
     let mut app = online(false);
     app.take_requests();
-    for code in [Char('5'), Down, Enter] {
+    for code in [Char('6'), Down, Enter] {
         key(&mut app, code);
     }
     let browse = |app: &mut App, expected: &str| {

@@ -2,7 +2,7 @@ use super::*;
 use crate::protocol::{Action, Scope};
 use ratatui::layout::Rect;
 
-fn hit(app: &App, target: Hit) -> Rect {
+pub(super) fn hit(app: &App, target: Hit) -> Rect {
     app.hits.iter().find(|(_, h)| *h == target).unwrap().0
 }
 
@@ -117,7 +117,13 @@ fn window_height_sets_the_same_gap_for_all_pages_and_navigation() {
         (120, 36, 1),
         (100, 24, 0),
     ] {
-        for page in Page::ALL {
+        for page in [
+            Page::Files,
+            Page::Transfers,
+            Page::Sync,
+            Page::Trash,
+            Page::Settings,
+        ] {
             app.page = page;
             key(&mut app, KeyCode::Home);
             render(&mut app, w, h);
@@ -1039,7 +1045,7 @@ fn windows_paths_are_shortened_for_display_only() {
             local: false,
         });
         app.take_requests();
-        key(&mut app, Char('5'));
+        key(&mut app, Char('6'));
         let text = cells(&render(&mut app, 80, 24));
         assert!(text.contains(r"下载目录D:\我的资料›"));
         assert!(text.contains(r"配置文件C:\配置\账号.toml"));
@@ -1081,7 +1087,7 @@ fn settings_version_opens_a_read_only_dialog_and_preserves_focus() {
     for (w, h) in [(80, 24), (100, 30)] {
         let mut app = online(false);
         app.take_requests();
-        key(&mut app, Char('5'));
+        key(&mut app, Char('6'));
         key(&mut app, End);
         key(&mut app, Up);
         key(&mut app, Up);
@@ -1170,7 +1176,7 @@ fn version_warning_waits_for_ready_expires_and_does_not_repeat_on_reconnect() {
         let text = cells(&render(&mut app, 80, 24));
         assert!(text.lines().last().unwrap().contains(warning));
         assert!(app.expire_notice(now + Duration::from_secs(5)));
-        key(&mut app, KeyCode::Char('5'));
+        key(&mut app, KeyCode::Char('6'));
         assert!(cells(&render(&mut app, 80, 24)).contains("⚠版本不一致"));
         click(&mut app, Hit::Row(4));
         let text = cells(&render(&mut app, 80, 24));
@@ -1195,7 +1201,7 @@ fn version_warning_waits_for_ready_expires_and_does_not_repeat_on_reconnect() {
 fn version_dialog_compares_release_precedence_and_ignores_failures() {
     use crate::tui::version::{CURRENT, Update};
     let mut app = online(true);
-    key(&mut app, KeyCode::Char('5'));
+    key(&mut app, KeyCode::Char('6'));
     render(&mut app, 80, 24);
     click(&mut app, Hit::Row(4));
     for (tag, confirmed, available) in [
@@ -1226,7 +1232,7 @@ fn version_update_survives_disconnect_and_preserves_mismatch_advice() {
         app.terminal_title(),
         format!("cloud139 ⚠ 客户端 {CURRENT} / 服务端 v0.0.1 · 有新版本 v999.0.0")
     );
-    key(&mut app, KeyCode::Char('5'));
+    key(&mut app, KeyCode::Char('6'));
     let text = cells(&render(&mut app, 80, 24));
     assert!(text.contains(&format!("当前版本{CURRENT}⚠版本不一致有新版本v999.0.0›")));
     click(&mut app, Hit::Row(4));
@@ -1244,7 +1250,7 @@ fn version_update_survives_disconnect_and_preserves_mismatch_advice() {
 fn settings_opens_the_picker_at_the_displayed_download_directory() {
     use KeyCode::{Char, Down, Enter};
     let mut local = online(true);
-    key(&mut local, Char('5'));
+    key(&mut local, Char('6'));
     let cwd = std::env::current_dir().unwrap();
     assert_eq!(local.download_dir(), cwd.to_str().unwrap());
     let screen = cells(&render(&mut local, 180, 30));
@@ -1259,7 +1265,7 @@ fn settings_opens_the_picker_at_the_displayed_download_directory() {
         home_dir: Some("/home/用户".into()),
         local: false,
     });
-    key(&mut remote, Char('5'));
+    key(&mut remote, Char('6'));
     assert!(cells(&render(&mut remote, 80, 24)).contains("下载目录/home/用户›"));
     click(&mut remote, Hit::Row(1));
     key(&mut local, Down);
@@ -1287,7 +1293,7 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
     ] {
         let mut app = online(true);
         app.take_requests();
-        key(&mut app, Char('5'));
+        key(&mut app, Char('6'));
         let path = format!("/服务主机/{}/账号.toml", "工作目录".repeat(9));
         app.config_path = Some(path.clone());
         let screen = render(&mut app, w, h);
@@ -1321,7 +1327,7 @@ fn settings_config_path_is_read_only_and_exit_keeps_its_action() {
     }
 
     let mut remote = online(false);
-    key(&mut remote, Char('5'));
+    key(&mut remote, Char('6'));
     let screen = render(&mut remote, 80, 24);
     assert!(cells(&screen).contains("/服务主机/账号.toml"));
     click(&mut remote, Hit::Row(6));

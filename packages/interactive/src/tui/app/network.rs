@@ -321,6 +321,13 @@ impl App {
         }
         if first {
             self.share = None;
+            self.nav_focus = None;
+            if epoch_changed || account != Account::Ready {
+                self.more_open = false;
+                if self.page == Page::Shares {
+                    self.page = Page::Files;
+                }
+            }
             self.clipboard = None;
             self.outgoing
                 .retain(|r| !matches!(r, Request::Share { .. }));
@@ -456,6 +463,9 @@ impl App {
                 self.back.clear();
                 self.refresh_files();
                 self.outgoing.push(Request::Quota);
+                if self.page == Page::Shares {
+                    self.start_share(Vec::new(), super::share::Mode::Sent);
+                }
                 if self.page == Page::Trash {
                     self.refresh_trash();
                 }

@@ -83,14 +83,14 @@ fn settings_validate_limits_locally_and_only_submit_valid_changes() {
     for (symbol, limit) in [('+', 6), ('-', 4)] {
         let mut app = online(true);
         app.take_requests();
-        keys(&mut app, &[Char('5'), Char(symbol)]);
+        keys(&mut app, &[Char('6'), Char(symbol)]);
         assert!(
             matches!(app.take_requests().as_slice(),[Request::Write{write:Write::SetLimit{limit:n,revision:1},..}] if *n==limit)
         );
     }
     let mut app = online(true);
     app.take_requests();
-    keys(&mut app, &[Char('5'), Enter, Backspace, Char('0'), Enter]);
+    keys(&mut app, &[Char('6'), Enter, Backspace, Char('0'), Enter]);
     assert!(app.message.contains("1–16") && app.take_requests().is_empty());
     keys(&mut app, &[Backspace, Char('1'), Char('6'), Enter]);
     assert!(matches!(
@@ -103,7 +103,7 @@ fn settings_validate_limits_locally_and_only_submit_valid_changes() {
     let mut app = online(true);
     let (color, emoji) = (app.color, app.emoji);
     app.take_requests();
-    keys(&mut app, &[Char('5'), Down, Down, Enter, Down, Enter]);
+    keys(&mut app, &[Char('6'), Down, Down, Enter, Down, Enter]);
     assert_eq!((app.color, app.emoji), (!color, !emoji));
     keys(
         &mut app,

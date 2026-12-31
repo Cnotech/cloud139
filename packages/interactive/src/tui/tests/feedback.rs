@@ -3,11 +3,21 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn unbound_escape_shows_a_temporary_exit_hint_on_every_page() {
-    for number in '1'..='5' {
+    for number in ['1', '2', '3', '4', '6', 'h'] {
         let mut app = online(true);
         app.color = true;
         key(&mut app, KeyCode::Char(number));
-        app.take_requests();
+        for r in app.take_requests() {
+            if let Request::Share { id, .. } = r {
+                app.receive(Event::Share {
+                    id,
+                    reply: crate::protocol::share::Reply::List {
+                        records: vec![],
+                        total: 0,
+                    },
+                });
+            }
+        }
         let now = Instant::now();
         for _ in 0..2 {
             key(&mut app, KeyCode::Esc);
@@ -104,7 +114,7 @@ fn manual_refresh_waits_then_shows_a_scoped_result_even_for_empty_directories() 
         assert!(app.expire_notice(now + Duration::from_secs(4)));
         key(&mut app, KeyCode::F(5));
         let late = view(&app);
-        key(&mut app, KeyCode::Char('5'));
+        key(&mut app, KeyCode::Char('6'));
         page(&mut app, late, 1, vec![item(1)], false);
         assert!(app.notice.is_none());
     }

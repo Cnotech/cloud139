@@ -44,7 +44,7 @@ pub(in crate::tui) struct Panel {
     history: Vec<Directory>,
     pub pending: Option<(u64, Action)>,
     pub status: String,
-    pub index: usize,
+    pub sent: super::Cursor,
     pub focus: Option<usize>,
     pub report: Vec<String>,
     pub scroll: usize,
@@ -52,6 +52,10 @@ pub(in crate::tui) struct Panel {
 }
 type Button = (K, &'static str);
 impl Panel {
+    pub fn modal(&self) -> bool {
+        self.mode != Mode::Sent
+    }
+
     pub fn days(&self) -> Option<u8> {
         [None, Some(7), Some(1)][self.expiry]
     }
@@ -69,7 +73,7 @@ impl Panel {
         }
         match self.mode {
             Mode::Input => vec![(Esc, "Esc 取消"), (F(9), "F9 打开")],
-            Mode::Code => vec![(Esc, "Esc 上一步"), (F(9), "F9 提取")],
+            Mode::Code => vec![(Esc, "Esc 上一步"), (F(9), "F9 提取并打开")],
             Mode::Settings => vec![
                 (Esc, "Esc 取消"),
                 (Char('t'), "t 切换自动填充"),
@@ -77,21 +81,7 @@ impl Panel {
             ],
             Mode::Confirm => vec![(Esc, "Esc 上一步"), (Char('y'), "y 生成链接")],
             Mode::Cancel => vec![(Esc, "Esc 取消"), (Char('y'), "y 确认取消分享")],
-            Mode::Sent => {
-                let mut b = vec![
-                    (Esc, "Esc 关闭"),
-                    (Char('o'), "o 打开链接"),
-                    (F(5), "F5 刷新"),
-                ];
-                if !self.records.is_empty() {
-                    b.extend([
-                        (Char(' '), "Space 勾选"),
-                        (Delete, "Del 取消分享"),
-                        (Char('i'), "i 详情"),
-                    ])
-                }
-                b
-            }
+            Mode::Sent => vec![],
             Mode::Detail => {
                 let mut b = vec![(Esc, "Esc 关闭")];
                 if let Some(d) = &self.detail
@@ -144,7 +134,7 @@ impl Panel {
     }
     pub fn cursor(&self) -> usize {
         match self.mode {
-            Mode::Sent => self.index,
+            Mode::Sent => self.sent.index,
             Mode::Folder => self.folder.index,
             _ => self.scroll,
         }
@@ -155,7 +145,7 @@ impl Panel {
         self.focus = None;
         match self.mode {
             Mode::Sent => {
-                self.index = i;
+                self.sent.index = i;
                 if n < self.total && i + 3 >= n {
                     return Some(Action::List(n / 100 + 1));
                 }
@@ -220,10 +210,10 @@ impl Panel {
             }
             Reply::List { records, total } => {
                 if matches!(action, Action::List(1)) {
-                    if let Some(current) = self.records.get(self.index)
+                    if let Some(current) = self.records.get(self.sent.index)
                         && let Some(index) = records.iter().position(|r| r.id == current.id)
                     {
-                        self.index = index;
+                        self.sent.index = index;
                     }
                     self.cancel.clear();
                     self.records.clear();
@@ -238,7 +228,7 @@ impl Panel {
                 }
                 self.total = total;
                 self.records.extend(records);
-                self.index = self.index.min(self.records.len().saturating_sub(1));
+                self.sent.index = self.sent.index.min(self.records.len().saturating_sub(1));
             }
             Reply::Folder {
                 items,
@@ -370,6 +360,40 @@ impl App {
         }
         self.share = Some(p);
     }
+    pub(super) fn sent_key(&mut self, key: K) {
+        let Some(mut p) = self.share.take() else {
+            return;
+        };
+        if key == K::Esc {
+            if p.pending.is_some() {
+                p.pending = None;
+                p.status.clear();
+            } else if !p.selected.is_empty() {
+                p.selected.clear();
+            } else {
+                self.notify(NoticeKind::Hint, "按 q 退出");
+            }
+        } else if p.pending.is_none()
+            && let Some(action) = self.share_key(&mut p, key)
+        {
+            self.share_action(&mut p, action);
+        }
+        self.share = Some(p);
+    }
+
+    pub(super) fn sent_click(&mut self, index: usize, check: bool, double: bool) {
+        let Some(p) = self.share.as_mut() else { return };
+        if p.pending.is_some() || index >= p.records.len() {
+            return;
+        }
+        p.sent.index = index;
+        if check {
+            self.sent_key(K::Char(' '))
+        } else if double {
+            self.sent_key(K::Enter)
+        }
+    }
+
     pub(super) fn share_input(&mut self, event: Event) {
         let Some(mut p) = self.share.take() else {
             return;
@@ -444,6 +468,15 @@ impl App {
                     p.mode = Mode::Sent;
                     self.share_action(&mut p, Action::List(1))
                 }
+                Mode::Input | Mode::Folder | Mode::Report if self.page == super::Page::Shares => {
+                    p.mode = Mode::Sent;
+                    p.input.clear();
+                    p.code.clear();
+                    p.history.clear();
+                    p.folder = Directory::default();
+                    p.report.clear();
+                    p.scroll = 0;
+                }
                 _ => return,
             }
         } else if matches!(key, K::Tab | K::Right | K::BackTab | K::Left) {
@@ -480,29 +513,31 @@ impl App {
                 });
             }
             (Mode::Sent, Char('o')) => {
+                p.status.clear();
                 p.focus = None;
                 p.cancel.clear();
                 p.mode = Mode::Input;
             }
             (Mode::Sent, F(5)) => return Some(Action::List(1)),
             (Mode::Sent, Char(' ')) => {
-                if let Some(r) = p.records.get(p.index)
+                if let Some(r) = p.records.get(p.sent.index)
                     && !p.selected.remove(&r.id)
                 {
                     p.selected.insert(r.id.clone());
                 }
             }
             (Mode::Sent, Enter | Char('i')) => {
-                return Some(Action::Detail(p.records.get(p.index)?.id.clone()));
+                return Some(Action::Detail(p.records.get(p.sent.index)?.id.clone()));
             }
             (Mode::Sent, Delete) if !p.records.is_empty() => {
+                p.status.clear();
                 p.cancel = p
                     .records
                     .iter()
                     .enumerate()
                     .filter(|(i, r)| {
                         if p.selected.is_empty() {
-                            *i == p.index
+                            *i == p.sent.index
                         } else {
                             p.selected.contains(&r.id)
                         }

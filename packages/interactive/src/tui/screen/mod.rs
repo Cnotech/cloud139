@@ -29,7 +29,7 @@ use ratatui::{
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use super::app::{App, Hit, Page};
+use super::app::{App, Hit, NavItem, Page};
 use crate::protocol::{Account, Item, RuleSpec, Status};
 
 fn rule_paths(rule: &RuleSpec) -> (String, String) {
@@ -114,7 +114,9 @@ fn draw_frame(frame: &mut Frame<'_>, app: &mut App) -> Option<Position> {
         screen.hits.clear();
         screen.popup(area, app);
     }
-    if let Some(panel) = &mut app.share {
+    if let Some(panel) = &mut app.share
+        && panel.modal()
+    {
         screen.hits.clear();
         if !app.small {
             screen.share(area, panel)
@@ -224,39 +226,9 @@ impl Screen<'_, '_> {
     fn navigation(&mut self, area: Rect, app: &App) {
         self.border(area, ">cloud139", app.nav);
         self.hit(area, Hit::NavArea);
-        for (index, page) in Page::ALL.iter().copied().enumerate() {
+        for (index, item) in app.nav_rows().enumerate() {
             let y = area.y + 2 + index as u16 * (1 + self.row_gap);
-            let row = Rect::new(area.x + 1, y, area.width - 2, 1);
-            let selected = app.page == page;
-            if selected {
-                self.highlight(row);
-            }
-            if selected && app.nav {
-                self.text(row, "›", STRONG);
-            }
-            self.nav_label(row, page, index, selected);
-            if page == Page::Transfers
-                && let n = status_bar::active(app)
-                && n > 0
-            {
-                let count = if n > 999 {
-                    "99+".to_string()
-                } else {
-                    format!("{n:>3}")
-                };
-                self.text(Rect::new(area.right() - 5, row.y, 3, 1), &count, GRAY);
-            } else if page == Page::Sync {
-                let issues: usize = app.rules.iter().map(|rule| rule.issues).sum();
-                if issues > 0 {
-                    self.right(
-                        area.right() - 2,
-                        row.y,
-                        &format!("! {}", issues.min(999)),
-                        GOLD,
-                    );
-                }
-            }
-            self.hit(row, Hit::Nav(page));
+            self.nav_row(Rect::new(area.x + 1, y, area.width - 2, 1), item, app);
         }
         let capacity = Rect::new(area.x + 2, area.bottom() - 2, area.width - 4, 1);
         if let Some(username) = &app.username {
@@ -294,18 +266,73 @@ impl Screen<'_, '_> {
         }
     }
 
-    fn nav_label(&mut self, row: Rect, page: Page, index: usize, selected: bool) {
+    fn nav_row(&mut self, row: Rect, item: NavItem, app: &App) {
+        let active = app.current_nav() == item;
+        if active {
+            self.highlight(row);
+            if app.nav {
+                self.text(row, "›", STRONG);
+            }
+        }
+        let (label, icon, hit) = match item {
+            NavItem::More => (
+                if app.more_open {
+                    "更多 ▾"
+                } else {
+                    "更多 ▸"
+                },
+                "⋯",
+                Hit::More,
+            ),
+            NavItem::Page(page) => (
+                page.title(),
+                match page {
+                    Page::Files => "📂",
+                    Page::Transfers => "↑↓",
+                    Page::Sync => "🔄",
+                    Page::Trash => "🗑️",
+                    Page::Settings => "⚙️",
+                    Page::Shares => "└",
+                },
+                Hit::Nav(page),
+            ),
+        };
+        let child = item == NavItem::Page(Page::Shares);
         let mut x = row.x + 1;
-        if self.emoji {
-            let icon = ["📂", "↑↓", "🔄", "🗑️", "⚙️"][index];
-            self.text(Rect::new(x, row.y, 2, 1), icon, FG);
+        if child || self.emoji {
+            self.text(Rect::new(x, row.y, 2, 1), icon, GRAY);
             x += 3;
         }
+        if child {
+            x += 2;
+        }
         self.text(
-            Rect::new(x, row.y, 8, 1),
-            page.title(),
-            if selected { STRONG } else { GRAY },
+            Rect::new(x, row.y, row.right() - x - 2, 1),
+            label,
+            if active { STRONG } else { GRAY },
         );
+        let badge = match item {
+            NavItem::Page(Page::Transfers) if app.wide && status_bar::active(app) > 0 => {
+                Some(status_bar::active(app).min(999).to_string())
+            }
+            NavItem::Page(Page::Sync) if app.wide => {
+                let n: usize = app.rules.iter().map(|r| r.issues).sum();
+                (n > 0).then(|| format!("! {}", n.min(999)))
+            }
+            _ => None,
+        };
+        self.right(
+            row.right() - 1,
+            row.y,
+            &badge.unwrap_or_else(|| item.shortcut().to_string()),
+            if child || item == NavItem::Page(Page::Sync) && app.rules.iter().any(|r| r.issues > 0)
+            {
+                GOLD
+            } else {
+                GRAY
+            },
+        );
+        self.hit(row, hit);
     }
 
     fn right(&mut self, end: u16, y: u16, text: &str, color: Color) {

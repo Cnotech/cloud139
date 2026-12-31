@@ -8,12 +8,17 @@ use std::time::{Duration, Instant};
 
 impl App {
     pub(in crate::tui) fn input(&mut self, event: Event) {
-        if self.share.is_some() {
-            self.share_input(event);
+        if self.share.as_ref().is_some_and(|p| p.modal()) {
+            if !self.small || matches!(&event,Event::Key(k) if k.code==KeyCode::Esc) {
+                self.share_input(event);
+            }
             return;
         }
         if self.submitting.is_some() {
             return;
+        }
+        if !self.nav {
+            self.nav_focus = None;
         }
         match event {
             Event::Key(key) => self.key(key),
@@ -109,23 +114,7 @@ impl App {
             }
             return;
         }
-        if let KeyCode::Char(value @ '1'..='5') = code {
-            self.set_page(Page::ALL[value as usize - '1' as usize]);
-            self.nav = false;
-            return;
-        }
-        if code == KeyCode::Char('m') && (self.nav || !self.wide && self.page != Page::Files) {
-            self.tools = None;
-            self.nav = !self.nav;
-            return;
-        }
-        if self.nav {
-            match code {
-                KeyCode::Up => self.set_page(self.page.shift(-1)),
-                KeyCode::Down => self.set_page(self.page.shift(1)),
-                KeyCode::Esc | KeyCode::Right | KeyCode::Enter => self.nav = false,
-                _ => {}
-            }
+        if self.navigation_key(code) {
             return;
         }
         if let Some(index) = self.tools {
@@ -470,9 +459,9 @@ impl App {
                     -1
                 };
                 if self.dialogs.is_empty() {
-                    if matches!(target, Hit::Nav(_) | Hit::NavArea) {
+                    if matches!(target, Hit::Nav(_) | Hit::More | Hit::NavArea) {
                         self.nav = true;
-                        self.set_page(self.page.shift(amount));
+                        self.shift_nav(amount);
                     } else if matches!(target, Hit::Body | Hit::Row(_) | Hit::Check(_)) {
                         self.nav = false;
                         self.tools = None;
@@ -608,8 +597,9 @@ impl App {
                 self.tools = None;
                 self.sort_files(order);
             }
+            Hit::More => self.toggle_more(),
             Hit::Nav(page) => {
-                self.nav = self.wide;
+                self.nav = false;
                 self.set_page(page);
             }
             Hit::NavArea | Hit::Key(KeyCode::Left) => {
@@ -620,7 +610,7 @@ impl App {
             Hit::Key(key) => {
                 if !matches!(
                     key,
-                    KeyCode::F(8) | KeyCode::Char('m' | 'q' | '?' | '1'..='5')
+                    KeyCode::F(8) | KeyCode::Char('m' | 'q' | '?' | '1'..='6' | 'h')
                 ) && self.ready()
                 {
                     self.nav = false;
@@ -633,6 +623,10 @@ impl App {
             Hit::Row(index) | Hit::Check(index) => {
                 self.nav = false;
                 self.tools = None;
+                if self.page == Page::Shares {
+                    self.sent_click(index, matches!(hit, Hit::Check(_)), double);
+                    return;
+                }
                 self.page_cursor().index = index;
                 if self.ready()
                     && self.page == Page::Files

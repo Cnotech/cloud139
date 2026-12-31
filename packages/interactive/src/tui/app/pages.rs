@@ -124,6 +124,21 @@ impl App {
                 }
                 tools.push((Char('n'), "n 新建规则"));
             }
+            Page::Shares => {
+                if let Some(p) = &self.share {
+                    if !p.records.is_empty() {
+                        tools.extend([
+                            (Enter, "Enter 详情"),
+                            (Char(' '), "Space 勾选"),
+                            (Delete, "Del 取消分享"),
+                        ]);
+                    }
+                    if self.wide || p.records.is_empty() {
+                        tools.push((F(5), "F5 刷新"));
+                    }
+                    tools.push((Char('o'), "o 打开分享链接"));
+                }
+            }
             Page::Settings => {
                 tools.push((
                     Enter,
@@ -155,7 +170,17 @@ impl App {
             self.clear_transfer_filter();
         }
         self.sorting = None;
+        self.nav_focus = None;
+        if self.page == Page::Shares && page != Page::Shares {
+            self.share = None;
+        }
         self.page = page;
+        if page == Page::Shares {
+            self.more_open = true;
+            if self.share.is_none() {
+                self.start_share(Vec::new(), super::share::Mode::Sent);
+            }
+        }
         self.tools = None;
         if page == Page::Trash && self.trash.page == 0 {
             self.browse(self.trash.id, 1);
@@ -174,6 +199,7 @@ impl App {
             Page::Transfers => self.filtered_tasks().count(),
             Page::Sync => self.rules.len(),
             Page::Trash => self.trash.count(false),
+            Page::Shares => return self.sent_key(key),
             Page::Settings => 7,
         };
         if let Some(delta) = movement(key) {
@@ -207,6 +233,7 @@ impl App {
             Page::Transfers => self.transfer_key(key),
             Page::Sync => self.sync_key(key),
             Page::Trash => self.trash_key(key),
+            Page::Shares => self.sent_key(key),
             Page::Settings => self.settings_key(key),
         }
     }
@@ -227,6 +254,7 @@ impl App {
             Page::Files if self.has_parent() || self.sorting.is_some() => self.up_files(),
             Page::Transfers if self.has_transfer_filter() => self.clear_transfer_filter(),
             Page::Trash if !self.trash.checked.is_empty() => self.trash.clear_selection(),
+            Page::Shares => self.sent_key(KeyCode::Esc),
             _ => self.notify(NoticeKind::Hint, "按 q 退出"),
         }
     }
@@ -237,6 +265,7 @@ impl App {
             Page::Transfers => &mut self.transfer,
             Page::Sync => &mut self.sync,
             Page::Trash => &mut self.trash.cursor,
+            Page::Shares => &mut self.share.as_mut().expect("分享管理已初始化").sent,
             Page::Settings => &mut self.settings,
         }
     }
@@ -293,7 +322,6 @@ impl App {
             KeyCode::Delete => self.operation(Operation::Remove, self.files.selection(parent)),
             KeyCode::Char('s') => self.sort_menu(),
             KeyCode::Char('a') => self.file_menu(self.files.selection(parent), false),
-            KeyCode::Char('h') => self.start_share(vec![], super::share::Mode::Sent),
             KeyCode::Char('o') => self.start_share(vec![], super::share::Mode::Input),
             KeyCode::F(10) => self.file_menu(self.files.selection(parent), true),
             KeyCode::Char('i') => {
@@ -531,7 +559,11 @@ impl App {
             return rows;
         }
         if self.nav {
-            return vec![("↑ ↓ / 1–5", "切换页面"), ("Enter", "进入当前页面")];
+            return vec![
+                ("↑ ↓ / 1–4 / 6", "切换页面"),
+                ("5 / h", "展开或收起更多 / 分享管理"),
+                ("Enter", "进入当前页面"),
+            ];
         }
         if self.tools.is_some() {
             return vec![
@@ -543,7 +575,8 @@ impl App {
 
         // 操作栏和菜单已标明具体按键，这里只补充导航和容易遗漏的用法。
         let mut rows = vec![
-            ("1–5", "切换页面"),
+            ("1–4 / 6", "切换页面，6 设置"),
+            ("5 / h", "展开或收起更多 / 分享管理"),
             ("← / →", "打开导航 / 返回内容区"),
             ("↑ ↓ / PgUp PgDn", "逐项移动 / 每次移动 10 项"),
             ("Tab", "进入操作栏，← → 选择，Enter 执行"),
@@ -551,7 +584,7 @@ impl App {
         match self.page {
             Page::Files => {
                 rows.push(("Space", "勾选多项后按 F10 批量操作"));
-                rows.push(("h / o", "发出的分享 / 打开链接，F10 后按 g 创建"));
+                rows.push(("F10 → g / o", "创建分享链接 / 打开分享链接"));
                 if !self.files.checked.is_empty() {
                     rows.push(("Esc", "清除选择"));
                 } else if self.has_parent() {
@@ -572,6 +605,11 @@ impl App {
             Page::Transfers if self.has_transfer_filter() => {
                 rows.push(("Esc", "清除筛选，查看全部任务"));
             }
+            Page::Shares => rows.extend([
+                ("Space / Del", "勾选 / 取消分享"),
+                ("Enter / o", "查看详情 / 打开分享链接"),
+                ("F5", "刷新发出的分享"),
+            ]),
             Page::Trash => rows.push(("Space", "勾选多项，按 Esc 清除选择")),
             Page::Transfers | Page::Sync | Page::Settings => {}
         }

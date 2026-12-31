@@ -13,7 +13,7 @@ fn qr_request(app: &mut App) -> u64 {
 fn open() -> (App, u64) {
     let mut app = online(true);
     app.take_requests();
-    for code in [Char('5'), End, Up, Enter] {
+    for code in [Char('6'), End, Up, Enter] {
         key(&mut app, code);
     }
     let id = qr_request(&mut app);

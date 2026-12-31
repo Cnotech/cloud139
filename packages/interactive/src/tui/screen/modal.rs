@@ -1,5 +1,5 @@
 use super::super::app::{FileMenu, SORTS, SortMenu};
-use super::{App, EDGE, FG, GRAY, Hit, Page, RED, STRONG, Screen, width};
+use super::{App, EDGE, FG, GRAY, Hit, RED, STRONG, Screen, width};
 use cloud139::list::ListOrder;
 use crossterm::event::KeyCode;
 use ratatui::{
@@ -62,7 +62,7 @@ impl Screen<'_, '_> {
 
     pub(super) fn nav_menu(&mut self, area: Rect, app: &App) {
         let stride = 1 + self.row_gap;
-        let height = 5 + (Page::ALL.len() as u16 - 1) * stride;
+        let height = 5 + (app.nav_rows().count() as u16 - 1) * stride;
         let rect = Rect::new(
             (area.width - 34) / 2,
             (area.height - height) / 2,
@@ -71,24 +71,17 @@ impl Screen<'_, '_> {
         );
         self.modal(rect, "菜单", true);
         self.hit(rect, Hit::NavArea);
-        for (i, page) in Page::ALL.into_iter().enumerate() {
-            let row = Rect::new(
-                rect.x + 2,
-                rect.y + 2 + i as u16 * stride,
-                rect.width - 4,
-                1,
+        for (i, item) in app.nav_rows().enumerate() {
+            self.nav_row(
+                Rect::new(
+                    rect.x + 2,
+                    rect.y + 2 + i as u16 * stride,
+                    rect.width - 4,
+                    1,
+                ),
+                item,
+                app,
             );
-            if page == app.page {
-                self.option(row);
-                self.text(Rect::new(row.x + 1, row.y, 1, 1), "›", STRONG);
-            }
-            self.text(
-                Rect::new(rect.x + 6, row.y, rect.width - 10, 1),
-                page.title(),
-                if page == app.page { STRONG } else { FG },
-            );
-            self.right(rect.right() - 3, row.y, &(i + 1).to_string(), GRAY);
-            self.hit(row, Hit::Nav(page));
         }
     }
 
