@@ -3,6 +3,8 @@ use super::*;
 use crate::protocol::share::{Action, Detail, Node, Record, Reply, Source};
 use KeyCode::*;
 use cloud139::share::CancelStatus;
+use ratatui::style::Modifier;
+
 fn sent_record(id: &str, name: &str) -> Record {
     Record {
         id: id.into(),
@@ -741,6 +743,29 @@ fn detail_deletes_only_opened_share_and_cancel_returns_to_detail() {
         let copy = hit(&a, Hit::Key(Char('c')));
         let del = hit(&a, Hit::Key(Delete));
         assert!(close.right() < copy.x && copy.right() < del.x);
+        a.color = true;
+        for (key_code, focused) in [(Tab, close), (Right, copy), (Right, del)] {
+            key(&mut a, key_code);
+            let screen = render(&mut a, w, h);
+            for button in [close, copy, del] {
+                let cell = &screen.backend().buffer()[(button.x, button.y)];
+                if button == focused {
+                    assert_eq!(cell.bg, Color::Rgb(250, 250, 250));
+                    assert_eq!(cell.fg, Color::Rgb(23, 23, 23));
+                    assert!(cell.modifier.contains(Modifier::BOLD));
+                } else {
+                    assert_eq!(cell.bg, Color::Rgb(32, 32, 32));
+                    if button == del {
+                        assert_eq!(cell.fg, Color::Rgb(230, 161, 148));
+                    }
+                }
+            }
+        }
+        a.color = false;
+        let mono = render(&mut a, w, h);
+        let cell = &mono.backend().buffer()[(del.x, del.y)];
+        assert!(cell.modifier.contains(Modifier::REVERSED));
+        assert_eq!((cell.fg, cell.bg), (Color::Reset, Color::Reset));
         click(&mut a, Hit::Key(Char('c')));
         assert_eq!(a.clipboard.take().as_deref(), Some("demo 提取码：0123"));
         a.copy_notice(super::super::app::NoticeKind::Error, "复制失败");

@@ -1,9 +1,5 @@
 use super::{FG, GRAY, Hit, RED, SOFT, STRONG, Screen, width};
-use ratatui::{
-    layout::Rect,
-    style::{Color, Modifier, Style},
-    text::Line,
-};
+use ratatui::layout::Rect;
 
 pub(super) struct Action<'a> {
     key: &'a str,
@@ -94,21 +90,9 @@ impl Screen<'_, '_> {
     pub(super) fn action(&mut self, rect: Rect, action: &Action<'_>, pad: u16, selected: bool) {
         let y = rect.y;
         let w = rect.width;
-        let color = if action.danger { RED } else { STRONG };
         let value = format!("{} {}", action.key, action.label);
         if selected {
-            let style = if self.color {
-                Style::default()
-                    .fg(Color::Rgb(23, 23, 23))
-                    .bg(color)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().add_modifier(Modifier::REVERSED)
-            };
-            self.line(
-                rect,
-                Line::styled(format!("{:p$}{value}", "", p = pad as usize), style),
-            );
+            self.focused_button(rect, &format!("{:p$}{value}", "", p = pad as usize));
         } else {
             let mut text = Rect::new(rect.x + pad, y, w.saturating_sub(2 * pad), 1);
             self.text(text, &value, if action.danger { RED } else { FG });

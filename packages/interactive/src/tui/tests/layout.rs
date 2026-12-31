@@ -783,6 +783,7 @@ fn task_detail_distinguishes_waiting_paused_failed_and_unknown_size() {
 #[test]
 fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
     let mut app = online(true);
+    app.color = true;
     let mut task = Task {
         op: Operation::Download,
         name: "会议记录.txt".into(),
@@ -848,6 +849,11 @@ fn completed_detail_switches_by_id_and_only_clears_the_selected_record() {
         })
     ));
     key(&mut app, KeyCode::Right);
+    let screen = render(&mut app, 80, 24);
+    let confirm = hit(&app, Hit::DialogButton(1));
+    let cell = &screen.backend().buffer()[(confirm.x, confirm.y)];
+    assert_eq!(cell.bg, Color::Rgb(250, 250, 250));
+    assert_eq!(cell.fg, Color::Rgb(23, 23, 23));
     key(&mut app, KeyCode::Enter);
     assert!(
         matches!(app.take_requests().as_slice(),[Request::Write{write:Write::Control{scope:Scope::Task(id),action:Action::Clear,revision:8},..}] if id==&task.id)

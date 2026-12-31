@@ -199,16 +199,28 @@ impl Screen<'_, '_> {
         area.width = area.width.min(width(label));
         area.height = 1;
         if focus {
-            self.option(area);
+            self.focused_button(area, label);
+        } else {
+            let ink = match hit {
+                Hit::Key(KeyCode::Delete) => RED,
+                _ => GRAY,
+            };
+            self.text(area, label, ink);
         }
-        let ink = match hit {
-            Hit::Key(KeyCode::Delete) => RED,
-            _ if focus => STRONG,
-            _ => GRAY,
-        };
-        self.text(area, label, ink);
         self.hit(area, hit);
         area.width
+    }
+
+    fn focused_button(&mut self, area: Rect, label: &str) {
+        let style = if self.color {
+            Style::default()
+                .fg(Color::Rgb(23, 23, 23))
+                .bg(STRONG)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().add_modifier(Modifier::REVERSED)
+        };
+        self.line(area, Line::styled(label, style));
     }
 
     fn highlight(&mut self, area: Rect) {
