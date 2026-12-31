@@ -95,7 +95,7 @@ impl Screen<'_, '_> {
     pub(super) fn file_menu(&mut self, area: Rect, menu: &FileMenu, overflow: u16) {
         let x = area.x + 3;
         let w = area.width - 6;
-        // 30 行终端的完整菜单收起标题下的一行留白，保留组内间距和反馈位置。
+        // 完整菜单最多超出三行，按需收起顶部及两个分组标题下的留白。
         let mut y = area.y + 2 - overflow.min(1);
         if menu.directory_start > 0 {
             let label = match menu.items.as_slice() {
@@ -111,10 +111,10 @@ impl Screen<'_, '_> {
                 items => format!("已选 {} 项", items.len()),
             };
             self.text(Rect::new(x, y, w, 1), &label, STRONG);
-            y += 2;
+            y += 2 - u16::from(overflow >= 2);
         }
-        let groups = menu.directory_start > 0 && menu.directory_start < menu.footer_start;
-        for (index, &(label, key, code)) in menu.actions[..menu.footer_start].iter().enumerate() {
+        let groups = menu.directory_start > 0 && menu.directory_start < menu.actions.len();
+        for (index, &(label, key, code)) in menu.actions.iter().enumerate() {
             if index == menu.directory_start {
                 if groups {
                     self.divider(Rect::new(x, y, w, 1), y);
@@ -122,7 +122,7 @@ impl Screen<'_, '_> {
                 }
                 self.text(Rect::new(x, y, 10, 1), "当前目录", GRAY);
                 self.tail_text(Rect::new(x + 10, y, w - 10, 1), &menu.directory, STRONG);
-                y += 2;
+                y += 2 - u16::from(overflow >= 3);
             } else if index > 0 {
                 y += self.row_gap;
             }
@@ -137,20 +137,7 @@ impl Screen<'_, '_> {
             y += 1;
         }
         let inner = Rect::new(x, area.y + 2, w, area.height - 4);
-        let mut footer = vec![super::actions::Action::new(
-            "Esc",
-            "关闭",
-            Hit::Key(KeyCode::Esc),
-        )];
-        for &(label, key, code) in &menu.actions[menu.footer_start..] {
-            footer.push(super::actions::Action::new(key, label, Hit::Key(code)));
-        }
-        let focus = if menu.selected == menu.actions.len() {
-            Some(0)
-        } else {
-            menu.selected.checked_sub(menu.footer_start).map(|i| i + 1)
-        };
-        let divider = self.actions(inner, &footer, focus);
+        let divider = self.menu_close(inner, menu.selected == menu.actions.len());
         if let Some(notice) = &menu.notice {
             self.notice(Rect::new(x, divider - 1, w, 1), notice);
         }

@@ -112,6 +112,7 @@ fn more_menu_separates_item_and_directory_actions() {
             "选中目录",
             "查看详情",
             "下载",
+            "创建分享链接…g",
             "复制路径p",
             "重命名",
             "移入回收站",
@@ -137,7 +138,7 @@ fn more_menu_separates_item_and_directory_actions() {
         key(&mut app, code);
     }
     render(&mut app, 80, 24);
-    click(&mut app, Hit::DialogButton(6));
+    click(&mut app, Hit::DialogButton(7));
     assert!(
         matches!(app.dialogs.last(), Some(Dialog::Picker(p)) if p.cloud_target.as_deref()==Some("/") && p.selected.is_empty())
     );

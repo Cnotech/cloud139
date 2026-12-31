@@ -151,7 +151,7 @@ fn more_menu_keeps_copy_failure_for_retry_then_closes_with_a_footer_notice() {
         if dir {
             key(&mut app, KeyCode::Char('p'));
         } else {
-            click(&mut app, Hit::DialogButton(2));
+            click(&mut app, Hit::DialogButton(3));
         }
         assert_eq!(app.clipboard.take().as_ref(), Some(&target.path));
         app.copy_notice(NoticeKind::Error, "复制失败");

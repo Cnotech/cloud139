@@ -160,9 +160,9 @@ fn file_menu_has_exclusive_hits_and_keeps_batch_separate_from_current_item() {
     key(&mut app, KeyCode::Enter);
     let screen = render(&mut app, 100, 30);
     let b = screen.backend().buffer();
-    assert_eq!(b[(23, 4)].symbol(), "╭");
-    assert_eq!(b[(25, 8)].bg, Color::Rgb(59, 59, 59));
-    assert_eq!(b[(26, 5)].bg, Color::Rgb(32, 32, 32));
+    assert_eq!(b[(23, 3)].symbol(), "╭");
+    assert_eq!(b[(25, 7)].bg, Color::Rgb(59, 59, 59));
+    assert_eq!(b[(26, 4)].bg, Color::Rgb(32, 32, 32));
     assert_eq!(b[(3, 1)].fg, Color::Rgb(104, 104, 104));
     assert!(
         !app.hits
@@ -189,16 +189,27 @@ fn file_menu_spacing_tracks_resize_within_each_group() {
     let mut app = online(true);
     let view = app.files.id;
     page(&mut app, view, 1, vec![item(1)], false);
-    for (code, count) in [(KeyCode::Enter, 6), (KeyCode::F(10), 10)] {
+    for (code, count) in [(KeyCode::Enter, 7), (KeyCode::F(10), 11)] {
         key(&mut app, code);
         for (height, stride) in [(29, 1), (30, 2), (36, 2), (24, 1)] {
             let text = cells(&render(&mut app, 80, height));
             let row = |i| hit(&app, Hit::DialogButton(i));
             for i in 1..count {
-                let distance = if i == 7 { 4 } else { stride };
+                let distance = if i == 8 {
+                    if height == 30 { 3 } else { 4 }
+                } else {
+                    stride
+                };
                 assert_eq!(row(i).y - row(i - 1).y, distance);
             }
-            let last = if count == 10 {
+            assert!(
+                text.lines()
+                    .nth(row(2).y.into())
+                    .unwrap()
+                    .contains("创建分享链接…g")
+            );
+            assert!(!text.contains("已发出") && !text.contains("打开链接"));
+            let last = if count == 11 {
                 "排序方式…s"
             } else {
                 "移入回收站Del"

@@ -7,7 +7,6 @@ pub(in crate::tui) struct FileMenu {
     pub items: Vec<Item>,
     pub selected: usize,
     pub directory_start: usize,
-    pub footer_start: usize,
     pub directory: String,
     pub actions: Vec<(&'static str, &'static str, KeyCode)>,
     pub notice: Option<Notice>,
@@ -22,6 +21,7 @@ impl App {
         }
         if !items.is_empty() {
             actions.push(("下载", "d", Char('d')));
+            actions.push(("创建分享链接…", "g", Char('g')));
             if more {
                 actions.push(("复制路径", "p", Char('p')));
             }
@@ -44,20 +44,12 @@ impl App {
                 actions.push(("排序方式…", "s", Char('s')));
             }
         }
-        let footer_start = actions.len();
-        if more {
-            actions.extend([("已发出", "h", Char('h')), ("打开链接", "o", Char('o'))]);
-        }
-        if !items.is_empty() {
-            actions.push(("生成链接", "g", Char('g')));
-        }
         if !actions.is_empty() {
             self.dialogs.push(Dialog::Files(FileMenu {
                 title: if more { "更多操作" } else { "文件操作" },
                 items,
                 selected: 0,
                 directory_start,
-                footer_start,
                 directory: self.cwd_cloud(),
                 actions,
                 notice: None,
@@ -91,7 +83,7 @@ impl App {
                 self.start_share(menu.items, super::share::Mode::Settings);
                 return;
             }
-            Char('n' | 'u' | 's' | 'h' | 'o') => {
+            Char('n' | 'u' | 's') => {
                 self.page_key(code);
                 return;
             }

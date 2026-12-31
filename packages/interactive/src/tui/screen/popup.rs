@@ -45,7 +45,7 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
         ),
         Dialog::Files(menu) => {
             let items = list_height(menu.directory_start);
-            let directory = list_height(menu.footer_start - menu.directory_start);
+            let directory = list_height(menu.actions.len() - menu.directory_start);
             // 两组之间单独留出分隔线、目录标题和空行。
             let separator = if items > 0 && directory > 0 { 3 } else { 0 };
             (54, 10 + items + separator + directory, menu.title)
