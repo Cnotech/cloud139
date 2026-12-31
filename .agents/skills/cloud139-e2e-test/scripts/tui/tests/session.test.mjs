@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { headless, pipe } from '../fixture.mjs';
@@ -27,6 +28,11 @@ test('TUI-A01.zero 零参数启动与退出', async t => {
       assert.ok(first.endsWith(` version=${version}`));
       assert.equal(log.match(/event=interactive_start /g).length, 1);
       assert.doesNotMatch(log, /event=version_mismatch/);
+    }
+    if (process.platform === 'darwin') {
+      const pid = readLog('server').match(/role=server pid=(\d+) /)[1];
+      const group = execFileSync('ps', ['-p', pid, '-o', 'pgid=,tty='], { encoding: 'utf8' });
+      assert.deepEqual(group.trim().split(/\s+/), [pid, '??']);
     }
     assert.doesNotMatch(readLog('client'), /endpoint=\/file\/list/);
     assert.match(readLog('server'), /endpoint=\/file\/list status=200/);
@@ -68,6 +74,10 @@ test('TUI-A01.connect 显式连接和错误令牌', async t => {
     const config = join(fx.home, 'service.toml');
     writeFileSync(config, readFileSync(fx.config));
     const service = await headless(bin, { ...fx, config }, ['--log-file', join(fx.logs, 'headless.log')]);
+    if (process.platform === 'darwin') {
+      const group = pid => execFileSync('ps', ['-p', String(pid), '-o', 'pgid='], { encoding: 'utf8' }).trim();
+      assert.equal(group(service.process.child.pid), group(process.pid));
+    }
     await until(() => fx.mock.requests.some(row => row.endpoint === '/user/status/query'), '账号校验');
     const denied = session('TUI-A01.connect.denied', 'client', 1);
     await denied.run(bin, ['interactive', '--connect', service.address, '--token', 'wrong-token']);

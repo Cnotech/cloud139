@@ -8,6 +8,18 @@ use tokio::{
     time::{sleep, timeout},
 };
 
+#[cfg(target_os = "macos")]
+const DETACH: &str = "CLOUD139_DETACH_SERVER";
+
+#[cfg(target_os = "macos")]
+pub(super) fn detach_if_requested() -> Result<()> {
+    // 仅自动启动的服务新建会话，手动 --server 保留前台终端和信号。
+    if std::env::var(DETACH).as_deref() == Ok("1") && unsafe { libc::setsid() } < 0 {
+        return Err(std::io::Error::last_os_error()).context("后台服务无法脱离终端");
+    }
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Record {
     pub instance: String,
@@ -120,7 +132,10 @@ pub(crate) async fn automatic(paths: &Paths, log: Option<&std::path::Path>) -> R
         use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
         cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     }
-    #[cfg(unix)]
+    // macOS 上 pre_exec 会让标准库放弃 posix_spawn，fork 可能在系统回调中崩溃。
+    #[cfg(target_os = "macos")]
+    cmd.env(DETACH, "1");
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         // fork 与 exec 之间仅调用异步信号安全的 setsid。
         unsafe {

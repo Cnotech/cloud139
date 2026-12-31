@@ -74,6 +74,8 @@ struct Backend {
 
 /// 初始化用户私有状态，绑定端口并发布连接信息。此时尚未接收客户端。
 pub async fn start_server(options: ServerOptions) -> Result<Server> {
+    #[cfg(target_os = "macos")]
+    discovery::detach_if_requested()?;
     #[cfg(feature = "offline-tui")]
     account::mock()?;
     let paths = Paths::new(options.config.clone())?;
