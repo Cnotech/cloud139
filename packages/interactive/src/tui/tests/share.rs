@@ -608,3 +608,43 @@ fn detail_deletes_only_opened_share_and_cancel_returns_to_detail() {
         assert!(!a.share.as_ref().unwrap().modal());
     }
 }
+
+#[test]
+fn modified_or_repeated_keys_cannot_create_or_delete_shares() {
+    fn reject_submission(a: &mut App, shortcut: KeyCode) {
+        for code in [shortcut, Enter] {
+            for modifiers in [
+                KeyModifiers::CONTROL,
+                KeyModifiers::ALT,
+                KeyModifiers::SHIFT,
+            ] {
+                a.input(Input::Key(KeyEvent::new(code, modifiers)));
+            }
+            let mut repeat = KeyEvent::new(code, KeyModifiers::NONE);
+            repeat.kind = crossterm::event::KeyEventKind::Repeat;
+            a.input(Input::Key(repeat));
+        }
+        a.input(Input::Paste("y".into()));
+        assert!(a.take_requests().is_empty());
+    }
+    let mut a = setup();
+    key(&mut a, F(10));
+    key(&mut a, Char('g'));
+    a.input(Input::Key(KeyEvent::new(BackTab, KeyModifiers::SHIFT)));
+    key(&mut a, Left);
+    key(&mut a, Right);
+    assert_eq!(a.share.as_ref().unwrap().expiry, 0);
+    assert_eq!(a.share.as_ref().unwrap().focus, Some(1));
+    reject_submission(&mut a, F(9));
+    key(&mut a, Enter);
+    assert!(matches!(request(&mut a).1, Action::Check(_)));
+    let mut a = setup();
+    key(&mut a, Char('5'));
+    key(&mut a, Enter);
+    load_sent(&mut a);
+    key(&mut a, Delete);
+    key(&mut a, Tab);
+    reject_submission(&mut a, Char('y'));
+    key(&mut a, Enter);
+    assert!(matches!(request(&mut a).1, Action::Cancel(_)));
+}

@@ -2,7 +2,9 @@
 use super::{App, Hit, Item, NoticeKind, Request};
 use crate::protocol::share::{Action, Detail, Node, Record, Reply};
 use cloud139::share::CancelStatus;
-use crossterm::event::{Event, KeyCode as K, KeyEventKind, MouseButton, MouseEventKind};
+use crossterm::event::{
+    Event, KeyCode as K, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+};
 use ratatui::layout::Position;
 use std::collections::HashSet;
 
@@ -457,13 +459,21 @@ impl App {
         };
         let mut key = match event {
             Event::Key(k)
+                if !k.modifiers.is_empty()
+                    && !(k.modifiers == KeyModifiers::SHIFT
+                        && (k.code == K::BackTab
+                            || p.editing() && matches!(k.code, K::Char(_)))) =>
+            {
+                K::Null
+            }
+            Event::Key(k)
                 if k.kind == KeyEventKind::Press
                     || k.kind == KeyEventKind::Repeat
                         && matches!(k.code, K::Up | K::Down | K::Backspace) =>
             {
                 k.code
             }
-            Event::Paste(s) if p.pending.is_none() => {
+            Event::Paste(s) if p.editing() && p.pending.is_none() => {
                 p.paste(&s);
                 K::Null
             }
@@ -540,7 +550,8 @@ impl App {
                 }
                 _ => return,
             }
-        } else if p.mode == Mode::Settings && matches!(key, K::Left | K::Right) {
+        } else if p.mode == Mode::Settings && p.focus.is_none() && matches!(key, K::Left | K::Right)
+        {
             p.focus = None;
             p.expiry = (p.expiry + if key == K::Left { 2 } else { 1 }) % 3;
         } else if matches!(key, K::Tab | K::Right | K::BackTab | K::Left) {
