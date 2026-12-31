@@ -198,7 +198,7 @@ impl Screen<'_, '_> {
     fn more(&mut self, area: Rect, app: &App) {
         let card = Rect::new(area.x + 3, area.y + 2, area.width - 6, 5);
         let focused = !app.nav && app.tools.is_none();
-        let edge = if focused { GOLD } else { super::EDGE };
+        let edge = if focused { STRONG } else { super::EDGE };
         let border = if focused && !self.color {
             BorderType::Thick
         } else {
@@ -221,7 +221,12 @@ impl Screen<'_, '_> {
             Page::Shares.title(),
             if focused { STRONG } else { FG },
         );
-        self.right(card.right() - 3, y, "›", if focused { GOLD } else { GRAY });
+        self.right(
+            card.right() - 3,
+            y,
+            "›",
+            if focused { STRONG } else { GRAY },
+        );
         self.hit(card, Hit::Key(KeyCode::Enter));
     }
 

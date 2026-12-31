@@ -329,8 +329,11 @@ fn more_card_highlights_only_while_focused_and_respects_display_settings() {
                     let buffer = active.backend().buffer();
                     assert_eq!(hit(&a, Hit::Key(Enter)), card);
                     if color {
-                        assert_ne!(buffer[corner].fg, old.fg);
-                        assert_eq!(buffer[corner].fg, Color::Rgb(226, 185, 124));
+                        let arrow = (card.right() - 4, card.y + 2);
+                        assert_eq!(old.fg, Color::Rgb(104, 104, 104));
+                        assert_eq!(idle.backend().buffer()[arrow].fg, Color::Rgb(162, 162, 162));
+                        assert_eq!(buffer[corner].fg, Color::Rgb(250, 250, 250));
+                        assert_eq!(buffer[arrow].fg, buffer[corner].fg);
                     } else {
                         assert_eq!(buffer[corner].symbol(), "┏");
                     }
