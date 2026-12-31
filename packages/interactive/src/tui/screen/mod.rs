@@ -312,28 +312,26 @@ impl Screen<'_, '_> {
             label,
             if active { STRONG } else { GRAY },
         );
-        let badge = match item {
-            Page::Transfers if app.wide && status_bar::active(app) > 0 => {
-                Some(status_bar::active(app).min(999).to_string())
+        match item {
+            Page::Transfers => {
+                let active = status_bar::active(app);
+                if active > 0 {
+                    self.right(row.right() - 1, row.y, &active.min(999).to_string(), GRAY);
+                }
             }
-            Page::Sync if app.wide => {
-                let n: usize = app.rules.iter().map(|r| r.issues).sum();
-                (n > 0).then(|| format!("! {}", n.min(999)))
+            Page::Sync => {
+                let issues: usize = app.rules.iter().map(|r| r.issues).sum();
+                if issues > 0 {
+                    self.right(
+                        row.right() - 1,
+                        row.y,
+                        &format!("! {}", issues.min(999)),
+                        GOLD,
+                    );
+                }
             }
-            _ => None,
-        };
-        self.right(
-            row.right() - 1,
-            row.y,
-            &badge
-                .or_else(|| item.shortcut().map(|c| c.to_string()))
-                .unwrap_or_default(),
-            if item == Page::Sync && app.rules.iter().any(|r| r.issues > 0) {
-                GOLD
-            } else {
-                GRAY
-            },
-        );
+            _ => {}
+        }
         self.hit(row, hit);
     }
 

@@ -321,6 +321,33 @@ fn app_with_rule() -> App {
 }
 
 #[test]
+fn navigation_only_shows_nonzero_transfer_and_sync_status() {
+    let mut app = app_with_rule();
+    app.nav = true;
+    app.more_open = true;
+    for (w, h) in [(80, 24), (100, 30)] {
+        for count in [0, 12, 0] {
+            app.totals.running = count;
+            app.rules[0].issues = count;
+            let frame = render(&mut app, w, h);
+            let buffer = frame.backend().buffer();
+            for page in app.nav_rows() {
+                let row = layout::hit(&app, Hit::Nav(page));
+                let right: String = (row.right() - 6..row.right())
+                    .map(|x| buffer[(x, row.y)].symbol())
+                    .collect();
+                let expected = match page {
+                    Page::Transfers if count > 0 => "12",
+                    Page::Sync if count > 0 => "! 12",
+                    _ => "",
+                };
+                assert_eq!(right.trim(), expected, "{w}×{h} {}", page.title());
+            }
+        }
+    }
+}
+
+#[test]
 fn sync_status_dots_are_independent_of_emoji_and_color_settings() {
     let mut app = app_with_rule();
     for emoji in [true, false] {
