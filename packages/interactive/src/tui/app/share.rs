@@ -718,7 +718,12 @@ impl App {
                     .find(|(r, _)| r.contains(Position::new(m.column, m.row)))
                     .map(|(_, h)| *h)
                 {
-                    Some(Hit::Key(k)) => k,
+                    Some(Hit::Key(k)) => {
+                        if p.browsing() {
+                            p.focus = None;
+                        }
+                        k
+                    }
                     Some(Hit::Input) if p.editing() && p.pending.is_none() => {
                         p.focus = None;
                         K::Null

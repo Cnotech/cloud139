@@ -296,6 +296,15 @@ impl App {
                 _ => {}
             },
             Some(Dialog::Checking(check)) => {
+                if plain_press
+                    && code == KeyCode::F(8)
+                    && check.error.is_some()
+                    && check.draft.share_download()
+                {
+                    let purpose = super::PickPurpose::Retarget(check.draft.clone());
+                    self.picker(purpose, super::View::Local(self.initial_local()));
+                    return;
+                }
                 if code == KeyCode::Char('a')
                     && plain_press
                     && matches!(check.draft.op, crate::protocol::Operation::Sync(_))
@@ -569,6 +578,9 @@ impl App {
                 Hit::DialogButton(index) => self.activate(index),
                 Hit::PickerRow(index) | Hit::PickerCheck(index) => {
                     if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
+                        if picker.creating.is_some() {
+                            return;
+                        }
                         picker.button = None;
                         if let Some(cursor) = &mut picker.chosen {
                             if index < picker.selected.len() {

@@ -34,6 +34,9 @@ impl Screen<'_, '_> {
             actions.push(Action::new("a", "高级", Hit::Key(KeyCode::Char('a'))));
         }
         if check.error.is_some() {
+            if draft.share_download() {
+                actions.push(Action::new("F8", "更换目录", Hit::Key(KeyCode::F(8))));
+            }
             actions.push(Action::new("F9", "重试", Hit::Key(KeyCode::F(9))));
         }
         let feedback = self.actions(area, &actions, None);

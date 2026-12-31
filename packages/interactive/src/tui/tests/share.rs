@@ -1486,15 +1486,24 @@ fn receiver_save_keeps_picker_on_failure_and_submits_only_once() {
         panic!("{writes:?}")
     };
     assert_eq!(decisions, &[Decision::Apply, Decision::Apply]);
+    completed(&mut a, id, Operation::SaveShare, 2);
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(
+        text.contains("已转存2项") && text.contains("已选2项"),
+        "{text}"
+    );
+}
+
+fn completed(a: &mut App, id: &str, op: Operation, total: usize) {
     a.receive(Event::Receipt {
-        id: id.clone(),
+        id: id.to_owned(),
         accepted: true,
         message: String::new(),
         background: Some(crate::protocol::Background {
-            job: "save".into(),
-            op: Operation::SaveShare,
-            total: 2,
-            done: 2,
+            job: id.to_owned(),
+            op,
+            total,
+            done: total,
             pending: 0,
             running: 0,
             checking: 0,
@@ -1506,9 +1515,102 @@ fn receiver_save_keeps_picker_on_failure_and_submits_only_once() {
             issues: vec![],
         }),
     });
+}
+
+#[test]
+fn receiver_invalid_download_target_can_be_replaced_without_losing_selection() {
+    let mut a = opened(vec![shared_item(1)], 1);
+    key(&mut a, Tab);
+    render(&mut a, 80, 24);
+    click(&mut a, Hit::Key(Enter));
+    assert!(cells(&render(&mut a, 80, 24)).contains("文件详情"));
+    key(&mut a, Char('d'));
+    let before = shared_draft(&mut a, Operation::Download);
+    a.receive(Event::Error("空间不足".into()));
+    assert!(cells(&render(&mut a, 80, 24)).contains("F8更换目录"));
+    key(&mut a, F(8));
+    let requests = a.take_requests();
+    let [Request::Browse { view, .. }] = requests.as_slice() else {
+        panic!("{requests:?}")
+    };
+    a.receive(Event::Page {
+        view: *view,
+        path: "/other".into(),
+        page: 1,
+        items: vec![],
+        more: false,
+        total: None,
+    });
+    key(&mut a, F(9));
+    let after = shared_draft(&mut a, Operation::Download);
+    assert_eq!(before.sources, after.sources);
+    assert_eq!(after.target, "/other");
+}
+
+#[test]
+fn receiver_create_folder_refreshes_picker_without_submitting_save() {
+    let mut a = opened(vec![shared_item(1)], 1);
+    key(&mut a, Char('s'));
+    let requests = a.take_requests();
+    let [Request::Browse { view, .. }] = requests.as_slice() else {
+        panic!("{requests:?}")
+    };
+    page(&mut a, *view, 1, vec![], false);
+    key(&mut a, F(7));
+    a.input(Input::Paste("归档".into()));
+    key(&mut a, F(9));
+    let requests = a.take_requests();
+    let [Request::Prepare(draft)] = requests.as_slice() else {
+        panic!("{requests:?}")
+    };
+    assert_eq!(draft.op, Operation::Mkdir);
+    assert_eq!(draft.target, "/归档");
+    let mut plan = shared_plan(draft);
+    plan.rows.push(PlanRow {
+        source: Item {
+            dir: true,
+            ..Default::default()
+        },
+        target: draft.target.clone(),
+        note: String::new(),
+        decision: Decision::Apply,
+        choices: vec![Decision::Apply],
+    });
+    a.receive(Event::Preview(plan));
+    let writes = a.take_requests();
+    let [Request::Write { id, .. }] = writes.as_slice() else {
+        panic!("{writes:?}")
+    };
+    completed(&mut a, id, Operation::Mkdir, 1);
+    let requests = a.take_requests();
+    let [
+        Request::Browse {
+            view,
+            query: View::Directory(path),
+            ..
+        },
+    ] = requests.as_slice()
+    else {
+        panic!("{requests:?}")
+    };
+    assert_eq!(path, "/");
+    page(
+        &mut a,
+        *view,
+        1,
+        vec![Item {
+            name: "归档".into(),
+            path: "/归档".into(),
+            dir: true,
+            ..Default::default()
+        }],
+        false,
+    );
     let text = cells(&render(&mut a, 80, 24));
     assert!(
-        text.contains("已转存2项") && text.contains("已选2项"),
+        text.contains("归档") && text.contains("转存到此处"),
         "{text}"
     );
+    key(&mut a, Esc);
+    assert!(a.take_requests().is_empty());
 }
