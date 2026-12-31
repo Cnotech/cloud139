@@ -56,7 +56,7 @@ pub(super) async fn download_to_path(
 }
 
 /// 下载文件到本地
-pub(super) async fn write_download(
+pub(crate) async fn write_download(
     link: DownloadLink<'_>,
     local_path: &Path,
     pb: Option<Progress>,

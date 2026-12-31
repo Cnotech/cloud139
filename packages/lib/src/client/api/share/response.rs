@@ -166,7 +166,7 @@ pub(crate) struct Window {
     pub items: Vec<SharedEntry>,
     pub cursor: Option<String>,
 }
-pub(super) fn window(d: &V, path: &str) -> Result<Window, ClientError> {
+pub(super) fn window(d: &V, path: &str, link: &ShareId) -> Result<Window, ClientError> {
     let mut items = vec![];
     for (kind, entries, length, id, name) in [
         (EntryKind::Folder, "caLst", "caLength", "caID", "caName"),
@@ -184,7 +184,24 @@ pub(super) fn window(d: &V, path: &str) -> Result<Window, ClientError> {
             {
                 return Err(bad());
             }
+            let sha256 = row["contentHash"]
+                .as_str()
+                .filter(|hash| {
+                    hash.len() == 64
+                        && hash.bytes().all(|c| c.is_ascii_hexdigit())
+                        && row["contentHashAlgorithm"].as_str().is_some_and(|alg| {
+                            alg.eq_ignore_ascii_case("sha256")
+                                || alg.eq_ignore_ascii_case("sha-256")
+                        })
+                })
+                .map(str::to_ascii_lowercase);
             items.push(SharedEntry {
+                link: link.clone(),
+                resource: row["path"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| ShareId(s.into())),
+                sha256,
                 id: ShareId(text(&row[id])?.into()),
                 name: name.into(),
                 path: format!("{}/{name}", path.trim_end_matches('/')),

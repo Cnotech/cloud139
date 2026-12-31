@@ -80,6 +80,10 @@
 
 ## 下载与转存
 
+单项请求的资源路径来自 Info 条目的 `path`，不能用展示路径或 `coID`、`caID` 代替。下载使用 `dlFromOutLinkReqV3` 的 `account`、`linkID` 和 `coIDLst.item`，从回执取 `redrUrl`。仅向可信 HTTPS 下载域名发起无认证 GET，不跟随重定向。
+
+独立转存用 General 的 `getOutLinkGeneralResp.outLinkGeneral[0].ownerUserId`。创建任务的 `taskInfo` 分开传 `contentInfoList` 和 `catalogInfoList`，目标为个人云目录 ID 和名称。回执取 `taskID`，查询时同时提交账号。单项实测 `batchOprTask.taskStatus=2`、`contentList.idRspInfo[0].reason=0000`，以 `rstId` 核对新对象。任务号只供后台查询，不向终端暴露。
+
 - 分享内单文件下载观察到 `/richlifeApp/devapp/IOutLink/dlFromOutLinkV3`，随后实际下载文件。临时地址、请求正文、链接参数均不得记录。下载校验应比较最终文件，不能仅凭获取地址成功或浏览器导航事件判断。
 - 选择目标目录并确认后，网页依次请求 `/subscribe/outLink/subOutLink`、`/richlifeApp/devapp/IBatchOprTask/createOuterLinkBatchOprTask`、同目录 `queryBatchOprTaskDetail`。前者会改变订阅状态，已在网页验证。取消本次订阅调用 `/subscribe/outLink/cancelSubOutLinkList`。
 - cloud139 不应附带订阅操作。转存独立验收时，在原本未订阅和已订阅两种状态下分别验证，仅提交转存任务并轮询，回读目标和订阅状态。无法独立完成时保留限制，不以先订阅再取消作为实现。结果未知时优先查询已有任务和目标，不补发写入。

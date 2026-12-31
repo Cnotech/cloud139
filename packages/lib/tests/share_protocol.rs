@@ -484,3 +484,57 @@ async fn fixed_directory_rules_use_real_parent_and_system_flag() {
     .unwrap();
     write.assert_calls(0);
 }
+
+#[tokio::test]
+async fn shared_file_download_and_save_use_the_resource_path_without_subscribing() {
+    let s = MockServer::start();
+    s.mock(|w,t|{w.path("/user/route/qryRoutePolicy");t.json_body(json!({"success":true,"code":"0","message":"","data":{"routePolicyList":[{"modName":"shared","httpsUrl":s.url("/yun-share")}]}}));});
+    s.mock(|w, t| {
+        w.path(GENERAL);
+        t.json_body(ok(
+            json!({"getOutLinkGeneralResp":{"outLinkGeneral":[{"ownerUserId":"owner"}]}}),
+        ));
+    });
+    s.mock(|w,t|{w.path(READ);t.json_body(ok(json!({"lkName":"demo","caLength":0,"coLength":1,"coLst":[{"coID":"file1","coName":"a.txt","path":"private/resource","coSize":3}]})));});
+    let dl=s.mock(|w,t|{w.path("/yun-share/richlifeApp/devapp/IOutLink/dlFromOutLinkV3").json_body(json!({"dlFromOutLinkReqV3":{"account":"tester","linkID":"sample","coIDLst":{"item":["private/resource"]}}}));t.json_body(ok(json!({"redrUrl":s.url("/file")})));});
+    let get = s.mock(|w, t| {
+        w.method(GET).path("/file").header_missing("authorization");
+        t.body("abc");
+    });
+    let save = s.mock(|w, t| {
+        w.path("/yun-share/richlifeApp/devapp/IBatchOprTask/createOuterLinkBatchOprTask")
+            .body_includes("\"contentInfoList\":[\"private/resource\"]")
+            .body_includes("\"newCatalogID\":\"target\"");
+        t.json_body(ok(json!({"taskID":"job"})));
+    });
+    s.mock(|w,t|{w.path("/yun-share/richlifeApp/devapp/IBatchOprTask/queryBatchOprTaskDetail");t.json_body(ok(json!({"batchOprTask":{"taskID":"job","taskStatus":2},"contentList":{"idRspInfo":[{"reason":"0000","rstId":"copy"}]}})));});
+    let subscribe = s.mock(|w, t| {
+        w.path_includes("/subscribe/");
+        t.status(403);
+    });
+    let c = client(&s);
+    let d = c.personal();
+    let link = ShareLink::parse("https://caiyun.139.com/w/i/sample", Some("ab12")).unwrap();
+    let list = d
+        .open_share(&link, "/", SharePage::new(1, 100).unwrap())
+        .await
+        .unwrap();
+    let e = &list.items[0];
+    assert!(!format!("{e:?}").contains("private/resource"));
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("a.txt");
+    d.download_shared_file(e, &dest, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), b"abc");
+    dl.assert_calls(1);
+    get.assert_calls(1);
+    let target = cloud139::Entry::new("target", "目录", cloud139::EntryKind::Folder);
+    let task = d.save_shared_entry(&link, e, &target).await.unwrap();
+    assert_eq!(
+        d.share_save_status(&task).await.unwrap(),
+        SaveStatus::Saved("copy".into())
+    );
+    save.assert_calls(1);
+    subscribe.assert_calls(0);
+}

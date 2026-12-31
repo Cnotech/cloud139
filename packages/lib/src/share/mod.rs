@@ -203,6 +203,10 @@ pub struct ShareList {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct SharedEntry {
+    pub(crate) link: ShareId,
+    pub(crate) resource: Option<ShareId>,
+    /// 由分享端提供的 SHA-256，缺失或其他算法时为空。
+    pub sha256: Option<String>,
     pub(crate) id: ShareId,
     /// 原始名称。
     pub name: String,
@@ -265,3 +269,28 @@ macro_rules! redacted {
  ($($t:ty),+) => {$(impl fmt::Debug for $t {fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{f.write_str(concat!(stringify!($t),"(..)"))}})+}
 }
 redacted!(ShareId, ShareLink, CreatedShare, ShareDetail);
+
+impl SharedEntry {
+    /// 同一分享内的条目指纹，供复核浏览选择使用，不提供访问权限。
+    pub fn fingerprint(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        for part in [self.link.as_str(), self.id.as_str()] {
+            hash.update((part.len() as u64).to_be_bytes());
+            hash.update(part);
+        }
+        hex::encode(hash.finalize())
+    }
+}
+
+/// 单个分享条目的云端转存进度。
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SaveStatus {
+    /// 尚未完成。
+    Pending,
+    /// 云端已返回新对象的个人云标识。
+    Saved(String),
+    /// 云端明确返回失败。
+    Failed,
+}

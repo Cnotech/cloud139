@@ -1,7 +1,7 @@
 //! 下载个人云文件和目录到本地。
 mod directory;
 pub(crate) mod stream;
-pub(super) mod transfer;
+pub(crate) mod transfer;
 
 use self::directory::download_directory;
 use self::transfer::{download_to_path, write_download};

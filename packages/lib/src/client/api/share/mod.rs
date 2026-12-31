@@ -10,6 +10,7 @@ use reqwest::header::{HeaderMap, HeaderValue};
 use serde_json::{Value as V, json};
 use std::borrow::Cow;
 use tokio::sync::OnceCell;
+mod receive;
 mod response;
 pub(crate) use response::{Page, Receipt, Window};
 
@@ -216,7 +217,7 @@ impl<'a> Api<'a> {
          "caSrt":1,"coSrt":1,"srtDr":0,"bNum":begin,"eNum":end
         }});
         let d = self.request(INFO, body, !code.is_empty()).await?;
-        response::window(&d, path)
+        response::window(&d, path, id)
     }
     pub(crate) async fn create(
         &self,

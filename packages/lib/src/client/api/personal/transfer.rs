@@ -65,7 +65,14 @@ pub(crate) struct DownloadLink<'a> {
     pub(crate) name: Option<String>,
 }
 
-impl DownloadLink<'_> {
+impl<'a> DownloadLink<'a> {
+    pub(crate) fn shared(client: &'a HttpClientWrapper, url: String) -> Self {
+        Self {
+            client,
+            url,
+            name: None,
+        }
+    }
     pub(crate) fn execution(&self) -> &crate::execution::Execution {
         &self.client.execution
     }

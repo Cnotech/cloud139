@@ -66,3 +66,59 @@ impl<'a> PersonalDrive<'a> {
         share::create::create(&self.shares(), domain, selected, options).await
     }
 }
+
+impl PersonalDrive<'_> {
+    /// 将刚从分享目录读取的单个文件下载至精确路径。每次调用重新获取下载地址。
+    pub async fn download_shared_file(
+        self,
+        entry: &SharedEntry,
+        destination: &std::path::Path,
+        conflict: crate::download::DownloadConflict<'_>,
+    ) -> Result<(), ClientError> {
+        use crate::download::DownloadConflict;
+        if entry.kind != crate::EntryKind::File
+            || (self.client.http.execution.managed()
+                && matches!(conflict, DownloadConflict::Overwrite))
+        {
+            return Err(ShareError::SelectionInvalid.error());
+        }
+        let api = self.shares();
+        let resource = api.download(entry).await?;
+        let progress = self
+            .client
+            .progress_factory()
+            .and_then(|make| make(&entry.name, entry.size.unwrap_or(0)));
+        let result = crate::services::download::transfer::write_download(
+            resource,
+            destination,
+            progress.clone(),
+            entry.size.and_then(|n| n.try_into().ok()),
+            conflict,
+            entry.modified_at.map(|t| t.timestamp()),
+        )
+        .await;
+        crate::progress::complete_progress(progress.as_ref(), result.is_ok());
+        result
+    }
+    /// 提交一次独立转存，不订阅分享。目标须为已核实的个人云目录，返回任务号，失败时不要自动重放。
+    pub async fn save_shared_entry(
+        self,
+        link: &ShareLink,
+        entry: &SharedEntry,
+        target: &crate::Entry,
+    ) -> Result<String, ClientError> {
+        if !target.is_folder() || target.id.is_empty() || entry.link != link.id {
+            return Err(ShareError::SelectionInvalid.error());
+        }
+        self.shares()
+            .save(entry, &target.id, &target.name, link.code.is_some())
+            .await
+    }
+    /// 只读查询单项转存任务。成功后仍应核实目标目录和新对象。
+    pub async fn share_save_status(self, task: &str) -> Result<SaveStatus, ClientError> {
+        if task.is_empty() {
+            return Err(ShareError::SelectionInvalid.error());
+        }
+        self.shares().query_save(task).await
+    }
+}
