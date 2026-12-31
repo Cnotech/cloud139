@@ -23,10 +23,10 @@
 | 操作 | 请求 | 结果与约束 |
 | --- | --- | --- |
 | 创建 | `shared` 下 `/richlifeApp/devapp/IOutLink/getOutLink`，`getOutLinkReq` 含 `coIDLst.item`（文件 ID）、`caIDLst.item`（目录 ID）、`userDomainId`、`commonAccountInfo` | 两个数组都发送，未选的一类为空。实测单文件 ID 与个人云列表 `fileId` 一致，混选为各一个 ID。多项一次提交 |
-| 有效期与提取 | `periodUnit=1`，长期省略 `period`，1 天和 7 天分别传整数 1 和 7。`passwdAutoFill` 为 0 或 1 | 实测两种模式均 `encrypt=1`，不应按提取码是否存在推断自动填充 |
+| 有效期与提取 | `periodUnit=1`，长期省略 `period`，1 天和 7 天分别传整数 1 和 7。默认传 `passwdAutoFill=0`（需要提取码），勾选「无需提取码」时传 `passwdAutoFill=1` | 实测两种模式均为 `encrypt=1`。无需提取码时云端仍可能返回 `passwd` |
 | 创建回执 | `data.getOutLinkResSet[]` | 核对 `linkID`、`linkUrl`、`passwd`、`autoFillPasswdLink`、`firstFileName`、`fileCount`。独立双选样本的计数为 1。唯一回执还需回读分享根，对比类型和 ID，不能以名称或计数判断范围 |
 | 管理列表 | `getOutLinkList`，请求包装名为 `getOutLinkLstReq`。`qryType=1` 发出、`2` 收到，网页首屏 `needSetAccount=true`、`srt=1`、`srtDr=0`、`bNum=1`、`eNum=100`，含 `commonAccountInfo` | `data.getOutLinkLstRes.count` 为字符串，条目在 `outLinks[]`。网页实现使用 1 起算闭区间，已加载数小于总数时下一段为 101–200。单项窗口已实测。越界可能返回空页及计数 0，不能覆盖先前读到的总数。排序枚举含义待核实 |
-| 发出条目 | 按 `linkID` 匹配，`lkName` 仅供显示 | `url`、`passwd` 与创建回执一致。列表未见自动填充标志。时间 `ctTime`、`expireTime` 形如 `yyyyMMddHHmmss`，长期到期时间为数组条目内的空字符串。计数分别为 `dlTimes`、`svTimes`、`brwTimes`。网页将 `isOutLinkInvalid=1` 与过期分别判断 |
+| 发出条目 | 按 `linkID` 匹配，`lkName` 仅供显示 | `url`、`passwd` 与创建回执一致。实测列表未返回 `passwdAutoFill`。时间 `ctTime`、`expireTime` 形如 `yyyyMMddHHmmss`，长期到期时间为数组条目内的空字符串。计数分别为 `dlTimes`、`svTimes`、`brwTimes`。网页将 `isOutLinkInvalid=1` 与过期分别判断 |
 | 取消 | `delOutLink`，`delOutLinkReq.linkIDs` 为非空数组，含 `commonAccountInfo` | 实测 1、2、3 个 ID。检查外层结果及 `data.result`，重新读取发出列表，不能凭当前页缺项断定全部取消。未验证原子性或批量上限 |
 
 独立创建的请求示例使用虚构值。`commonAccountInfo` 同样用于管理请求。本次未验证减少字段的效果。
@@ -45,7 +45,9 @@
 }
 ```
 
-管理页前端的复制逻辑会在 `encrypt=1` 且 `pubType!=2` 时附加提取码。创建页另有自动填充标志。不要把管理页按钮名称或 URL 形状当成该标志。网页另有「退出分享」及指定好友分支，尚无对应收到记录可供验证。
+移动云盘网页创建时的「自动填充提取码」对应 cloud139 的[「无需提取码」](../specs/share.md#无需提取码)。[访客对照](../specs/share-validation.md#独立客户端实测)验证了接收者可以提交空码。保留云端原字段名和取值。创建回执缺少 `passwdAutoFill` 时采用本次选择，重新查询时缺少该字段则提取方式未知。
+
+管理页前端在 `encrypt=1` 且 `pubType!=2` 时复制提取码。不能从复制按钮、URL 形状或 `passwd` 是否有值推断提取方式。网页另有「退出分享」及指定好友分支，尚无对应收到记录可供验证。
 
 ## 按链接访问
 
