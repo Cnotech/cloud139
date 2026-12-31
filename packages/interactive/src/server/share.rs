@@ -1,8 +1,7 @@
 use crate::protocol::{
     Item,
-    share::{Action, Detail, Node, Record, Reply},
+    share::{Action, Detail, Node, Record, Reply, Source},
 };
-use chrono::{DateTime, FixedOffset, Utc};
 use cloud139::{ClientError, Cloud139, EntryKind, EntryRef, share::*};
 
 fn refs(items: &[Item]) -> Vec<EntryRef<'_>> {
@@ -14,36 +13,14 @@ fn refs(items: &[Item]) -> Vec<EntryRef<'_>> {
         })
         .collect()
 }
-fn time(t: Option<DateTime<Utc>>) -> String {
-    t.map(|d| {
-        d.with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
-            .format("%Y-%m-%d %H:%M")
-            .to_string()
-    })
-    .unwrap_or_else(|| "未知".into())
-}
 fn record(s: Summary) -> Record {
-    let status = match s.status {
-        Status::Active => "有效",
-        Status::Expired => "已过期",
-        Status::Invalid => "已失效",
-        Status::Unknown => "状态未知",
-    };
-    let end = if s.permanent == Some(true) {
-        "长期有效".to_string()
-    } else {
-        format!("到期 {}", time(s.expires_at))
-    };
-    let counts = [("浏览", s.views), ("下载", s.downloads), ("转存", s.saves)]
-        .into_iter()
-        .filter_map(|(k, n)| n.map(|n| format!("{k} {n}")))
-        .collect::<Vec<_>>()
-        .join("  ");
     Record {
         id: s.id.as_str().into(),
         name: s.name,
-        state: format!("{status}  创建 {}  {end}", time(s.created_at)),
-        counts,
+        status: s.status,
+        created_at: s.created_at.map(|t| t.timestamp()),
+        expires_at: s.expires_at.map(|t| t.timestamp()),
+        permanent: s.permanent,
     }
 }
 
@@ -104,15 +81,13 @@ async fn run(cloud: Cloud139, action: Action) -> Result<Reply, ClientError> {
                     },
                 )
                 .await?;
-            let expiry = if r.expires_at.is_some() {
-                format!("到期 {}", time(r.expires_at))
-            } else {
-                days.map_or("长期有效".to_string(), |n| format!("{n} 天"))
-            };
             Reply::Detail(Detail {
-                title: format!("已分享 {} 项", r.item_count),
-                state: expiry,
-                counts: String::new(),
+                source: Source::Created {
+                    id: r.id.as_str().into(),
+                    count: r.item_count,
+                    days,
+                    expires_at: r.expires_at.map(|t| t.timestamp()),
+                },
                 url: Some(r.url),
                 code: r.code,
                 auto: Some(r.auto_fill),
@@ -120,11 +95,13 @@ async fn run(cloud: Cloud139, action: Action) -> Result<Reply, ClientError> {
         }
         Action::Detail(id) => {
             let r = d.share_detail(&ShareId::parse(&id)?).await?;
-            let item = record(r.summary);
             Reply::Detail(Detail {
-                title: item.name,
-                state: item.state,
-                counts: item.counts,
+                source: Source::Sent {
+                    views: r.summary.views,
+                    downloads: r.summary.downloads,
+                    saves: r.summary.saves,
+                    record: record(r.summary),
+                },
                 url: r.url,
                 code: r.code,
                 auto: r.auto_fill,

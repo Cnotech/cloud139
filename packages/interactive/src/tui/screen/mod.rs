@@ -119,7 +119,7 @@ fn draw_frame(frame: &mut Frame<'_>, app: &mut App) -> Option<Position> {
     {
         screen.hits.clear();
         if !app.small {
-            screen.share(area, panel)
+            screen.share(area, panel, &app.share_kinds)
         }
     }
     app.hits = screen.hits;

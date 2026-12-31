@@ -1,12 +1,29 @@
 //! 分享弹窗只属于当前终端。请求号同时隔离切换视图后的迟到响应。
 use super::{App, Hit, Item, NoticeKind, Request};
-use crate::protocol::share::{Action, Detail, Node, Record, Reply};
+use crate::protocol::share::{Action, Detail, Node, Record, Reply, Source};
 use cloud139::share::CancelStatus;
 use crossterm::event::{
     Event, KeyCode as K, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
 use ratatui::layout::Position;
 use std::collections::HashSet;
+
+#[derive(Clone, Copy)]
+pub(in crate::tui) enum Kind {
+    Folder,
+    Multiple,
+}
+
+impl Record {
+    pub(in crate::tui) fn status_at(&self, now: i64) -> cloud139::share::Status {
+        use cloud139::share::Status;
+        if self.status != Status::Invalid && self.expires_at.is_some_and(|end| end <= now) {
+            Status::Expired
+        } else {
+            self.status
+        }
+    }
+}
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub(in crate::tui) enum Mode {
@@ -68,6 +85,26 @@ impl Panel {
     pub fn editing(&self) -> bool {
         matches!(self.mode, Mode::Input | Mode::Code)
     }
+    // 到期时移除敏感信息，同时撤销按钮焦点，防止复制位置变成删除。
+    pub(in crate::tui) fn expire_detail(&mut self, now: i64) {
+        use cloud139::share::Status;
+        let Some(d) = &mut self.detail else { return };
+        let unavailable = match &d.source {
+            Source::Sent { record, .. } => {
+                matches!(record.status_at(now), Status::Invalid | Status::Expired)
+            }
+            Source::Created { expires_at, .. } => expires_at.is_some_and(|t| t <= now),
+        };
+        if unavailable && (d.url.is_some() || d.code.is_some()) {
+            d.url = None;
+            d.code = None;
+            if self.mode == Mode::Detail {
+                self.focus = None;
+                self.status.clear();
+            }
+        }
+    }
+
     pub fn buttons(&self) -> Vec<Button> {
         use K::*;
         if let Some((_, action)) = &self.pending {
@@ -406,6 +443,32 @@ impl App {
             } else {
                 let cancelled = matches!(&reply, Reply::Cancelled(r)
                     if !r.is_empty() && r.iter().all(|(_, status)| *status == CancelStatus::Cancelled));
+                // 管理列表只提供显示名。同一会话创建的目录和多项分享可按分享 ID 确认类型。
+                if let (
+                    Action::Create { items, .. },
+                    Reply::Detail(Detail {
+                        source: Source::Created { id, .. },
+                        ..
+                    }),
+                ) = (&action, &reply)
+                {
+                    match items.as_slice() {
+                        [item] if item.dir => {
+                            self.share_kinds.insert(id.clone(), Kind::Folder);
+                        }
+                        [_, _, ..] => {
+                            self.share_kinds.insert(id.clone(), Kind::Multiple);
+                        }
+                        _ => {}
+                    }
+                }
+                if let Reply::Cancelled(results) = &reply {
+                    for (id, status) in results {
+                        if *status == CancelStatus::Cancelled {
+                            self.share_kinds.remove(id);
+                        }
+                    }
+                }
                 p.respond(action, reply);
                 if cancelled {
                     p.mode = Mode::Sent;
@@ -507,6 +570,7 @@ impl App {
             },
             _ => K::Null,
         };
+        p.expire_detail(chrono::Utc::now().timestamp());
         let buttons = p.buttons();
         if key == K::Enter
             && let Some((k, _)) = p.focus.and_then(|i| buttons.get(i))

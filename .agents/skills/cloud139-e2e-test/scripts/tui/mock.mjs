@@ -100,7 +100,7 @@ export async function startMock({
         }
         if (url === '/orchestration/personalCloud-rebuild/outlink/v1.0/getOutLinkList') {
           return share({ result: { resultCode: '0' }, getOutLinkLstRes: { count: '1', outLinks: [
-            { lkName: '发出文档', linkID: 'Demo', passwd: '0ab1', isOutLinkInvalid: 0, expireTime: '',
+            { lkName: '发出文档.pdf', ctTime: '20261230123400', brwTimes: 0, dlTimes: 3, svTimes: 1, linkID: 'Demo', passwd: '0ab1', isOutLinkInvalid: 0, expireTime: '',
               url: 'https://caiyun.139.com/w/i/Demo' },
           ] } });
         }

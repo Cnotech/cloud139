@@ -120,7 +120,7 @@ pub struct ShareOptions {
     pub auto_fill: bool,
 }
 /// 发出记录的状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     /// 当前有效。

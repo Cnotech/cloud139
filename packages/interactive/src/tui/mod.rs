@@ -70,6 +70,7 @@ pub(crate) async fn run(options: ClientOptions) -> Result<Exit> {
             _ = tick.tick() => {
                 if last_time.elapsed()>=Duration::from_secs(1) {
                     last_time=std::time::Instant::now();
+                    dirty |= app.page == app::Page::Shares || app.share.as_ref().is_some_and(|p| p.detail.is_some());
                     dirty|=matches!(app.dialogs.last(),Some(app::Dialog::Text{content:app::Content::Rule(_)|app::Content::Log(_),..}));
                 }
                 dirty |= app.expire_notice(std::time::Instant::now());

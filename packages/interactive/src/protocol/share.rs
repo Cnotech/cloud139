@@ -28,14 +28,29 @@ impl Action {
 pub struct Record {
     pub id: String,
     pub name: String,
-    pub state: String,
-    pub counts: String,
+    pub status: cloud139::share::Status,
+    pub created_at: Option<i64>,
+    pub expires_at: Option<i64>,
+    pub permanent: Option<bool>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Source {
+    Created {
+        id: String,
+        count: usize,
+        days: Option<u8>,
+        expires_at: Option<i64>,
+    },
+    Sent {
+        record: Record,
+        views: Option<u64>,
+        downloads: Option<u64>,
+        saves: Option<u64>,
+    },
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Detail {
-    pub title: String,
-    pub state: String,
-    pub counts: String,
+    pub source: Source,
     pub url: Option<String>,
     pub code: Option<String>,
     pub auto: Option<bool>,

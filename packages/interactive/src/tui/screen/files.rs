@@ -14,8 +14,11 @@ pub(super) fn icon(item: &Item) -> &'static str {
     if item.dir {
         return "📁";
     }
-    match item
-        .name
+    file_icon(&item.name)
+}
+
+pub(super) fn file_icon(name: &str) -> &'static str {
+    match name
         .rsplit('.')
         .next()
         .unwrap_or("")
@@ -43,6 +46,13 @@ pub(super) fn label(item: &Item, search: bool) -> String {
         name.push('/');
     }
     name
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct FileRow {
+    area: Rect,
+    index: usize,
+    active: bool,
 }
 
 impl Screen<'_, '_> {
@@ -221,11 +231,7 @@ impl Screen<'_, '_> {
             }
             let current = index == list.cursor.index;
             let active = focus && current;
-            let row = Rect::new(left - 1, y, right - left + 2, 1);
-            self.entry(row, index, active);
-            if active {
-                self.text(Rect::new(left, y, 1, 1), "›", STRONG);
-            }
+            let row = self.file_row(Rect::new(left - 1, y, right - left + 2, 1), index, active);
             match list.row(index, parent) {
                 Some(Row::Parent) => self.parent_row(Rect::new(check, y, 16, 1)),
                 Some(Row::More) => {
@@ -233,16 +239,7 @@ impl Screen<'_, '_> {
                 }
                 Some(Row::Entry(item)) => {
                     let checked = list.checked.contains(&item.id);
-                    let box_area = Rect::new(check, y, 3, 1);
-                    self.text(
-                        box_area,
-                        if checked { "[x]" } else { "[ ]" },
-                        if checked { STRONG } else { GRAY },
-                    );
-                    self.hit(box_area, Hit::Check(index));
-                    if self.emoji {
-                        self.text(Rect::new(file, y, 2, 1), icon(item), FG);
-                    }
+                    self.file_prefix(row, checked, icon(item));
                     let ink = if active { FG } else { GRAY };
                     if sized {
                         self.right(size_end, y, &size(item), ink);
@@ -274,28 +271,78 @@ impl Screen<'_, '_> {
                     }
                     let name = label(item, search.is_some());
                     let color = if item.dir { STRONG } else { FG };
-                    let line = Rect::new(name_x, y, name_width, 1);
-                    if current && width(&name) > name_width {
-                        for (offset, part) in wrapped(&name, name_width)
-                            .into_iter()
-                            .take((end - y) as usize)
-                            .enumerate()
-                        {
-                            let line_y = row.y + offset as u16;
-                            if offset > 0 {
-                                self.entry(Rect { y: line_y, ..row }, index, active);
-                            }
-                            self.path_line(Rect { y: line_y, ..line }, part, search, color);
-                            y = line_y;
-                        }
-                    } else {
-                        self.path_line(line, &clipped(&name, name_width.into()), search, color);
-                    }
+                    y = self.file_name(
+                        row,
+                        Rect::new(name_x, y, name_width, if current { end - y } else { 1 }),
+                        &name,
+                        search,
+                        color,
+                    );
                 }
                 None => {}
             }
             y += stride;
         }
+    }
+
+    pub(super) fn file_row(&mut self, area: Rect, index: usize, active: bool) -> FileRow {
+        self.entry(area, index, active);
+        if active {
+            self.text(Rect::new(area.x + 1, area.y, 1, 1), "›", STRONG);
+        }
+        FileRow {
+            area,
+            index,
+            active,
+        }
+    }
+
+    pub(super) fn file_prefix(&mut self, entry: FileRow, checked: bool, icon: &str) {
+        let FileRow {
+            area: row, index, ..
+        } = entry;
+        let tick = Rect::new(row.x + 3, row.y, 3, 1);
+        self.text(
+            tick,
+            if checked { "[x]" } else { "[ ]" },
+            if checked { STRONG } else { GRAY },
+        );
+        self.hit(tick, Hit::Check(index));
+        if self.emoji {
+            self.text(Rect::new(tick.x + 4, row.y, 2, 1), icon, FG);
+        }
+    }
+
+    pub(super) fn file_name(
+        &mut self,
+        entry: FileRow,
+        area: Rect,
+        name: &str,
+        search: Option<&str>,
+        color: ratatui::style::Color,
+    ) -> u16 {
+        let FileRow {
+            area: row,
+            index,
+            active,
+        } = entry;
+        let mut line = Rect { height: 1, ..area };
+        if area.height > 1 && width(name) > area.width {
+            for (offset, part) in wrapped(name, area.width)
+                .into_iter()
+                .take(area.height.into())
+                .enumerate()
+            {
+                line.y = row.y + offset as u16;
+                if offset > 0 {
+                    self.entry(Rect { y: line.y, ..row }, index, active);
+                }
+                self.path_line(line, part, search, color);
+            }
+        } else {
+            self.path_line(line, &clipped(name, area.width.into()), search, color);
+        }
+        line.y
     }
 
     pub(super) fn more_row(&mut self, area: Rect, list: &super::super::app::Listing) {

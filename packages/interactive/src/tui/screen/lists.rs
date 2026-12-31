@@ -72,7 +72,7 @@ impl Screen<'_, '_> {
                         count.push_str(&format!(" · 已选 {} 条", panel.selected.len()));
                     }
                 }
-                ("分享管理 / 发出的分享".into(), count)
+                ("分享管理".into(), count)
             }
             Page::Settings => ("设置".into(), String::new()),
         };

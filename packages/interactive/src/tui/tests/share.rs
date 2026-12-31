@@ -1,8 +1,18 @@
 use super::layout::hit;
 use super::*;
-use crate::protocol::share::{Action, Detail, Node, Record, Reply};
+use crate::protocol::share::{Action, Detail, Node, Record, Reply, Source};
 use KeyCode::*;
 use cloud139::share::CancelStatus;
+fn sent_record(id: &str, name: &str) -> Record {
+    Record {
+        id: id.into(),
+        name: name.into(),
+        status: cloud139::share::Status::Active,
+        created_at: Some(1_700_000_000),
+        expires_at: None,
+        permanent: Some(true),
+    }
+}
 fn setup() -> App {
     let mut a = online(true);
     let id = a.files.id;
@@ -45,9 +55,12 @@ fn share_settings_submit_once_then_copy() {
     a.receive(Event::Share {
         id,
         reply: Reply::Detail(Detail {
-            title: "2 项".into(),
-            state: "7 天".into(),
-            counts: String::new(),
+            source: Source::Created {
+                id: "first".into(),
+                count: 2,
+                days: Some(7),
+                expires_at: None,
+            },
             url: Some("demo".into()),
             code: Some("0123".into()),
             auto: Some(true),
@@ -121,12 +134,7 @@ fn share_cancel_preserves_range_and_refreshes() {
             total: 2,
             records: ["A", "B"]
                 .into_iter()
-                .map(|id| Record {
-                    id: id.into(),
-                    name: "同名".into(),
-                    state: "有效".into(),
-                    counts: String::new(),
-                })
+                .map(|id| sent_record(id, "同名"))
                 .collect(),
         },
     });
@@ -179,12 +187,7 @@ fn partial_share_cancellation_keeps_each_outcome() {
     let (id, _) = request(&mut a);
     let records = ["A", "B", "C"]
         .into_iter()
-        .map(|id| Record {
-            id: id.into(),
-            name: "同名".into(),
-            state: "有效".into(),
-            counts: String::new(),
-        })
+        .map(|id| sent_record(id, "同名"))
         .collect();
     a.receive(Event::Share {
         id,
@@ -245,9 +248,12 @@ fn share_preview_wraps_long_paths_and_returns_to_the_top_for_details() {
     a.receive(Event::Share {
         id,
         reply: Reply::Detail(Detail {
-            title: "已分享".into(),
-            state: "长期有效".into(),
-            counts: String::new(),
+            source: Source::Created {
+                id: "second".into(),
+                count: 1,
+                days: None,
+                expires_at: None,
+            },
             url: Some("demo".into()),
             code: None,
             auto: Some(false),
@@ -262,12 +268,7 @@ fn load_sent(a: &mut App) {
     assert!(matches!(action, Action::List(1)));
     let records = ["A", "B"]
         .into_iter()
-        .map(|id| Record {
-            id: id.into(),
-            name: format!("样本{id}"),
-            state: "有效  创建 2026-12-30 12:34  长期有效".into(),
-            counts: "浏览 0  下载 3  转存 1".into(),
-        })
+        .map(|id| sent_record(id, &format!("样本{id}")))
         .collect();
     a.receive(Event::Share {
         id,
@@ -318,7 +319,7 @@ fn more_focus_and_numbered_pages_do_not_change_file_selection() {
         assert!(!a.nav && a.page == Page::Shares && a.take_requests().is_empty());
         let text = cells(&render(&mut a, w, h));
         assert!(
-            text.contains("发出的分享") && text.contains("浏览0下载3转存1"),
+            text.contains("分享管理") && text.contains("长期有效") && !text.contains("浏览"),
             "{text}"
         );
         assert!(text.contains("o打开分享链接"), "{text}");
@@ -438,12 +439,7 @@ fn pending_sent_list_does_not_block_open_or_consume_its_reply() {
     key(&mut a, Enter);
     let (open_id, _) = request(&mut a);
     let records = (0..20)
-        .map(|i| Record {
-            id: i.to_string(),
-            name: format!("记录{i}"),
-            state: "有效".into(),
-            counts: String::new(),
-        })
+        .map(|i| sent_record(&i.to_string(), &format!("记录{i}")))
         .collect();
     a.receive(Event::Share {
         id: list_id,
@@ -560,9 +556,12 @@ fn detail_deletes_only_opened_share_and_cancel_returns_to_detail() {
         a.receive(Event::Share {
             id,
             reply: Reply::Detail(Detail {
-                title: "样本B".into(),
-                state: "有效".into(),
-                counts: String::new(),
+                source: Source::Sent {
+                    record: sent_record("B", "样本B"),
+                    views: Some(0),
+                    downloads: Some(3),
+                    saves: Some(1),
+                },
                 url: Some("demo".into()),
                 code: Some("0123".into()),
                 auto: Some(false),
@@ -677,4 +676,90 @@ fn moving_across_more_updates_the_panel_before_enter() {
         key(&mut a, k);
     }
     assert!(a.take_requests().is_empty() && !a.nav);
+}
+
+#[test]
+fn shares_use_file_rows_and_adapt_columns_without_losing_focus() {
+    let mut a = setup();
+    a.emoji = true;
+    for k in [Char('5'), Enter] {
+        key(&mut a, k);
+    }
+    load_sent(&mut a);
+    let panel = a.share.as_mut().unwrap();
+    panel.records[0].name = "报告.PDF".into();
+    panel.records[1].name = "图片.jpg".into();
+    key(&mut a, Char(' '));
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let text = cells(&render(&mut a, w, h));
+        assert!(
+            text.contains("名称创建时间(UTC+8)有效期状态")
+                && text.contains("[x]📕报告.PDF")
+                && text.contains("📷图片.jpg"),
+            "{text}"
+        );
+        assert!(!text.contains("浏览") && !text.contains("转存"));
+        assert_eq!(hit(&a, Hit::Row(0)).y, if h >= 30 { 5 } else { 4 });
+    }
+    a.emoji = false;
+    a.share.as_mut().unwrap().records[0].name = "资料".repeat(8);
+    let text = cells(&render(&mut a, 100, 30));
+    assert!(
+        !text.contains("创建时间") && text.contains("有效期") && !text.contains("📷"),
+        "{text}"
+    );
+    a.share.as_mut().unwrap().records[0].name = format!("{}末尾", "资料".repeat(28));
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(
+        !text.contains("有效期") && text.contains("末尾") && text.contains("状态"),
+        "{text}"
+    );
+    assert!(hit(&a, Hit::Row(1)).y > hit(&a, Hit::Row(0)).y + 1);
+    click(&mut a, Hit::Check(1));
+    assert_eq!(a.share.as_ref().unwrap().selected.len(), 2);
+}
+
+#[test]
+fn expired_and_invalid_shares_hide_secrets_and_keep_statistics() {
+    use cloud139::share::Status;
+    for (status, label) in [(Status::Active, "已过期"), (Status::Invalid, "已失效")] {
+        let mut a = setup();
+        for k in [Char('5'), Enter] {
+            key(&mut a, k);
+        }
+        load_sent(&mut a);
+        key(&mut a, Enter);
+        let (id, _) = request(&mut a);
+        let mut record = sent_record("A", "测试.pdf");
+        record.status = status;
+        record.permanent = Some(false);
+        record.expires_at = Some(1_700_086_400);
+        a.receive(Event::Share {
+            id,
+            reply: Reply::Detail(Detail {
+                source: Source::Sent {
+                    record,
+                    views: Some(0),
+                    downloads: None,
+                    saves: Some(2),
+                },
+                url: Some("secret".into()),
+                code: Some("ABCD".into()),
+                auto: Some(true),
+            }),
+        });
+        let text = cells(&render(&mut a, 80, 24));
+        assert!(
+            text.contains(label)
+                && text.contains("原链接不可用")
+                && text.contains("浏览0转存2")
+                && text.contains("Del删除分享"),
+            "{text}"
+        );
+        for hidden in ["secret", "ABCD", "复制链接", "自动填充", "下载0"] {
+            assert!(!text.contains(hidden));
+        }
+        key(&mut a, Char('c'));
+        assert!(a.clipboard.is_none());
+    }
 }

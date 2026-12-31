@@ -321,6 +321,7 @@ impl App {
         }
         if first {
             self.share = None;
+            self.share_kinds.clear();
             if epoch_changed || account != Account::Ready {
                 self.more_open = false;
                 if self.page == Page::Shares {
@@ -515,6 +516,7 @@ impl App {
     }
 
     pub(in crate::tui) fn disconnected(&mut self, message: &str) {
+        self.share_kinds.clear();
         self.share_unconfirmed |= self
             .share
             .take()
