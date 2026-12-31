@@ -601,7 +601,6 @@ impl App {
                 self.tools = None;
                 self.sort_files(order);
             }
-            Hit::Nav(Page::More) => self.toggle_more(),
             Hit::Nav(page) => {
                 self.nav = false;
                 self.set_page(page);

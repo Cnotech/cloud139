@@ -231,7 +231,7 @@ impl Screen<'_, '_> {
     fn navigation(&mut self, area: Rect, app: &App) {
         self.border(area, ">cloud139", app.nav);
         self.hit(area, Hit::NavArea);
-        for (index, item) in app.nav_rows().enumerate() {
+        for (index, item) in Page::NAV.into_iter().enumerate() {
             let y = area.y + 2 + index as u16 * (1 + self.row_gap);
             self.nav_row(Rect::new(area.x + 1, y, area.width - 2, 1), item, app);
         }
@@ -272,40 +272,31 @@ impl Screen<'_, '_> {
     }
 
     fn nav_row(&mut self, row: Rect, item: Page, app: &App) {
-        let active = app.page == item;
+        let active = app.page.nav_item() == item;
         if active {
             self.highlight(row);
             if app.nav {
                 self.text(row, "›", STRONG);
             }
         }
-        let label = match item {
-            Page::More if app.more_open => "更多 ▾",
-            Page::More => "更多 ▸",
-            _ => item.title(),
-        };
         let icon = match item {
             Page::Files => "📂",
             Page::Transfers => "↑↓",
             Page::Sync => "🔄",
             Page::Trash => "🗑️",
-            Page::More => "⋯",
+            Page::More => "︙",
             Page::Settings => "⚙️",
-            Page::Shares => "",
+            Page::Shares => unreachable!("分享管理没有独立导航行"),
         };
         let hit = Hit::Nav(item);
-        let child = item == Page::Shares;
         let mut x = row.x + 1;
         if self.emoji {
             self.text(Rect::new(x, row.y, 2, 1), icon, GRAY);
             x += 3;
         }
-        if child {
-            x += 2;
-        }
         self.text(
             Rect::new(x, row.y, row.right() - x - 2, 1),
-            label,
+            item.title(),
             if active { STRONG } else { GRAY },
         );
         match item {

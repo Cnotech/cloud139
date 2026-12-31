@@ -324,14 +324,13 @@ fn app_with_rule() -> App {
 fn navigation_only_shows_nonzero_transfer_and_sync_status() {
     let mut app = app_with_rule();
     app.nav = true;
-    app.more_open = true;
     for (w, h) in [(80, 24), (100, 30)] {
         for count in [0, 12, 0] {
             app.totals.running = count;
             app.rules[0].issues = count;
             let frame = render(&mut app, w, h);
             let buffer = frame.backend().buffer();
-            for page in app.nav_rows() {
+            for page in Page::NAV {
                 let row = layout::hit(&app, Hit::Nav(page));
                 let right: String = (row.right() - 6..row.right())
                     .map(|x| buffer[(x, row.y)].symbol())
@@ -342,6 +341,35 @@ fn navigation_only_shows_nonzero_transfer_and_sync_status() {
                     _ => "",
                 };
                 assert_eq!(right.trim(), expected, "{w}×{h} {}", page.title());
+            }
+        }
+    }
+}
+
+#[test]
+fn navigation_icons_and_labels_align_in_both_layouts() {
+    use unicode_width::UnicodeWidthStr;
+    let mut app = app_with_rule();
+    app.nav = true;
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        for emoji in [true, false] {
+            app.emoji = emoji;
+            let frame = render(&mut app, w, h);
+            let buffer = frame.backend().buffer();
+            for page in Page::NAV {
+                let row = layout::hit(&app, Hit::Nav(page));
+                let x = row.x + 1;
+                if emoji {
+                    let icon: String = (x..x + 2)
+                        .map(|col| buffer[(col, row.y)].symbol())
+                        .collect();
+                    assert_eq!(icon.trim().width(), 2, "{page:?}");
+                    if page == Page::More {
+                        assert_eq!(icon.trim(), "︙");
+                    }
+                }
+                let label_x = x + if emoji { 3 } else { 0 };
+                assert!(page.title().starts_with(buffer[(label_x, row.y)].symbol()));
             }
         }
     }

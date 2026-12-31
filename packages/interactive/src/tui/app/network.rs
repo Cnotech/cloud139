@@ -322,11 +322,8 @@ impl App {
         if first {
             self.share = None;
             self.share_kinds.clear();
-            if epoch_changed || account != Account::Ready {
-                self.more_open = false;
-                if self.page == Page::Shares {
-                    self.page = Page::Files;
-                }
+            if (epoch_changed || account != Account::Ready) && self.page == Page::Shares {
+                self.page = Page::Files;
             }
             self.clipboard = None;
             self.outgoing

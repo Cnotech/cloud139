@@ -1,5 +1,5 @@
 use super::super::app::{FileMenu, SORTS, SortMenu};
-use super::{App, EDGE, FG, GRAY, Hit, RED, STRONG, Screen, width};
+use super::{App, EDGE, FG, GRAY, Hit, Page, RED, STRONG, Screen, width};
 use cloud139::list::ListOrder;
 use crossterm::event::KeyCode;
 use ratatui::{
@@ -62,7 +62,7 @@ impl Screen<'_, '_> {
 
     pub(super) fn nav_menu(&mut self, area: Rect, app: &App) {
         let stride = 1 + self.row_gap;
-        let height = 5 + (app.nav_rows().count() as u16 - 1) * stride;
+        let height = 5 + (Page::NAV.len() as u16 - 1) * stride;
         let rect = Rect::new(
             (area.width - 34) / 2,
             (area.height - height) / 2,
@@ -71,7 +71,7 @@ impl Screen<'_, '_> {
         );
         self.hit(rect, Hit::NavArea);
         self.modal(rect, "菜单", true);
-        for (i, item) in app.nav_rows().enumerate() {
+        for (i, item) in Page::NAV.into_iter().enumerate() {
             self.nav_row(
                 Rect::new(
                     rect.x + 2,

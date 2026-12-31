@@ -392,11 +392,14 @@ fn scrolling_to_more_ignores_clicks_on_the_previous_panel_before_redraw() {
     }));
     assert!(app.nav && app.dialogs.is_empty() && app.take_requests().is_empty());
     key(&mut app, Enter);
+    assert!(!app.nav && app.page == Page::More && app.take_requests().is_empty());
+    key(&mut app, Enter);
     assert_eq!(app.page, Page::Shares);
     assert_eq!(app.take_requests().len(), 1);
     render(&mut app, 120, 36);
-    scroll(&mut app, Hit::Nav(Page::Shares), MouseEventKind::ScrollUp);
-    assert_eq!(app.page, Page::More);
     scroll(&mut app, Hit::Nav(Page::More), MouseEventKind::ScrollDown);
-    assert_eq!(app.page, Page::Shares);
+    assert_eq!(app.page, Page::Settings);
+    scroll(&mut app, Hit::Nav(Page::Settings), MouseEventKind::ScrollUp);
+    assert_eq!(app.page, Page::More);
+    assert!(app.share.is_none() && app.take_requests().is_empty());
 }

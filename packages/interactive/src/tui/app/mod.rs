@@ -62,18 +62,6 @@ impl Page {
             Self::Settings => "设置",
         }
     }
-
-    pub(super) fn shortcut(self) -> Option<char> {
-        Some(match self {
-            Self::Files => '1',
-            Self::Transfers => '2',
-            Self::Sync => '3',
-            Self::Trash => '4',
-            Self::More => '5',
-            Self::Shares => return None,
-            Self::Settings => '6',
-        })
-    }
 }
 
 #[derive(Clone, Default)]
@@ -553,7 +541,6 @@ impl Notice {
 pub(super) struct App {
     pub page: Page,
     pub nav: bool,
-    pub more_open: bool,
     pub wide: bool,
     pub small: bool,
     pub color: bool,
@@ -619,7 +606,6 @@ impl App {
         Self {
             page: Page::Files,
             nav: false,
-            more_open: false,
             wide: false,
             small: false,
             color: !env_flag("NO_COLOR"),

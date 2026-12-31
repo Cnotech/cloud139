@@ -1,78 +1,48 @@
-//! 导航当前行与主面板共用页面，展开状态只决定子项是否可见。
+//! 主导航固定为六项，分享管理在「更多」的内容区内打开。
 use super::{App, Page};
 use crossterm::event::KeyCode;
 
-impl App {
-    pub(in crate::tui) fn nav_rows(&self) -> impl Iterator<Item = Page> + use<> {
-        let open = self.more_open;
-        [
-            Page::Files,
-            Page::Transfers,
-            Page::Sync,
-            Page::Trash,
-            Page::More,
-            Page::Shares,
-            Page::Settings,
-        ]
-        .into_iter()
-        .filter(move |&row| open || row != Page::Shares)
-    }
+impl Page {
+    pub(in crate::tui) const NAV: [Self; 6] = [
+        Self::Files,
+        Self::Transfers,
+        Self::Sync,
+        Self::Trash,
+        Self::More,
+        Self::Settings,
+    ];
 
-    pub(super) fn toggle_more(&mut self) {
-        self.more_open = !self.more_open;
-        self.nav = true;
-        self.set_page(if self.more_open {
-            Page::Shares
-        } else {
-            Page::More
-        });
-    }
-
-    pub(super) fn shift_nav(&mut self, delta: isize) {
-        let index = self
-            .nav_rows()
-            .position(|row| row == self.page)
-            .unwrap_or(0);
-        let next = (index as isize + delta).rem_euclid(self.nav_rows().count() as isize) as usize;
-        if let Some(page) = self.nav_rows().nth(next) {
-            self.set_page(page);
+    pub(in crate::tui) fn nav_item(self) -> Self {
+        match self {
+            Self::Shares => Self::More,
+            page => page,
         }
+    }
+}
+
+impl App {
+    pub(super) fn shift_nav(&mut self, delta: isize) {
+        let index = Page::NAV
+            .iter()
+            .position(|&row| row == self.page.nav_item())
+            .expect("当前页面对应一个导航项");
+        let next = (index as isize + delta).rem_euclid(Page::NAV.len() as isize) as usize;
+        self.set_page(Page::NAV[next]);
     }
 
     pub(super) fn navigation_key(&mut self, key: KeyCode) -> bool {
         use KeyCode::*;
-        if let Char(ch) = key {
-            if Some(ch) == Page::More.shortcut() {
-                self.toggle_more();
-                return true;
-            }
-            if let Some(page) = self.nav_rows().find(|row| row.shortcut() == Some(ch)) {
-                self.set_page(page);
+        match key {
+            Char(ch @ '1'..='6') => {
+                self.set_page(Page::NAV[ch as usize - '1' as usize]);
                 self.nav = false;
-                return true;
             }
-            if ch == 'm' && (self.nav || !self.wide && self.page != Page::Files) {
+            Char('m') if self.nav || !self.wide && self.page != Page::Files => {
                 self.tools = None;
                 self.nav = !self.nav;
-                return true;
             }
-        }
-        if !self.nav && self.page != Page::More {
-            return false;
-        }
-        match key {
-            Up | Down => {
-                self.nav = true;
-                self.shift_nav(if key == Up { -1 } else { 1 });
-            }
-            Left if self.more_open && matches!(self.page, Page::More | Page::Shares) => {
-                self.toggle_more()
-            }
-            Left => self.nav = true,
-            Enter | Right if self.page == Page::More => {
-                self.nav = true;
-                self.set_page(Page::Shares);
-            }
+            _ if !self.nav => return false,
+            Up | Down => self.shift_nav(if key == Up { -1 } else { 1 }),
             Enter | Right | Esc => self.nav = false,
             _ => {}
         }

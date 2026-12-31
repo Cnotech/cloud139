@@ -124,7 +124,7 @@ impl App {
                 }
                 tools.push((Char('n'), "n 新建规则"));
             }
-            Page::More => {}
+            Page::More => tools.push((Enter, "Enter 进入")),
             Page::Shares => {
                 if let Some(p) = &self.share {
                     if p.loading.is_some() || p.pending.is_some() {
@@ -141,6 +141,14 @@ impl App {
                         tools.push((F(5), "F5 刷新"));
                     }
                     tools.push((Char('o'), "o 打开分享链接"));
+                    tools.push((
+                        Esc,
+                        if p.selected.is_empty() {
+                            "Esc 返回"
+                        } else {
+                            "Esc 清除选择"
+                        },
+                    ));
                 }
             }
             Page::Settings => {
@@ -184,22 +192,11 @@ impl App {
             self.clear_transfer_filter();
         }
         self.sorting = None;
-        // 仅在分组内复用已完成的列表，不把等待中的请求带到其他页面。
-        if !matches!(page, Page::Shares | Page::More)
-            || page == Page::More
-                && self
-                    .share
-                    .as_ref()
-                    .is_some_and(|p| p.loading.is_some() || p.pending.is_some())
-        {
-            self.share = None;
-        }
         self.page = page;
-        if page == Page::Shares {
-            self.more_open = true;
-            if self.share.is_none() {
-                self.start_share(Vec::new(), super::share::Mode::Sent);
-            }
+        if page != Page::Shares {
+            self.share = None;
+        } else if self.share.is_none() {
+            self.start_share(Vec::new(), super::share::Mode::Sent);
         }
         self.tools = None;
         if page == Page::Trash && self.trash.page == 0 {
@@ -214,16 +211,16 @@ impl App {
         if key == KeyCode::Esc {
             return self.page_escape();
         }
-        let count = match self.page {
-            Page::Files => self.files.count(self.has_parent()),
-            Page::Transfers => self.filtered_tasks().count(),
-            Page::Sync => self.rules.len(),
-            Page::Trash => self.trash.count(false),
-            Page::More => return,
-            Page::Shares => return self.sent_key(key),
-            Page::Settings => 7,
-        };
         if let Some(delta) = movement(key) {
+            let count = match self.page {
+                Page::Files => self.files.count(self.has_parent()),
+                Page::Transfers => self.filtered_tasks().count(),
+                Page::Sync => self.rules.len(),
+                Page::Trash => self.trash.count(false),
+                Page::More => return,
+                Page::Shares => return self.sent_key(key),
+                Page::Settings => 7,
+            };
             if self.page == Page::Transfers {
                 if self.pending_tasks.is_none() {
                     self.transfer.shift(delta, count);
@@ -254,6 +251,7 @@ impl App {
             Page::Transfers => self.transfer_key(key),
             Page::Sync => self.sync_key(key),
             Page::Trash => self.trash_key(key),
+            Page::More if key == KeyCode::Enter => self.set_page(Page::Shares),
             Page::More => {}
             Page::Shares => self.sent_key(key),
             Page::Settings => self.settings_key(key),
@@ -287,7 +285,7 @@ impl App {
             Page::Transfers => &mut self.transfer,
             Page::Sync => &mut self.sync,
             Page::Trash => &mut self.trash.cursor,
-            Page::More => unreachable!("更多提示页没有列表"),
+            Page::More => unreachable!("更多只有一个操作入口"),
             Page::Shares => &mut self.share.as_mut().expect("分享管理已初始化").sent,
             Page::Settings => &mut self.settings,
         }
@@ -582,11 +580,7 @@ impl App {
             return rows;
         }
         if self.nav {
-            return vec![
-                ("↑ ↓ / 1–4 / 6", "切换页面"),
-                ("5", "展开或收起更多"),
-                ("Enter", "进入当前页面"),
-            ];
+            return vec![("↑ ↓ / 1–6", "切换页面"), ("Enter", "进入当前页面")];
         }
         if self.tools.is_some() {
             return vec![
@@ -598,12 +592,13 @@ impl App {
 
         // 操作栏和菜单已标明具体按键，这里只补充导航和容易遗漏的用法。
         let mut rows = vec![
-            ("1–4 / 6", "切换页面，6 设置"),
-            ("5", "展开或收起更多"),
+            ("1–6", "切换页面，5 更多，6 设置"),
             ("← / →", "打开导航 / 返回内容区"),
-            ("↑ ↓ / PgUp PgDn", "逐项移动 / 每次移动 10 项"),
-            ("Tab", "进入操作栏，← → 选择，Enter 执行"),
         ];
+        if self.page != Page::More {
+            rows.push(("↑ ↓ / PgUp PgDn", "逐项移动 / 每次移动 10 项"));
+        }
+        rows.push(("Tab", "进入操作栏，← → 选择，Enter 执行"));
         match self.page {
             Page::Files => {
                 rows.push(("Space", "勾选多项后按 F10 批量操作"));
@@ -635,7 +630,8 @@ impl App {
                 ("F5", "刷新发出的分享"),
             ]),
             Page::Trash => rows.push(("Space", "勾选多项，按 Esc 清除选择")),
-            Page::More | Page::Transfers | Page::Sync | Page::Settings => {}
+            Page::More => rows.push(("Enter", "进入分享管理")),
+            Page::Transfers | Page::Sync | Page::Settings => {}
         }
         if (self.page == Page::Files && self.files.more)
             || (self.page == Page::Trash && self.trash.more)

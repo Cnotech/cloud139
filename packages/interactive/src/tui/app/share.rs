@@ -559,7 +559,8 @@ impl App {
             } else if !p.selected.is_empty() {
                 p.selected.clear();
             } else {
-                self.notify(NoticeKind::Hint, "按 q 退出");
+                self.set_page(super::Page::More);
+                return;
             }
         } else if p.pending.is_none()
             && (p.loading.is_none() || key == K::Char('o'))

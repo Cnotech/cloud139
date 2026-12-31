@@ -9,12 +9,19 @@ import { bin, runCase } from '../suite.mjs';
 const url = 'https://caiyun.139.com/w/i/Demo';
 const options = { shareFixture: true };
 
+function checkMoreAlignment(text) {
+  const transfer = text.match(/│ +↑↓ 传输 +│/);
+  assert.ok(transfer);
+  assert.ok(text.includes(transfer[0].replace('↑↓ 传输', '︙ 更多')), '更多与传输的图标、文字和边框应对齐');
+}
+
 test('TSH.open 链接和提取码不回显，浏览后退回原列表', async t => {
   await runCase(t, options, async (fx, session) => {
     const ui = session('TSH.open');
     const { term } = ui;
     await ui.run(bin, ['interactive']);
     await see(term, '项目');
+    checkMoreAlignment((await term.state()).text);
     await term.press('5', 'Enter', 'o');
     await see(term, '打开分享链接');
     assert.doesNotMatch((await term.state()).text, /输入四位提取码/);
@@ -51,14 +58,18 @@ test('TSH.manage 列表隐藏提取信息，查看详情和放弃撤销均不写
     const { term } = ui;
     await ui.run(bin, ['interactive']);
     await see(term, '项目');
-    await term.press('h', '5');
-    await see(term, '分享管理');
-    assert.doesNotMatch((await term.state()).text, /└|分享管理 +h/);
-    assert.match((await term.state()).text, /回收站[\s\S]*更多[\s\S]*分享管理[\s\S]*设置/);
     const lists = () => fx.mock.requests.filter(r => r.endpoint.endsWith('getOutLinkList')).length;
-    await see(term, '发出文档');
-    assert.equal(lists(), 1);
-    await term.press('Enter');
+    await term.press('Left');
+    await see(term, '回收站');
+    const menu = (await term.state()).text;
+    assert.match(menu, /回收站[\s\S]*更多[\s\S]*设置/);
+    assert.doesNotMatch(menu, /分享管理|更多 +[▸▾]/);
+    checkMoreAlignment(menu);
+    await term.press('5');
+    await see(term, 'Enter 进入');
+    await see(term, '分享管理');
+    assert.equal(lists(), 0);
+    await term.getByText('分享管理').click();
     await see(term, '发出文档');
     await see(term, 'o 打开分享链接');
     assert.equal(lists(), 1);
@@ -74,6 +85,7 @@ test('TSH.manage 列表隐藏提取信息，查看详情和放弃撤销均不写
     await see(term, '分享详情');
     await see(term, '0ab1');
     await see(term, '访问统计');
+    assert.equal(lists(), 2, '详情按分享 ID 重新读取一次');
     assert.match((await term.state()).text, /浏览 +0 +下载 +3 +转存 +1/);
     const detail = (await term.state()).text;
     assert.match(detail, /提取方式 +未知/);
@@ -91,6 +103,9 @@ test('TSH.manage 列表隐藏提取信息，查看详情和放弃撤销均不写
     await term.press('Escape');
     await term.getByText('确认删除分享').wait({ state: 'hidden' });
     await see(term, '发出文档.pdf');
+    await term.press('Escape');
+    await see(term, 'Enter 进入');
+    assert.equal(lists(), 2, '返回更多不重新读取分享列表');
     await term.press('6');
     await see(term, '重新登录');
     await ui.quit();
