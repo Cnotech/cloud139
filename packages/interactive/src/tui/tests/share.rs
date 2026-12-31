@@ -99,6 +99,50 @@ fn share_settings_submit_once_then_copy() {
     assert!(a.share.is_none());
 }
 #[test]
+fn masked_share_fields_only_show_the_caret_while_editing() {
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let mut a = setup();
+        a.color = true;
+        key(&mut a, Char('o'));
+        for value in ["https://caiyun.139.com/w/i/Sensitive", "0abc"] {
+            a.input(Input::Paste(value.into()));
+            let field = render(&mut a, w, h);
+            assert!(field.backend().cursor_visible());
+            assert!(!cells(&field).contains(value));
+            let input = hit(&a, Hit::Input);
+            let caret = field.backend().cursor_position();
+            for code in [Tab, Tab] {
+                key(&mut a, code);
+                let buttons = render(&mut a, w, h);
+                assert!(!buttons.backend().cursor_visible());
+                assert!(!cells(&buttons).contains('▏'));
+                assert_eq!(
+                    buttons.backend().buffer()[(input.x, input.y)].bg,
+                    Color::Rgb(32, 32, 32)
+                );
+            }
+            key(&mut a, Tab);
+            assert!(render(&mut a, w, h).backend().cursor_visible());
+            key(&mut a, BackTab);
+            assert_eq!(a.share.as_ref().unwrap().focus, Some(1));
+            render(&mut a, w, h);
+            click(&mut a, Hit::Input);
+            assert_eq!(render(&mut a, w, h).backend().cursor_position(), caret);
+            key(&mut a, Enter);
+            let (id, _) = request(&mut a);
+            assert!(!render(&mut a, w, h).backend().cursor_visible());
+            a.receive(Event::Share {
+                id,
+                reply: Reply::Error {
+                    code: "share_code_required".into(),
+                    message: "需要提取码".into(),
+                },
+            });
+        }
+    }
+}
+
+#[test]
 fn share_input_does_not_echo_and_ignores_late_reply() {
     let mut a = setup();
     key(&mut a, Char('o'));

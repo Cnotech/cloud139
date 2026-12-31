@@ -20,6 +20,18 @@ pub(super) fn tail(value: &str, room: u16) -> &str {
 }
 
 impl Screen<'_, '_> {
+    pub(super) fn masked_input(&mut self, field: Rect, value: &str, at: usize, focused: bool) {
+        let room = usize::from(field.width.saturating_sub(2));
+        if focused {
+            let before = value[..at].chars().count().min(room);
+            self.highlight(field);
+            self.frame
+                .set_cursor_position((field.x + 1 + before as u16, field.y));
+        }
+        let length = value.chars().count().min(room);
+        self.text(field, &format!(" {}", "•".repeat(length)), STRONG);
+    }
+
     pub(super) fn form(
         &mut self,
         area: Rect,

@@ -1,4 +1,4 @@
-use super::{FG, GOLD, GRAY, Hit, STRONG, Screen, actions::Action};
+use super::{FG, GOLD, GRAY, Hit, Screen, actions::Action};
 use crate::tui::app::LoginDialog;
 use crate::ui::login::{LoginPanel, Mode, ScanState};
 use crossterm::event::KeyCode;
@@ -22,18 +22,15 @@ impl Screen<'_, '_> {
         if let Some(token) = &login.token {
             self.text(row(area.y), "输入或粘贴移动云盘 Token", GRAY);
             let field = row(area.y + 1);
-            let room = usize::from(field.width - 2);
-            let before = token[..login.at].chars().count().min(room - 1);
-            let length = (before + token[login.at..].chars().count()).min(room);
             if !login.verifying() {
                 self.hit(field, Hit::Input);
-                if login.button.is_none() {
-                    self.highlight(field);
-                    self.frame
-                        .set_cursor_position((field.x + 1 + before as u16, field.y));
-                }
             }
-            self.text(field, &format!(" {}", "•".repeat(length)), STRONG);
+            self.masked_input(
+                field,
+                token,
+                login.at,
+                !login.verifying() && login.button.is_none(),
+            );
             self.text(row(divider - 1), &login.message, ink);
         }
     }

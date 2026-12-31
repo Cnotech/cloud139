@@ -288,6 +288,7 @@ impl Panel {
         match key {
             K::Char(c) => self.paste(&c.to_string()),
             K::Backspace => {
+                self.focus = None;
                 field.pop();
             }
             K::F(9) | K::Enter => {
@@ -590,6 +591,13 @@ impl App {
         };
         let mut key = match event {
             Event::Key(k)
+                if k.kind == KeyEventKind::Press
+                    && k.modifiers == KeyModifiers::SHIFT
+                    && k.code == K::Tab =>
+            {
+                K::BackTab
+            }
+            Event::Key(k)
                 if !k.modifiers.is_empty()
                     && !(k.modifiers == KeyModifiers::SHIFT
                         && (k.code == K::BackTab
@@ -633,6 +641,10 @@ impl App {
                     .map(|(_, h)| *h)
                 {
                     Some(Hit::Key(k)) => k,
+                    Some(Hit::Input) if p.editing() && p.pending.is_none() => {
+                        p.focus = None;
+                        K::Null
+                    }
                     Some(Hit::ShareExpiry(i))
                         if p.mode == Mode::Settings && p.pending.is_none() =>
                     {
@@ -679,6 +691,16 @@ impl App {
             return;
         }
         let buttons = p.buttons();
+        if (p.editing() || p.mode == Mode::Folder)
+            && super::input::move_focus(
+                &mut p.focus,
+                buttons.len(),
+                KeyEvent::new(key, KeyModifiers::NONE),
+            )
+        {
+            self.share = Some(p);
+            return;
+        }
         if key == K::Enter
             && let Some((k, _)) = p.focus.and_then(|i| buttons.get(i))
         {

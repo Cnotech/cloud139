@@ -70,7 +70,16 @@ impl Screen<'_, '_> {
                     ("输入四位提取码", &p.code)
                 };
                 header = hint.into();
-                labels.push(format!("{}▏", "•".repeat(value.chars().count().min(58))));
+                let field = row(first_row);
+                if p.pending.is_none() {
+                    self.hit(field, Hit::Input);
+                }
+                self.masked_input(
+                    field,
+                    value,
+                    value.len(),
+                    p.pending.is_none() && p.focus.is_none(),
+                );
             }
             Mode::Folder => {
                 header = format!(
@@ -110,7 +119,10 @@ impl Screen<'_, '_> {
         let first = (p.cursor() + 1).saturating_sub(n);
         for (i, text) in labels.iter().enumerate().skip(first).take(n) {
             let area = row(first_row + (i - first) as u16 * gap);
-            let selected = i == p.cursor() && matches!(p.mode, Mode::Folder);
+            let selected = i == p.cursor()
+                && p.mode == Mode::Folder
+                && p.focus.is_none()
+                && p.pending.is_none();
             if selected {
                 self.option(area)
             }
