@@ -489,7 +489,7 @@ async fn fixed_directory_rules_use_real_parent_and_system_flag() {
 async fn shared_file_download_and_save_use_the_resource_path_without_subscribing() {
     let s = MockServer::start();
     s.mock(|w,t|{w.path("/user/route/qryRoutePolicy");t.json_body(json!({"success":true,"code":"0","message":"","data":{"routePolicyList":[{"modName":"shared","httpsUrl":s.url("/yun-share")}]}}));});
-    s.mock(|w, t| {
+    let mut general = s.mock(|w, t| {
         w.path(GENERAL);
         t.json_body(ok(
             json!({"getOutLinkGeneralResp":{"outLinkGeneral":[{"ownerUserId":"owner"}]}}),
@@ -534,6 +534,25 @@ async fn shared_file_download_and_save_use_the_resource_path_without_subscribing
     assert_eq!(
         d.share_save_status(&task).await.unwrap(),
         SaveStatus::Saved("copy".into())
+    );
+    general.delete();
+    s.mock(|w, t| {
+        w.path(GENERAL);
+        t.json_body(ok(json!({})));
+    });
+    let managed = c.with_managed_execution(|event| {
+        assert!(
+            !matches!(event, cloud139::execution::Event::Intent(_)),
+            "缺少分享者信息时不能记录写入意图"
+        );
+        Ok(())
+    });
+    assert!(
+        managed
+            .personal()
+            .save_shared_entry(&link, e, &target)
+            .await
+            .is_err()
     );
     save.assert_calls(1);
     subscribe.assert_calls(0);

@@ -3,6 +3,7 @@ use super::{Api, ClientError, E, GENERAL, V, json};
 use crate::{
     EntryKind,
     client::api::personal::transfer::DownloadLink,
+    execution::{Event, Receipt, Step},
     share::{SaveStatus, SharedEntry},
 };
 const DOWNLOAD: &str = "/richlifeApp/devapp/IOutLink/dlFromOutLinkV3";
@@ -23,9 +24,10 @@ impl Api<'_> {
             .resource
             .as_ref()
             .ok_or_else(|| E::ProtocolError.error())?;
-        let data=self.request(DOWNLOAD,json!({"dlFromOutLinkReqV3":{
+        let body = json!({"dlFromOutLinkReqV3":{
             "account":self.cfg.account,"linkID":entry.link.as_str(),"coIDLst":{"item":[path.as_str()]}
-        }}),false).await?;
+        }});
+        let data = self.request(DOWNLOAD, body, false).await?;
         let raw = data["redrUrl"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -72,12 +74,18 @@ impl Api<'_> {
         } else {
             (vec![path], vec![])
         };
-        let data=self.request(SAVE,json!({"createOuterLinkBatchOprTaskReq":{
+        let body = json!({"createOuterLinkBatchOprTaskReq":{
             "msisdn":self.cfg.account,"ownerAccount":owner,"taskType":1,"linkID":id,"needPassword":code,
             "taskInfo":{"contentInfoList":files,"catalogInfoList":folders,"newCatalogID":target,
                 "newCatalogName":name,"linkID":id,"needPassword":code}
-        }}),false).await?;
-        Ok(required(&data["taskID"])?.into())
+        }});
+        self.http.execution.emit(Event::Intent(Step::SaveShare))?;
+        let data = self.request(SAVE, body, false).await?;
+        let task = required(&data["taskID"])?;
+        self.http
+            .execution
+            .emit(Event::Receipt(Receipt::Batch(task.into())))?;
+        Ok(task.into())
     }
     pub(crate) async fn query_save(&self, task: &str) -> Result<SaveStatus, ClientError> {
         let data = self

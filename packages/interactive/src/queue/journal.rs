@@ -154,6 +154,7 @@ impl TryFrom<sdk::Event> for Event {
         Ok(match event {
             sdk::Event::Check => Self::Check,
             sdk::Event::Intent(step) => Self::Intent(match step {
+                sdk::Step::SaveShare => Step::SaveShare,
                 sdk::Step::Batch {
                     operation,
                     sources,

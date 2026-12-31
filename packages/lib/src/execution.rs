@@ -75,6 +75,8 @@ pub struct BatchItemResult {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Step {
+    /// 已核对来源及目标，准备提交单项分享转存。
+    SaveShare,
     /// 创建本地目录，逐层授权。
     #[non_exhaustive]
     CreateLocalDir {

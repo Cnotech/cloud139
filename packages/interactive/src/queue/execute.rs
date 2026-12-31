@@ -222,7 +222,7 @@ async fn execute(
     }
     if step.op == Operation::SaveShare {
         let (link, source) = shared.context("分享授权已失效")?;
-        return super::share::save(queue, account, drive, work, &link, &source).await;
+        return super::share::save(drive, work, &link, &source).await;
     }
     if let Some(expected) = &step.destination_id {
         let parent = plan::parent(&step.target);

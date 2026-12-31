@@ -1,11 +1,5 @@
 //! 分享凭据只在预览和排队期间保存在服务内存，任务重启不得回退为个人云读取。
-use super::{
-    Queue, Step, Work,
-    journal::{Event, Receipt, Step as Effect},
-    plan,
-    record::record,
-    recover::Recovery,
-};
+use super::{Queue, Step, Work, plan, recover::Recovery};
 use crate::protocol::{Item, share::item};
 use anyhow::{Context, Result, ensure};
 use cloud139::{
@@ -117,8 +111,6 @@ pub(super) async fn resolve(
     Ok((link, entry))
 }
 pub(super) async fn save(
-    queue: &Queue,
-    account: &str,
     drive: PersonalDrive<'_>,
     work: &Work,
     link: &ShareLink,
@@ -139,14 +131,7 @@ pub(super) async fn save(
             .is_empty(),
         "目标已存在"
     );
-    record(queue, account, work, Event::Intent(Effect::SaveShare))?;
     let task = drive.save_shared_entry(link, source, &folder).await?;
-    record(
-        queue,
-        account,
-        work,
-        Event::Receipt(Receipt::Batch(task.clone())),
-    )?;
     match verify(drive, step, &task).await? {
         Recovery::Done(path) => Ok(path),
         _ => anyhow::bail!("转存未确认"),
