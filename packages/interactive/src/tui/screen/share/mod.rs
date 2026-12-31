@@ -1,5 +1,6 @@
 mod detail;
 mod sent;
+mod settings;
 
 use super::{App, FG, GOLD, GRAY, Hit, Rect, STRONG, Screen, bytes, width};
 use super::{GREEN, datetime, files, safe};
@@ -12,6 +13,10 @@ use std::collections::HashMap;
 
 impl Screen<'_, '_> {
     pub(super) fn share(&mut self, area: Rect, p: &mut Panel, kinds: &HashMap<String, Kind>) {
+        if p.mode == Mode::Settings {
+            self.share_settings(area, p);
+            return;
+        }
         if p.mode == Mode::Detail {
             self.share_detail(area, p, kinds);
             return;
@@ -19,28 +24,17 @@ impl Screen<'_, '_> {
         let gap = 1 + self.row_gap;
         let (width_limit, height_limit) = match p.mode {
             Mode::Input | Mode::Code => (68, 11),
-            Mode::Settings => (80, 32),
             Mode::Cancel if p.cancel.len() <= 3 => (84, 10 + 5 * gap),
             _ => (104, 32),
         };
         let w = area.width.saturating_sub(4).min(width_limit);
         let mut labels = vec![];
-        let mut h = area.height.saturating_sub(3).min(height_limit);
-        if p.mode == Mode::Settings {
-            for item in &p.sources {
-                labels.extend(
-                    super::files::wrapped(&item.path, w - 6)
-                        .into_iter()
-                        .map(str::to_owned),
-                );
-            }
-            h = h.min(14 + labels.len().saturating_sub(1).min(18) as u16 * gap);
-        }
+        let h = area.height.saturating_sub(3).min(height_limit);
         let rect = Rect::new((area.width - w) / 2, (area.height - h) / 2, w, h);
         let first_row = 4;
-        let mut list_end = h - 4;
+        let list_end = h - 4;
         let title = match p.mode {
-            Mode::Settings => "分享设置",
+            Mode::Settings => unreachable!(),
             Mode::Sent => return,
             Mode::Detail => "分享详情",
             Mode::Cancel => "确认删除分享",
@@ -53,47 +47,8 @@ impl Screen<'_, '_> {
         let row = |i| Rect::new(rect.x + 3, rect.y + i, w - 6, 1);
         let mut header = String::new();
         match p.mode {
-            Mode::Settings => {
-                let scope = if p.sources.iter().any(|item| item.dir) {
-                    "  ·  目录包含全部子项"
-                } else {
-                    ""
-                };
-                header = format!(
-                    "分享内容  共 {} 项  ·  生成 1 条链接{scope}",
-                    p.sources.len()
-                );
-                list_end = h - 9;
-                self.divider(row(list_end), rect.y + list_end);
-                let options = row(h - 7);
-                self.text(options, "有效期", GRAY);
-                let mut x = options.x + 10;
-                for (i, period) in ["长期有效", "7 天", "1 天"].iter().enumerate() {
-                    let selected = p.expiry == i;
-                    let label = format!("{} {period}", if selected { "(●)" } else { "( )" });
-                    let target = Rect::new(x, options.y, width(&label), 1);
-                    self.text(target, &label, if selected { STRONG } else { FG });
-                    if p.pending.is_none() {
-                        self.hit(target, Hit::ShareExpiry(i));
-                    }
-                    x = target.right() + 3;
-                }
-                self.right(options.right(), options.y, "← → 选择", GRAY);
-                let fill = row(h - 5);
-                self.text(fill, "提取码", GRAY);
-                let label = if p.auto {
-                    "[✓] 自动填充"
-                } else {
-                    "[ ] 自动填充"
-                };
-                self.text(Rect::new(fill.x + 10, fill.y, width(label), 1), label, FG);
-                self.right(fill.right(), fill.y, "t 切换", GRAY);
-                if p.pending.is_none() {
-                    self.hit(fill, Hit::Key(crossterm::event::KeyCode::Char('t')));
-                }
-            }
             Mode::Sent => return,
-            Mode::Detail => unreachable!(),
+            Mode::Detail | Mode::Settings => unreachable!(),
             Mode::Cancel => {
                 header = format!(
                     "删除 {} 条分享后，链接将失效。原件和已转存副本保留",
@@ -137,7 +92,7 @@ impl Screen<'_, '_> {
             }
             Mode::Report => labels.clone_from(&p.report),
         }
-        if !matches!(p.mode, Mode::Folder | Mode::Settings) {
+        if p.mode != Mode::Folder {
             labels = labels
                 .into_iter()
                 .flat_map(|text| {
@@ -147,27 +102,12 @@ impl Screen<'_, '_> {
                         .collect::<Vec<_>>()
                 })
                 .collect();
-        }
-        if p.mode != Mode::Folder {
             p.text_rows = labels.len();
             p.scroll = p.scroll.min(labels.len().saturating_sub(1));
         }
         self.text(row(2), &header, GOLD);
         let n = usize::from((list_end - first_row).div_ceil(gap));
-        let first = if p.mode == Mode::Settings {
-            p.scroll = p.scroll.min(labels.len().saturating_sub(n));
-            if labels.len() > n {
-                self.right(
-                    row(2).right(),
-                    row(2).y,
-                    &format!("↑↓ {}/{}", p.scroll + 1, labels.len()),
-                    GRAY,
-                );
-            }
-            p.scroll
-        } else {
-            (p.cursor() + 1).saturating_sub(n)
-        };
+        let first = (p.cursor() + 1).saturating_sub(n);
         for (i, text) in labels.iter().enumerate().skip(first).take(n) {
             let area = row(first_row + (i - first) as u16 * gap);
             let selected = i == p.cursor() && matches!(p.mode, Mode::Folder);

@@ -36,18 +36,30 @@ fn share_settings_submit_once_then_copy() {
     }
     let s = cells(&render(&mut a, 80, 24));
     assert!(
-        s.contains("长期有效") && s.contains("[]自动填充") && s.contains("F9生成链接"),
+        s.contains("创建分享链接")
+            && s.contains("›有效期✓长期有效")
+            && s.contains("[]为接收者自动填充")
+            && s.contains("F9创建链接"),
         "{s}"
     );
-    for k in [Right, Char('t'), F(9), F(9)] {
+    for k in [Right, Down, Enter, F(9), F(9)] {
         key(&mut a, k)
     }
     let (id, r) = request(&mut a);
     assert!(matches!(r,Action::Check(ref items) if items.len()==2));
+    let checking = cells(&render(&mut a, 80, 24));
+    assert!(checking.contains("正在检查分享内容") && checking.contains("Esc取消"));
+    assert!(!checking.contains("Enter切换") && !checking.contains("F9创建链接"));
+    assert_eq!(a.hits.len(), 1);
+    assert_eq!(a.hits[0].1, Hit::Key(Esc));
     a.receive(Event::Share {
         id,
         reply: Reply::Checked(vec![item(1), item(2)]),
     });
+    let submitting = cells(&render(&mut a, 80, 24));
+    assert_eq!(submitting.matches("正在提交").count(), 1);
+    assert!(!submitting.contains("Esc取消") && !submitting.contains("Enter切换"));
+    assert!(a.hits.is_empty());
     key(&mut a, F(9));
     key(&mut a, Esc);
     let (id, r) = request(&mut a);
@@ -478,12 +490,19 @@ fn file_menu_mouse_creation_targets_checked_items_and_keeps_settings() {
         click(&mut a, Hit::DialogButton(1));
         let s = cells(&render(&mut a, w, h));
         assert!(
-            s.contains("共2项") && s.contains("长期有效") && s.contains("7天") && s.contains("1天")
+            s.contains("将分享2个文件")
+                && s.contains("合并为1条链接")
+                && s.contains("长期有效")
+                && s.contains("7天")
+                && s.contains("1天")
         );
         click(&mut a, Hit::ShareExpiry(2));
         click(&mut a, Hit::Key(Char('t')));
         let s = cells(&render(&mut a, w, h));
-        assert!(s.contains("(●)1天") && s.contains("[✓]自动填充"), "{s}");
+        assert!(
+            s.contains("✓1天") && s.contains("[✓]为接收者自动填充"),
+            "{s}"
+        );
         assert!(s.contains("我的文件1.txt") && s.contains("我的文件2.txt"));
         assert!(!s.contains("下一步") && !s.contains("确认生成链接"));
         click(&mut a, Hit::Key(F(9)));
@@ -495,7 +514,7 @@ fn file_menu_mouse_creation_targets_checked_items_and_keeps_settings() {
             reply: Reply::Checked(vec![item(1), item(2)]),
         });
         let s = cells(&render(&mut a, w, h));
-        assert!(s.contains("(●)1天") && s.contains("[✓]自动填充"));
+        assert!(s.contains("✓1天") && s.contains("[✓]为接收者自动填充"));
         key(&mut a, Esc);
         assert!(a.share.is_none() && a.files.checked.len() == 2 && a.take_requests().is_empty());
     }
@@ -504,7 +523,7 @@ fn file_menu_mouse_creation_targets_checked_items_and_keeps_settings() {
 #[test]
 fn failed_check_keeps_settings_and_retry_creates_automatically() {
     let mut a = setup();
-    for k in [F(10), Char('g'), Left, Char('t'), F(9)] {
+    for k in [F(10), Char('g'), Left, Char('t'), BackTab, Enter] {
         key(&mut a, k);
     }
     let (id, _) = request(&mut a);
@@ -516,9 +535,13 @@ fn failed_check_keeps_settings_and_retry_creates_automatically() {
         },
     });
     let text = cells(&render(&mut a, 80, 24));
-    assert!(text.contains("来源已变化") && text.contains("(●)1天") && text.contains("[✓]自动填充"));
+    assert!(
+        text.contains("来源已变化")
+            && text.contains("✓1天")
+            && text.contains("[✓]为接收者自动填充")
+    );
     assert!(a.take_requests().is_empty());
-    key(&mut a, BackTab);
+    assert_eq!(a.share.as_ref().unwrap().focus, Some(1));
     key(&mut a, Enter);
     let (id, Action::Check(items)) = request(&mut a) else {
         panic!()
@@ -833,4 +856,138 @@ fn long_share_detail_scrolls_and_preserves_buttons_until_expiry() {
     assert!(a.clipboard.is_none() && a.take_requests().is_empty());
     let text = cells(&render(&mut a, 80, 24));
     assert!(!text.contains("复制链接") && !text.contains("确认删除分享"));
+}
+
+#[test]
+fn creation_form_distinguishes_focus_selection_and_buttons() {
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let mut a = setup();
+        key(&mut a, F(10));
+        key(&mut a, Char('g'));
+        a.share.as_mut().unwrap().sources[0].dir = true;
+        let frame = render(&mut a, w, h);
+        let text = cells(&frame);
+        assert!(text.contains("将分享1个目录及其全部子项") && text.contains("📁/我的文件1.txt"));
+        assert!(!text.contains("合并为") && !text.contains("PgUp"));
+        let cancel = hit(&a, Hit::Key(Esc));
+        let create = hit(&a, Hit::Key(F(9)));
+        assert_eq!(cancel.y, create.y);
+        assert_eq!(
+            frame.backend().buffer()[(cancel.x, cancel.y - 2)].symbol(),
+            "─"
+        );
+        let fill = hit(&a, Hit::Key(Char('t')));
+        let expiry = hit(&a, Hit::ShareExpiry(0));
+        assert_eq!(fill.y - expiry.y, if h < 30 { 1 } else { 2 });
+        a.input(Input::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: fill.right() + 1,
+            row: fill.y,
+            modifiers: KeyModifiers::NONE,
+        }));
+        assert!(!a.share.as_ref().unwrap().auto);
+        for k in [Right, Down, Right, Enter] {
+            key(&mut a, k);
+        }
+        let text = cells(&render(&mut a, w, h));
+        assert!(text.contains("✓7天") && text.contains("›提取码[✓]为接收者自动填充Enter切换"));
+        for (k, expected) in [
+            (Tab, Some(0)),
+            (Tab, Some(1)),
+            (Tab, None),
+            (BackTab, Some(1)),
+            (BackTab, Some(0)),
+            (BackTab, None),
+            (Tab, Some(0)),
+            (Right, Some(1)),
+            (Up, None),
+        ] {
+            key(&mut a, k);
+            let text = cells(&render(&mut a, w, h));
+            assert_eq!(a.share.as_ref().unwrap().focus, expected);
+            assert_eq!(text.contains("›提取码"), expected.is_none());
+            assert_eq!(text.contains("Enter切换"), expected.is_none());
+        }
+        key(&mut a, Tab);
+        click(&mut a, Hit::Body);
+        assert!(a.share.as_ref().unwrap().focus.is_none());
+        key(&mut a, Tab);
+        key(&mut a, Enter);
+        assert!(a.share.is_none() && a.take_requests().is_empty());
+    }
+}
+
+#[test]
+fn share_paths_page_without_omissions_or_changes_to_settings() {
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let mut a = setup();
+        key(&mut a, F(10));
+        key(&mut a, Char('g'));
+        let p = a.share.as_mut().unwrap();
+        p.sources = (1..=32).map(item).collect();
+        p.sources[0].dir = true;
+        let first = cells(&render(&mut a, w, h));
+        assert!(
+            first.contains("将分享1个目录和31个文件") && first.contains("包含目录下的全部子项")
+        );
+        assert!(first.contains("PgUp/PgDn"));
+        let mut pages = first.clone();
+        for _ in 0..32 {
+            let before = a.share.as_ref().unwrap().scroll;
+            key(&mut a, PageDown);
+            let p = a.share.as_ref().unwrap();
+            if before == p.scroll {
+                break;
+            }
+            pages.push_str(&cells(&render(&mut a, w, h)));
+        }
+        for i in 1..=32 {
+            assert!(
+                pages.contains(&format!("/我的文件{i}.txt")),
+                "{w}×{h} 缺少第 {i} 项"
+            );
+        }
+        key(&mut a, PageUp);
+        assert!(!cells(&render(&mut a, w, h)).contains("/我的文件32.txt"));
+        key(&mut a, Home);
+        assert_eq!(first, cells(&render(&mut a, w, h)));
+        key(&mut a, Tab);
+        key(&mut a, Down);
+        assert_eq!(a.share.as_ref().unwrap().scroll, 0);
+        let path = hit(&a, Hit::Body);
+        a.input(Input::Mouse(MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: path.x,
+            row: path.y,
+            modifiers: KeyModifiers::NONE,
+        }));
+        let p = a.share.as_ref().unwrap();
+        assert_eq!(p.scroll, 1);
+        assert_eq!(p.expiry, 0);
+        assert!(!p.auto && cells(&render(&mut a, w, h)).contains("›有效期"));
+        assert!(a.take_requests().is_empty());
+    }
+}
+
+#[test]
+fn share_path_continuations_touch_and_distinct_entries_keep_spacing() {
+    let mut a = setup();
+    a.emoji = false;
+    for k in [Char(' '), Down, Char(' '), F(10), Char('g')] {
+        key(&mut a, k);
+    }
+    a.share.as_mut().unwrap().sources[0].path = format!("/{}末尾", "长".repeat(32));
+    for h in [29, 30] {
+        let text = cells(&render(&mut a, 100, h));
+        let mut rows = text.lines();
+        let first = rows.position(|line| line.contains("/长")).unwrap();
+        assert!(text.lines().nth(first + 1).unwrap().contains("末尾"));
+        assert!(
+            text.lines()
+                .nth(first + if h < 30 { 2 } else { 3 })
+                .unwrap()
+                .contains("/我的文件2.txt")
+        );
+        assert!(!text.contains("📝"));
+    }
 }

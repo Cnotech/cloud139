@@ -3,7 +3,7 @@ use super::{App, Hit, Item, NoticeKind, Request};
 use crate::protocol::share::{Action, Detail, Node, Record, Reply, Source};
 use cloud139::share::CancelStatus;
 use crossterm::event::{
-    Event, KeyCode as K, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+    Event, KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
 use ratatui::layout::Position;
 use std::collections::HashSet;
@@ -45,10 +45,22 @@ pub(in crate::tui) struct Directory {
     pub index: usize,
     pub total: Option<usize>,
 }
+#[derive(Default, PartialEq, Eq, Clone, Copy)]
+pub(in crate::tui) enum Setting {
+    #[default]
+    Expiry,
+    AutoFill,
+}
+
+pub(in crate::tui) const CREATE_BUTTONS: [(K, &str, &str); 2] =
+    [(K::Esc, "Esc", "取消"), (K::F(9), "F9", "创建链接")];
+
 #[derive(Default)]
 pub(in crate::tui) struct Panel {
     pub mode: Mode,
     pub sources: Vec<Item>,
+    pub setting: Setting,
+    pub path_height: usize,
     pub expiry: usize,
     pub auto: bool,
     pub records: Vec<Record>,
@@ -119,7 +131,7 @@ impl Panel {
         match self.mode {
             Mode::Input => vec![(Esc, "Esc 取消"), (F(9), "F9 打开")],
             Mode::Code => vec![(Esc, "Esc 上一步"), (F(9), "F9 提取并打开")],
-            Mode::Settings => vec![(Esc, "Esc 取消"), (F(9), "F9 生成链接")],
+            Mode::Settings => unreachable!(),
             Mode::Cancel => vec![(Esc, "Esc 取消"), (Char('y'), "y 确认删除")],
             Mode::Sent => vec![],
             Mode::Detail => {
@@ -159,6 +171,51 @@ impl Panel {
             Mode::Report => vec![(Esc, "Esc 关闭")],
         }
     }
+    fn scroll_paths(&mut self, delta: isize) {
+        self.scroll = self
+            .scroll
+            .saturating_add_signed(delta)
+            .min(self.text_rows.saturating_sub(self.path_height));
+    }
+
+    fn settings_key(&mut self, key: K) -> K {
+        use K::*;
+        if super::input::move_focus(
+            &mut self.focus,
+            CREATE_BUTTONS.len(),
+            KeyEvent::new(key, KeyModifiers::NONE),
+        ) {
+            return Null;
+        }
+        match key {
+            Up => self.setting = Setting::Expiry,
+            Down => self.setting = Setting::AutoFill,
+            Left | Right if self.setting == Setting::Expiry => {
+                self.expiry = (self.expiry + if key == Left { 2 } else { 1 }) % 3;
+            }
+            Enter => {
+                if let Some(i) = self.focus {
+                    return CREATE_BUTTONS[i].0;
+                }
+                if self.setting == Setting::AutoFill {
+                    self.auto = !self.auto;
+                }
+            }
+            Char('t') => {
+                self.focus = None;
+                self.setting = Setting::AutoFill;
+                self.auto = !self.auto;
+            }
+            Home => self.scroll = 0,
+            End => self.scroll_paths(isize::MAX),
+            PageUp => self.scroll_paths(-(self.path_height as isize)),
+            PageDown => self.scroll_paths(self.path_height as isize),
+            Esc | F(9) => return key,
+            _ => {}
+        }
+        Null
+    }
+
     fn visit(&self, path: String, page: usize) -> Action {
         Action::Open {
             input: self.input.clone(),
@@ -284,7 +341,7 @@ impl Panel {
 
     fn respond(&mut self, action: Action, reply: Reply) {
         self.status.clear();
-        self.focus = None;
+        let focus = self.focus.take();
         match reply {
             Reply::Checked(_) => self.status = "分享响应异常".into(),
             Reply::Detail(d) => {
@@ -383,6 +440,9 @@ impl Panel {
                     self.folder = Directory::default();
                     self.history.clear();
                 }
+                if self.mode == Mode::Settings {
+                    self.focus = focus;
+                }
                 self.status = message;
             }
         }
@@ -410,7 +470,10 @@ impl App {
             return;
         }
         p.pending = Some((id, action.clone()));
-        p.focus = None;
+        // 创建表单在预检、提交期间隐藏焦点，失败或停止检查后恢复原位置。
+        if p.mode != Mode::Settings {
+            p.focus = None;
+        }
         p.status = if matches!(action, Action::Check(_)) {
             "正在检查分享内容…"
         } else if action.writes() {
@@ -533,7 +596,9 @@ impl App {
             Event::Key(k)
                 if k.kind == KeyEventKind::Press
                     || k.kind == KeyEventKind::Repeat
-                        && matches!(k.code, K::Up | K::Down | K::Backspace) =>
+                        && (matches!(k.code, K::Up | K::Down | K::Backspace)
+                            || p.mode == Mode::Settings
+                                && matches!(k.code, K::PageUp | K::PageDown)) =>
             {
                 k.code
             }
@@ -542,6 +607,18 @@ impl App {
                 K::Null
             }
             Event::Mouse(m) => match m.kind {
+                MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+                    if p.mode == Mode::Settings =>
+                {
+                    if p.pending.is_none() {
+                        p.scroll_paths(if m.kind == MouseEventKind::ScrollUp {
+                            -1
+                        } else {
+                            1
+                        });
+                    }
+                    K::Null
+                }
                 MouseEventKind::ScrollUp => K::Up,
                 MouseEventKind::ScrollDown => K::Down,
                 MouseEventKind::Down(MouseButton::Left) => match self
@@ -555,7 +632,12 @@ impl App {
                     Some(Hit::ShareExpiry(i))
                         if p.mode == Mode::Settings && p.pending.is_none() =>
                     {
+                        p.setting = Setting::Expiry;
                         p.expiry = i;
+                        p.focus = None;
+                        K::Null
+                    }
+                    Some(Hit::Body) if p.mode == Mode::Settings && p.pending.is_none() => {
                         p.focus = None;
                         K::Null
                     }
@@ -572,12 +654,6 @@ impl App {
             _ => K::Null,
         };
         p.expire_detail(chrono::Utc::now().timestamp());
-        let buttons = p.buttons();
-        if key == K::Enter
-            && let Some((k, _)) = p.focus.and_then(|i| buttons.get(i))
-        {
-            key = *k
-        }
         if let Some((_, action)) = &p.pending {
             if key == K::Esc && !action.writes() {
                 p.pending = None;
@@ -585,6 +661,24 @@ impl App {
             }
             self.share = Some(p);
             return;
+        }
+        if p.mode == Mode::Settings {
+            match p.settings_key(key) {
+                K::Esc => return,
+                K::F(9) => {
+                    let check = Action::Check(p.sources.clone());
+                    self.share_action(&mut p, check);
+                }
+                _ => {}
+            }
+            self.share = Some(p);
+            return;
+        }
+        let buttons = p.buttons();
+        if key == K::Enter
+            && let Some((k, _)) = p.focus.and_then(|i| buttons.get(i))
+        {
+            key = *k
         }
         if key == K::Esc {
             p.focus = None;
@@ -616,10 +710,6 @@ impl App {
                 }
                 _ => return,
             }
-        } else if p.mode == Mode::Settings && p.focus.is_none() && matches!(key, K::Left | K::Right)
-        {
-            p.focus = None;
-            p.expiry = (p.expiry + if key == K::Left { 2 } else { 1 }) % 3;
         } else if matches!(key, K::Tab | K::Right | K::BackTab | K::Left) {
             let n = buttons.len();
             let prev = matches!(key, K::BackTab | K::Left);
@@ -641,11 +731,6 @@ impl App {
     fn share_key(&mut self, p: &mut Panel, key: K) -> Option<Action> {
         use K::*;
         match (p.mode, key) {
-            (Mode::Settings, Char('t')) => {
-                p.focus = None;
-                p.auto = !p.auto;
-            }
-            (Mode::Settings, F(9)) => return Some(Action::Check(p.sources.clone())),
             (Mode::Sent, Char('o')) => {
                 p.status.clear();
                 p.focus = None;

@@ -119,6 +119,10 @@ fn draw_frame(frame: &mut Frame<'_>, app: &mut App) -> Option<Position> {
     {
         screen.hits.clear();
         if !app.small {
+            screen.submitting = panel
+                .pending
+                .as_ref()
+                .is_some_and(|(_, action)| action.writes());
             screen.share(area, panel, &app.share_kinds)
         }
     }
