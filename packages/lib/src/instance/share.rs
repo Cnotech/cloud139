@@ -37,6 +37,28 @@ impl<'a> PersonalDrive<'a> {
     ) -> Result<SharedDirectory, ClientError> {
         share::open::open(&self.shares(), link, path, page).await
     }
+    /// 在一次路径解析内读完分享目录的直属项。超出上限时拒绝返回部分清单。
+    pub async fn scan_shared_directory(
+        self,
+        link: &ShareLink,
+        path: &str,
+        limit: usize,
+    ) -> Result<Vec<SharedEntry>, ClientError> {
+        if limit == 0 || limit >= i32::MAX as usize {
+            return Err(crate::error::invalid("分享目录扫描上限无效"));
+        }
+        // 多取一项，区别恰好达到上限和目录被截断。
+        let range = SharePage {
+            begin: 1,
+            end: limit + 1,
+        };
+        let directory = share::open::open(&self.shares(), link, path, range).await?;
+        if directory.items.len() > limit {
+            return Err(crate::error::invalid(format!("分享目录超过 {limit} 项")));
+        }
+        Ok(directory.items)
+    }
+
     /// 核对全部记录后一次撤销，提交后逐项返回状态。
     pub async fn cancel_shares(self, ids: &[ShareId]) -> Result<CancelReport, ClientError> {
         share::cancel(&self.shares(), ids).await

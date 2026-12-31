@@ -146,6 +146,19 @@ async fn windows_are_contiguous_and_ignore_node_count() {
     }
     let c = client(&s);
     let link = ShareLink::parse("https://caiyun.139.com/w/i/demo", None).unwrap();
+    let entries = c
+        .personal()
+        .scan_shared_directory(&link, "/", 201)
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 201);
+    assert_eq!(entries[200].path, "/f201");
+    assert!(
+        c.personal()
+            .scan_shared_directory(&link, "/", 200)
+            .await
+            .is_err()
+    );
     for (p, total, n) in [(1, None, 100), (3, Some(201), 1), (4, Some(201), 0)] {
         let dir = c
             .personal()

@@ -4,35 +4,21 @@ use crate::protocol::{Item, share::item};
 use anyhow::{Context, Result, ensure};
 use cloud139::{
     Entry, PersonalDrive,
-    share::{SaveStatus, ShareLink, SharePage, SharedEntry},
+    share::{SaveStatus, ShareLink, SharedEntry},
 };
 use std::collections::{HashMap, HashSet};
 
 async fn read(drive: PersonalDrive<'_>, link: &ShareLink, path: &str) -> Result<Vec<SharedEntry>> {
-    let mut result = vec![];
+    let items = drive.scan_shared_directory(link, path, 100_000).await?;
     let mut names = HashSet::new();
     let mut ids = HashSet::new();
-    loop {
-        let page = drive
-            .open_share(link, path, SharePage::new(result.len() / 100 + 1, 100)?)
-            .await?;
-        let count = page.items.len();
-        for entry in page.items {
-            ensure!(
-                names.insert(entry.name.clone()) && ids.insert(entry.fingerprint()),
-                "分享内容重复或已变化，请重新打开核对"
-            );
-            result.push(entry);
-        }
-        ensure!(result.len() <= 100_000, "分享目录超过 100000 项");
-        if let Some(total) = page.total {
-            ensure!(result.len() <= total, "分享目录已变化，请重新打开核对");
-            if result.len() == total {
-                return Ok(result);
-            }
-        }
-        ensure!(count == 100, "分享目录分页不完整");
+    for entry in &items {
+        ensure!(
+            names.insert(&entry.name) && ids.insert(entry.fingerprint()),
+            "分享内容重复或已变化，请重新打开核对"
+        );
     }
+    Ok(items)
 }
 fn entry(v: SharedEntry) -> Entry {
     let mut e = Entry::new(format!("share:{}", v.fingerprint()), v.name, v.kind);
