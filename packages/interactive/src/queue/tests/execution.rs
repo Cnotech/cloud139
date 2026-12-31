@@ -331,11 +331,7 @@ async fn restore_only_checks_a_saved_path_for_the_same_account() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn shared_sources_are_checked_and_never_fall_back_to_personal_files() -> Result<()> {
-    use crate::protocol::share::{Access, item};
-    use cloud139::share::{ShareLink, SharePage};
-    let s = MockServer::start();
+fn share_fixture(s: &MockServer) -> Result<Cloud139> {
     let mut cfg = Config::default();
     cfg.personal_cloud_host = Some(s.base_url());
     cfg.account = "account".into();
@@ -351,6 +347,16 @@ async fn shared_sources_are_checked_and_never_fall_back_to_personal_files() -> R
             json!({"getOutLinkGeneralResp":{"outLinkGeneral":[{"ownerUserId":"owner"}]}}),
         ));
     });
+    Ok(cloud)
+}
+
+#[tokio::test]
+async fn shared_sources_are_checked_and_never_fall_back_to_personal_files() -> Result<()> {
+    use crate::protocol::share::{Access, item};
+    use cloud139::share::{ShareLink, SharePage};
+    let s = MockServer::start();
+    let cloud = share_fixture(&s)?;
+    let ok = |data: Value| json!({"code":"0","success":true,"resultCode":"0","data":data});
     s.mock(|w,t|{w.path_includes("/getOutLinkInfoV6");t.json_body(ok(json!({"lkName":"demo","coLength":1,"caLength":0,"coLst":[{"path":"secret-resource","coID":"abc","coName":"a.txt","coSize":3}]})));});
     let dl = s.mock(|w, t| {
         w.path_includes("/dlFromOutLinkV3");
@@ -451,5 +457,94 @@ async fn shared_sources_are_checked_and_never_fall_back_to_personal_files() -> R
     }
     dl.assert_calls(1);
     save.assert_calls(1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn shared_directory_preserves_empty_children_and_skips_existing_files() -> Result<()> {
+    use crate::protocol::share::{Access, item};
+    use cloud139::share::{ShareLink, SharePage};
+    let s = MockServer::start();
+    let cloud = share_fixture(&s)?;
+    let ok = |data: Value| json!({"code":"0","success":true,"resultCode":"0","data":data});
+    for (parent, folders, files) in [
+        (
+            "root",
+            json!([{"caID":"d","caName":"目录","path":"dir"}]),
+            json!([{"coID":"skip","coName":"保留.txt","path":"skip","coSize":3}]),
+        ),
+        (
+            "d",
+            json!([{"caID":"empty","caName":"空","path":"empty"}]),
+            json!([{"coID":"f","coName":"内容.txt","path":"file","coSize":3}]),
+        ),
+        ("empty", json!([]), json!([])),
+    ] {
+        let listing = json!({"lkName":"示例","caLength":folders.as_array().unwrap().len(),"caLst":folders,
+            "coLength":files.as_array().unwrap().len(),"coLst":files});
+        s.mock(|w, t| {
+            w.path_includes("/getOutLinkInfoV6")
+                .json_body_includes(json!({"getOutLinkInfoReq":{"pCaID":parent}}).to_string());
+            t.json_body(ok(listing));
+        });
+    }
+    let dl = s.mock(|w, t| {
+        w.path_includes("/dlFromOutLinkV3").json_body_includes(
+            json!({"dlFromOutLinkReqV3":{"coIDLst":{"item":["file"]}}}).to_string(),
+        );
+        t.json_body(ok(json!({"redrUrl":s.url("/shared-file")})));
+    });
+    s.mock(|w, t| {
+        w.path("/shared-file");
+        t.body("abc");
+    });
+    let access = Access {
+        input: "https://caiyun.139.com/w/i/Example".into(),
+        code: None,
+    };
+    let link = ShareLink::parse(&access.input, None)?;
+    let list = cloud
+        .personal()
+        .open_share(&link, "/", SharePage::default())
+        .await?;
+    let (tmp, queue) = fixture();
+    let root = tmp.path().canonicalize()?;
+    std::fs::write(root.join("保留.txt"), "原始")?;
+    let draft = Draft {
+        op: Operation::Download,
+        sources: list.items.iter().map(item).collect(),
+        target: root.to_string_lossy().into_owned(),
+    };
+    assert!(
+        queue
+            .prepare("a", "s", cloud.clone(), draft.clone())
+            .await
+            .is_err()
+    );
+    let plan = queue
+        .prepare_share("a", "s", cloud.clone(), draft, access)
+        .await?;
+    assert_eq!(plan.rows.len(), 4);
+    assert_eq!(plan.rows[1].decision, Decision::Skip);
+    assert!(!root.join("目录").exists());
+    dl.assert_calls(0);
+    queue.write(
+        "a",
+        "s",
+        "req",
+        Write::Commit {
+            plan: plan.id,
+            decisions: plan.rows.into_iter().map(|r| r.decision).collect(),
+        },
+    )?;
+    queue.discard_session("s");
+    for _ in 0..4 {
+        queue.tick("a", cloud.clone()).await?;
+        queue.drain().await?;
+    }
+    assert_eq!(std::fs::read_to_string(root.join("保留.txt"))?, "原始");
+    assert!(root.join("目录/空").is_dir());
+    assert_eq!(std::fs::read(root.join("目录/内容.txt"))?, b"abc");
+    dl.assert_calls(1);
     Ok(())
 }
