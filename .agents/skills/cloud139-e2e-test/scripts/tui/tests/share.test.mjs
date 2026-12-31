@@ -10,9 +10,9 @@ const url = 'https://caiyun.139.com/w/i/Demo';
 const options = { shareFixture: true };
 
 function checkMoreAlignment(text) {
-  const transfer = text.match(/│ +↑↓ 传输 +│/);
+  const transfer = text.match(/│ +🚀 传输 +│/);
   assert.ok(transfer);
-  assert.ok(text.includes(transfer[0].replace('↑↓ 传输', '✨ 更多')), '更多与传输的图标、文字和边框应对齐');
+  assert.ok(text.includes(transfer[0].replace('🚀 传输', '✨ 更多')), '更多与传输的图标、文字和边框应对齐');
 }
 
 test('TSH.open 链接和提取码不回显，浏览后退回原列表', async t => {

@@ -293,7 +293,7 @@ impl Screen<'_, '_> {
         }
         let icon = match item {
             Page::Files => "📂",
-            Page::Transfers => "↑↓",
+            Page::Transfers => "🚀",
             Page::Sync => "🔄",
             Page::Trash => "🗑️",
             Page::More => "✨",

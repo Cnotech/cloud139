@@ -364,8 +364,11 @@ fn navigation_icons_and_labels_align_in_both_layouts() {
                         .map(|col| buffer[(col, row.y)].symbol())
                         .collect();
                     assert_eq!(icon.trim().width(), 2, "{page:?}");
-                    if page == Page::More {
-                        assert_eq!(icon.trim(), "✨");
+                    match page {
+                        Page::Transfers => assert_eq!(icon.trim(), "🚀"),
+                        Page::Sync => assert_eq!(icon.trim(), "🔄"),
+                        Page::More => assert_eq!(icon.trim(), "✨"),
+                        _ => {}
                     }
                 }
                 let label_x = x + if emoji { 3 } else { 0 };
