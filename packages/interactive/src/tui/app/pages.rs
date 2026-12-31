@@ -141,14 +141,9 @@ impl App {
                         tools.push((F(5), "F5 刷新"));
                     }
                     tools.push((Char('o'), "o 打开分享链接"));
-                    tools.push((
-                        Esc,
-                        if p.selected.is_empty() {
-                            "Esc 返回"
-                        } else {
-                            "Esc 清除选择"
-                        },
-                    ));
+                    if !p.selected.is_empty() {
+                        tools.push((Esc, "Esc 清除选择"));
+                    }
                 }
             }
             Page::Settings => {

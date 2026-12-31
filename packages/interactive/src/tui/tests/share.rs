@@ -482,11 +482,13 @@ fn more_focus_and_numbered_pages_do_not_change_file_selection() {
             "{text}"
         );
         assert!(text.contains("o打开分享链接"), "{text}");
+        assert!(!text.contains("Esc返回"), "{text}");
         assert_eq!(
             hit(&a, Hit::Row(1)).y - hit(&a, Hit::Row(0)).y,
             if h >= 30 { 2 } else { 1 }
         );
         key(&mut a, Char(' '));
+        assert!(cells(&render(&mut a, w, h)).contains("Esc清除选择"));
         key(&mut a, Esc);
         assert!(a.page == Page::Shares && a.share.as_ref().unwrap().selected.is_empty());
         key(&mut a, Esc);
