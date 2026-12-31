@@ -451,6 +451,42 @@ fn detail_and_form_keep_their_grid_and_exclusive_actions_on_resize() {
 }
 
 #[test]
+fn file_footer_keeps_secondary_shortcuts_in_help_and_menus() {
+    use KeyCode::{Char, Esc};
+    let mut app = online(true);
+    let view = app.files.id;
+    page(&mut app, view, 1, vec![item(1)], false);
+    app.take_requests();
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        for checked in [false, true] {
+            if checked {
+                key(&mut app, Char(' '));
+            }
+            let frame = render(&mut app, w, h);
+            let text = cells(&frame);
+            let footer = text.lines().nth(usize::from(h - 2)).unwrap();
+            let menu = if w < 100 { "←菜单" } else { "" };
+            let actions = if checked {
+                "Space勾选Esc清除选择d下载1项"
+            } else if w < 100 {
+                "Enter操作Space勾选/搜索u上传d下载"
+            } else {
+                "Enter操作Space勾选/搜索u上传d下载F5刷新"
+            };
+            assert_eq!(footer, format!("{menu}{actions}F10更多?帮助q退出"));
+            if checked {
+                key(&mut app, Esc);
+            }
+        }
+        key(&mut app, Char('o'));
+        let text = cells(&render(&mut app, w, h));
+        assert!(text.lines().rev().take(2).all(str::is_empty));
+        key(&mut app, Esc);
+    }
+    assert!(app.take_requests().is_empty());
+}
+
+#[test]
 fn shortcut_help_keeps_navigation_and_only_current_page_hints() {
     let mut app = online(true);
     app.color = true;

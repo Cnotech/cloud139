@@ -20,6 +20,8 @@
 ## 代码边界
 
 - 开发交互模式时遵循[交互模式的弹窗与提交规范](docs/development/interactive.md)，为每个弹窗按钮[绑定并展示快捷键](docs/development/interactive.md#弹窗按钮与快捷键)，按操作决定是否确认，保持异步等待期间的弹窗连续，核对取消、失败恢复和完成刷新。
+- [底部快捷键提示](docs/development/interactive.md#底部快捷键提示)只展示当前场景的常用操作。未经用户明确授权，不得新增非常用操作的底部提示，包括宽屏、特定状态和弹窗底部。新增功能或绑定快捷键不代表获准在底部展示。
+- 复用[公共交互组件](docs/development/interactive.md#视觉与布局)和[弹窗状态提示行](docs/development/interactive.md#弹窗状态提示)。等待、提交、失败、重试和弹窗内回执共用操作栏分隔线正上方的一行，禁止在按钮区、滚动正文或主界面重复显示。
 - 所有平台的交互模式预览和确认弹窗都禁止用 Space 或双击跳过、恢复普通条目，不显示「Space 跳过 / 恢复」。仅当当前页存在可切换处理方式的冲突项时，清单才显示「Space 切换冲突处理」，且只对这些冲突项生效。移入回收站、还原和永久删除的范围只能在原列表调整。见[弹窗按钮与快捷键](docs/development/interactive.md#弹窗按钮与快捷键)。
 - 按[操作反馈位置](docs/development/interactive.md#操作反馈位置)展示一次回执。菜单操作成功且无需后续交互时，关闭菜单，在主界面左下角显示 Toast。失败需重试时保留菜单并在菜单内提示。详情弹窗内的辅助操作保留详情，反馈留在弹窗内。
 - `packages/cli`（`cloud139-cli`）负责参数、输出及退出码。每个子命令在 `commands/` 下保留独立适配器，别名复用同一适配器。`packages/interactive`（`cloud139-interactive`）负责终端客户端、后台服务、任务队列和单向同步调度。库 `packages/lib`（`cloud139`）负责认证、协议和文件操作，通过 `ConfigStore` 管理配置选择、原子保存和凭据续期写回。见[项目结构](docs/development/structure.md)。
