@@ -365,7 +365,7 @@ fn navigation_icons_and_labels_align_in_both_layouts() {
                         .collect();
                     assert_eq!(icon.trim().width(), 2, "{page:?}");
                     if page == Page::More {
-                        assert_eq!(icon.trim(), "︙");
+                        assert_eq!(icon.trim(), "✨");
                     }
                 }
                 let label_x = x + if emoji { 3 } else { 0 };

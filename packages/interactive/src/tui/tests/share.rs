@@ -308,6 +308,47 @@ fn load_sent(a: &mut App) {
 }
 
 #[test]
+fn more_card_highlights_only_while_focused_and_respects_display_settings() {
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        for color in [true, false] {
+            for emoji in [true, false] {
+                let mut a = setup();
+                a.color = color;
+                a.emoji = emoji;
+                key(&mut a, Char('5'));
+                for direction in [Up, Down] {
+                    key(&mut a, Tab);
+                    let idle = render(&mut a, w, h);
+                    let card = hit(&a, Hit::Key(Enter));
+                    assert_eq!(card.height, 5);
+                    let corner = (card.x, card.y);
+                    let old = &idle.backend().buffer()[corner];
+                    assert_eq!(old.symbol(), "╭");
+                    key(&mut a, direction);
+                    let active = render(&mut a, w, h);
+                    let buffer = active.backend().buffer();
+                    assert_eq!(hit(&a, Hit::Key(Enter)), card);
+                    if color {
+                        assert_ne!(buffer[corner].fg, old.fg);
+                        assert_eq!(buffer[corner].fg, Color::Rgb(226, 185, 124));
+                    } else {
+                        assert_eq!(buffer[corner].symbol(), "┏");
+                    }
+                    let x = card.x + 3;
+                    let y = card.y + 2;
+                    assert_eq!(buffer[(x, y)].symbol(), if emoji { "🔗" } else { "分" });
+                    assert_eq!(cells(&active).contains("🔗"), emoji);
+                    assert!(a.tools.is_none() && a.take_requests().is_empty());
+                }
+                click(&mut a, Hit::Key(Enter));
+                assert_eq!(a.page, Page::Shares);
+                load_sent(&mut a);
+            }
+        }
+    }
+}
+
+#[test]
 fn more_focus_and_numbered_pages_do_not_change_file_selection() {
     for (w, h) in [(80, 24), (100, 30), (120, 36)] {
         let mut a = setup();
@@ -320,7 +361,7 @@ fn more_focus_and_numbered_pages_do_not_change_file_selection() {
         let text = cells(&render(&mut a, w, h));
         assert_eq!(text.matches("分享管理").count(), 1);
         assert!(
-            text.contains("›分享管理›") && text.contains("Enter进入"),
+            text.contains("分享管理›") && text.contains("Enter进入"),
             "{text}"
         );
         key(&mut a, Char('?'));

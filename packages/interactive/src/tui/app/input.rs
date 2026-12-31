@@ -126,6 +126,7 @@ impl App {
             match code {
                 KeyCode::Left => self.tools = (count > 0).then(|| index.saturating_sub(1)),
                 KeyCode::Right => self.tools = (count > 0).then(|| (index + 1).min(count - 1)),
+                KeyCode::Up if self.page == Page::More => self.tools = None,
                 KeyCode::Down | KeyCode::Esc | KeyCode::Tab | KeyCode::BackTab => self.tools = None,
                 KeyCode::Enter => {
                     if let Some((key, _)) = self.toolbar().get(index) {

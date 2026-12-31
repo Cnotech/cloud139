@@ -12,7 +12,7 @@ const options = { shareFixture: true };
 function checkMoreAlignment(text) {
   const transfer = text.match(/│ +↑↓ 传输 +│/);
   assert.ok(transfer);
-  assert.ok(text.includes(transfer[0].replace('↑↓ 传输', '︙ 更多')), '更多与传输的图标、文字和边框应对齐');
+  assert.ok(text.includes(transfer[0].replace('↑↓ 传输', '✨ 更多')), '更多与传输的图标、文字和边框应对齐');
 }
 
 test('TSH.open 链接和提取码不回显，浏览后退回原列表', async t => {
@@ -54,6 +54,7 @@ test('TSH.open 链接和提取码不回显，浏览后退回原列表', async t 
 
 test('TSH.manage 列表隐藏提取信息，查看详情和放弃撤销均不写入', async t => {
   await runCase(t, options, async (fx, session) => {
+    fx.env.NO_COLOR = '1';
     const ui = session('TSH.manage', 'client', 0, [80, 24]);
     const { term } = ui;
     await ui.run(bin, ['interactive']);
@@ -68,6 +69,16 @@ test('TSH.manage 列表隐藏提取信息，查看详情和放弃撤销均不写
     await term.press('5');
     await see(term, 'Enter 进入');
     await see(term, '分享管理');
+    const rows = (await term.state()).text.split('\n');
+    const title = rows.findIndex(row => row.includes('分享管理'));
+    assert.match(rows[title], /┃ +🔗 +分享管理 +› +┃/);
+    assert.match(rows[title - 2], /┏━+┓/);
+    assert.match(rows[title + 2], /┗━+┛/);
+    await term.press('Tab');
+    await see(term, '╭───');
+    assert.match((await term.state()).text.split('\n')[title - 2], /╭─+╮/);
+    await term.press('Up');
+    await see(term, '┏━━━');
     assert.equal(lists(), 0);
     await term.getByText('分享管理').click();
     await see(term, '发出文档');

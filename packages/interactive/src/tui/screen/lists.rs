@@ -1,6 +1,10 @@
 use super::{App, FG, GOLD, GRAY, Hit, Page, SOFT, STRONG, Screen, clipped, safe, width};
 use crate::protocol::View;
-use ratatui::layout::Rect;
+use crossterm::event::KeyCode;
+use ratatui::{
+    layout::Rect,
+    widgets::{Block, BorderType},
+};
 
 // 长路径保留末级目录，避免同一父目录下的规则显示成相同的前缀。
 fn rule_path(value: &str, room: u16) -> String {
@@ -192,18 +196,33 @@ impl Screen<'_, '_> {
     }
 
     fn more(&mut self, area: Rect, app: &App) {
-        let row = Rect::new(area.x + 2, area.y + 2, area.width - 4, 1);
-        if !app.nav && app.tools.is_none() {
-            self.highlight(row);
-            self.text(Rect::new(row.x + 1, row.y, 1, 1), "›", STRONG);
+        let card = Rect::new(area.x + 3, area.y + 2, area.width - 6, 5);
+        let focused = !app.nav && app.tools.is_none();
+        let edge = if focused { GOLD } else { super::EDGE };
+        let border = if focused && !self.color {
+            BorderType::Thick
+        } else {
+            BorderType::Rounded
+        };
+        self.frame.render_widget(
+            Block::bordered()
+                .border_type(border)
+                .border_style(self.style(edge)),
+            card,
+        );
+        let y = card.y + 2;
+        let mut x = card.x + 3;
+        if self.emoji {
+            self.text(Rect::new(x, y, 2, 1), "🔗", FG);
+            x += 4;
         }
         self.text(
-            Rect::new(row.x + 4, row.y, row.width - 6, 1),
+            Rect::new(x, y, card.right() - x - 5, 1),
             Page::Shares.title(),
-            FG,
+            if focused { STRONG } else { FG },
         );
-        self.right(row.right() - 1, row.y, "›", FG);
-        self.hit(row, Hit::Key(crossterm::event::KeyCode::Enter));
+        self.right(card.right() - 3, y, "›", if focused { GOLD } else { GRAY });
+        self.hit(card, Hit::Key(KeyCode::Enter));
     }
 
     fn settings(&mut self, area: Rect, app: &App) {

@@ -284,7 +284,7 @@ impl Screen<'_, '_> {
             Page::Transfers => "↑↓",
             Page::Sync => "🔄",
             Page::Trash => "🗑️",
-            Page::More => "︙",
+            Page::More => "✨",
             Page::Settings => "⚙️",
             Page::Shares => unreachable!("分享管理没有独立导航行"),
         };
