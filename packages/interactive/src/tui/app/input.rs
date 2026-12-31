@@ -612,7 +612,7 @@ impl App {
             Hit::Key(key) => {
                 if !matches!(
                     key,
-                    KeyCode::F(8) | KeyCode::Char('m' | 'q' | '?' | '1'..='6' | 'h')
+                    KeyCode::F(8) | KeyCode::Char('m' | 'q' | '?' | '1'..='6')
                 ) && self.ready()
                 {
                     self.nav = false;

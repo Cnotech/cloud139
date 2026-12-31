@@ -63,6 +63,8 @@ test('TSH.manage 列表隐藏提取信息，查看详情和放弃撤销均不写
     await term.press('?');
     await see(term, '删除分享，优先处理勾选项');
     await term.press('Escape');
+    await term.getByText('快捷键 · 分享管理').wait({ state: 'hidden' });
+    await see(term, 'o 打开分享链接');
     await term.press('i');
     await see(term, '分享详情');
     await see(term, '0ab1');
