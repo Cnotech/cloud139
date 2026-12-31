@@ -83,20 +83,34 @@ impl PersonalDrive<'_> {
             return Err(ShareError::SelectionInvalid.error());
         }
         let api = self.shares();
-        let resource = api.download(entry).await?;
         let progress = self
             .client
             .progress_factory()
             .and_then(|make| make(&entry.name, entry.size.unwrap_or(0)));
-        let result = crate::services::download::transfer::write_download(
-            resource,
-            destination,
-            progress.clone(),
-            entry.size.and_then(|n| n.try_into().ok()),
-            conflict,
-            entry.modified_at.map(|t| t.timestamp()),
-        )
-        .await;
+        let mut refreshed = false;
+        let result = loop {
+            let resource = match api.download(entry).await {
+                Ok(link) => link,
+                Err(error) => break Err(error),
+            };
+            let attempt = crate::services::download::transfer::write_download(
+                resource,
+                destination,
+                progress.clone(),
+                entry.size.and_then(|n| n.try_into().ok()),
+                conflict,
+                entry.modified_at.map(|t| t.timestamp()),
+            )
+            .await;
+            // 仅对临时下载地址的拒绝或过期重新取址一次，不重试业务请求或本地发布失败。
+            if !refreshed
+                && matches!(&attempt, Err(e) if matches!(e.http_status(),Some(401 | 403 | 410)))
+            {
+                refreshed = true;
+                continue;
+            }
+            break attempt;
+        };
         crate::progress::complete_progress(progress.as_ref(), result.is_ok());
         result
     }

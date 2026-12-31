@@ -62,14 +62,20 @@ impl UploadActivity {
 pub(crate) struct DownloadLink<'a> {
     client: &'a HttpClientWrapper,
     url: String,
+    pub(crate) sha256: Option<String>,
     pub(crate) name: Option<String>,
 }
 
 impl<'a> DownloadLink<'a> {
-    pub(crate) fn shared(client: &'a HttpClientWrapper, url: String) -> Self {
+    pub(crate) fn shared(
+        client: &'a HttpClientWrapper,
+        url: String,
+        sha256: Option<String>,
+    ) -> Self {
         Self {
             client,
             url,
+            sha256,
             name: None,
         }
     }
@@ -162,6 +168,7 @@ impl PersonalClient<'_> {
             client: self.http_client,
             url,
             name: data.file_name,
+            sha256: None,
         })
     }
 }
@@ -253,6 +260,7 @@ impl DownloadLink<'_> {
         DownloadLink {
             client,
             url: url.to_owned(),
+            sha256: None,
             name: None,
         }
     }

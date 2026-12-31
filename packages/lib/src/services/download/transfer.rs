@@ -127,7 +127,7 @@ pub(crate) async fn write_download(
     .map_err(ClientError::background)?
     .map_err(local_error)?;
     let mut file = tokio::fs::File::from_std(file);
-    let mut digest = managed.then(Sha256::new);
+    let mut digest = (managed || link.sha256.is_some()).then(Sha256::new);
     while let Some(chunk) = response.try_next().await? {
         let chunk = chunk.as_ref();
         link.execution().emit(Event::Check)?;
@@ -148,12 +148,16 @@ pub(crate) async fn write_download(
             )));
         }
     }
-    if let Some(digest) = digest {
+    let sha256 = digest.map(|d| hex::encode(d.finalize()));
+    if link.sha256.is_some() && link.sha256 != sha256 {
+        return Err(ClientError::api("分享文件摘要与下载内容不符".into()));
+    }
+    if managed && let Some(sha256) = sha256 {
         file.sync_all().await.map_err(local_error)?;
         link.execution().emit(Event::Intent(Step::Publish {
             path: local_path.to_owned(),
             temporary: temp_path.to_path_buf(),
-            sha256: hex::encode(digest.finalize()),
+            sha256,
         }))?;
     }
     let destination = local_path.to_owned();

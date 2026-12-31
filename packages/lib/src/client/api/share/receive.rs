@@ -45,7 +45,11 @@ impl Api<'_> {
         if !(trusted || mock) || !url.username().is_empty() || url.password().is_some() {
             return Err(E::ProtocolError.error());
         }
-        Ok(DownloadLink::shared(&self.http, url.into()))
+        Ok(DownloadLink::shared(
+            &self.http,
+            url.into(),
+            entry.sha256.clone(),
+        ))
     }
     pub(crate) async fn save(
         &self,

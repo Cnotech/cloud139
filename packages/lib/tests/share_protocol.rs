@@ -557,3 +557,65 @@ async fn shared_file_download_and_save_use_the_resource_path_without_subscribing
     save.assert_calls(1);
     subscribe.assert_calls(0);
 }
+
+#[tokio::test]
+async fn shared_download_refreshes_expired_url_once_and_checks_digest_before_publish() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let s = MockServer::start();
+    routes(&s);
+    s.mock(|w,t| {
+        w.path(READ);
+        t.json_body(ok(json!({"lkName":"demo","caLength":0,"coLength":1,"coLst":[
+            {"coID":"file","coName":"a.txt","path":"resource","coSize":3,"contentHashAlgorithm":"SHA-256",
+             "contentHash":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
+        ]})));
+    });
+    let urls = [s.url("/expired"), s.url("/fresh"), s.url("/bad")];
+    let calls = AtomicUsize::new(0);
+    let request = s.mock(|w, t| {
+        w.path_includes("/dlFromOutLinkV3");
+        t.respond_with(move |_| {
+            let index = calls.fetch_add(1, Ordering::SeqCst);
+            httpmock::HttpMockResponse::builder()
+                .status(200)
+                .body(ok(json!({"redrUrl":urls[index]})).to_string())
+                .build()
+        });
+    });
+    s.mock(|w, t| {
+        w.path("/expired");
+        t.status(403);
+    });
+    s.mock(|w, t| {
+        w.path("/fresh");
+        t.body("abc");
+    });
+    s.mock(|w, t| {
+        w.path("/bad");
+        t.body("xyz");
+    });
+    let cloud = client(&s);
+    let drive = cloud.personal();
+    let link = ShareLink::parse("https://caiyun.139.com/w/i/sample", None).unwrap();
+    let listing = drive
+        .open_share(&link, "/", SharePage::default())
+        .await
+        .unwrap();
+    let entry = &listing.items[0];
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("a.txt");
+    drive
+        .download_shared_file(entry, &path, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+    let bad = root.path().join("bad");
+    assert!(
+        drive
+            .download_shared_file(entry, &bad, Default::default())
+            .await
+            .is_err()
+    );
+    assert!(!bad.exists());
+    request.assert_calls(3);
+}
