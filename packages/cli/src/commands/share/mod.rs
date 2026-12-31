@@ -23,7 +23,7 @@ pub(super) async fn execute(
         ShareCommand::Create {
             paths,
             expires,
-            auto_fill,
+            no_code,
         } => {
             let entries = paths.iter().map(EntryRef::from).collect::<Vec<_>>();
             validate_sources(&entries).map_err(invalid)?;
@@ -36,7 +36,7 @@ pub(super) async fn execute(
                 create::execute(
                     client.await?.personal(),
                     &entries,
-                    ShareOptions { expires, auto_fill },
+                    ShareOptions { expires, no_code },
                 )
                 .await?,
             )

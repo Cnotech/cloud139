@@ -7,7 +7,7 @@ pub enum Action {
     Create {
         items: Vec<Item>,
         days: Option<u8>,
-        auto: bool,
+        no_code: bool,
     },
     List(usize),
     Detail(String),
@@ -53,7 +53,7 @@ pub struct Detail {
     pub source: Source,
     pub url: Option<String>,
     pub code: Option<String>,
-    pub auto: Option<bool>,
+    pub no_code: Option<bool>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Node {

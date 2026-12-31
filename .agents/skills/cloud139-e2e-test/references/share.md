@@ -4,19 +4,20 @@
 
 | 编号 | 步骤与断言 |
 | --- | --- |
-| SH.create | 在隔离根 s-share 子树创建普通子目录及小文件。share create 同级合并，验证默认长期、--expires 1d、--expires 7d 和 --auto-fill。每条只提交一次，按返回 ID 和打开内容核对，同源多条独立 |
-| SH.manage | share ls 默认第 1 页每页 100 条，-p 1 -s 1 与 --page 1 --page-size 1 等价。share show 按 ID 核对链接和码。列表不得返回链接和码，保留零计数。JSON 一行，NDJSON 三事件 |
+| SH.create | 在隔离根 s-share 子树创建普通子目录及小文件。share create 同级合并，验证默认长期且需要提取码、--expires 1d、--expires 7d 和 --no-code。核对 no_code 为 false 或 true，无需提取码时仅分享链接，code 为 null。每条只提交一次，按返回 ID 和打开内容核对，同源多条独立 |
+| SH.manage | share ls 默认第 1 页每页 100 条，-p 1 -s 1 与 --page 1 --page-size 1 等价。share show 按 ID 核对链接与提取方式。缺少标志时 no_code 为 null，有可用提取码时保留。明确无需提取码时 code 为 null。列表不得返回链接和码，保留零计数。JSON 一行，NDJSON 三事件 |
 | SH.open | share open 分别用两种链接、带码文案、--code 和 --code-stdin。--path 下钻，按页读取，检查空目录及直属项。不输出输入码和会话字段。外部分享只做正常访问 |
 | SH.cancel | share cancel -y 或 --yes 按 ID 撤销。单撤保留另一条，批撤后发出记录恢复，旧链接报取消，原件仍在。核对每次仅一个取消请求 |
-| SH.local | 运行 cargo test --locked -p cloud139-cli --test share_cli 及 cargo test --locked -p cloud139 --features test-support --test share_protocol --test share_inputs。覆盖冲突、歧义 URL、缺确认、退出码、分页、受限项、错码和脱敏。非法参数不续期、不联网 |
+| SH.local | 运行 cargo test --locked -p cloud139-cli --test share_cli 及 cargo test --locked -p cloud139 --features test-support --test share_protocol --test share_inputs。覆盖 --no-code 帮助、请求值 0 和 1、创建回执优先与缺失回退、详情提取方式未知、冲突、歧义 URL、缺确认、退出码、分页、受限项、错码和脱敏。非法参数不续期、不联网 |
 
 离线终端组 `TSH` 使用 `node scripts/tui/run.mjs share` 和本机模拟服务，按交互任务流程预构建。只使用虚构链接与提取码。
 
 | 编号 | 步骤与断言 |
 | --- | --- |
-| TSH.open | 按 5 展开更多，Enter 进入分享管理，o 先只输入链接，F9 提交。需码后显示独立的输入框，隐藏输入，提取后 Esc 回发出列表。免提示样本直接进入目录，两条链接总共读取三次目录 |
-| TSH.manage | 在窄屏按 5 展开更多，检查行序及立即加载发出列表，按 Enter 聚焦列表后仍只读取一次。列表显示创建时间和长期有效，隐藏统计和 Del，? 帮助提供删除提示。i 进入详情核对访问统计含零次、唯一的 c 复制链接及提取码和最右侧 Del 删除分享，单击删除并取消回到详情，Esc 回列表，Del 后取消。按 6 切换到设置。列表与日志无敏感值，无撤销请求 |
+| TSH.open | 按 5 展开更多，Enter 进入分享管理，o 先只输入链接，F9 提交。需码后显示独立的输入框，隐藏输入，提取后 Esc 回发出列表。无需提取码的样本直接进入目录，两条链接总共读取三次目录 |
+| TSH.manage | 在窄屏按 5 展开更多，检查行序及立即加载发出列表，按 Enter 聚焦列表后仍只读取一次。列表显示创建时间和长期有效，隐藏统计和 Del，? 帮助提供删除提示。i 进入详情核对提取方式未知时保留提取码、访问统计含零次、唯一的 c 复制链接及提取码和最右侧 Del 删除分享，单击删除并取消回到详情，Esc 回列表，Del 后取消。按 6 切换到设置。列表与日志无敏感值，无撤销请求 |
 | TSH.prompt | 文本终端空码访问、错码重试、正确提取和 Ctrl+C 中断。核对退出 0 和 130，屏幕与日志均无回显 |
-| TSH.clients | 同一服务连接两个客户端，一端打开「创建分享链接」，核对单文件摘要、默认焦点和「F9 创建链接」。↓、Enter 切换自动填充，Tab 遍历按钮后回到提取码，↑、→ 改为 7 天。取消无写入，再次打开恢复默认值，单击选择 7 天，连按 F9 直接生成且只创建一次，无二次确认，成功页仅提供组合复制和关闭。另一端不出现链接和提取码，检查两端及服务日志 |
+| TSH.output | 使用模拟服务运行 share create 和 share show 的文本、JSON 和 NDJSON 输出。默认需要提取码，--no-code 无需提取码。核对提取方式、no_code、code 和每次创建的请求数。云端返回提取码时，无需提取码的分享仍须隐藏它，未知方式保留可用码 |
+| TSH.clients | 同一服务连接两个客户端，一端打开「创建分享链接」，核对单文件摘要、默认焦点和「F9 创建链接」。↓、Enter 切换「无需提取码」，Tab 遍历按钮后回到提取码，↑、→ 改为 7 天。取消无写入，再次打开恢复默认值，单击选择 7 天并勾选「无需提取码」，连按 F9 直接生成且只创建一次，无二次确认，成功页显示「无需提取码」，隐藏云端返回的码，仅提供复制链接和关闭。另一端不出现链接和提取码，检查两端及服务日志 |
 
-运行 `cargo test --locked -p cloud139-interactive --lib tui::tests::share`。核对 80×24、100×30 和 120×36 下菜单点击、三档有效期、自动填充和按钮焦点，确认清单按可见行数翻页不漏项、长路径连续换行、滚轮不改设置。检查按需输入及错码重试、列表慢加载时的 `5`、Enter、`o` 连按，取消读取、翻页、返回选择与过期回执。另核对复制与失败恢复。
+运行 `cargo test --locked -p cloud139-interactive --lib tui::tests::share`。核对 80×24、100×30 和 120×36 下菜单点击、三档有效期、「无需提取码」开关和按钮焦点，确认清单按可见行数翻页不漏项、长路径连续换行、滚轮不改设置。检查按需输入及错码重试、列表慢加载时的 `5`、Enter、`o` 连按，取消读取、翻页、返回选择与过期回执。另核对复制与失败恢复。

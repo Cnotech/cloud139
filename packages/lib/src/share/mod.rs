@@ -111,13 +111,18 @@ pub enum Expiry {
     #[serde(rename = "1d")]
     Day,
 }
-/// 分享设置。默认长期，关闭自动填充。
+// 云端可能为无需提取码的分享返回内部用码，仅用于创建后核对。
+pub(crate) fn recipient_code(code: Option<String>, no_code: Option<bool>) -> Option<String> {
+    code.filter(|_| no_code != Some(true))
+}
+
+/// 分享设置。默认长期有效、需要提取码。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShareOptions {
     /// 有效期限。
     pub expires: Expiry,
-    /// 接收者自动填充提取码。
-    pub auto_fill: bool,
+    /// 设为 true 时，接收者无需提取码。
+    pub no_code: bool,
 }
 /// 发出记录的状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -139,10 +144,10 @@ pub struct CreatedShare {
     pub id: ShareId,
     /// 云端返回的原始链接。
     pub url: String,
-    /// 云端分配的提取码。
+    /// 可提供给接收者的提取码。无需提取码时为 None。
     pub code: Option<String>,
-    /// 自动填充开关。
-    pub auto_fill: bool,
+    /// 接收者是否无需提取码。云端未明确返回时采用创建设置。
+    pub no_code: bool,
     /// 已核实的直属项数。
     pub item_count: usize,
     /// 创建所选的期限。
@@ -180,10 +185,10 @@ pub struct ShareDetail {
     pub summary: Summary,
     /// 可供复制的链接。
     pub url: Option<String>,
-    /// 可供复制的提取码。
+    /// 可供复制的提取码。无需提取码时为 None。
     pub code: Option<String>,
-    /// 自动填充状态，云端可能不返回。
-    pub auto_fill: Option<bool>,
+    /// true 表示无需提取码，false 表示需要提取码，None 表示提取方式未知。
+    pub no_code: Option<bool>,
 }
 /// 发出记录页。
 #[derive(Debug)]

@@ -145,15 +145,17 @@ impl Screen<'_, '_> {
             for (i, part) in files::wrapped(&safe(url), values).into_iter().enumerate() {
                 lines.push(self.share_field(if i == 0 { "分享链接" } else { "" }, part, FG, None));
             }
-            if let Some(code) = &detail.code {
-                lines.push(self.share_field("提取码", &safe(code), FG, None));
-            }
-            let auto = match detail.auto {
-                Some(true) => "已开启",
-                Some(false) => "已关闭",
+            let method = match detail.no_code {
+                Some(true) => "无需提取码",
+                Some(false) => "需要提取码",
                 None => "未知",
             };
-            lines.push(self.share_field("自动填充", auto, FG, None));
+            lines.push(self.share_field("提取方式", method, FG, None));
+            if let Some(code) = &detail.code {
+                lines.push(self.share_field("提取码", &safe(code), FG, None));
+            } else if detail.no_code == Some(false) {
+                lines.push(self.share_field("提取码", "未获取到提取码", GOLD, None));
+            }
         } else {
             lines.push(Line::styled("云端未提供可用链接。", self.style(GRAY)));
         }

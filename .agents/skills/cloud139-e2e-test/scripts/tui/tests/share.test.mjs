@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { join } from 'node:path';
-import { headless } from '../fixture.mjs';
+import { headless, pipe } from '../fixture.mjs';
 import { readFileSync } from 'node:fs';
 import { see } from '../session.mjs';
 import { bin, runCase } from '../suite.mjs';
@@ -76,6 +76,7 @@ test('TSH.manage 列表隐藏提取信息，查看详情和放弃撤销均不写
     await see(term, '访问统计');
     assert.match((await term.state()).text, /浏览 +0 +下载 +3 +转存 +1/);
     const detail = (await term.state()).text;
+    assert.match(detail, /提取方式 +未知/);
     assert.match(detail, /Esc 关闭 +c 复制链接及提取码 +Del 删除分享/);
     assert.equal(detail.match(/复制链接/g)?.length, 1);
     await term.getByText('Del 删除分享').click();
@@ -121,8 +122,44 @@ test('TSH.prompt 命令行隐藏提取码，错码重试和中断', async t => {
   });
 });
 
+const rootEntries = [{ parentFileId: '/', fileId: 'F1', type: 'file', name: '分享文档.txt', size: 21 }];
+
+test('TSH.output 提取方式控制创建及详情的文本、JSON 和 NDJSON', async t => {
+  await runCase(t, { ...options, rootEntries }, async fx => {
+    async function check(args, format, noCode) {
+      const { code, stdout, stderr } = await pipe(bin, fx, ['share', ...args, '--format', format]);
+      assert.equal(code, 0, stderr);
+      assert.doesNotMatch(stderr, /0ab1|w\/i\//);
+      if (noCode) assert.doesNotMatch(stdout, /0ab1/);
+      if (format === 'text') {
+        const method = noCode === null ? '未知' : noCode ? '无需提取码' : '需要提取码';
+        assert.ok(stdout.includes('提取方式  ' + method), stdout);
+        if (!noCode) assert.match(stdout, /提取码 +0ab1/);
+        return;
+      }
+      const rows = stdout.trim().split('\n').map(line => JSON.parse(line));
+      if (format === 'ndjson') {
+        assert.deepEqual(rows.map(r => r.event), ['command_started', 'result', 'command_finished']);
+      } else assert.equal(rows.length, 1);
+      const result = format === 'json' ? rows[0] : rows[1].result;
+      assert.equal(result.action, args[0]);
+      assert.equal(result.no_code, noCode);
+      assert.equal(result.code, noCode ? null : '0ab1');
+      return result.id;
+    }
+    for (const noCode of [false, true]) {
+      const args = ['create', '/分享文档.txt', ...(noCode ? ['--no-code'] : [])];
+      const id = await check(args, 'json', noCode);
+      await check(args, 'ndjson', noCode);
+      await check(args, 'text', noCode);
+      for (const format of ['text', 'json', 'ndjson']) await check(['show', id], format, noCode);
+    }
+    for (const format of ['text', 'json', 'ndjson']) await check(['show', 'Demo'], format, null);
+    assert.equal(fx.mock.requests.filter(r => r.endpoint.endsWith('/getOutLink')).length, 6);
+  });
+});
+
 test('TSH.clients 创建只提交一次，详情只送达发起连接', async t => {
-  const rootEntries = [{ parentFileId: '/', fileId: 'F1', type: 'file', name: '分享文档.txt', size: 21 }];
   await runCase(t, { ...options, rootEntries }, async (fx, session) => {
     const log = join(fx.logs, 'headless.log');
     const service = await headless(bin, fx, ['--log-file', log]);
@@ -144,7 +181,7 @@ test('TSH.clients 创建只提交一次，详情只送达发起连接', async t 
     await see(term, 'F9 创建链接');
     await term.press('Down', 'Enter');
     await see(term, '› 提取码');
-    await see(term, '[✓] 为接收者自动填充');
+    await see(term, '[✓] 无需提取码');
     await term.press('Tab', 'Tab', 'Tab');
     await see(term, '› 提取码');
     await term.press('Up', 'Right');
@@ -155,22 +192,26 @@ test('TSH.clients 创建只提交一次，详情只送达发起连接', async t 
     assert.equal(writes(), 0);
     await term.press('F10', 'g');
     await see(term, '✓ 长期有效');
-    await see(term, '[ ] 为接收者自动填充');
+    await see(term, '[ ] 无需提取码');
     await term.getByText('7 天').click();
     await see(term, '✓ 7 天');
+    await term.getByText('无需提取码').click();
+    await see(term, '[✓] 无需提取码');
     await term.press('F9', 'F9');
-    await see(term, '0ab1');
-    await see(term, 'c 复制链接及提取码');
-    assert.doesNotMatch((await term.state()).text, /Del 删除分享|p 复制链接/);
+    await see(term, 'c 复制链接');
+    const detail = (await term.state()).text;
+    assert.match(detail, /提取方式 +无需提取码/);
+    assert.match(detail, /Created0/);
+    assert.doesNotMatch(detail, /0ab1|复制链接及提取码|Del 删除分享|p 复制链接/);
     assert.equal(writes(), 1);
-    assert.doesNotMatch((await second.term.state()).text, /分享详情|0ab1|w\/i\/Demo/);
+    assert.doesNotMatch((await second.term.state()).text, /分享详情|0ab1|Created0/);
     await term.press('Escape');
     await term.getByText('分享详情').wait({ state: 'hidden' });
     await see(term, '分享文档.txt');
     await first.quit();
     await second.quit();
     for (const file of [log, first.log, second.log]) {
-      assert.doesNotMatch(readFileSync(file, 'utf8'), /0ab1|w\/i\/Demo/);
+      assert.doesNotMatch(readFileSync(file, 'utf8'), /0ab1|Created0/);
     }
   });
 });

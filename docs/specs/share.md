@@ -23,7 +23,7 @@
 
 | 命令 | 行为 |
 | --- | --- |
-| `cloud139 share create <路径>... [--expires forever\|7d\|1d] [--auto-fill]` | 将全部所选条目合成一条分享。默认长期有效、需要提取码。指定 `--auto-fill` 表示无需提取码。不支持自定义提取码 |
+| `cloud139 share create [--expires forever\|7d\|1d] [--no-code] <路径...>` | 将全部所选条目合成一条分享。默认长期有效、需要提取码。指定 `--no-code` 表示无需提取码。不支持自定义提取码 |
 | `cloud139 share ls [-p PAGE] [-s SIZE]` | 列出发出的分享。沿用 `--page` 和 `--page-size`，默认第 1 页、每页 100 条。按服务端顺序返回 |
 | `cloud139 share show <分享ID>` | 按 ID 找回本人发出记录及可用的链接和提取信息，无创建副作用 |
 | `cloud139 share open <链接> [--path <分享内目录>] [-p PAGE] [-s SIZE] [--code <提取码>\|--code-stdin]` | 以接收者视角读取一层，默认分享根 `/`。分页选项同 `ls`，与网页内部请求窗口独立 |
@@ -37,7 +37,7 @@
 
 [访客对照实测](share-validation.md#独立客户端实测)中，选择「无需提取码」后，访客提交空码即可读取分享。默认设置下，访客提交空码得到 `9188`，提供正确码后才能读取。分享者本人在两种设置下都能直接读取。
 
-下表是创建成功页和可用分享详情的目标行为，具体改动见[实施方案](share-sdd.md#无需提取码改动方案)。当前版本仍可能显示和复制云端返回的提取码。
+创建成功页和可用分享详情按下表展示和复制。提取方式的判定见[技术设计](share-sdd.md#提取方式与提取码)。
 
 | 提取方式 | 展示与复制 |
 | --- | --- |
@@ -48,7 +48,7 @@
 ### 典型流程
 
 ```sh
-cloud139 share create '/项目/说明.pdf' '/项目/图片' --expires 7d --auto-fill
+cloud139 share create --expires 7d --no-code '/项目/说明.pdf' '/项目/图片'
 cloud139 share ls -p 1 -s 20
 cloud139 share show "$share_id"
 cloud139 share cancel "$share_id" --yes
@@ -97,15 +97,15 @@ printf '%s\n' "$code" | cloud139 share open "$url" --code-stdin --format json
 
 ## 输出和错误
 
-当前字段 `auto_fill` 记录提取方式。`true` 表示无需提取码，`false` 表示需要提取码，详情中的 `null` 表示未知。`code` 是否有值不能用来判断提取方式。
+字段 `no_code` 记录提取方式。`true` 表示无需提取码，`false` 表示需要提取码，详情中的 `null` 表示未知。无需提取码时 `code` 始终为 `null`。其他情况下仅返回可用的提取码，不能仅凭 `code` 是否有值判断提取方式。
 
 以下为首期的稳定字段。用字符串表示 ID，时间使用带时区的 RFC 3339。未知值用 `null`，长期有效通过独立字段区分。人读时间沿用终端时间规范。
 
 | 动作 | JSON 结果 |
 | --- | --- |
-| `create` | `id`、`url`、`code`、`auto_fill`、`item_count`、`expires`、`expires_at`。`expires` 对应三档期限，无法确认时为 `null` |
+| `create` | `id`、`url`、`code`、`no_code`、`item_count`、`expires`、`expires_at`。`expires` 对应三档期限，无法确认时为 `null` |
 | `ls` | `page`、`page_size`、`total`、`items`。摘要含 `id`、`name`、`status`、`created_at`、`permanent`、`expires_at`、`downloads`、`saves`、`views` |
-| `show` | 单条摘要加 `url`、`code` 和 `auto_fill`。状态取 `active`、`expired`、`invalid` 或 `unknown` |
+| `show` | 单条摘要加 `url`、`code` 和 `no_code`。状态取 `active`、`expired`、`invalid` 或 `unknown` |
 | `open` | `name`、`permanent`、`expires_at`、`path`、`page`、`page_size`、`total`、`items`。条目含 `name`、`path`、`kind`、`size`（字节）、`modified_at`。不返回输入链接、提取码或访问票据 |
 | `cancel` | `items` 按输入顺序返回 `id`、`status`、`error_code`，状态为 `cancelled`、`failed` 或 `unconfirmed` |
 

@@ -38,6 +38,7 @@ export async function startMock({
     ? items.slice()
     : Array.from({ length: directoryEntries }, (_, index) => listItem(index + 1));
   const requests = [];
+  const createdShares = [];
   const unexpected = [];
   let origin;
   let poll = 0;
@@ -88,18 +89,26 @@ export async function startMock({
         const share = data => send({ success: true, code: '0', resultCode: '0', data });
         if (url === '/yun-share/richlifeApp/devapp/IOutLink/getOutLink') {
           if (body.getOutLinkReq?.coIDLst?.item?.[0] !== 'F1') return send({}, 400);
-          return share({ getOutLinkResSet: [
-            { linkID: 'Demo', linkUrl: 'https://caiyun.139.com/w/i/Demo', passwd: '0ab1', fileCount: 1 },
-          ] });
+          const flag = body.getOutLinkReq.passwdAutoFill;
+          if (flag !== 0 && flag !== 1) return send({}, 400);
+          const linkID = 'Created' + createdShares.length;
+          const linkUrl = 'https://caiyun.139.com/w/i/' + linkID;
+          // 两种方式均返回码。创建回执省略标志，重新查看时提供实际请求值。
+          createdShares.push({ linkID, url: linkUrl, passwd: '0ab1', passwdAutoFill: flag,
+            lkName: '分享文档.txt', isOutLinkInvalid: 0, expireTime: '' });
+          return share({ getOutLinkResSet: [{ linkID, linkUrl, passwd: '0ab1', fileCount: 1 }] });
         }
         if (url === '/yun-share/richlifeApp/devapp/IOutLink/getOutLinkGeneral') return share({ isPasswd: 1 });
         if (url === '/yun-share/richlifeApp/devapp/IOutLink/getOutLinkInfoV6') {
-          if (body.getOutLinkInfoReq?.linkID !== 'DirectDemo' && body.getOutLinkInfoReq?.passwd !== '0ab1') return send({ success: true, code: '9188', resultCode: '9188' });
+          const id = body.getOutLinkInfoReq?.linkID;
+          const direct = id === 'DirectDemo' || createdShares.some(r => r.linkID === id && r.passwdAutoFill === 1);
+          if (!direct && body.getOutLinkInfoReq?.passwd !== '0ab1') return send({ success: true, code: '9188', resultCode: '9188' });
           return share({ lkName: '测试分享', caLength: '0', coLength: '1',
             coLst: [{ coID: 'F1', coName: '分享文档.txt', coSize: 21 }] });
         }
         if (url === '/orchestration/personalCloud-rebuild/outlink/v1.0/getOutLinkList') {
-          return share({ result: { resultCode: '0' }, getOutLinkLstRes: { count: '1', outLinks: [
+          return share({ result: { resultCode: '0' }, getOutLinkLstRes: { count: String(1 + createdShares.length), outLinks: [
+            ...createdShares,
             { lkName: '发出文档.pdf', ctTime: '20261230123400', brwTimes: 0, dlTimes: 3, svTimes: 1, linkID: 'Demo', passwd: '0ab1', isOutLinkInvalid: 0, expireTime: '',
               url: 'https://caiyun.139.com/w/i/Demo' },
           ] } });

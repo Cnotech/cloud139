@@ -38,7 +38,7 @@ fn share_settings_submit_once_then_copy() {
     assert!(
         s.contains("创建分享链接")
             && s.contains("›有效期✓长期有效")
-            && s.contains("[]为接收者自动填充")
+            && s.contains("[]无需提取码")
             && s.contains("F9创建链接"),
         "{s}"
     );
@@ -63,7 +63,7 @@ fn share_settings_submit_once_then_copy() {
     key(&mut a, F(9));
     key(&mut a, Esc);
     let (id, r) = request(&mut a);
-    assert!(matches!(r,Action::Create{items,days:Some(7),auto:true} if items.len()==2));
+    assert!(matches!(r,Action::Create{items,days:Some(7),no_code:true} if items.len()==2));
     a.receive(Event::Share {
         id,
         reply: Reply::Detail(Detail {
@@ -75,15 +75,22 @@ fn share_settings_submit_once_then_copy() {
             },
             url: Some("demo".into()),
             code: Some("0123".into()),
-            auto: Some(true),
+            no_code: Some(true),
         }),
     });
-    assert!(!cells(&render(&mut a, 80, 24)).contains("Del删除分享"));
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(text.contains("提取方式无需提取码") && text.contains("c复制链接"));
+    for hidden in ["Del删除分享", "0123", "复制链接及提取码"] {
+        assert!(!text.contains(hidden), "{text}");
+    }
     key(&mut a, Delete);
     key(&mut a, Char('p'));
     assert!(a.clipboard.is_none());
     key(&mut a, Char('c'));
-    assert_eq!(a.clipboard.take().unwrap(), "demo 提取码：0123");
+    assert_eq!(a.clipboard.take().unwrap(), "demo");
+    a.copy_notice(super::super::app::NoticeKind::Success, "");
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(text.contains("✓已复制链接") && !text.contains("及提取码"));
     assert!(a.take_requests().is_empty());
     key(&mut a, Esc);
     assert!(a.share.is_none());
@@ -270,12 +277,18 @@ fn share_preview_wraps_long_paths_and_returns_to_the_top_for_details() {
             },
             url: Some("demo".into()),
             code: None,
-            auto: Some(false),
+            no_code: Some(false),
         }),
     });
     assert_eq!(a.share.as_ref().unwrap().scroll, 0);
     let text = cells(&render(&mut a, 80, 24));
-    assert!(text.contains("长期有效") && text.contains("c复制链接") && !text.contains("提取码"));
+    assert!(
+        text.contains("长期有效")
+            && text.contains("c复制链接")
+            && !text.contains("复制链接及提取码")
+            && text.contains("提取方式需要提取码")
+            && text.contains("未获取到提取码")
+    );
     key(&mut a, Char('c'));
     assert_eq!(a.clipboard.take().as_deref(), Some("demo"));
 }
@@ -499,10 +512,7 @@ fn file_menu_mouse_creation_targets_checked_items_and_keeps_settings() {
         click(&mut a, Hit::ShareExpiry(2));
         click(&mut a, Hit::Key(Char('t')));
         let s = cells(&render(&mut a, w, h));
-        assert!(
-            s.contains("✓1天") && s.contains("[✓]为接收者自动填充"),
-            "{s}"
-        );
+        assert!(s.contains("✓1天") && s.contains("[✓]无需提取码"), "{s}");
         assert!(s.contains("我的文件1.txt") && s.contains("我的文件2.txt"));
         assert!(!s.contains("下一步") && !s.contains("确认生成链接"));
         click(&mut a, Hit::Key(F(9)));
@@ -514,7 +524,7 @@ fn file_menu_mouse_creation_targets_checked_items_and_keeps_settings() {
             reply: Reply::Checked(vec![item(1), item(2)]),
         });
         let s = cells(&render(&mut a, w, h));
-        assert!(s.contains("✓1天") && s.contains("[✓]为接收者自动填充"));
+        assert!(s.contains("✓1天") && s.contains("[✓]无需提取码"));
         key(&mut a, Esc);
         assert!(a.share.is_none() && a.files.checked.len() == 2 && a.take_requests().is_empty());
     }
@@ -535,11 +545,7 @@ fn failed_check_keeps_settings_and_retry_creates_automatically() {
         },
     });
     let text = cells(&render(&mut a, 80, 24));
-    assert!(
-        text.contains("来源已变化")
-            && text.contains("✓1天")
-            && text.contains("[✓]为接收者自动填充")
-    );
+    assert!(text.contains("来源已变化") && text.contains("✓1天") && text.contains("[✓]无需提取码"));
     assert!(a.take_requests().is_empty());
     assert_eq!(a.share.as_ref().unwrap().focus, Some(1));
     key(&mut a, Enter);
@@ -558,7 +564,7 @@ fn failed_check_keeps_settings_and_retry_creates_automatically() {
         request(&mut a).1,
         Action::Create {
             days: Some(1),
-            auto: true,
+            no_code: true,
             ..
         }
     ));
@@ -566,7 +572,11 @@ fn failed_check_keeps_settings_and_retry_creates_automatically() {
 
 #[test]
 fn detail_deletes_only_opened_share_and_cancel_returns_to_detail() {
-    for (w, h) in [(80, 24), (120, 36)] {
+    for (w, h, no_code, method) in [
+        (80, 24, Some(false), "提取方式需要提取码"),
+        (100, 30, None, "提取方式未知"),
+        (120, 36, Some(false), "提取方式需要提取码"),
+    ] {
         let mut a = setup();
         key(&mut a, Char('5'));
         key(&mut a, Enter);
@@ -592,12 +602,14 @@ fn detail_deletes_only_opened_share_and_cancel_returns_to_detail() {
                 },
                 url: Some("demo".into()),
                 code: Some("0123".into()),
-                auto: Some(false),
+                no_code,
             }),
         });
         let s = cells(&render(&mut a, w, h));
         assert!(
-            s.contains("c复制链接及提取码Del删除分享") && s.matches("复制链接").count() == 1,
+            s.contains(method)
+                && s.contains("c复制链接及提取码Del删除分享")
+                && s.matches("复制链接").count() == 1,
             "{s}"
         );
         let close = hit(&a, Hit::Key(Esc));
@@ -785,7 +797,7 @@ fn expired_and_invalid_shares_hide_secrets_and_keep_statistics() {
                 },
                 url: Some("secret".into()),
                 code: Some("ABCD".into()),
-                auto: Some(true),
+                no_code: Some(true),
             }),
         });
         let text = cells(&render(&mut a, 80, 24));
@@ -796,7 +808,7 @@ fn expired_and_invalid_shares_hide_secrets_and_keep_statistics() {
                 && text.contains("Del删除分享"),
             "{text}"
         );
-        for hidden in ["secret", "ABCD", "复制链接", "自动填充", "下载0"] {
+        for hidden in ["secret", "ABCD", "复制链接", "提取方式", "下载0"] {
             assert!(!text.contains(hidden));
         }
         key(&mut a, Char('c'));
@@ -830,7 +842,7 @@ fn long_share_detail_scrolls_and_preserves_buttons_until_expiry() {
             },
             url: Some(url.clone()),
             code: None,
-            auto: None,
+            no_code: None,
         }),
     });
     let text = cells(&render(&mut a, 80, 24));
@@ -843,7 +855,7 @@ fn long_share_detail_scrolls_and_preserves_buttons_until_expiry() {
     key(&mut a, End);
     let text = cells(&render(&mut a, 80, 24));
     assert!(
-        text.contains("end") && text.contains("自动填充未知"),
+        text.contains("end") && text.contains("提取方式未知"),
         "{text}"
     );
     assert_eq!(hit(&a, Hit::Key(Char('c'))), copy);
@@ -876,21 +888,21 @@ fn creation_form_distinguishes_focus_selection_and_buttons() {
             frame.backend().buffer()[(cancel.x, cancel.y - 2)].symbol(),
             "─"
         );
-        let fill = hit(&a, Hit::Key(Char('t')));
+        let code_row = hit(&a, Hit::Key(Char('t')));
         let expiry = hit(&a, Hit::ShareExpiry(0));
-        assert_eq!(fill.y - expiry.y, if h < 30 { 1 } else { 2 });
+        assert_eq!(code_row.y - expiry.y, if h < 30 { 1 } else { 2 });
         a.input(Input::Mouse(MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
-            column: fill.right() + 1,
-            row: fill.y,
+            column: code_row.right() + 1,
+            row: code_row.y,
             modifiers: KeyModifiers::NONE,
         }));
-        assert!(!a.share.as_ref().unwrap().auto);
+        assert!(!a.share.as_ref().unwrap().no_code);
         for k in [Right, Down, Right, Enter] {
             key(&mut a, k);
         }
         let text = cells(&render(&mut a, w, h));
-        assert!(text.contains("✓7天") && text.contains("›提取码[✓]为接收者自动填充Enter切换"));
+        assert!(text.contains("✓7天") && text.contains("›提取码[✓]无需提取码Enter切换"));
         for (k, expected) in [
             (Tab, Some(0)),
             (Tab, Some(1)),
@@ -964,7 +976,7 @@ fn share_paths_page_without_omissions_or_changes_to_settings() {
         let p = a.share.as_ref().unwrap();
         assert_eq!(p.scroll, 1);
         assert_eq!(p.expiry, 0);
-        assert!(!p.auto && cells(&render(&mut a, w, h)).contains("›有效期"));
+        assert!(!p.no_code && cells(&render(&mut a, w, h)).contains("›有效期"));
         assert!(a.take_requests().is_empty());
     }
 }

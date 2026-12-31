@@ -57,22 +57,38 @@ fn row(r: &Summary) -> String {
     }
     s
 }
-fn credentials(s: &mut String, url: Option<&str>, code: Option<&str>, auto: Option<bool>) {
+fn credentials(s: &mut String, url: Option<&str>, code: Option<&str>, no_code: Option<bool>) {
     if let Some(url) = url {
         s.push_str(&format!("\n链接  {}", visible(url)))
     }
+    s.push_str(match no_code {
+        Some(true) => "\n提取方式  无需提取码",
+        Some(false) => "\n提取方式  需要提取码",
+        None => "\n提取方式  未知",
+    });
     if let Some(code) = code {
         s.push_str(&format!("\n提取码  {}", visible(code)))
+    } else if no_code == Some(false) {
+        s.push_str("\n提取码  未获取到提取码");
     }
-    s.push_str(match auto {
-        Some(true) => "\n自动填充  开启",
-        Some(false) => "\n自动填充  关闭",
-        None => "\n自动填充  未知",
-    });
 }
 fn emit(c: Console, text: String, data: Value) -> anyhow::Result<()> {
     if c.format == OutputFormat::Text {
         stdout_text(|out, _| writeln!(out, "{text}"))?
     }
     c.result(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_code_warning_requires_a_known_requirement() {
+        for (no_code, warn) in [(Some(false), true), (Some(true), false), (None, false)] {
+            let mut text = String::new();
+            credentials(&mut text, Some("demo"), None, no_code);
+            assert_eq!(text.contains("未获取到提取码"), warn, "{text}");
+        }
+    }
 }

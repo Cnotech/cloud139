@@ -8,7 +8,7 @@
     "-h --help": ["SH.local"],
     "paths!": ["SH.create"],
     "--expires=forever|forever|7d|1d": ["SH.create"],
-    "--auto-fill=false": ["SH.create"]
+    "--no-code=false": ["SH.create", "TSH.output"]
   },
   "share ls": {
     "@": ["SH.manage"],

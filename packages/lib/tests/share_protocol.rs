@@ -70,8 +70,44 @@ async fn management_rechecks_overflow_and_finds_id() {
         .unwrap();
     assert_eq!(detail.code.as_deref(), Some("0abC"));
     assert_eq!(detail.summary.downloads, Some(0));
-    assert_eq!(detail.auto_fill, None);
+    assert_eq!(detail.no_code, None);
 }
+#[tokio::test]
+async fn detail_keeps_codes_only_when_required_or_unknown() {
+    let s = MockServer::start();
+    let cases = [
+        ("direct", json!("1"), true, Some(true), None),
+        ("required", json!(false), true, Some(false), Some("0abC")),
+        ("unknown", json!(2), true, None, Some("0abC")),
+        ("directEmpty", json!(true), false, Some(true), None),
+        ("requiredEmpty", json!("0"), false, Some(false), None),
+        ("unknownEmpty", Value::Null, false, None, None),
+    ];
+    let mut rows = vec![];
+    for (id, flag, has_code, _, _) in &cases {
+        let mut r = row(id);
+        r["passwdAutoFill"] = flag.clone();
+        if !has_code {
+            r.as_object_mut().unwrap().remove("passwd");
+        }
+        rows.push(r);
+    }
+    s.mock(|w, t| {
+        w.path(LIST);
+        t.json_body(page(rows, cases.len()));
+    });
+    let c = client(&s);
+    for (id, _, _, no_code, code) in cases {
+        let detail = c
+            .personal()
+            .share_detail(&ShareId::parse(id).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(detail.no_code, no_code);
+        assert_eq!(detail.code.as_deref(), code);
+    }
+}
+
 #[tokio::test]
 async fn extraction_errors_keep_input_context() {
     let s = MockServer::start();
@@ -124,6 +160,13 @@ async fn windows_are_contiguous_and_ignore_node_count() {
 }
 #[tokio::test]
 async fn creation_checks_exact_identity() {
+    check_creation(false, None, false).await;
+    check_creation(true, None, true).await;
+    check_creation(false, Some(1), true).await;
+    check_creation(true, Some(0), false).await;
+}
+
+async fn check_creation(requested: bool, returned: Option<u8>, effective: bool) {
     let s = MockServer::start();
     routes(&s);
     s.mock(|w,t|{
@@ -136,12 +179,24 @@ async fn creation_checks_exact_identity() {
         w.path("/user/status/query");
         t.json_body(ok(json!({"userDomainId":"domain"})));
     });
-    let create=s.mock(|w,t|{
-        w.path(CREATE).header("x-yun-userdomainid","enabled").body_includes("\"caIDLst\":{\"item\":[\"11\"]}").body_includes("\"coIDLst\":{\"item\":[\"22\"]}");
-        t.json_body(ok(json!({"getOutLinkResSet":[{"linkID":"Demo","linkUrl":"https://caiyun.139.com/w/i/Demo","passwd":"0abC","fileCount":1}]})));
+    let mut receipt = json!({"linkID":"Demo","linkUrl":"https://caiyun.139.com/w/i/Demo","passwd":"0abC","fileCount":1});
+    if let Some(flag) = returned {
+        receipt["passwdAutoFill"] = json!(flag);
+    }
+    let create = s.mock(|w, t| {
+        w.path(CREATE)
+            .header("x-yun-userdomainid", "enabled")
+            .json_body_includes(
+                json!({"getOutLinkReq":{
+                    "caIDLst":{"item":["11"]}, "coIDLst":{"item":["22"]},
+                    "encrypt":1, "passwdAutoFill":u8::from(requested)
+                }})
+                .to_string(),
+            );
+        t.json_body(ok(json!({"getOutLinkResSet":[receipt]})));
     });
     s.mock(|w,t|{
-        w.path(READ);
+        w.path(READ).body_includes("\"passwd\":\"0abC\"");
         t.json_body(ok(json!({"lkName":"a","caLength":"1","coLength":"1","caLst":[{"caID":"11","caName":"a"}],"coLst":[{"coID":"22","coName":"b"}]})));
     });
     let c = client(&s);
@@ -154,10 +209,18 @@ async fn creation_checks_exact_identity() {
         )
     }
     let r = d
-        .create_share(&["/a".into(), "/b".into()], ShareOptions::default())
+        .create_share(
+            &["/a".into(), "/b".into()],
+            ShareOptions {
+                no_code: requested,
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
     assert_eq!(r.item_count, 2);
+    assert_eq!(r.no_code, effective);
+    assert_eq!(r.code.as_deref(), (!effective).then_some("0abC"));
     create.assert_calls(1);
 }
 

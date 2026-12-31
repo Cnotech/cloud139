@@ -231,7 +231,7 @@ impl<'a> Api<'a> {
          "linkType":0,"subLinkType":0,"encrypt":1,"coIDLst":{"item":files},
          "caIDLst":{"item":folders},"pubType":1,"dedicatedName":name,"periodUnit":1,
          "viewerLst":{},"userDomainId":domain,"extInfo":{"isWatermark":0,"shareChannel":"3001"},
-         "passwdAutoFill":u8::from(options.auto_fill),"commonAccountInfo":self.account()
+         "passwdAutoFill":u8::from(options.no_code),"commonAccountInfo":self.account()
         }});
         if options.expires != Expiry::Forever {
             body["getOutLinkReq"]["period"] = json!(if options.expires == Expiry::Week {

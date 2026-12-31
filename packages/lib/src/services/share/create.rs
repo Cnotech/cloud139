@@ -133,11 +133,12 @@ pub(crate) async fn create(
                         .iter()
                         .all(|e| expected.contains(&(e.kind, e.id.0.clone()))) =>
             {
+                let no_code = r.no_code.unwrap_or(options.no_code);
                 return Ok(CreatedShare {
                     id: r.id,
                     url: r.url,
-                    code: r.code,
-                    auto_fill: r.auto.unwrap_or(options.auto_fill),
+                    code: recipient_code(r.code, Some(no_code)),
+                    no_code,
                     item_count: d.items.len(),
                     expires: options.expires,
                     expires_at: d.expires_at,

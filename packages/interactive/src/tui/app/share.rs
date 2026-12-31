@@ -49,7 +49,7 @@ pub(in crate::tui) struct Directory {
 pub(in crate::tui) enum Setting {
     #[default]
     Expiry,
-    AutoFill,
+    NoCode,
 }
 
 pub(in crate::tui) const CREATE_BUTTONS: [(K, &str, &str); 2] =
@@ -62,7 +62,7 @@ pub(in crate::tui) struct Panel {
     pub setting: Setting,
     pub path_height: usize,
     pub expiry: usize,
-    pub auto: bool,
+    pub no_code: bool,
     pub records: Vec<Record>,
     pub selected: HashSet<String>,
     pub cancel: Vec<Record>,
@@ -189,7 +189,7 @@ impl Panel {
         }
         match key {
             Up => self.setting = Setting::Expiry,
-            Down => self.setting = Setting::AutoFill,
+            Down => self.setting = Setting::NoCode,
             Left | Right if self.setting == Setting::Expiry => {
                 self.expiry = (self.expiry + if key == Left { 2 } else { 1 }) % 3;
             }
@@ -197,14 +197,14 @@ impl Panel {
                 if let Some(i) = self.focus {
                     return CREATE_BUTTONS[i].0;
                 }
-                if self.setting == Setting::AutoFill {
-                    self.auto = !self.auto;
+                if self.setting == Setting::NoCode {
+                    self.no_code = !self.no_code;
                 }
             }
             Char('t') => {
                 self.focus = None;
-                self.setting = Setting::AutoFill;
-                self.auto = !self.auto;
+                self.setting = Setting::NoCode;
+                self.no_code = !self.no_code;
             }
             Home => self.scroll = 0,
             End => self.scroll_paths(isize::MAX),
@@ -344,7 +344,10 @@ impl Panel {
         let focus = self.focus.take();
         match reply {
             Reply::Checked(_) => self.status = "分享响应异常".into(),
-            Reply::Detail(d) => {
+            Reply::Detail(mut d) => {
+                if d.no_code == Some(true) {
+                    d.code = None;
+                }
                 self.detail_id = match action {
                     Action::Detail(id) => Some(id),
                     _ => None,
@@ -501,7 +504,7 @@ impl App {
                 let create = Action::Create {
                     items: items.clone(),
                     days: p.days(),
-                    auto: p.auto,
+                    no_code: p.no_code,
                 };
                 self.share_action(&mut p, create);
             } else {

@@ -2,7 +2,7 @@ use super::{ClientError, E, ShareId, V};
 use crate::{
     EntryKind,
     models::list::parse_personal_time,
-    share::{ShareDetail, ShareLink, SharedEntry, Status, Summary},
+    share::{ShareDetail, ShareLink, SharedEntry, Status, Summary, recipient_code},
 };
 use chrono::{DateTime, Utc};
 
@@ -75,7 +75,7 @@ fn expiry(v: &V) -> (Option<bool>, Option<DateTime<Utc>>) {
         time,
     )
 }
-fn auto(v: &V) -> Option<bool> {
+fn no_code(v: &V) -> Option<bool> {
     v["passwdAutoFill"]
         .as_bool()
         .or_else(|| match count(&v["passwdAutoFill"]) {
@@ -121,10 +121,11 @@ pub(super) fn page(data: &V) -> Result<Page, ClientError> {
             Status::Unknown
         };
         let usable = !matches!(status, Status::Invalid | Status::Expired);
+        let no_code = no_code(r);
         records.push(ShareDetail {
             url: link(&r["url"], &id).filter(|_| usable),
-            code: code(r).filter(|_| usable),
-            auto_fill: auto(r),
+            code: recipient_code(code(r), no_code).filter(|_| usable),
+            no_code,
             summary: Summary {
                 id,
                 name: text(&r["lkName"])?.into(),
@@ -144,7 +145,7 @@ pub(crate) struct Receipt {
     pub id: ShareId,
     pub url: String,
     pub code: Option<String>,
-    pub auto: Option<bool>,
+    pub no_code: Option<bool>,
 }
 pub(super) fn receipt(d: &V) -> Option<Receipt> {
     let [r] = d["getOutLinkResSet"].as_array()?.as_slice() else {
@@ -155,7 +156,7 @@ pub(super) fn receipt(d: &V) -> Option<Receipt> {
         url: link(&r["linkUrl"], &id)?,
         id,
         code: code(r),
-        auto: auto(r),
+        no_code: no_code(r),
     })
 }
 pub(crate) struct Window {

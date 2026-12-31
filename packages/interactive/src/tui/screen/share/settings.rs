@@ -54,8 +54,8 @@ impl Screen<'_, '_> {
         if !self.submitting {
             self.text(row(divider - 1), &p.status, if ready { RED } else { GRAY });
         }
-        let fill = divider - 2;
-        let expiry = fill - 1 - self.row_gap;
+        let code_row = divider - 2;
+        let expiry = code_row - 1 - self.row_gap;
         self.divider(body, expiry - 2);
         let start = rect.y + first;
         p.path_height = usize::from(expiry - 2 - start);
@@ -108,16 +108,16 @@ impl Screen<'_, '_> {
             }
         }
 
-        self.share_options(body, p, expiry, fill);
+        self.share_options(body, p, expiry, code_row);
     }
 
-    fn share_options(&mut self, body: Rect, p: &Panel, expiry: u16, fill: u16) {
+    fn share_options(&mut self, body: Rect, p: &Panel, expiry: u16, code_row: u16) {
         let row = |y| Rect::new(body.x, y, body.width, 1);
         let ready = p.pending.is_none();
         let active = ready && p.focus.is_none();
         for (field, y, label) in [
             (Setting::Expiry, expiry, "有效期"),
-            (Setting::AutoFill, fill, "提取码"),
+            (Setting::NoCode, code_row, "提取码"),
         ] {
             let focused = active && p.setting == field;
             if focused {
@@ -142,9 +142,9 @@ impl Screen<'_, '_> {
             }
             x = target.right() + 3;
         }
-        let mark = if p.auto { "✓" } else { " " };
-        let label = format!("[{mark}] 为接收者自动填充");
-        let target = Rect::new(body.x + 12, fill, width(&label), 1);
+        let mark = if p.no_code { "✓" } else { " " };
+        let label = format!("[{mark}] 无需提取码");
+        let target = Rect::new(body.x + 12, code_row, width(&label), 1);
         self.text(target, &label, FG);
         if ready {
             self.hit(target, Hit::Key(KeyCode::Char('t')));
@@ -152,7 +152,7 @@ impl Screen<'_, '_> {
         if active {
             let (x, y, hint) = match p.setting {
                 Setting::Expiry => (x, expiry, "← →"),
-                Setting::AutoFill => (target.right() + 3, fill, "Enter 切换"),
+                Setting::NoCode => (target.right() + 3, code_row, "Enter 切换"),
             };
             self.text(Rect::new(x, y, width(hint), 1), hint, GRAY);
         }

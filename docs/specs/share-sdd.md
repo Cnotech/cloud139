@@ -25,19 +25,12 @@
 
 ID 均为区分大小写的不透明字符串。个人云 ID、分享 ID 与分享内条目 ID 分开建模。链接、提取码和分享 ID 使用脱敏的 Debug 表示，不为含凭据的库类型派生通用序列化。公开数据结构预留扩展空间。明确传入提取码与交互提示的策略属于调用方，库内不读终端。
 
-## 无需提取码改动方案
+## 提取方式与提取码
 
-以下为待实施方案，目标行为见[分享规格](share.md#无需提取码)。当前 CLI 和交互模式只要拿到提取码就会显示，交互模式按 `c` 时还会把它复制到剪贴板。
-
-本地最新发布标签 `v7.0.1` 尚无分享接口。若分享功能尚未对外发布，建议在首次发布前将 `--auto-fill` 改为 `--no-code`，将库和结构化输出中的 `auto_fill` 改为 `no_code`，布尔值方向和默认值不变。若已有正式版本公开这些接口，同一主版本保留原参数、公开字段及结构化输出语义，在下一主版本再改名、调整 `code` 返回规则并提供迁移说明。
-
-| 改动位置 | 实施与验证 |
-| --- | --- |
-| 库的[分享类型](../../packages/lib/src/share/mod.rs)、[协议解析](../../packages/lib/src/client/api/share/response.rs)和[创建核对](../../packages/lib/src/services/share/create.rs) | 统一设置、创建结果和详情的字段与注释。[云端请求](../development/share.md#发出与管理)保持原样。保留原始码供创建后回读核对。核对完成后，明确无需提取码时对外返回 `code=null`，需要或未知时保留可用码。创建和详情共用这一规则 |
-| [CLI 参数](../../packages/cli/src/cli.rs)、[命令适配](../../packages/cli/src/commands/share/mod.rs)和[输出](../../packages/cli/src/presentation/output/share/mod.rs) | 更新帮助、参数传递及 `create`、`show` 的文本、JSON 和 NDJSON。文本显示「提取方式」及对应值。同步[命令参考](../cli.md#share)和[输出契约](share.md#输出和错误)。保留 `open` 的按需输入与错码处理 |
-| [交互协议](../../packages/interactive/src/protocol/share.rs)和[服务端](../../packages/interactive/src/server/share.rs) | 统一创建请求和详情中的 `auto` 命名。若更改序列化字段名，同步提升 [wire::VERSION](../../packages/interactive/src/protocol/wire.rs) 并验证旧端拒连。分享不写入持久队列，无需迁移配置、任务、同步规则或基线 |
-| [交互设置与详情](../../packages/interactive/src/tui/screen/share/)、[操作](../../packages/interactive/src/tui/app/share.rs)和[复制反馈](../../packages/interactive/src/tui/app/mod.rs) | 更新设置项、焦点状态和详情文案。保留 Enter、`t` 和鼠标操作。显示、复制按钮、剪贴板及成功提示共用同一份可复制内容。过期和失效时仍禁用复制 |
-| [库测试](../../packages/lib/tests/share_protocol.rs)、[CLI 测试](../../packages/cli/tests/share_cli.rs)、[交互测试](../../packages/interactive/src/tui/tests/share.rs)和[端到端验证](../../.agents/skills/cloud139-e2e-test/references/share.md) | 覆盖两种请求值、回执中标志缺失或与选择不同、详情未知，以及每种方式下有无提取码。现有交互测试在 `auto: Some(true)` 时仍断言剪贴板带码，应改为断言只复制链接。同步技能的 `cases/cli.json`、`scripts/tui/mock.mjs` 与 `scripts/tui/tests/share.test.mjs`。复核窄屏、复制失败重试、日志脱敏和双客户端隔离 |
+- 创建命令的 `--no-code`、交互模式的「无需提取码」和库的 `ShareOptions.no_code` 对应同一设置，默认值为 `false`。[请求层](../../packages/lib/src/client/api/share/mod.rs)将它转换为云端的 `passwdAutoFill`，无需提取码传 1，需要提取码传 0。
+- [创建核对](../../packages/lib/src/services/share/create.rs)用云端返回的原始提取码回读分享根。核对成功后，`CreatedShare.no_code` 以回执明确返回的值为准，缺少标志时采用本次选择。[详情解析](../../packages/lib/src/client/api/share/response.rs)只使用发出记录中的标志，缺失或无法识别时 `ShareDetail.no_code` 为 `None`。
+- 创建和详情通过 [recipient_code](../../packages/lib/src/share/mod.rs) 筛选给接收者的提取码。明确无需提取码时丢弃云端返回的码，其他情况保留可用码。CLI 文本与交互详情显示[提取方式](share.md#无需提取码)，JSON 和 NDJSON 返回 `no_code` 和 `code`。
+- 交互客户端收到详情时清除无需提取码的分享中多余的码。详情、复制按钮、剪贴板和成功提示均使用处理后的同一份数据。重新打开链接时仍按[访问响应](../development/share.md#按链接访问)决定是否提示输入。
 
 ## 请求边界
 
@@ -53,7 +46,7 @@ ID 均为区分大小写的不透明字符串。个人云 ID、分享 ID 与分�
 - 本地先拒绝空选择、根和格式错误。远端按真实父目录合并查询，复用一份新鲜的父目录列表，保留 [PersonalEntry](../../packages/lib/src/models/list.rs) 的 `parentFileId`、`fileId`、类型、原名，并补充可选 `systemDir`。仅凭 [resolve_id](../../packages/lib/src/instance/entry.rs) 不能验证已有 ID。对搜索结果或仅有 ID 的来源先查位置，再比对路径和身份。
 - 目录标记不完整先补查，同一父目录中仍无法判断则拒绝。文件不套用目录规则。以[固定目录条件](share.md#根目录全选为何无法分享)整批判断。重复 ID、移动、改名、被替换、混入其他账号或父目录均退回选择。交互提交时重新核对，不复用旧预览放行。
 - 保留输入顺序，将两类 ID 分装，首项原名作为 `dedicatedName`。按协议一次创建。回执须恰有一个可识别 ID 和对应官方 URL，URL 内 ID 也须匹配。以本人身份读分享根到末尾，核对条目数和每个 `(kind, id)`，不以集合去重掩盖重复。目录只查本层。回读可能增加云端浏览计数。
-- 核对成功后返回实得数量。提取方式以明确回执为准，标志缺失时仅创建结果保留所选模式，后续详情无标志返回 null。期限按回执或已确认选项，绝对到期时间只用云端值。读取到其他条目或范围不完整时，提示可能已经对外可用，立即核对发出记录并按 ID 取消。保持链接和提取码隐藏，禁止自动补建或删除。
+- 核对成功后返回实得数量。期限按回执或已确认选项，绝对到期时间只用云端值。读取到其他条目或范围不完整时，提示可能已经对外可用，立即核对发出记录并按 ID 取消。保持链接和提取码隐藏，禁止自动补建或删除。
 
 ### 管理与一致性
 
@@ -97,7 +90,7 @@ ID 均为区分大小写的不透明字符串。个人云 ID、分享 ID 与分�
 
 ## 交互状态与协议
 
-[wire::VERSION](../../packages/interactive/src/protocol/wire.rs) 由 9 升至 10。发出记录传递状态、创建和到期时间、长期标志，详情另带可选计数。终端负责时间格式与排版。旧端握手直接提示升级。保持现有配置、持久任务、同步规则及基线格式不变。分享读取与写入不进入持久队列。服务端按连接和账号隔离回执，同一连接拒绝重复或倒退的请求号。客户端按请求号分别匹配发出列表和弹窗正在等待的回执。切换账号、目录或视图时丢弃过期更新。不得把链接放进共享快照、推送广播或操作历史。
+[wire::VERSION](../../packages/interactive/src/protocol/wire.rs) 为 11。创建请求和详情使用 `no_code`，详情允许该值为 `null`。发出记录传递状态、创建和到期时间、长期标志，详情另带可选计数。终端负责时间格式与排版。旧端握手直接提示升级。保持现有配置、持久任务、同步规则及基线格式不变。分享读取与写入不进入持久队列。服务端按连接和账号隔离回执，同一连接拒绝重复或倒退的请求号。客户端按请求号分别匹配发出列表和弹窗正在等待的回执。切换账号、目录或视图时丢弃过期更新。不得把链接放进共享快照、推送广播或操作历史。
 
 ### 导航和视图状态
 

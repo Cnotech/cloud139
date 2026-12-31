@@ -60,7 +60,11 @@ async fn run(cloud: Cloud139, action: Action) -> Result<Reply, ClientError> {
             d.check_share_sources(&refs(&items)).await?;
             Reply::Checked(items)
         }
-        Action::Create { items, days, auto } => {
+        Action::Create {
+            items,
+            days,
+            no_code,
+        } => {
             let expires = match days {
                 None => Expiry::Forever,
                 Some(1) => Expiry::Day,
@@ -73,13 +77,7 @@ async fn run(cloud: Cloud139, action: Action) -> Result<Reply, ClientError> {
                 }
             };
             let r = d
-                .create_share(
-                    &refs(&items),
-                    ShareOptions {
-                        expires,
-                        auto_fill: auto,
-                    },
-                )
+                .create_share(&refs(&items), ShareOptions { expires, no_code })
                 .await?;
             Reply::Detail(Detail {
                 source: Source::Created {
@@ -90,7 +88,7 @@ async fn run(cloud: Cloud139, action: Action) -> Result<Reply, ClientError> {
                 },
                 url: Some(r.url),
                 code: r.code,
-                auto: Some(r.auto_fill),
+                no_code: Some(r.no_code),
             })
         }
         Action::Detail(id) => {
@@ -104,7 +102,7 @@ async fn run(cloud: Cloud139, action: Action) -> Result<Reply, ClientError> {
                 },
                 url: r.url,
                 code: r.code,
-                auto: r.auto_fill,
+                no_code: r.no_code,
             })
         }
         Action::List(page) => {

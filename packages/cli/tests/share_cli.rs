@@ -31,8 +31,20 @@ fn share_invalid_before_login_without_echo() {
     }
 }
 #[test]
+fn share_create_help_describes_no_code_and_default() {
+    let output = command().args(["create", "--help"]).output().unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        help.contains("--no-code")
+            && help.contains("无需提取码")
+            && help.contains("默认需要提取码")
+    );
+}
+
+#[test]
 fn share_help_and_ndjson_preflight() {
-    for sub in ["create", "open", "ls", "show", "cancel"] {
+    for sub in ["open", "ls", "show", "cancel"] {
         assert!(
             command()
                 .args([sub, "--help"])

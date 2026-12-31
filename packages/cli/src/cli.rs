@@ -98,9 +98,9 @@ pub(crate) enum ShareCommand {
         /// 期限，默认长期
         #[arg(long, value_enum, default_value = "forever")]
         expires: ShareExpiry,
-        /// 允许自动填充提取码
+        /// 创建无需提取码的分享，默认需要提取码
         #[arg(long)]
-        auto_fill: bool,
+        no_code: bool,
     },
     /// 列出本人发出的分享，不展示链接和码
     Ls(Pagination),
