@@ -7,17 +7,28 @@ impl Screen<'_, '_> {
         let (width_limit, height_limit) = match p.mode {
             Mode::Input | Mode::Code => (68, 11),
             Mode::Detail => (80, 9 + 6 * gap),
-            Mode::Settings | Mode::Confirm if p.sources.len() <= 3 => (80, 14 + 3 * gap),
+            Mode::Settings => (80, 32),
             Mode::Cancel if p.cancel.len() <= 3 => (84, 10 + 5 * gap),
             _ => (104, 32),
         };
         let w = area.width.saturating_sub(4).min(width_limit);
-        let h = area.height.saturating_sub(3).min(height_limit);
+        let mut labels = vec![];
+        let mut h = area.height.saturating_sub(3).min(height_limit);
+        if p.mode == Mode::Settings {
+            for item in &p.sources {
+                labels.extend(
+                    super::files::wrapped(&item.path, w - 6)
+                        .into_iter()
+                        .map(str::to_owned),
+                );
+            }
+            h = h.min(14 + labels.len().saturating_sub(1).min(18) as u16 * gap);
+        }
         let rect = Rect::new((area.width - w) / 2, (area.height - h) / 2, w, h);
-        let mut first_row = 4;
+        let first_row = 4;
+        let mut list_end = h - 4;
         let title = match p.mode {
             Mode::Settings => "分享设置",
-            Mode::Confirm => "确认生成链接",
             Mode::Sent => return,
             Mode::Detail => "分享详情",
             Mode::Cancel => "确认取消分享",
@@ -28,50 +39,46 @@ impl Screen<'_, '_> {
         };
         self.modal(rect, title, false);
         let row = |i| Rect::new(rect.x + 3, rect.y + i, w - 6, 1);
-        let mut labels = vec![];
         let mut header = String::new();
         match p.mode {
-            Mode::Settings | Mode::Confirm => {
+            Mode::Settings => {
                 let scope = if p.sources.iter().any(|item| item.dir) {
                     "  ·  目录包含全部子项"
                 } else {
                     ""
                 };
-                header = format!("共 {} 项  ·  生成 1 条链接{scope}", p.sources.len());
-                const PERIODS: [&str; 3] = ["长期有效", "7 天", "1 天"];
-                let options = row(4);
-                if p.mode == Mode::Settings {
-                    self.text(options, "↑↓ 有效期", GRAY);
-                    let mut x = options.x + 12;
-                    for (i, period) in PERIODS.iter().enumerate() {
-                        let selected = p.expiry == i;
-                        let label = format!("{} {period}", if selected { "(●)" } else { "( )" });
-                        let target = Rect::new(x, options.y, width(&label), 1);
-                        self.text(target, &label, if selected { STRONG } else { FG });
-                        if p.pending.is_none() {
-                            self.hit(target, Hit::ShareExpiry(i));
-                        }
-                        x = target.right() + 3;
+                header = format!(
+                    "分享内容  共 {} 项  ·  生成 1 条链接{scope}",
+                    p.sources.len()
+                );
+                list_end = h - 9;
+                self.divider(row(list_end), rect.y + list_end);
+                let options = row(h - 7);
+                self.text(options, "有效期", GRAY);
+                let mut x = options.x + 10;
+                for (i, period) in ["长期有效", "7 天", "1 天"].iter().enumerate() {
+                    let selected = p.expiry == i;
+                    let label = format!("{} {period}", if selected { "(●)" } else { "( )" });
+                    let target = Rect::new(x, options.y, width(&label), 1);
+                    self.text(target, &label, if selected { STRONG } else { FG });
+                    if p.pending.is_none() {
+                        self.hit(target, Hit::ShareExpiry(i));
                     }
-                } else {
-                    self.text(options, &format!("有效期  {}", PERIODS[p.expiry]), FG);
+                    x = target.right() + 3;
                 }
-                let fill = if p.auto {
-                    "自动填充 开启"
+                self.right(options.right(), options.y, "← → 选择", GRAY);
+                let fill = row(h - 5);
+                self.text(fill, "提取码", GRAY);
+                let label = if p.auto {
+                    "[✓] 自动填充"
                 } else {
-                    "自动填充 关闭"
+                    "[ ] 自动填充"
                 };
-                let fill_area = row(4 + gap);
-                self.text(fill_area, fill, FG);
-                if p.mode == Mode::Settings && p.pending.is_none() {
-                    self.hit(
-                        Rect::new(fill_area.x, fill_area.y, width(fill), 1),
-                        Hit::Key(crossterm::event::KeyCode::Char('t')),
-                    );
+                self.text(Rect::new(fill.x + 10, fill.y, width(label), 1), label, FG);
+                self.right(fill.right(), fill.y, "t 切换", GRAY);
+                if p.pending.is_none() {
+                    self.hit(fill, Hit::Key(crossterm::event::KeyCode::Char('t')));
                 }
-                self.divider(row(5 + gap), rect.y + 5 + gap);
-                first_row = 6 + gap;
-                labels.extend(p.sources.iter().map(|r| r.path.clone()));
             }
             Mode::Sent => return,
             Mode::Detail => {
@@ -137,7 +144,7 @@ impl Screen<'_, '_> {
             }
             Mode::Report => labels.clone_from(&p.report),
         }
-        if !matches!(p.mode, Mode::Folder) {
+        if !matches!(p.mode, Mode::Folder | Mode::Settings) {
             labels = labels
                 .into_iter()
                 .flat_map(|text| {
@@ -147,12 +154,27 @@ impl Screen<'_, '_> {
                         .collect::<Vec<_>>()
                 })
                 .collect();
+        }
+        if p.mode != Mode::Folder {
             p.text_rows = labels.len();
             p.scroll = p.scroll.min(labels.len().saturating_sub(1));
         }
         self.text(row(2), &header, GOLD);
-        let n = usize::from((h - 4 - first_row).div_ceil(gap));
-        let first = (p.cursor() + 1).saturating_sub(n);
+        let n = usize::from((list_end - first_row).div_ceil(gap));
+        let first = if p.mode == Mode::Settings {
+            p.scroll = p.scroll.min(labels.len().saturating_sub(n));
+            if labels.len() > n {
+                self.right(
+                    row(2).right(),
+                    row(2).y,
+                    &format!("↑↓ {}/{}", p.scroll + 1, labels.len()),
+                    GRAY,
+                );
+            }
+            p.scroll
+        } else {
+            (p.cursor() + 1).saturating_sub(n)
+        };
         for (i, text) in labels.iter().enumerate().skip(first).take(n) {
             let area = row(first_row + (i - first) as u16 * gap);
             let selected = i == p.cursor() && matches!(p.mode, Mode::Folder);
@@ -160,7 +182,9 @@ impl Screen<'_, '_> {
                 self.option(area)
             }
             self.text(area, text, if selected { STRONG } else { FG });
-            self.hit(area, Hit::Row(i));
+            if p.mode == Mode::Folder {
+                self.hit(area, Hit::Row(i));
+            }
         }
         self.text(
             row(h - 4),

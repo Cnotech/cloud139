@@ -9,7 +9,6 @@ use std::collections::HashSet;
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub(in crate::tui) enum Mode {
     Settings,
-    Confirm,
     #[default]
     Sent,
     Detail,
@@ -77,12 +76,7 @@ impl Panel {
         match self.mode {
             Mode::Input => vec![(Esc, "Esc 取消"), (F(9), "F9 打开")],
             Mode::Code => vec![(Esc, "Esc 上一步"), (F(9), "F9 提取并打开")],
-            Mode::Settings => vec![
-                (Esc, "Esc 取消"),
-                (Char('t'), "t 切换自动填充"),
-                (F(9), "F9 下一步"),
-            ],
-            Mode::Confirm => vec![(Esc, "Esc 上一步"), (Char('y'), "y 生成链接")],
+            Mode::Settings => vec![(Esc, "Esc 取消"), (F(9), "F9 生成链接")],
             Mode::Cancel => vec![(Esc, "Esc 取消"), (Char('y'), "y 确认取消分享")],
             Mode::Sent => vec![],
             Mode::Detail => {
@@ -238,12 +232,7 @@ impl Panel {
         self.status.clear();
         self.focus = None;
         match reply {
-            Reply::Checked(items) => {
-                self.sources = items;
-                self.mode = Mode::Confirm;
-                self.focus = Some(0);
-                self.scroll = 0;
-            }
+            Reply::Checked(_) => self.status = "分享响应异常".into(),
             Reply::Detail(d) => {
                 self.detail = Some(d);
                 self.scroll = 0;
@@ -316,8 +305,6 @@ impl Panel {
                 } else if code == "share_unconfirmed" {
                     self.mode = Mode::Report;
                     self.report = vec!["请在发出的分享中核对结果，勿重复提交".into()];
-                } else if self.mode == Mode::Confirm {
-                    self.mode = Mode::Settings;
                 } else if self.mode == Mode::Cancel {
                     self.mode = Mode::Sent;
                 } else if matches!(
@@ -362,7 +349,9 @@ impl App {
         }
         p.pending = Some((id, action.clone()));
         p.focus = None;
-        p.status = if action.writes() {
+        p.status = if matches!(action, Action::Check(_)) {
+            "正在检查分享内容…"
+        } else if action.writes() {
             "正在提交…"
         } else {
             "正在读取…"
@@ -380,7 +369,17 @@ impl App {
             p.loading = None;
             p.list_reply(page, reply);
         } else if let Some((expected, action)) = p.pending.take() {
-            if id == expected {
+            if id != expected {
+                p.pending = Some((expected, action));
+            } else if let (Action::Check(_), Reply::Checked(items)) = (&action, &reply) {
+                // 用户已在设置页提交。仅原预检的匹配回执可以触发一次创建。
+                let create = Action::Create {
+                    items: items.clone(),
+                    days: p.days(),
+                    auto: p.auto,
+                };
+                self.share_action(&mut p, create);
+            } else {
                 let cancelled = matches!(&reply, Reply::Cancelled(r)
                     if !r.is_empty() && r.iter().all(|(_, status)| *status == CancelStatus::Cancelled));
                 p.respond(action, reply);
@@ -389,8 +388,6 @@ impl App {
                     self.share_action(&mut p, Action::List(1));
                     self.notify(NoticeKind::Success, "已取消分享");
                 }
-            } else {
-                p.pending = Some((expected, action))
             }
         }
         self.share = Some(p);
@@ -500,7 +497,6 @@ impl App {
                     p.code.clear();
                     p.mode = Mode::Input;
                 }
-                Mode::Confirm => p.mode = Mode::Settings,
                 Mode::Cancel => {
                     p.cancel.clear();
                     p.mode = Mode::Sent;
@@ -524,6 +520,9 @@ impl App {
                 }
                 _ => return,
             }
+        } else if p.mode == Mode::Settings && matches!(key, K::Left | K::Right) {
+            p.focus = None;
+            p.expiry = (p.expiry + if key == K::Left { 2 } else { 1 }) % 3;
         } else if matches!(key, K::Tab | K::Right | K::BackTab | K::Left) {
             let n = buttons.len();
             let prev = matches!(key, K::BackTab | K::Left);
@@ -545,18 +544,11 @@ impl App {
     fn share_key(&mut self, p: &mut Panel, key: K) -> Option<Action> {
         use K::*;
         match (p.mode, key) {
-            (Mode::Settings, Up | Down) => {
-                p.expiry = (p.expiry + if key == Up { 2 } else { 1 }) % 3
+            (Mode::Settings, Char('t')) => {
+                p.focus = None;
+                p.auto = !p.auto;
             }
-            (Mode::Settings, Char('t')) => p.auto = !p.auto,
-            (Mode::Settings, F(9) | Enter) => return Some(Action::Check(p.sources.clone())),
-            (Mode::Confirm, Char('y')) => {
-                return Some(Action::Create {
-                    items: p.sources.clone(),
-                    days: p.days(),
-                    auto: p.auto,
-                });
-            }
+            (Mode::Settings, F(9)) => return Some(Action::Check(p.sources.clone())),
             (Mode::Sent, Char('o')) => {
                 p.status.clear();
                 p.focus = None;

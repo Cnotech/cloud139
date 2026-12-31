@@ -19,14 +19,17 @@ fn request(a: &mut App) -> (u64, Action) {
     (id, action)
 }
 #[test]
-fn share_settings_confirmation_copy_and_repeat() {
+fn share_settings_submit_once_then_copy() {
     let mut a = setup();
     for k in [Char(' '), Down, Char(' '), F(10), Char('g')] {
         key(&mut a, k)
     }
     let s = cells(&render(&mut a, 80, 24));
-    assert!(s.contains("长期有效") && s.contains("自动填充关闭"), "{s}");
-    for k in [Down, Char('t'), F(9)] {
+    assert!(
+        s.contains("长期有效") && s.contains("[]自动填充") && s.contains("F9生成链接"),
+        "{s}"
+    );
+    for k in [Right, Char('t'), F(9), F(9)] {
         key(&mut a, k)
     }
     let (id, r) = request(&mut a);
@@ -35,10 +38,8 @@ fn share_settings_confirmation_copy_and_repeat() {
         id,
         reply: Reply::Checked(vec![item(1), item(2)]),
     });
-    key(&mut a, Char(' '));
-    assert!(a.take_requests().is_empty());
-    key(&mut a, Char('y'));
-    key(&mut a, Char('y'));
+    key(&mut a, F(9));
+    key(&mut a, Esc);
     let (id, r) = request(&mut a);
     assert!(matches!(r,Action::Create{items,days:Some(7),auto:true} if items.len()==2));
     a.receive(Event::Share {
@@ -150,7 +151,6 @@ fn interrupted_share_write_is_never_replayed() {
         id,
         reply: Reply::Checked(vec![item(1)]),
     });
-    key(&mut a, Char('y'));
     assert!(matches!(request(&mut a).1, Action::Create { .. }));
     a.receive(Event::Disconnected("断线".into()));
     assert!(a.share.is_none());
@@ -227,18 +227,18 @@ fn share_preview_wraps_long_paths_and_returns_to_the_top_for_details() {
     let mut a = setup();
     key(&mut a, F(10));
     key(&mut a, Char('g'));
-    key(&mut a, F(9));
-    let (id, _) = request(&mut a);
-    let mut source = item(1);
-    source.path = format!("/{}末尾", "长路径".repeat(240));
-    a.receive(Event::Share {
-        id,
-        reply: Reply::Checked(vec![source]),
-    });
+    a.share.as_mut().unwrap().sources[0].path = format!("/{}末尾", "长路径".repeat(240));
     assert!(!cells(&render(&mut a, 80, 24)).contains("末尾"));
     key(&mut a, End);
     assert!(cells(&render(&mut a, 80, 24)).contains("末尾"));
-    key(&mut a, Char('y'));
+    key(&mut a, F(9));
+    let (id, Action::Check(items)) = request(&mut a) else {
+        panic!()
+    };
+    a.receive(Event::Share {
+        id,
+        reply: Reply::Checked(items),
+    });
     let (id, _) = request(&mut a);
     a.receive(Event::Share {
         id,
@@ -478,17 +478,61 @@ fn file_menu_mouse_creation_targets_checked_items_and_keeps_settings() {
         );
         click(&mut a, Hit::ShareExpiry(2));
         click(&mut a, Hit::Key(Char('t')));
-        key(&mut a, F(9));
+        let s = cells(&render(&mut a, w, h));
+        assert!(s.contains("(●)1天") && s.contains("[✓]自动填充"), "{s}");
+        assert!(s.contains("我的文件1.txt") && s.contains("我的文件2.txt"));
+        assert!(!s.contains("下一步") && !s.contains("确认生成链接"));
+        click(&mut a, Hit::Key(F(9)));
         let (id, check) = request(&mut a);
         assert!(matches!(check,Action::Check(items) if items.len()==2));
+        key(&mut a, Esc);
         a.receive(Event::Share {
             id,
             reply: Reply::Checked(vec![item(1), item(2)]),
         });
         let s = cells(&render(&mut a, w, h));
-        assert!(s.contains("有效期1天") && s.contains("自动填充开启"));
-        key(&mut a, Esc);
+        assert!(s.contains("(●)1天") && s.contains("[✓]自动填充"));
         key(&mut a, Esc);
         assert!(a.share.is_none() && a.files.checked.len() == 2 && a.take_requests().is_empty());
     }
+}
+
+#[test]
+fn failed_check_keeps_settings_and_retry_creates_automatically() {
+    let mut a = setup();
+    for k in [F(10), Char('g'), Left, Char('t'), F(9)] {
+        key(&mut a, k);
+    }
+    let (id, _) = request(&mut a);
+    a.receive(Event::Share {
+        id,
+        reply: Reply::Error {
+            code: "changed".into(),
+            message: "来源已变化".into(),
+        },
+    });
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(text.contains("来源已变化") && text.contains("(●)1天") && text.contains("[✓]自动填充"));
+    assert!(a.take_requests().is_empty());
+    key(&mut a, BackTab);
+    key(&mut a, Enter);
+    let (id, Action::Check(items)) = request(&mut a) else {
+        panic!()
+    };
+    a.receive(Event::Share {
+        id,
+        reply: Reply::Checked(items.clone()),
+    });
+    a.receive(Event::Share {
+        id,
+        reply: Reply::Checked(items),
+    });
+    assert!(matches!(
+        request(&mut a).1,
+        Action::Create {
+            days: Some(1),
+            auto: true,
+            ..
+        }
+    ));
 }
