@@ -15,9 +15,7 @@ test('TSH.open 链接和提取码不回显，浏览后退回原列表', async t 
     const { term } = ui;
     await ui.run(bin, ['interactive']);
     await see(term, '项目');
-    await term.press('h');
-    await see(term, '发出文档');
-    await term.press('o');
+    await term.press('h', 'o');
     await see(term, '打开分享链接');
     assert.doesNotMatch((await term.state()).text, /输入四位提取码/);
     await term.type(url);
@@ -116,10 +114,15 @@ test('TSH.clients 创建只提交一次，详情只送达发起连接', async t 
     }
     const writes = () => fx.mock.requests.filter(r => r.endpoint.endsWith('/getOutLink')).length;
     const { term } = first;
-    await term.press('F10', 'g');
+    await term.press('F10');
+    await see(term, '创建分享链接');
+    await term.getByText('创建分享链接').click();
     await see(term, '分享设置');
+    await see(term, '长期有效');
+    await term.getByText('7 天').click();
     await term.press('F9');
     await see(term, '确认生成链接');
+    await see(term, '有效期  7 天');
     await term.press('Escape');
     await see(term, '分享设置');
     assert.equal(writes(), 0);

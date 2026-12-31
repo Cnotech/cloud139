@@ -35,6 +35,7 @@ node "$TUI/run.mjs" "$GROUP" --evidence "$LOG_DIR/tui"
 - T09 `layout` [布局、反馈与版本](interactive/layout.md)
 - T10 专项驱动，暂无独立 Node 组 [写入结果未确认与恢复](interactive/recovery.md)
 - T11 [性能采样](interactive/performance.md) 单独运行
+- TSH `share` [分享导航、创建与按需提取](share.md)
 - T12 `clean` [本地清理终端](offline/clean.md)
 
 测试名仅代表脚本已实现的断言。表中列出的其他核验单独登记，无法驱动时标明缺口。T10、T11 不传给 run.mjs。
