@@ -183,7 +183,12 @@ impl Screen<'_, '_> {
                 GRAY,
             );
         }
-        self.text(row(rect.bottom() - 4), &p.status, GOLD);
+        let feedback = row(rect.bottom() - 4);
+        if let Some(notice) = &p.copy_notice {
+            self.notice(feedback, notice);
+        } else {
+            self.text(feedback, &p.status, GOLD);
+        }
         self.share_buttons(rect, p);
     }
 }

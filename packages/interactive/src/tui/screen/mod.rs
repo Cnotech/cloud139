@@ -201,7 +201,12 @@ impl Screen<'_, '_> {
         if focus {
             self.option(area);
         }
-        self.text(area, label, if focus { STRONG } else { GRAY });
+        let ink = match hit {
+            Hit::Key(KeyCode::Delete) => RED,
+            _ if focus => STRONG,
+            _ => GRAY,
+        };
+        self.text(area, label, ink);
         self.hit(area, hit);
         area.width
     }

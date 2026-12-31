@@ -69,6 +69,8 @@ fn share_settings_submit_once_then_copy() {
     assert!(!cells(&render(&mut a, 80, 24)).contains("Del删除分享"));
     key(&mut a, Delete);
     key(&mut a, Char('p'));
+    assert!(a.clipboard.is_none());
+    key(&mut a, Char('c'));
     assert_eq!(a.clipboard.take().unwrap(), "demo 提取码：0123");
     assert!(a.take_requests().is_empty());
     key(&mut a, Esc);
@@ -260,7 +262,10 @@ fn share_preview_wraps_long_paths_and_returns_to_the_top_for_details() {
         }),
     });
     assert_eq!(a.share.as_ref().unwrap().scroll, 0);
-    assert!(cells(&render(&mut a, 80, 24)).contains("长期有效"));
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(text.contains("长期有效") && text.contains("c复制链接") && !text.contains("提取码"));
+    key(&mut a, Char('c'));
+    assert_eq!(a.clipboard.take().as_deref(), Some("demo"));
 }
 
 fn load_sent(a: &mut App) {
@@ -569,9 +574,21 @@ fn detail_deletes_only_opened_share_and_cancel_returns_to_detail() {
         });
         let s = cells(&render(&mut a, w, h));
         assert!(
-            s.contains("Del删除分享") && s.contains("p复制链接及提取码"),
+            s.contains("c复制链接及提取码Del删除分享") && s.matches("复制链接").count() == 1,
             "{s}"
         );
+        let close = hit(&a, Hit::Key(Esc));
+        let copy = hit(&a, Hit::Key(Char('c')));
+        let del = hit(&a, Hit::Key(Delete));
+        assert!(close.right() < copy.x && copy.right() < del.x);
+        click(&mut a, Hit::Key(Char('c')));
+        assert_eq!(a.clipboard.take().as_deref(), Some("demo 提取码：0123"));
+        a.copy_notice(super::super::app::NoticeKind::Error, "复制失败");
+        assert!(cells(&render(&mut a, w, h)).contains("×复制失败"));
+        key(&mut a, Char('c'));
+        assert_eq!(a.clipboard.take().as_deref(), Some("demo 提取码：0123"));
+        a.copy_notice(super::super::app::NoticeKind::Success, "");
+        assert!(cells(&render(&mut a, w, h)).contains("✓已复制链接及提取码"));
         click(&mut a, Hit::Key(Delete));
         assert!(cells(&render(&mut a, w, h)).contains("确认删除分享"));
         assert!(a.take_requests().is_empty());
@@ -762,4 +779,58 @@ fn expired_and_invalid_shares_hide_secrets_and_keep_statistics() {
         key(&mut a, Char('c'));
         assert!(a.clipboard.is_none());
     }
+}
+
+#[test]
+fn long_share_detail_scrolls_and_preserves_buttons_until_expiry() {
+    let mut a = setup();
+    for k in [Char('5'), Enter] {
+        key(&mut a, k);
+    }
+    load_sent(&mut a);
+    key(&mut a, Enter);
+    let (id, _) = request(&mut a);
+    let mut record = sent_record("A", "长链接.zip");
+    let now = chrono::Utc::now().timestamp();
+    record.created_at = Some(now - 3700);
+    record.expires_at = Some(now + 7300);
+    record.permanent = Some(false);
+    let url = format!("https://example.invalid/{}end", "a".repeat(800));
+    a.receive(Event::Share {
+        id,
+        reply: Reply::Detail(Detail {
+            source: Source::Sent {
+                record,
+                views: None,
+                downloads: None,
+                saves: None,
+            },
+            url: Some(url.clone()),
+            code: None,
+            auto: None,
+        }),
+    });
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(
+        text.contains("1小时前（") && text.contains("剩余2小时（") && text.contains("UTC+8）"),
+        "{text}"
+    );
+    assert!(!text.contains("访问统计") && !text.contains("提取码"));
+    let copy = hit(&a, Hit::Key(Char('c')));
+    key(&mut a, End);
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(
+        text.contains("end") && text.contains("自动填充未知"),
+        "{text}"
+    );
+    assert_eq!(hit(&a, Hit::Key(Char('c'))), copy);
+    for k in [Tab, Right, Enter] {
+        key(&mut a, k);
+    }
+    assert_eq!(a.clipboard.take(), Some(url));
+    a.share.as_mut().unwrap().expire_detail(now + 7300);
+    key(&mut a, Enter);
+    assert!(a.clipboard.is_none() && a.take_requests().is_empty());
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(!text.contains("复制链接") && !text.contains("确认删除分享"));
 }

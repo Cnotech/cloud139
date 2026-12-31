@@ -75,6 +75,9 @@ test('TSH.manage 列表隐藏提取信息，查看详情和放弃撤销均不写
     await see(term, '0ab1');
     await see(term, '访问统计');
     assert.match((await term.state()).text, /浏览 +0 +下载 +3 +转存 +1/);
+    const detail = (await term.state()).text;
+    assert.match(detail, /Esc 关闭 +c 复制链接及提取码 +Del 删除分享/);
+    assert.equal(detail.match(/复制链接/g)?.length, 1);
     await term.getByText('Del 删除分享').click();
     await see(term, '确认删除分享');
     await term.press('Escape');
@@ -147,9 +150,12 @@ test('TSH.clients 创建只提交一次，详情只送达发起连接', async t 
     await see(term, '(●) 7 天');
     await term.press('F9', 'F9');
     await see(term, '0ab1');
+    await see(term, 'c 复制链接及提取码');
+    assert.doesNotMatch((await term.state()).text, /Del 删除分享|p 复制链接/);
     assert.equal(writes(), 1);
     assert.doesNotMatch((await second.term.state()).text, /分享详情|0ab1|w\/i\/Demo/);
     await term.press('Escape');
+    await term.getByText('分享详情').wait({ state: 'hidden' });
     await see(term, '分享文档.txt');
     await first.quit();
     await second.quit();

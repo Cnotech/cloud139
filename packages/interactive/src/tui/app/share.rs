@@ -67,6 +67,7 @@ pub(in crate::tui) struct Panel {
     pub list_status: String,
     pub pending: Option<(u64, Action)>,
     pub status: String,
+    pub copy_notice: Option<super::Notice>,
     pub sent: super::Cursor,
     pub focus: Option<usize>,
     pub report: Vec<String>,
@@ -100,6 +101,7 @@ impl Panel {
             d.code = None;
             if self.mode == Mode::Detail {
                 self.focus = None;
+                self.copy_notice = None;
                 self.status.clear();
             }
         }
@@ -122,21 +124,20 @@ impl Panel {
             Mode::Sent => vec![],
             Mode::Detail => {
                 let mut b = vec![(Esc, "Esc 关闭")];
-                if self.detail_id.is_some() {
-                    b.push((Delete, "Del 删除分享"));
-                }
                 if let Some(d) = &self.detail
                     && d.url.is_some()
                 {
-                    let plain = (Char('c'), "c 复制链接");
-                    let both = (Char('p'), "p 复制链接及提取码");
-                    if d.code.is_none() {
-                        b.push(plain)
-                    } else if d.auto == Some(true) {
-                        b.extend([both, plain])
-                    } else {
-                        b.extend([plain, both])
-                    }
+                    b.push((
+                        Char('c'),
+                        if d.code.is_some() {
+                            "c 复制链接及提取码"
+                        } else {
+                            "c 复制链接"
+                        },
+                    ));
+                }
+                if self.detail_id.is_some() {
+                    b.push((Delete, "Del 删除分享"));
                 }
                 b
             }
@@ -587,6 +588,7 @@ impl App {
         }
         if key == K::Esc {
             p.focus = None;
+            p.copy_notice = None;
             p.status.clear();
             match p.mode {
                 Mode::Code => {
@@ -663,6 +665,7 @@ impl App {
             }
             (Mode::Sent | Mode::Detail, Delete) if !p.records.is_empty() => {
                 p.status.clear();
+                p.copy_notice = None;
                 p.cancel = p
                     .records
                     .iter()
@@ -698,13 +701,12 @@ impl App {
                     return Some(p.visit(row.path.clone(), 1));
                 }
             }
-            (Mode::Detail, Char('c' | 'p')) => {
+            (Mode::Detail, Char('c')) => {
                 let d = p.detail.as_ref()?;
-                let url = d.url.clone()?;
-                self.clipboard = Some(if key == Char('p') {
-                    format!("{url} 提取码：{}", d.code.as_ref()?)
-                } else {
-                    url
+                let url = d.url.as_ref()?;
+                self.clipboard = Some(match &d.code {
+                    Some(code) => format!("{url} 提取码：{code}"),
+                    None => url.clone(),
                 });
             }
             (Mode::Sent, _) => {

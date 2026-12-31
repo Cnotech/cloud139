@@ -703,13 +703,18 @@ impl App {
     }
 
     pub(super) fn copy_notice(&mut self, kind: NoticeKind, text: &str) {
-        if let Some(panel) = &mut self.share {
-            panel.status = if kind == NoticeKind::Success {
-                "已向终端请求复制分享信息"
-            } else {
+        if let Some(panel) = &mut self.share
+            && panel.mode == share::Mode::Detail
+        {
+            let message = if kind != NoticeKind::Success {
                 text
-            }
-            .into();
+            } else if panel.detail.as_ref().is_some_and(|d| d.code.is_some()) {
+                "已复制链接及提取码"
+            } else {
+                "已复制链接"
+            };
+            panel.status.clear();
+            panel.copy_notice = Some(Notice::new(kind, message));
             return;
         }
         if kind == NoticeKind::Success && matches!(self.dialogs.last(), Some(Dialog::Files(_))) {
@@ -724,6 +729,9 @@ impl App {
         self.flush_refresh(now);
         let mut changed = self.files.tick_refresh(now) | self.trash.tick_refresh(now);
         changed |= Notice::expire(&mut self.notice, now);
+        if let Some(panel) = &mut self.share {
+            changed |= Notice::expire(&mut panel.copy_notice, now);
+        }
         changed |= self
             .background_notice
             .take_if(|feedback| feedback.notice.expires <= now)
