@@ -99,22 +99,26 @@ fn share_settings_submit_once_then_copy() {
     assert!(a.share.is_none());
 }
 #[test]
-fn masked_share_fields_only_show_the_caret_while_editing() {
+fn share_fields_only_show_the_caret_while_editing() {
     for (w, h) in [(80, 24), (100, 30), (120, 36)] {
         let mut a = setup();
         a.color = true;
         key(&mut a, Char('o'));
-        for value in ["https://caiyun.139.com/w/i/Sensitive", "0abc"] {
+        for (value, visible) in [
+            ("https://caiyun.139.com/w/i/Sensitive", true),
+            ("0abc", false),
+        ] {
             a.input(Input::Paste(value.into()));
             let field = render(&mut a, w, h);
             assert!(field.backend().cursor_visible());
-            assert!(!cells(&field).contains(value));
+            assert_eq!(cells(&field).contains(value), visible);
             let input = hit(&a, Hit::Input);
             let caret = field.backend().cursor_position();
             for code in [Tab, Tab] {
                 key(&mut a, code);
                 let buttons = render(&mut a, w, h);
                 assert!(!buttons.backend().cursor_visible());
+                assert_eq!(cells(&buttons).contains(value), visible);
                 assert!(!cells(&buttons).contains('▏'));
                 assert_eq!(
                     buttons.backend().buffer()[(input.x, input.y)].bg,
@@ -169,11 +173,26 @@ fn share_progress_and_errors_are_shown_once() {
 }
 
 #[test]
-fn share_input_does_not_echo_and_ignores_late_reply() {
+fn share_input_shows_pasted_text_including_embedded_code() {
+    let mut a = setup();
+    key(&mut a, Char('o'));
+    let text = "分享 https://caiyun.139.com/w/i/Demo 提取码：0abc";
+    a.input(Input::Paste(text.into()));
+    let field = render(&mut a, 80, 24);
+    assert!(cells(&field).contains(&text.replace(' ', "")));
+    let input = hit(&a, Hit::Input);
+    assert_eq!(
+        field.backend().cursor_position().x,
+        input.x + 1 + unicode_width::UnicodeWidthStr::width(text) as u16
+    );
+}
+
+#[test]
+fn share_input_redacts_debug_output_and_ignores_late_reply() {
     let mut a = setup();
     key(&mut a, Char('o'));
     a.input(Input::Paste("https://caiyun.139.com/w/i/Sensitive".into()));
-    assert!(!cells(&render(&mut a, 100, 30)).contains("Sensitive"));
+    assert!(cells(&render(&mut a, 100, 30)).contains("Sensitive"));
     key(&mut a, Enter);
     let (id, r) = request(&mut a);
     assert!(!format!("{r:?}").contains("Sensitive"));

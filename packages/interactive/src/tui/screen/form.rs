@@ -20,6 +20,22 @@ pub(super) fn tail(value: &str, room: u16) -> &str {
 }
 
 impl Screen<'_, '_> {
+    pub(super) fn text_input(&mut self, field: Rect, value: &str, at: usize, focused: bool) {
+        let before = safe(value[..at].rsplit('\n').next().unwrap_or(""));
+        let after = safe(value[at..].split('\n').next().unwrap_or(""));
+        let before = tail(&before, field.width.saturating_sub(3));
+        if focused {
+            self.highlight(field);
+            self.frame
+                .set_cursor_position((field.x + 1 + width(before), field.y));
+        }
+        self.text(
+            Rect::new(field.x + 1, field.y, field.width - 2, 1),
+            &format!("{before}{after}"),
+            STRONG,
+        );
+    }
+
     pub(super) fn masked_input(&mut self, field: Rect, value: &str, at: usize, focused: bool) {
         let room = usize::from(field.width.saturating_sub(2));
         if focused {
@@ -144,21 +160,12 @@ impl Screen<'_, '_> {
         } else {
             y
         };
-        let before = safe(value[..at].rsplit('\n').next().unwrap_or(""));
-        let after = safe(value[at..].split('\n').next().unwrap_or(""));
-        let before = tail(&before, area.width.saturating_sub(3));
-        if !self.submitting && button.is_none() {
-            self.highlight(Rect::new(area.x, y, area.width, 1));
-        }
-        self.text(
-            Rect::new(area.x + 1, y, area.width - 2, 1),
-            &format!("{before}{after}"),
-            STRONG,
+        self.text_input(
+            Rect::new(area.x, y, area.width, 1),
+            value,
+            at,
+            !self.submitting && button.is_none(),
         );
-        if !self.submitting && button.is_none() {
-            self.frame
-                .set_cursor_position((area.x + 1 + width(before), y));
-        }
         if let Field::Name(draft) = field
             && draft.sources.is_empty()
             && !value.is_empty()

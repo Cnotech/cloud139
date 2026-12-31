@@ -15,7 +15,7 @@ function checkMoreAlignment(text) {
   assert.ok(text.includes(transfer[0].replace('🚀 传输', '✨ 更多')), '更多与传输的图标、文字和边框应对齐');
 }
 
-test('TSH.open 链接和提取码不回显，浏览后退回原列表', async t => {
+test('TSH.open 显示链接，遮蔽单独输入的提取码，浏览后退回原列表', async t => {
   await runCase(t, options, async (fx, session) => {
     const ui = session('TSH.open');
     const { term } = ui;
@@ -26,10 +26,10 @@ test('TSH.open 链接和提取码不回显，浏览后退回原列表', async t 
     await see(term, '打开分享链接');
     assert.doesNotMatch((await term.state()).text, /输入四位提取码/);
     await term.type(url);
-    await see(term, '••••');
-    assert.ok(!(await term.state()).text.includes(url));
+    await see(term, url);
     await term.press('F9');
     await see(term, '输入四位提取码');
+    assert.ok(!(await term.state()).text.includes(url));
     await term.type('0ab1');
     await see(term, '••••');
     assert.ok(!(await term.state()).text.includes('0ab1'));

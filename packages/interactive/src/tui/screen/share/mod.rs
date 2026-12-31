@@ -66,22 +66,18 @@ impl Screen<'_, '_> {
                 }));
             }
             Mode::Input | Mode::Code => {
-                let (hint, value) = if p.mode == Mode::Input {
-                    ("粘贴官方分享链接或一段分享文案", &p.input)
-                } else {
-                    ("输入四位提取码", &p.code)
-                };
-                header = hint.into();
                 let field = row(first_row);
                 if p.pending.is_none() {
                     self.hit(field, Hit::Input);
                 }
-                self.masked_input(
-                    field,
-                    value,
-                    value.len(),
-                    p.pending.is_none() && p.focus.is_none(),
-                );
+                let focused = p.pending.is_none() && p.focus.is_none();
+                if p.mode == Mode::Input {
+                    header = "粘贴官方分享链接或一段分享文案".into();
+                    self.text_input(field, &p.input, p.input.len(), focused);
+                } else {
+                    header = "输入四位提取码".into();
+                    self.masked_input(field, &p.code, p.code.len(), focused);
+                }
             }
             Mode::Folder => {
                 header = format!(
