@@ -35,8 +35,8 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
     await term.press('2');
     await see(term, '进行中  2');
     await see(term, '并行任务数');
-    const arrows = text => text.split('\n').filter(row => /↓.*报告-00[12]/.test(row))
-      .map(row => row.slice(row.lastIndexOf('│', row.lastIndexOf('↓'))));
+    const arrows = text => text.split('\n').filter(row => /⬇.*报告-00[12]/.test(row))
+      .map(row => row.slice(row.lastIndexOf('│', row.lastIndexOf('⬇'))));
     for (const [cols, rows] of [[100, 30], [80, 24], [120, 36]]) {
       if (cols !== 100) await term.resize(cols, rows);
       await see(term, cols === 80 ? 'm 菜单' : '>cloud139');
@@ -44,11 +44,11 @@ test('TUI-A06.done 从已完成详情仅移除一条记录并保留两端文件'
       await until(async () => arrows((await term.state()).text)[0]?.includes('›'), '焦点在第一行');
       const before = arrows(await frame(term, 'transfers-' + cols));
       assert.equal(before.length, 2);
-      assert.equal(before[0].indexOf('↓'), before[1].indexOf('↓'));
+      assert.equal(before[0].indexOf('⬇'), before[1].indexOf('⬇'));
       await term.press('Down');
       await until(async () => arrows((await term.state()).text)[1]?.includes('›'), '焦点在第二行');
       const after = arrows(await frame(term, 'transfers-' + cols + '-down'));
-      assert.deepEqual(after.map(row => row.indexOf('↓')), before.map(row => row.indexOf('↓')));
+      assert.deepEqual(after.map(row => row.indexOf('⬇')), before.map(row => row.indexOf('⬇')));
     }
     fx.mock.releaseDownloads();
     await see(term, '已完成  2');

@@ -315,8 +315,8 @@ fn transfer_sources_share_status_groups_and_scope_toolbar_actions() {
         let text = cells(&render(&mut app, w, h));
         assert!(
             text.contains("已完成2")
-                && text.contains("↓手动.txt")
-                && text.contains("↑[同步]同步文件.txt"),
+                && text.contains("⬇\u{fe0e}手动.txt")
+                && text.contains("⬆\u{fe0e}[同步]同步文件.txt"),
             "{text}"
         );
     }

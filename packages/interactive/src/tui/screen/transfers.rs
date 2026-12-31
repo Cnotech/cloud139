@@ -118,8 +118,8 @@ impl Screen<'_, '_> {
             // 光标、方向和名称分别占固定列，移动焦点时不改变对齐。
             let x = x + 2;
             let direction = match task.op {
-                Operation::Upload => "↑",
-                Operation::Download => "↓",
+                Operation::Upload => "⬆\u{fe0e}",
+                Operation::Download => "⬇\u{fe0e}",
                 _ => "·",
             };
             self.text(Rect::new(x, y, 1, 1), direction, GRAY);

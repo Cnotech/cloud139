@@ -259,7 +259,10 @@ fn transfer_direction_and_name_stay_in_their_columns_when_focus_moves() {
             let terminal = render(&mut app, w, h);
             let buf = terminal.backend().buffer();
             let x = hit(&app, Hit::Row(0)).x;
-            for (index, (direction, name)) in [("↑", "A"), ("↓", "B")].into_iter().enumerate() {
+            for (index, (direction, name)) in [("⬆\u{fe0e}", "A"), ("⬇\u{fe0e}", "B")]
+                .into_iter()
+                .enumerate()
+            {
                 let y = hit(&app, Hit::Row(index)).y;
                 assert_eq!(
                     buf[(x + 1, y)].symbol(),
@@ -315,7 +318,7 @@ fn transfer_meter_uses_interior_tip_and_row_action_targets_its_task() {
     for i in 0..4 {
         let row = hit(&app, Hit::Row(i));
         let buf = selected.backend().buffer();
-        assert_eq!(buf[(row.x + 3, row.y)].symbol(), "↓");
+        assert_eq!(buf[(row.x + 3, row.y)].symbol(), "⬇\u{fe0e}");
         assert_eq!(
             buf[(row.x + 1, row.y)].symbol(),
             if i == 3 { "›" } else { " " }
