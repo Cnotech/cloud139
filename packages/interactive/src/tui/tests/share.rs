@@ -53,6 +53,8 @@ fn share_settings_submit_once_then_copy() {
             auto: Some(true),
         }),
     });
+    assert!(!cells(&render(&mut a, 80, 24)).contains("Del删除分享"));
+    key(&mut a, Delete);
     key(&mut a, Char('p'));
     assert_eq!(a.clipboard.take().unwrap(), "demo 提取码：0123");
     assert!(a.take_requests().is_empty());
@@ -535,4 +537,74 @@ fn failed_check_keeps_settings_and_retry_creates_automatically() {
             ..
         }
     ));
+}
+
+#[test]
+fn detail_deletes_only_opened_share_and_cancel_returns_to_detail() {
+    for (w, h) in [(80, 24), (120, 36)] {
+        let mut a = setup();
+        key(&mut a, Char('5'));
+        key(&mut a, Enter);
+        load_sent(&mut a);
+        let text = cells(&render(&mut a, w, h));
+        assert!(!text.contains("Del") && !a.toolbar().iter().any(|(k, _)| *k == Delete));
+        key(&mut a, Char('?'));
+        let help = cells(&render(&mut a, w, h));
+        assert!(help.contains("Del") && help.contains("删除分享"), "{help}");
+        for k in [Esc, Char(' '), Down, Enter] {
+            key(&mut a, k);
+        }
+        let (id, action) = request(&mut a);
+        assert!(matches!(action, Action::Detail(ref id) if id == "B"));
+        a.receive(Event::Share {
+            id,
+            reply: Reply::Detail(Detail {
+                title: "样本B".into(),
+                state: "有效".into(),
+                counts: String::new(),
+                url: Some("demo".into()),
+                code: Some("0123".into()),
+                auto: Some(false),
+            }),
+        });
+        let s = cells(&render(&mut a, w, h));
+        assert!(
+            s.contains("Del删除分享") && s.contains("p复制链接及提取码"),
+            "{s}"
+        );
+        click(&mut a, Hit::Key(Delete));
+        assert!(cells(&render(&mut a, w, h)).contains("确认删除分享"));
+        assert!(a.take_requests().is_empty());
+        key(&mut a, Enter);
+        assert!(cells(&render(&mut a, w, h)).contains("分享详情"));
+        assert!(a.share.as_ref().unwrap().selected.contains("A"));
+        for k in [Delete, Char('y')] {
+            key(&mut a, k);
+        }
+        let (id, action) = request(&mut a);
+        assert!(matches!(action, Action::Cancel(ids) if ids == ["B"]));
+        a.receive(Event::Share {
+            id,
+            reply: Reply::Error {
+                code: "failed".into(),
+                message: "删除失败".into(),
+            },
+        });
+        let s = cells(&render(&mut a, w, h));
+        assert!(s.contains("分享详情") && s.contains("删除失败"));
+        for k in [Delete, Char('y'), Char('y')] {
+            key(&mut a, k);
+        }
+        let (id, action) = request(&mut a);
+        assert!(matches!(action, Action::Cancel(ids) if ids == ["B"]));
+        a.receive(Event::Share {
+            id,
+            reply: Reply::Cancelled(vec![("B".into(), CancelStatus::Cancelled)]),
+        });
+        load_sent(&mut a);
+        assert!(!a.share.as_ref().unwrap().modal());
+        key(&mut a, Delete);
+        key(&mut a, Esc);
+        assert!(!a.share.as_ref().unwrap().modal());
+    }
 }

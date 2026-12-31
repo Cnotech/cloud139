@@ -37,6 +37,8 @@ pub(in crate::tui) struct Panel {
     pub cancel: Vec<Record>,
     pub total: usize,
     pub detail: Option<Detail>,
+    // 只有从发出列表打开的详情可以删除，按打开时的 ID 限定范围。
+    detail_id: Option<String>,
     pub input: String,
     pub code: String,
     pub folder: Directory,
@@ -77,10 +79,13 @@ impl Panel {
             Mode::Input => vec![(Esc, "Esc 取消"), (F(9), "F9 打开")],
             Mode::Code => vec![(Esc, "Esc 上一步"), (F(9), "F9 提取并打开")],
             Mode::Settings => vec![(Esc, "Esc 取消"), (F(9), "F9 生成链接")],
-            Mode::Cancel => vec![(Esc, "Esc 取消"), (Char('y'), "y 确认取消分享")],
+            Mode::Cancel => vec![(Esc, "Esc 取消"), (Char('y'), "y 确认删除")],
             Mode::Sent => vec![],
             Mode::Detail => {
                 let mut b = vec![(Esc, "Esc 关闭")];
+                if self.detail_id.is_some() {
+                    b.push((Delete, "Del 删除分享"));
+                }
                 if let Some(d) = &self.detail
                     && d.url.is_some()
                 {
@@ -121,6 +126,15 @@ impl Panel {
             path,
             page,
         }
+    }
+    fn back_from_cancel(&mut self) {
+        self.cancel.clear();
+        self.scroll = 0;
+        self.mode = if self.detail_id.is_some() {
+            Mode::Detail
+        } else {
+            Mode::Sent
+        };
     }
     fn count(&self) -> usize {
         match self.mode {
@@ -234,6 +248,10 @@ impl Panel {
         match reply {
             Reply::Checked(_) => self.status = "分享响应异常".into(),
             Reply::Detail(d) => {
+                self.detail_id = match action {
+                    Action::Detail(id) => Some(id),
+                    _ => None,
+                };
                 self.detail = Some(d);
                 self.scroll = 0;
                 self.mode = Mode::Detail;
@@ -270,6 +288,8 @@ impl Panel {
                 self.folder.total = total;
             }
             Reply::Cancelled(results) => {
+                self.detail = None;
+                self.detail_id = None;
                 self.selected.clear();
                 self.report = results
                     .into_iter()
@@ -303,10 +323,12 @@ impl Panel {
                         return;
                     }
                 } else if code == "share_unconfirmed" {
+                    self.detail = None;
+                    self.detail_id = None;
                     self.mode = Mode::Report;
                     self.report = vec!["请在发出的分享中核对结果，勿重复提交".into()];
                 } else if self.mode == Mode::Cancel {
-                    self.mode = Mode::Sent;
+                    self.back_from_cancel();
                 } else if matches!(
                     code.as_str(),
                     "share_expired"
@@ -386,7 +408,7 @@ impl App {
                 if cancelled {
                     p.mode = Mode::Sent;
                     self.share_action(&mut p, Action::List(1));
-                    self.notify(NoticeKind::Success, "已取消分享");
+                    self.notify(NoticeKind::Success, "已删除分享");
                 }
             }
         }
@@ -497,12 +519,10 @@ impl App {
                     p.code.clear();
                     p.mode = Mode::Input;
                 }
-                Mode::Cancel => {
-                    p.cancel.clear();
-                    p.mode = Mode::Sent;
-                }
-                Mode::Detail if p.sources.is_empty() => {
+                Mode::Cancel => p.back_from_cancel(),
+                Mode::Detail if p.detail_id.is_some() => {
                     p.detail = None;
+                    p.detail_id = None;
                     p.mode = Mode::Sent;
                 }
                 Mode::Report if !p.cancel.is_empty() => {
@@ -566,21 +586,23 @@ impl App {
             (Mode::Sent, Enter | Char('i')) => {
                 return Some(Action::Detail(p.records.get(p.sent.index)?.id.clone()));
             }
-            (Mode::Sent, Delete) if !p.records.is_empty() => {
+            (Mode::Sent | Mode::Detail, Delete) if !p.records.is_empty() => {
                 p.status.clear();
                 p.cancel = p
                     .records
                     .iter()
                     .enumerate()
-                    .filter(|(i, r)| {
-                        if p.selected.is_empty() {
-                            *i == p.sent.index
-                        } else {
-                            p.selected.contains(&r.id)
-                        }
+                    .filter(|(i, r)| match &p.detail_id {
+                        Some(id) => r.id == *id,
+                        None if p.selected.is_empty() => *i == p.sent.index,
+                        None => p.selected.contains(&r.id),
                     })
                     .map(|(_, r)| r.clone())
                     .collect();
+                if p.cancel.is_empty() {
+                    p.status = "分享记录已变化，请刷新列表".into();
+                    return None;
+                }
                 p.mode = Mode::Cancel;
                 p.focus = Some(0);
                 p.scroll = 0;

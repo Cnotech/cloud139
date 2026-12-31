@@ -134,11 +134,7 @@ impl App {
                         return tools;
                     }
                     if !p.records.is_empty() {
-                        tools.extend([
-                            (Enter, "Enter 详情"),
-                            (Char(' '), "Space 勾选"),
-                            (Delete, "Del 取消分享"),
-                        ]);
+                        tools.extend([(Enter, "Enter 详情"), (Char(' '), "Space 勾选")]);
                     }
                     if self.wide || p.records.is_empty() {
                         tools.push((F(5), "F5 刷新"));
@@ -613,7 +609,8 @@ impl App {
                 rows.push(("Esc", "清除筛选，查看全部任务"));
             }
             Page::Shares => rows.extend([
-                ("Space / Del", "勾选 / 取消分享"),
+                ("Space", "勾选分享"),
+                ("Del", "删除分享，优先处理勾选项"),
                 ("Enter / o", "查看详情 / 打开分享链接"),
                 ("F5", "刷新发出的分享"),
             ]),

@@ -31,7 +31,7 @@ impl Screen<'_, '_> {
             Mode::Settings => "分享设置",
             Mode::Sent => return,
             Mode::Detail => "分享详情",
-            Mode::Cancel => "确认取消分享",
+            Mode::Cancel => "确认删除分享",
             Mode::Input => "打开分享链接",
             Mode::Code => "输入提取码",
             Mode::Folder => "查看分享",
@@ -106,7 +106,7 @@ impl Screen<'_, '_> {
             }
             Mode::Cancel => {
                 header = format!(
-                    "撤销 {} 条链接后将无法继续访问，保留原件和已转存副本",
+                    "删除 {} 条分享后，链接将失效。原件和已转存副本保留",
                     p.cancel.len()
                 );
                 labels.extend(
