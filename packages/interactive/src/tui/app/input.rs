@@ -6,6 +6,13 @@ use crossterm::event::{
 use ratatui::layout::Position;
 use std::time::{Duration, Instant};
 
+pub(super) fn global_key(key: KeyCode) -> bool {
+    matches!(
+        key,
+        KeyCode::F(8) | KeyCode::Char('m' | 'q' | '?' | '1'..='6')
+    )
+}
+
 impl App {
     pub(in crate::tui) fn input(&mut self, event: Event) {
         if self.share.as_ref().is_some_and(|p| p.modal()) {
@@ -607,11 +614,7 @@ impl App {
                 self.navigation_key(KeyCode::Esc);
             }
             Hit::Key(key) => {
-                if !matches!(
-                    key,
-                    KeyCode::F(8) | KeyCode::Char('m' | 'q' | '?' | '1'..='6')
-                ) && self.ready()
-                {
+                if !global_key(key) && self.ready() {
                     self.nav = false;
                     self.tools = None;
                     self.page_key(key);

@@ -374,3 +374,29 @@ fn transfer_sources_share_status_groups_and_scope_toolbar_actions() {
     app.rule_scope = Some("rule".into());
     assert!(!cells(&render(&mut app, 80, 24)).contains("[同步]"));
 }
+
+#[test]
+fn scrolling_to_more_ignores_clicks_on_the_previous_panel_before_redraw() {
+    let mut app = online(true);
+    app.take_requests();
+    key(&mut app, Char('6'));
+    render(&mut app, 120, 36);
+    let row = super::layout::hit(&app, Hit::Row(0));
+    scroll(&mut app, Hit::Nav(Page::Settings), MouseEventKind::ScrollUp);
+    assert_eq!(app.page, Page::More);
+    app.input(Input::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: row.x,
+        row: row.y,
+        modifiers: KeyModifiers::NONE,
+    }));
+    assert!(app.nav && app.dialogs.is_empty() && app.take_requests().is_empty());
+    key(&mut app, Enter);
+    assert_eq!(app.page, Page::Shares);
+    assert_eq!(app.take_requests().len(), 1);
+    render(&mut app, 120, 36);
+    scroll(&mut app, Hit::Nav(Page::Shares), MouseEventKind::ScrollUp);
+    assert_eq!(app.page, Page::More);
+    scroll(&mut app, Hit::Nav(Page::More), MouseEventKind::ScrollDown);
+    assert_eq!(app.page, Page::Shares);
+}

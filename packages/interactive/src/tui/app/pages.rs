@@ -170,6 +170,16 @@ impl App {
     }
 
     pub(super) fn set_page(&mut self, page: Page) {
+        if self.page != page {
+            // 同一帧内的连续输入只能命中导航或全局快捷键，不能对新页面使用旧列表坐标。
+            use super::Hit;
+            self.hits.retain(|(_, hit)| match hit {
+                Hit::Nav(_) | Hit::NavArea => true,
+                Hit::Key(key) => super::input::global_key(*key),
+                _ => false,
+            });
+            self.last_click = None;
+        }
         if self.page == Page::Transfers && self.rule_scope.is_some() {
             self.clear_transfer_filter();
         }
