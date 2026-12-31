@@ -3,13 +3,18 @@ use crate::tui::app::share::{Mode, Panel};
 
 impl Screen<'_, '_> {
     pub(super) fn share(&mut self, area: Rect, p: &mut Panel) {
-        let w = area.width.saturating_sub(4).min(104);
-        let h = area.height.saturating_sub(3).min(32);
-        if w < 60 || h < 15 {
-            return;
-        }
+        let gap = 1 + self.row_gap;
+        let (width_limit, height_limit) = match p.mode {
+            Mode::Input | Mode::Code => (68, 11),
+            Mode::Detail => (80, 9 + 6 * gap),
+            Mode::Settings | Mode::Confirm if p.sources.len() <= 3 => (80, 14 + 3 * gap),
+            Mode::Cancel if p.cancel.len() <= 3 => (84, 10 + 5 * gap),
+            _ => (104, 32),
+        };
+        let w = area.width.saturating_sub(4).min(width_limit);
+        let h = area.height.saturating_sub(3).min(height_limit);
         let rect = Rect::new((area.width - w) / 2, (area.height - h) / 2, w, h);
-
+        let mut first_row = 4;
         let title = match p.mode {
             Mode::Settings => "分享设置",
             Mode::Confirm => "确认生成链接",
@@ -27,17 +32,45 @@ impl Screen<'_, '_> {
         let mut header = String::new();
         match p.mode {
             Mode::Settings | Mode::Confirm => {
-                header = format!(
-                    "共 {} 项  {}{}  自动填充 {}  ·  目录包含全部子项",
-                    p.sources.len(),
-                    if p.mode == Mode::Settings {
-                        "↑↓ 有效期 "
-                    } else {
-                        ""
-                    },
-                    ["长期有效", "7 天", "1 天"][p.expiry],
-                    if p.auto { "开启" } else { "关闭" }
-                );
+                let scope = if p.sources.iter().any(|item| item.dir) {
+                    "  ·  目录包含全部子项"
+                } else {
+                    ""
+                };
+                header = format!("共 {} 项  ·  生成 1 条链接{scope}", p.sources.len());
+                const PERIODS: [&str; 3] = ["长期有效", "7 天", "1 天"];
+                let options = row(4);
+                if p.mode == Mode::Settings {
+                    self.text(options, "↑↓ 有效期", GRAY);
+                    let mut x = options.x + 12;
+                    for (i, period) in PERIODS.iter().enumerate() {
+                        let selected = p.expiry == i;
+                        let label = format!("{} {period}", if selected { "(●)" } else { "( )" });
+                        let target = Rect::new(x, options.y, width(&label), 1);
+                        self.text(target, &label, if selected { STRONG } else { FG });
+                        if p.pending.is_none() {
+                            self.hit(target, Hit::ShareExpiry(i));
+                        }
+                        x = target.right() + 3;
+                    }
+                } else {
+                    self.text(options, &format!("有效期  {}", PERIODS[p.expiry]), FG);
+                }
+                let fill = if p.auto {
+                    "自动填充 开启"
+                } else {
+                    "自动填充 关闭"
+                };
+                let fill_area = row(4 + gap);
+                self.text(fill_area, fill, FG);
+                if p.mode == Mode::Settings && p.pending.is_none() {
+                    self.hit(
+                        Rect::new(fill_area.x, fill_area.y, width(fill), 1),
+                        Hit::Key(crossterm::event::KeyCode::Char('t')),
+                    );
+                }
+                self.divider(row(5 + gap), rect.y + 5 + gap);
+                first_row = 6 + gap;
                 labels.extend(p.sources.iter().map(|r| r.path.clone()));
             }
             Mode::Sent => return,
@@ -118,11 +151,10 @@ impl Screen<'_, '_> {
             p.scroll = p.scroll.min(labels.len().saturating_sub(1));
         }
         self.text(row(2), &header, GOLD);
-        let gap = 1 + self.row_gap;
-        let n = usize::from((h - 8) / gap);
+        let n = usize::from((h - 4 - first_row).div_ceil(gap));
         let first = (p.cursor() + 1).saturating_sub(n);
         for (i, text) in labels.iter().enumerate().skip(first).take(n) {
-            let area = row(4 + (i - first) as u16 * gap);
+            let area = row(first_row + (i - first) as u16 * gap);
             let selected = i == p.cursor() && matches!(p.mode, Mode::Folder);
             if selected {
                 self.option(area)

@@ -317,6 +317,7 @@ pub(super) enum Hit {
     Nav(Page),
     More,
     NavArea,
+    ShareExpiry(usize),
     Body,
     Input,
     Key(KeyCode),

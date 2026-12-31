@@ -444,3 +444,33 @@ fn pending_sent_list_does_not_block_open_or_consume_its_reply() {
     assert_eq!(a.share.as_ref().unwrap().sent.index, 0);
     assert!(a.take_requests().is_empty());
 }
+
+#[test]
+fn file_menu_mouse_creation_targets_checked_items_and_keeps_settings() {
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let mut a = setup();
+        for k in [Char(' '), Down, Char(' '), F(10)] {
+            key(&mut a, k)
+        }
+        render(&mut a, w, h);
+        click(&mut a, Hit::DialogButton(1));
+        let s = cells(&render(&mut a, w, h));
+        assert!(
+            s.contains("共2项") && s.contains("长期有效") && s.contains("7天") && s.contains("1天")
+        );
+        click(&mut a, Hit::ShareExpiry(2));
+        click(&mut a, Hit::Key(Char('t')));
+        key(&mut a, F(9));
+        let (id, check) = request(&mut a);
+        assert!(matches!(check,Action::Check(items) if items.len()==2));
+        a.receive(Event::Share {
+            id,
+            reply: Reply::Checked(vec![item(1), item(2)]),
+        });
+        let s = cells(&render(&mut a, w, h));
+        assert!(s.contains("有效期1天") && s.contains("自动填充开启"));
+        key(&mut a, Esc);
+        key(&mut a, Esc);
+        assert!(a.share.is_none() && a.files.checked.len() == 2 && a.take_requests().is_empty());
+    }
+}

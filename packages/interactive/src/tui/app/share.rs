@@ -249,7 +249,7 @@ impl Panel {
                 self.scroll = 0;
                 self.mode = Mode::Detail;
             }
-            Reply::List { .. } => return,
+            Reply::List { .. } => self.status = "分享响应异常".into(),
             Reply::Folder {
                 items,
                 title,
@@ -310,6 +310,9 @@ impl Panel {
                 {
                     self.mode = Mode::Code;
                     self.code.clear();
+                    if code == "share_code_required" {
+                        return;
+                    }
                 } else if code == "share_unconfirmed" {
                     self.mode = Mode::Report;
                     self.report = vec!["请在发出的分享中核对结果，勿重复提交".into()];
@@ -456,6 +459,13 @@ impl App {
                     .map(|(_, h)| *h)
                 {
                     Some(Hit::Key(k)) => k,
+                    Some(Hit::ShareExpiry(i))
+                        if p.mode == Mode::Settings && p.pending.is_none() =>
+                    {
+                        p.expiry = i;
+                        p.focus = None;
+                        K::Null
+                    }
                     Some(Hit::Row(n)) if p.pending.is_none() => {
                         if let Some(a) = p.move_to(n) {
                             self.share_action(&mut p, a)
@@ -539,7 +549,7 @@ impl App {
                 p.expiry = (p.expiry + if key == Up { 2 } else { 1 }) % 3
             }
             (Mode::Settings, Char('t')) => p.auto = !p.auto,
-            (Mode::Settings, F(9)) => return Some(Action::Check(p.sources.clone())),
+            (Mode::Settings, F(9) | Enter) => return Some(Action::Check(p.sources.clone())),
             (Mode::Confirm, Char('y')) => {
                 return Some(Action::Create {
                     items: p.sources.clone(),
