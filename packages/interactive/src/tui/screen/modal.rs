@@ -69,8 +69,8 @@ impl Screen<'_, '_> {
             34,
             height,
         );
-        self.modal(rect, "菜单", true);
         self.hit(rect, Hit::NavArea);
+        self.modal(rect, "菜单", true);
         for (i, item) in app.nav_rows().enumerate() {
             self.nav_row(
                 Rect::new(

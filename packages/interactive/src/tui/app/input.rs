@@ -606,7 +606,9 @@ impl App {
                 self.nav = true;
                 self.tools = None;
             }
-            Hit::Key(KeyCode::Esc) if self.nav && !self.wide => self.nav = false,
+            Hit::Key(KeyCode::Esc) if self.nav && !self.wide => {
+                self.navigation_key(KeyCode::Esc);
+            }
             Hit::Key(key) => {
                 if !matches!(
                     key,

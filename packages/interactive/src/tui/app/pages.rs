@@ -126,6 +126,13 @@ impl App {
             }
             Page::Shares => {
                 if let Some(p) = &self.share {
+                    if p.loading.is_some() || p.pending.is_some() {
+                        tools.push((Esc, "Esc 取消读取"));
+                        if p.loading.is_some() {
+                            tools.push((Char('o'), "o 打开分享链接"));
+                        }
+                        return tools;
+                    }
                     if !p.records.is_empty() {
                         tools.extend([
                             (Enter, "Enter 详情"),

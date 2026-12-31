@@ -161,10 +161,10 @@ impl Screen<'_, '_> {
         let footer = Rect::new(x, area.bottom() - 2, right - x, 1);
         let focused = !app.nav && app.tools.is_none();
         if panel.records.is_empty() {
-            let message = if panel.status.is_empty() {
+            let message = if panel.sent_status().is_empty() {
                 "暂无发出的分享"
             } else {
-                &panel.status
+                panel.sent_status()
             };
             self.center(area, message, GRAY);
             return;
@@ -213,8 +213,8 @@ impl Screen<'_, '_> {
             );
             self.text(Rect::new(col, y, right - col, 1), &row.state, FG);
         }
-        if !panel.modal() && !panel.status.is_empty() {
-            self.text(footer, &panel.status, GOLD);
+        if !panel.sent_status().is_empty() {
+            self.text(footer, panel.sent_status(), GOLD);
         } else if let Some(current) = panel.records.get(panel.sent.index) {
             self.text(footer, &current.counts, GRAY);
         }

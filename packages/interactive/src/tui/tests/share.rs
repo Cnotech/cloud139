@@ -383,3 +383,64 @@ fn leaving_sent_page_discards_late_response() {
     load_sent(&mut a);
     assert!(!cells(&render(&mut a, 100, 30)).contains("旧回执"));
 }
+
+#[test]
+fn narrow_nav_close_and_cancelled_read_do_not_fake_an_empty_list() {
+    let mut a = setup();
+    key(&mut a, Char('5'));
+    render(&mut a, 80, 24);
+    click(&mut a, Hit::Key(Esc));
+    assert!(!a.nav && !a.more_open && a.take_requests().is_empty());
+    key(&mut a, Char('h'));
+    let (id, _) = request(&mut a);
+    key(&mut a, Esc);
+    a.receive(Event::Share {
+        id,
+        reply: Reply::List {
+            records: vec![],
+            total: 0,
+        },
+    });
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(text.contains("已取消读取") && !text.contains("暂无发出的分享"));
+    key(&mut a, F(5));
+    load_sent(&mut a);
+}
+
+#[test]
+fn pending_sent_list_does_not_block_open_or_consume_its_reply() {
+    let mut a = setup();
+    key(&mut a, Char('h'));
+    let (list_id, _) = request(&mut a);
+    key(&mut a, Char('o'));
+    a.input(Input::Paste("https://caiyun.139.com/w/i/Example".into()));
+    key(&mut a, Enter);
+    let (open_id, _) = request(&mut a);
+    let records = (0..20)
+        .map(|i| Record {
+            id: i.to_string(),
+            name: format!("记录{i}"),
+            state: "有效".into(),
+            counts: String::new(),
+        })
+        .collect();
+    a.receive(Event::Share {
+        id: list_id,
+        reply: Reply::List { records, total: 20 },
+    });
+    a.receive(Event::Share {
+        id: open_id,
+        reply: Reply::Folder {
+            title: "示例".into(),
+            items: vec![],
+            total: Some(0),
+        },
+    });
+    assert!(cells(&render(&mut a, 80, 24)).contains("查看分享"));
+    key(&mut a, Esc);
+    key(&mut a, PageDown);
+    assert_eq!(a.share.as_ref().unwrap().sent.index, 10);
+    key(&mut a, PageUp);
+    assert_eq!(a.share.as_ref().unwrap().sent.index, 0);
+    assert!(a.take_requests().is_empty());
+}

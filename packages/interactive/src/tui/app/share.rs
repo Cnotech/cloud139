@@ -42,6 +42,9 @@ pub(in crate::tui) struct Panel {
     pub code: String,
     pub folder: Directory,
     history: Vec<Directory>,
+    // 列表读取与链接输入各有独立回执，慢速首屏不应拦截打开链接。
+    pub loading: Option<(u64, usize)>,
+    pub list_status: String,
     pub pending: Option<(u64, Action)>,
     pub status: String,
     pub sent: super::Cursor,
@@ -193,6 +196,44 @@ impl Panel {
         }
         None
     }
+    pub fn sent_status(&self) -> &str {
+        if !self.modal() && !self.status.is_empty() {
+            &self.status
+        } else {
+            &self.list_status
+        }
+    }
+
+    fn list_reply(&mut self, page: usize, reply: Reply) {
+        self.list_status.clear();
+        match reply {
+            Reply::List { records, total } => {
+                if page == 1 {
+                    if let Some(current) = self.records.get(self.sent.index)
+                        && let Some(index) = records.iter().position(|r| r.id == current.id)
+                    {
+                        self.sent.index = index;
+                    }
+                    self.cancel.clear();
+                    self.records.clear();
+                    self.selected.clear();
+                } else if total != self.total
+                    || records
+                        .iter()
+                        .any(|r| self.records.iter().any(|old| old.id == r.id))
+                {
+                    self.list_status = "列表有变化，请按 F5 刷新".into();
+                    return;
+                }
+                self.total = total;
+                self.records.extend(records);
+                self.sent.index = self.sent.index.min(self.records.len().saturating_sub(1));
+            }
+            Reply::Error { message, .. } => self.list_status = message,
+            _ => self.list_status = "分享列表响应异常，请按 F5 刷新".into(),
+        }
+    }
+
     fn respond(&mut self, action: Action, reply: Reply) {
         self.status.clear();
         self.focus = None;
@@ -208,28 +249,7 @@ impl Panel {
                 self.scroll = 0;
                 self.mode = Mode::Detail;
             }
-            Reply::List { records, total } => {
-                if matches!(action, Action::List(1)) {
-                    if let Some(current) = self.records.get(self.sent.index)
-                        && let Some(index) = records.iter().position(|r| r.id == current.id)
-                    {
-                        self.sent.index = index;
-                    }
-                    self.cancel.clear();
-                    self.records.clear();
-                    self.selected.clear();
-                } else if total != self.total
-                    || records
-                        .iter()
-                        .any(|r| self.records.iter().any(|old| old.id == r.id))
-                {
-                    self.status = "列表有变化，请按 F5 刷新".into();
-                    return;
-                }
-                self.total = total;
-                self.records.extend(records);
-                self.sent.index = self.sent.index.min(self.records.len().saturating_sub(1));
-            }
+            Reply::List { .. } => return,
             Reply::Folder {
                 items,
                 title,
@@ -330,6 +350,13 @@ impl App {
     }
     fn share_action(&mut self, p: &mut Panel, action: Action) {
         let id = self.next_id();
+        if let Action::List(page) = action {
+            p.loading = Some((id, page));
+            p.list_status = "正在读取…".into();
+            p.status.clear();
+            self.outgoing.push(Request::Share { id, action });
+            return;
+        }
         p.pending = Some((id, action.clone()));
         p.focus = None;
         p.status = if action.writes() {
@@ -344,7 +371,12 @@ impl App {
         let Some(mut p) = self.share.take() else {
             return;
         };
-        if let Some((expected, action)) = p.pending.take() {
+        if let Some((expected, page)) = p.loading
+            && expected == id
+        {
+            p.loading = None;
+            p.list_reply(page, reply);
+        } else if let Some((expected, action)) = p.pending.take() {
             if id == expected {
                 let cancelled = matches!(&reply, Reply::Cancelled(r)
                     if !r.is_empty() && r.iter().all(|(_, status)| *status == CancelStatus::Cancelled));
@@ -365,7 +397,9 @@ impl App {
             return;
         };
         if key == K::Esc {
-            if p.pending.is_some() {
+            if p.loading.take().is_some() {
+                p.list_status = "已取消读取，请按 F5 刷新".into();
+            } else if p.pending.is_some() {
                 p.pending = None;
                 p.status.clear();
             } else if !p.selected.is_empty() {
@@ -374,6 +408,7 @@ impl App {
                 self.notify(NoticeKind::Hint, "按 q 退出");
             }
         } else if p.pending.is_none()
+            && (p.loading.is_none() || key == K::Char('o'))
             && let Some(action) = self.share_key(&mut p, key)
         {
             self.share_action(&mut p, action);
@@ -383,7 +418,7 @@ impl App {
 
     pub(super) fn sent_click(&mut self, index: usize, check: bool, double: bool) {
         let Some(p) = self.share.as_mut() else { return };
-        if p.pending.is_some() || index >= p.records.len() {
+        if p.pending.is_some() || p.loading.is_some() || index >= p.records.len() {
             return;
         }
         p.sent.index = index;
@@ -572,6 +607,10 @@ impl App {
                 } else {
                     url
                 });
+            }
+            (Mode::Sent, _) => {
+                let delta = super::input::movement(key)?;
+                return p.move_to(p.sent.index.saturating_add_signed(delta));
             }
             (_, Up | Down | PageUp | PageDown | Home | End) => {
                 let i = p.cursor();
