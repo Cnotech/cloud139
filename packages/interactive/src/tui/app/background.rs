@@ -174,6 +174,36 @@ impl App {
     }
 
     fn background_finished(&mut self, record: &Background) {
+        if let Some(panel) = self.share.as_mut()
+            && panel.saving.remove(&record.job)
+            && panel.browsing()
+            && panel.pending.is_none()
+            && panel.status.is_empty()
+            && self.dialogs.is_empty()
+        {
+            let (kind, text) = if record.failed() + record.unknown > 0 {
+                (
+                    NoticeKind::Warning,
+                    format!("转存结束，{}，请查看后台操作", record.summary()),
+                )
+            } else {
+                (NoticeKind::Success, format!("已转存 {} 项", record.done))
+            };
+            panel.copy_notice = Some(Notice::new(kind, text));
+            return;
+        }
+        if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut()
+            && picker.creating.as_ref() == Some(&record.job)
+        {
+            picker.creating = None;
+            if record.done == 1 {
+                let path = picker.listing.path.clone();
+                self.picker_navigate(crate::protocol::View::Directory(path));
+            } else {
+                self.message = "新建未成功，请查看后台操作记录".into();
+            }
+            return;
+        }
         let old = self
             .background_notice
             .as_ref()

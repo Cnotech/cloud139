@@ -242,18 +242,29 @@ pub(super) fn transfer_path<'a>(base: Option<&str>, path: &'a str) -> &'a str {
 impl Screen<'_, '_> {
     pub(super) fn transfer_heading<'a>(&mut self, area: Rect, draft: &'a Draft) -> Option<&'a str> {
         let base = transfer_base(draft);
-        let target = if draft.op == Operation::Download {
+        let target = if draft.share_download() {
+            "服务主机"
+        } else if draft.op == Operation::Download {
             "下载到"
         } else {
             "上传到"
         };
         for (offset, label, path) in [
-            (0, "来源", base.unwrap_or("多个目录")),
+            (
+                0,
+                if draft.share_download() {
+                    "分享源"
+                } else {
+                    "来源"
+                },
+                base.unwrap_or("多个目录"),
+            ),
             (1, target, draft.target.as_str()),
         ] {
-            self.text(Rect::new(area.x, area.y + offset, 8, 1), label, GRAY);
+            let inset = if draft.share_download() { 10 } else { 8 };
+            self.text(Rect::new(area.x, area.y + offset, inset, 1), label, GRAY);
             self.path(
-                Rect::new(area.x + 8, area.y + offset, area.width - 8, 1),
+                Rect::new(area.x + inset, area.y + offset, area.width - inset, 1),
                 path,
                 STRONG,
             );
@@ -354,6 +365,7 @@ impl Screen<'_, '_> {
                     ReviewAction::Advanced => "高级",
                     ReviewAction::Cancel => escape,
                     ReviewAction::Back => "上一步",
+                    ReviewAction::DownloadTarget => "更换目录",
                     ReviewAction::Retarget => "更改目标",
                     ReviewAction::Recheck => "重新检查",
                     ReviewAction::Commit => action,

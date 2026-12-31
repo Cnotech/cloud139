@@ -44,6 +44,9 @@ impl ReviewAction {
         if matches!(draft.op, Operation::Sync(_)) && !conflict && !failed {
             return &[Self::Cancel, Self::Advanced, Self::Commit];
         }
+        if draft.share_download() && !failed {
+            return &[Self::Cancel, Self::DownloadTarget, Self::Commit];
+        }
         match (draft.op == Operation::Upload && !conflict, failed) {
             (true, false) => &[Self::Cancel, Self::Back, Self::Retarget, Self::Commit],
             (true, true) => &[Self::Cancel, Self::Back, Self::Recheck],
@@ -57,6 +60,7 @@ impl ReviewAction {
             Self::Advanced => (KeyCode::Char('a'), "a"),
             Self::Cancel => Choice::Close.shortcut(),
             Self::Back => (KeyCode::Backspace, "退格"),
+            Self::DownloadTarget => (KeyCode::F(8), "F8"),
             Self::Retarget => (KeyCode::Char('t'), "t"),
             Self::Recheck => (KeyCode::Char('r'), "r"),
             Self::Commit => (KeyCode::Char('y'), "y"),
@@ -190,7 +194,9 @@ impl App {
                     self.create_rule()
                 }
                 Some(ReviewAction::Back) => self.back_review(),
-                Some(ReviewAction::Retarget) => self.retarget_review(),
+                Some(ReviewAction::Retarget | ReviewAction::DownloadTarget) => {
+                    self.retarget_review()
+                }
                 Some(ReviewAction::Recheck) => self.recheck_review(),
                 Some(ReviewAction::Commit) => self.write(Write::Commit {
                     plan: plan.id.clone(),
@@ -379,7 +385,12 @@ impl App {
                 } else {
                     String::new()
                 };
-                self.text_input("输入名称", Field::Name(draft), name);
+                let title = if draft.op == Operation::Rename {
+                    "重命名"
+                } else {
+                    "新建文件夹"
+                };
+                self.text_input(title, Field::Name(draft), name);
             }
             Operation::SaveShare | Operation::Copy | Operation::Move => {
                 self.picker(PickPurpose::Draft(draft), View::Directory("/".into()))
@@ -496,7 +507,7 @@ impl App {
             Operation::Download => View::Local(draft.target.clone()),
             _ => return,
         };
-        if draft.op != Operation::Upload {
+        if draft.op != Operation::Upload && !draft.share_download() {
             self.close_dialog();
         }
         self.picker(PickPurpose::Retarget(draft), query);

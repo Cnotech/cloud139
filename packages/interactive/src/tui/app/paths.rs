@@ -6,11 +6,17 @@ use crate::protocol::Operation;
 use crossterm::event::KeyCode;
 
 impl PickPurpose {
+    pub(super) fn save_share(&self) -> bool {
+        matches!(self, Self::Draft(d) | Self::Retarget(d) if d.op == Operation::SaveShare)
+    }
     fn actions(&self, back: bool) -> Vec<(&'static str, &'static str, KeyCode)> {
         let mut actions = vec![(if back { "上一步" } else { "取消" }, "Esc", KeyCode::Esc)];
         if matches!(self, Self::Source) {
             actions.push(("勾选", "Space", KeyCode::Char(' ')));
             actions.push(("查看已选", "F7", KeyCode::F(7)));
+        }
+        if self.save_share() {
+            actions.push(("新建文件夹", "F7", KeyCode::F(7)));
         }
         actions.push(("输入路径", "F8", KeyCode::F(8)));
         let confirm = match self {
@@ -149,6 +155,7 @@ impl App {
             None
         };
         self.dialogs.push(Dialog::Picker(Box::new(Picker {
+            creating: None,
             title,
             listing: Listing::new(id, query),
             filter: Default::default(),
@@ -162,7 +169,7 @@ impl App {
         self.browse(id, 1);
     }
 
-    fn picker_navigate(&mut self, query: View) {
+    pub(super) fn picker_navigate(&mut self, query: View) {
         self.message.clear();
         let id = self.next_id();
         if let Some(Dialog::Picker(picker)) = self.dialogs.last_mut() {
@@ -310,7 +317,7 @@ impl App {
             }),
             PickPurpose::Draft(mut draft) | PickPurpose::Retarget(mut draft) => {
                 if matches!(picker.purpose, PickPurpose::Retarget(_))
-                    && draft.op == Operation::Upload
+                    && (draft.op == Operation::Upload || draft.share_download())
                 {
                     // 用户选定新目标后才放弃旧预览，Esc 返回时保持原来的清单和决策。
                     self.close_dialog();

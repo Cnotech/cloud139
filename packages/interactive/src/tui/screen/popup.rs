@@ -1,6 +1,5 @@
 use super::super::app::{App, Content, Dialog, Field, RuleEditor};
 use super::{FG, GRAY, Hit, STRONG, Screen, actions::Action, files::wrapped, review, safe};
-use crate::protocol::Operation;
 use ratatui::layout::Rect;
 
 fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
@@ -84,8 +83,7 @@ fn bounds(dialog: &Dialog, row_gap: u16) -> (u16, u16, &str) {
             Field::UploadPath => (74, 15, title),
             Field::Parallel => (58, 11, "并行任务数"),
             Field::Search { .. } => (58, 11, "搜索文件"),
-            Field::Name(draft) if draft.op == Operation::Rename => (62, 14, "重命名"),
-            Field::Name(_) => (62, 14, "新建文件夹"),
+            Field::Name(_) => (62, 14, title),
             _ => (58, 11, title),
         },
         Dialog::Checking(check) => super::check::bounds(check, row_gap),

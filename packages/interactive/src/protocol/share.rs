@@ -67,7 +67,7 @@ impl std::fmt::Debug for Access {
 }
 pub(crate) fn item(entry: &cloud139::share::SharedEntry) -> Item {
     Item {
-        id: entry.fingerprint(),
+        id: format!("share:{}", entry.fingerprint()),
         path: entry.path.clone(),
         name: entry.name.clone(),
         dir: entry.kind == cloud139::EntryKind::Folder,

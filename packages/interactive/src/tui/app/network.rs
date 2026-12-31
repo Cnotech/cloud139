@@ -303,6 +303,18 @@ impl App {
             } => {
                 self.receipt(&id, accepted, message);
                 if accepted && let Some(record) = background {
+                    if record.op == crate::protocol::Operation::SaveShare
+                        && let Some(panel) = self.share.as_mut().filter(|p| p.browsing())
+                    {
+                        panel.saving.insert(record.job.clone());
+                    }
+                    if record.op == crate::protocol::Operation::Mkdir
+                        && self.share.as_ref().is_some_and(|p| p.browsing())
+                        && let Some(Dialog::Picker(picker)) = self.dialogs.last_mut()
+                    {
+                        picker.creating = Some(record.job.clone());
+                        picker.button = None;
+                    }
                     self.accept_background(record);
                 }
             }
@@ -327,7 +339,7 @@ impl App {
             }
             self.clipboard = None;
             self.outgoing
-                .retain(|r| !matches!(r, Request::Share { .. }));
+                .retain(|r| !matches!(r, Request::Share { .. } | Request::PrepareShare { .. }));
             self.sorting = None;
             self.pending_tasks = None;
         } else if let Some(query) = &self.pending_tasks {
@@ -521,7 +533,7 @@ impl App {
             .is_some_and(|(_, action)| action.writes());
         self.clipboard = None;
         self.outgoing
-            .retain(|r| !matches!(r, Request::Share { .. }));
+            .retain(|r| !matches!(r, Request::Share { .. } | Request::PrepareShare { .. }));
         self.connected = false;
         self.server_version = None;
         self.sorting = None;

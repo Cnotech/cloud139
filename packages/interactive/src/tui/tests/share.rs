@@ -1253,3 +1253,262 @@ fn share_path_continuations_touch_and_distinct_entries_keep_spacing() {
         assert!(!text.contains("📝"));
     }
 }
+
+fn shared_item(i: usize) -> Item {
+    Item {
+        id: format!("share:{i}"),
+        size: Some(123),
+        ..item(i)
+    }
+}
+
+fn folder(items: Vec<Item>, total: usize) -> Reply {
+    Reply::Folder {
+        title: "测试分享".into(),
+        permanent: Some(true),
+        expires_at: None,
+        items,
+        total: Some(total),
+    }
+}
+
+fn opened(items: Vec<Item>, total: usize) -> App {
+    let mut a = setup();
+    key(&mut a, Char('o'));
+    a.input(Input::Paste(
+        "https://caiyun.139.com/w/i/PasteExample".into(),
+    ));
+    key(&mut a, Enter);
+    let (id, _) = request(&mut a);
+    a.receive(Event::Share {
+        id,
+        reply: folder(items, total),
+    });
+    a
+}
+
+fn shared_draft(a: &mut App, op: Operation) -> Draft {
+    let requests = a.take_requests();
+    assert!(!format!("{requests:?}").contains("PasteExample"));
+    let [Request::PrepareShare { draft, access }] = requests.as_slice() else {
+        panic!("{requests:?}")
+    };
+    assert!(access.input.ends_with("PasteExample"));
+    assert_eq!(draft.op, op);
+    draft.clone()
+}
+
+fn shared_plan(draft: &Draft) -> Plan {
+    Plan {
+        id: "testplan".into(),
+        offset: 0,
+        available: Some(1000),
+        metrics: vec![],
+        summary: String::new(),
+        rows: draft
+            .sources
+            .iter()
+            .map(|v| PlanRow {
+                source: v.clone(),
+                target: format!("{}/{}", draft.target.trim_end_matches('/'), v.name),
+                note: String::new(),
+                decision: Decision::Apply,
+                choices: vec![Decision::Apply],
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn receiver_details_target_only_the_open_file_and_restore_selection() {
+    for (w, h) in [(80, 24), (100, 30), (120, 36)] {
+        let mut a = opened(vec![shared_item(1), shared_item(2)], 2);
+        let text = cells(&render(&mut a, w, h));
+        for label in [
+            "查看分享",
+            "测试分享",
+            "长期有效",
+            "共2项",
+            "修改时间",
+            "大小",
+            "d下载",
+            "s转存",
+        ] {
+            assert!(text.contains(label), "{label} {text}");
+        }
+        click(&mut a, Hit::Check(0));
+        assert!(cells(&render(&mut a, w, h)).contains("已选1项"));
+        click(&mut a, Hit::Row(1));
+        click(&mut a, Hit::Row(1));
+        let text = cells(&render(&mut a, w, h));
+        for label in [
+            "文件详情",
+            "我的文件2.txt",
+            "暂不支持在线预览",
+            "d下载",
+            "s转存",
+        ] {
+            assert!(text.contains(label), "{label} {text}");
+        }
+        key(&mut a, Char('d'));
+        let draft = shared_draft(&mut a, Operation::Download);
+        assert_eq!(draft.sources, [shared_item(2)]);
+        key(&mut a, Esc);
+        assert!(matches!(
+            a.take_requests().as_slice(),
+            [Request::CancelPrepare]
+        ));
+        a.receive(Event::PrepareCancelled);
+        assert!(cells(&render(&mut a, w, h)).contains("文件详情"));
+        key(&mut a, Esc);
+        key(&mut a, Char('d'));
+        let draft = shared_draft(&mut a, Operation::Download);
+        assert_eq!(draft.sources, [shared_item(1)]);
+        a.receive(Event::Preview(shared_plan(&draft)));
+        let text = cells(&render(&mut a, w, h));
+        assert!(
+            text.contains("更换目录") && text.contains("开始下载"),
+            "{text}"
+        );
+        key(&mut a, F(8));
+        assert!(matches!(
+            a.take_requests().as_slice(),
+            [Request::Browse {
+                query: View::Local(_),
+                ..
+            }]
+        ));
+        key(&mut a, Esc);
+        key(&mut a, Char('y'));
+        key(&mut a, Char('y'));
+        let writes = a.take_requests();
+        acknowledge(&mut a, &writes);
+        assert!(cells(&render(&mut a, w, h)).contains("已接收"));
+    }
+}
+
+#[test]
+fn receiver_select_all_cancel_duplicate_and_parent_restore() {
+    let mut dir = shared_item(0);
+    dir.dir = true;
+    let mut a = opened(
+        std::iter::once(dir)
+            .chain((1..100).map(shared_item))
+            .collect(),
+        101,
+    );
+    key(&mut a, Char(' '));
+    key(&mut a, Char('a'));
+    let (id, action) = request(&mut a);
+    assert!(matches!(action, Action::Open { page: 2, .. }));
+    key(&mut a, Esc);
+    a.receive(Event::Share {
+        id,
+        reply: folder(vec![shared_item(100)], 101),
+    });
+    assert_eq!(a.share.as_ref().unwrap().folder.nodes.len(), 100);
+    key(&mut a, Char('a'));
+    let (id, _) = request(&mut a);
+    a.receive(Event::Share {
+        id,
+        reply: folder(vec![shared_item(1)], 101),
+    });
+    assert_eq!(a.share.as_ref().unwrap().folder.checked.len(), 1);
+    assert!(cells(&render(&mut a, 80, 24)).contains("重名"));
+    click(&mut a, Hit::Key(Char('a')));
+    let (id, _) = request(&mut a);
+    a.receive(Event::Share {
+        id,
+        reply: folder(vec![shared_item(100)], 101),
+    });
+    assert!(cells(&render(&mut a, 80, 24)).contains("已选101项"));
+    key(&mut a, Enter);
+    let (id, _) = request(&mut a);
+    a.receive(Event::Share {
+        id,
+        reply: folder(vec![], 0),
+    });
+    assert!(cells(&render(&mut a, 80, 24)).contains("空目录"));
+    key(&mut a, Char('d'));
+    key(&mut a, Char('s'));
+    assert!(a.take_requests().is_empty());
+    key(&mut a, Backspace);
+    assert_eq!(a.share.as_ref().unwrap().folder.checked.len(), 101);
+    key(&mut a, Char('a'));
+    assert!(a.share.as_ref().unwrap().folder.checked.is_empty());
+}
+
+#[test]
+fn receiver_save_keeps_picker_on_failure_and_submits_only_once() {
+    let mut a = opened(vec![shared_item(1), shared_item(2)], 2);
+    key(&mut a, Char('a'));
+    key(&mut a, Char('s'));
+    let requests = a.take_requests();
+    let [
+        Request::Browse {
+            view,
+            query: View::Directory(_),
+            ..
+        },
+    ] = requests.as_slice()
+    else {
+        panic!("{requests:?}")
+    };
+    page(&mut a, *view, 1, vec![], false);
+    let text = cells(&render(&mut a, 80, 24));
+    for label in ["已选2项", "转存到我的云盘", "F7新建文件夹", "F9转存到此处"] {
+        assert!(text.contains(label), "{label} {text}");
+    }
+    key(&mut a, F(7));
+    assert!(cells(&render(&mut a, 80, 24)).contains("取消转存仍保留"));
+    key(&mut a, Esc);
+    key(&mut a, F(9));
+    let draft = shared_draft(&mut a, Operation::SaveShare);
+    assert_eq!(draft.sources, [shared_item(1), shared_item(2)]);
+    a.receive(Event::Error("目标已存在".into()));
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(
+        text.contains("目标已存在") && text.contains("转存到此处"),
+        "{text}"
+    );
+    key(&mut a, F(9));
+    let draft = shared_draft(&mut a, Operation::SaveShare);
+    a.receive(Event::Preview(shared_plan(&draft)));
+    key(&mut a, F(9));
+    let writes = a.take_requests();
+    let [
+        Request::Write {
+            id,
+            write: Write::Commit { decisions, .. },
+        },
+    ] = writes.as_slice()
+    else {
+        panic!("{writes:?}")
+    };
+    assert_eq!(decisions, &[Decision::Apply, Decision::Apply]);
+    a.receive(Event::Receipt {
+        id: id.clone(),
+        accepted: true,
+        message: String::new(),
+        background: Some(crate::protocol::Background {
+            job: "save".into(),
+            op: Operation::SaveShare,
+            total: 2,
+            done: 2,
+            pending: 0,
+            running: 0,
+            checking: 0,
+            unknown: 0,
+            skipped: 0,
+            label: String::new(),
+            offset: None,
+            objects: vec![],
+            issues: vec![],
+        }),
+    });
+    let text = cells(&render(&mut a, 80, 24));
+    assert!(
+        text.contains("已转存2项") && text.contains("已选2项"),
+        "{text}"
+    );
+}

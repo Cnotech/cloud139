@@ -41,7 +41,7 @@ async fn read(drive: PersonalDrive<'_>, link: &ShareLink, path: &str) -> Result<
     }
 }
 fn entry(v: SharedEntry) -> Entry {
-    let mut e = Entry::new(v.fingerprint(), v.name, v.kind);
+    let mut e = Entry::new(format!("share:{}", v.fingerprint()), v.name, v.kind);
     e.path = Some(v.path);
     e.modified = v.modified_at;
     e.size = v.size;

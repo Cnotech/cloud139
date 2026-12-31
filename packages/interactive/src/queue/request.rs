@@ -23,6 +23,11 @@ impl Queue {
         draft: Draft,
     ) -> Result<Plan> {
         ensure!(!self.stopping.load(Ordering::Acquire), "服务正在停止");
+        ensure!(
+            draft.op != Operation::SaveShare
+                && !draft.sources.iter().any(|v| v.id.starts_with("share:")),
+            "请重新打开分享并核对来源"
+        );
         let rule = if let Operation::Sync(spec) = &draft.op {
             crate::sync::validate(&self.store, account, spec)?;
             Some(spec.clone())

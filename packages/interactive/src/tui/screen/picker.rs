@@ -230,6 +230,7 @@ impl Screen<'_, '_> {
         let tools: Vec<_> = picker
             .actions
             .iter()
+            .filter(|(_, _, key)| picker.creating.is_none() || *key == KeyCode::Esc)
             .map(|&(label, key, code)| {
                 let label = if code == KeyCode::Esc && picker.filtering() {
                     "清除过滤"
@@ -280,7 +281,9 @@ impl Screen<'_, '_> {
                 GRAY,
             );
         }
-        if !message.is_empty() && !(picker.listing.page == 0 && list.error.is_some()) {
+        if picker.creating.is_some() {
+            self.text(feedback, "正在新建文件夹…", super::GOLD);
+        } else if !message.is_empty() && !(picker.listing.page == 0 && list.error.is_some()) {
             self.text(feedback, message, super::RED);
         }
         for (offset, index) in (top..count).take(viewport as usize).enumerate() {

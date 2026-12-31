@@ -35,6 +35,7 @@ pub(in crate::tui) enum Mode {
     Input,
     Code,
     Folder,
+    File,
     Report,
 }
 #[derive(Default)]
@@ -46,6 +47,8 @@ pub(in crate::tui) struct Directory {
     pub expires_at: Option<i64>,
     pub checked: HashSet<usize>,
     pub all_pending: bool,
+    pub top: usize,
+    pub visible: usize,
     pub index: usize,
     pub total: Option<usize>,
 }
@@ -77,6 +80,7 @@ pub(in crate::tui) struct Panel {
     pub input: String,
     pub code: String,
     pub folder: Directory,
+    pub saving: HashSet<String>,
     history: Vec<Directory>,
     // 列表读取与链接输入各有独立回执，慢速首屏不应拦截打开链接。
     pub loading: Option<(u64, usize)>,
@@ -96,6 +100,41 @@ impl Panel {
         self.mode != Mode::Sent
     }
 
+    pub fn browsing(&self) -> bool {
+        matches!(self.mode, Mode::File | Mode::Folder)
+    }
+    fn selected_nodes(&self) -> Vec<Item> {
+        if self.mode == Mode::File || self.folder.checked.is_empty() {
+            self.folder
+                .nodes
+                .get(self.folder.index)
+                .cloned()
+                .into_iter()
+                .collect()
+        } else {
+            self.folder
+                .nodes
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| self.folder.checked.contains(i))
+                .map(|(_, v)| v.clone())
+                .collect()
+        }
+    }
+    fn select_all(&mut self) -> Option<Action> {
+        let n = self.folder.nodes.len();
+        if self.folder.total != Some(n) {
+            self.folder.all_pending = true;
+            return Some(self.visit(self.folder.path.clone(), n / 100 + 1));
+        }
+        self.folder.all_pending = false;
+        if self.folder.checked.len() == n {
+            self.folder.checked.clear()
+        } else {
+            self.folder.checked = (0..n).collect()
+        }
+        None
+    }
     pub fn days(&self) -> Option<u8> {
         [None, Some(7), Some(1)][self.expiry]
     }
@@ -163,16 +202,18 @@ impl Panel {
                 if !self.history.is_empty() {
                     b.push((Backspace, "退格", "上一级"))
                 }
-                if self
-                    .folder
-                    .nodes
-                    .get(self.folder.index)
-                    .is_some_and(|n| n.dir)
-                {
-                    b.push((Char('i'), "i", "进入"))
+                if let Some(row) = self.folder.nodes.get(self.folder.index) {
+                    b.push((Enter, "Enter", if row.dir { "进入" } else { "详情" }));
+                    b.push((Char('d'), "d", "下载"));
+                    b.push((Char('s'), "s", "转存"));
                 }
                 b
             }
+            Mode::File => vec![
+                (Esc, "Esc", "返回"),
+                (Char('d'), "d", "下载"),
+                (Char('s'), "s", "转存"),
+            ],
             Mode::Report => vec![(Esc, "Esc", "关闭")],
         }
     }
@@ -375,6 +416,28 @@ impl Panel {
                 let Action::Open { path, page, .. } = action else {
                     return;
                 };
+                let mut ids = HashSet::new();
+                let mut paths = HashSet::new();
+                let prior = if page == 1 {
+                    &[][..]
+                } else {
+                    &self.folder.nodes[..]
+                };
+                let count = prior.len() + items.len();
+                if total.is_some_and(|n| n < count)
+                    || (total != Some(count) && items.len() != 100)
+                    || (page > 1
+                        && (path != self.folder.path
+                            || (page - 1) * 100 != prior.len()
+                            || self.folder.total.is_some() && total != self.folder.total))
+                    || prior
+                        .iter()
+                        .chain(&items)
+                        .any(|v| !ids.insert(&v.id) || !paths.insert(&v.path))
+                {
+                    self.status = "分享内容有变化或重名，请重新打开核对".into();
+                    return;
+                }
                 if page == 1 {
                     if self.mode == Mode::Folder {
                         self.history.push(std::mem::take(&mut self.folder))
@@ -386,14 +449,6 @@ impl Panel {
                         title,
                         ..Default::default()
                     };
-                } else if path != self.folder.path
-                    || total.is_some_and(|n| n < self.folder.nodes.len() + items.len())
-                    || items
-                        .iter()
-                        .any(|entry| self.folder.nodes.iter().any(|old| old.path == entry.path))
-                {
-                    self.status = "分享内容有变化或重名，请重新打开核对".into();
-                    return;
                 }
                 self.mode = Mode::Folder;
                 self.folder.nodes.extend(items);
@@ -551,6 +606,15 @@ impl App {
                     }
                 }
                 p.respond(action, reply);
+                if p.folder.all_pending {
+                    if p.mode == Mode::Folder && p.status.is_empty() {
+                        if let Some(next) = p.select_all() {
+                            self.share_action(&mut p, next)
+                        }
+                    } else {
+                        p.folder.all_pending = false;
+                    }
+                }
                 if cancelled {
                     p.mode = Mode::Sent;
                     self.share_action(&mut p, Action::List(1));
@@ -569,6 +633,7 @@ impl App {
                 p.list_status = "已取消读取，请按 F5 刷新".into();
             } else if p.pending.is_some() {
                 p.pending = None;
+                p.folder.all_pending = false;
                 p.status.clear();
             } else if !p.selected.is_empty() {
                 p.selected.clear();
@@ -670,6 +735,31 @@ impl App {
                         p.focus = None;
                         K::Null
                     }
+                    Some(Hit::Check(n))
+                        if p.mode == Mode::Folder
+                            && p.pending.is_none()
+                            && n < p.folder.nodes.len() =>
+                    {
+                        p.folder.index = n;
+                        p.focus = None;
+                        self.last_click = None;
+                        K::Char(' ')
+                    }
+                    Some(Hit::Row(n))
+                        if p.mode == Mode::Folder
+                            && p.pending.is_none()
+                            && n < p.folder.nodes.len() =>
+                    {
+                        let now = std::time::Instant::now();
+                        let double = self.last_click.is_some_and(|(hit, time)| {
+                            hit == Hit::Row(n)
+                                && now.duration_since(time) <= std::time::Duration::from_millis(400)
+                        });
+                        self.last_click = Some((Hit::Row(n), now));
+                        p.focus = None;
+                        p.folder.index = n;
+                        if double { K::Enter } else { K::Null }
+                    }
                     Some(Hit::Row(n)) if p.pending.is_none() => {
                         if let Some(a) = p.move_to(n) {
                             self.share_action(&mut p, a)
@@ -686,6 +776,7 @@ impl App {
         if let Some((_, action)) = &p.pending {
             if key == K::Esc && !action.writes() {
                 p.pending = None;
+                p.folder.all_pending = false;
                 p.status.clear();
             }
             self.share = Some(p);
@@ -704,7 +795,7 @@ impl App {
             return;
         }
         let buttons = p.buttons();
-        if (p.editing() || p.mode == Mode::Folder)
+        if (p.editing() || p.browsing())
             && super::input::move_focus(
                 &mut p.focus,
                 buttons.len(),
@@ -719,11 +810,38 @@ impl App {
         {
             key = *k
         }
+        if p.browsing() && matches!(key, K::Char('d' | 's')) {
+            let sources = p.selected_nodes();
+            p.focus = None;
+            p.copy_notice = None;
+            p.status.clear();
+            self.last_click = None;
+            self.share = Some(p);
+            if !sources.is_empty() {
+                if key == K::Char('d') && self.download_dir().is_empty() {
+                    self.operation(crate::protocol::Operation::Download, sources);
+                } else if key == K::Char('d') {
+                    self.prepare(crate::protocol::Draft {
+                        op: crate::protocol::Operation::Download,
+                        sources,
+                        target: self.download_dir().to_owned(),
+                    });
+                } else {
+                    self.operation(crate::protocol::Operation::SaveShare, sources);
+                }
+            }
+            return;
+        }
         if key == K::Esc {
+            self.last_click = None;
             p.focus = None;
             p.copy_notice = None;
             p.status.clear();
             match p.mode {
+                Mode::File => {
+                    p.mode = Mode::Folder;
+                    p.scroll = 0;
+                }
                 Mode::Code => {
                     p.code.clear();
                     p.mode = Mode::Input;
@@ -743,6 +861,7 @@ impl App {
                     p.input.clear();
                     p.code.clear();
                     p.history.clear();
+                    p.saving.clear();
                     p.folder = Directory::default();
                     p.report.clear();
                     p.scroll = 0;
@@ -814,16 +933,37 @@ impl App {
                     p.cancel.iter().map(|r| r.id.clone()).collect(),
                 ));
             }
+            (Mode::Folder, Char(' ')) => {
+                p.focus = None;
+                let i = p.folder.index;
+                if i < p.folder.nodes.len() && !p.folder.checked.remove(&i) {
+                    p.folder.checked.insert(i);
+                }
+            }
+            (Mode::Folder, Char('a')) if !p.folder.nodes.is_empty() => {
+                p.focus = None;
+                return p.select_all();
+            }
             (Mode::Folder, Backspace) => {
+                self.last_click = None;
+                p.status.clear();
+                p.copy_notice = None;
+                p.focus = None;
                 if let Some(prev) = p.history.pop() {
                     p.folder = prev
                 }
             }
             (Mode::Folder, Enter | Char('i')) => {
                 let row = p.folder.nodes.get(p.folder.index)?;
+                self.last_click = None;
+                p.status.clear();
+                p.copy_notice = None;
+                p.focus = None;
                 if row.dir {
                     return Some(p.visit(row.path.clone(), 1));
                 }
+                p.mode = Mode::File;
+                p.scroll = 0;
             }
             (Mode::Detail, Char('c')) => {
                 let d = p.detail.as_ref()?;
@@ -842,8 +982,18 @@ impl App {
                 return p.move_to(match key {
                     Up => i.saturating_sub(1),
                     Down => i + 1,
-                    PageUp => i.saturating_sub(8),
-                    PageDown => i + 8,
+                    PageUp => i.saturating_sub(if p.mode == Mode::Folder {
+                        p.folder.visible.max(1)
+                    } else {
+                        8
+                    }),
+                    PageDown => {
+                        i + if p.mode == Mode::Folder {
+                            p.folder.visible.max(1)
+                        } else {
+                            8
+                        }
+                    }
                     Home => 0,
                     _ => p.count(),
                 });

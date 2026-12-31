@@ -149,7 +149,19 @@ impl App {
         check.error = None;
         self.dialog_error = None;
         self.message.clear();
-        self.outgoing.push(check.request());
+        if let Some(p) = self.share.as_ref().filter(|p| p.browsing())
+            && matches!(check.draft.op, Operation::Download | Operation::SaveShare)
+        {
+            self.outgoing.push(Request::PrepareShare {
+                draft: check.draft.clone(),
+                access: crate::protocol::share::Access {
+                    input: p.input.clone(),
+                    code: (!p.code.is_empty()).then(|| p.code.clone()),
+                },
+            })
+        } else {
+            self.outgoing.push(check.request());
+        }
     }
 
     pub(super) fn check_failed(&mut self, message: String) {
@@ -334,6 +346,12 @@ impl App {
                     },
                     _,
                 ) => 2,
+                (_, Dialog::Checking(check))
+                    if check.draft.op == Operation::Mkdir
+                        && self.share.as_ref().is_some_and(|p| p.browsing()) =>
+                {
+                    2
+                }
                 (_, Dialog::Checking(_) | Dialog::Review { .. }) => self.dialogs.len(),
                 _ => 1,
             };
@@ -399,6 +417,21 @@ impl App {
                     self.dialog_error = Some(message.clone());
                 }
             }
+        }
+        if self.dialogs.is_empty()
+            && let Some(panel) = self.share.as_mut().filter(|p| p.browsing())
+        {
+            if !message.is_empty() {
+                panel.copy_notice = Some(super::Notice::new(
+                    if accepted {
+                        super::NoticeKind::Success
+                    } else {
+                        super::NoticeKind::Error
+                    },
+                    message,
+                ));
+            }
+            return;
         }
         if accepted {
             if !message.is_empty() && !matches!(self.dialogs.last(), Some(Dialog::Background(_))) {

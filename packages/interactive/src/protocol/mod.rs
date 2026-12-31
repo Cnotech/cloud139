@@ -174,6 +174,15 @@ impl Background {
     }
 }
 
+impl Draft {
+    pub(crate) fn share_download(&self) -> bool {
+        self.op == Operation::Download
+            && self
+                .sources
+                .first()
+                .is_some_and(|s| s.id.starts_with("share:"))
+    }
+}
 impl Operation {
     pub fn background(&self) -> bool {
         matches!(

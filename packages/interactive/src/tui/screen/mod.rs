@@ -114,7 +114,8 @@ fn draw_frame(frame: &mut Frame<'_>, app: &mut App) -> Option<Position> {
         screen.hits.clear();
         screen.popup(area, app);
     }
-    if let Some(panel) = &mut app.share
+    if app.dialogs.is_empty()
+        && let Some(panel) = &mut app.share
         && panel.modal()
     {
         screen.hits.clear();

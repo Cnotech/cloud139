@@ -316,6 +316,7 @@ pub(super) enum Hit {
 }
 
 pub(super) struct Picker {
+    pub creating: Option<String>,
     pub title: &'static str,
     pub listing: Listing,
     pub filter: picker_filter::PickerFilter,
@@ -395,6 +396,7 @@ pub(super) enum ReviewAction {
     Cancel,
     Back,
     Retarget,
+    DownloadTarget,
     Recheck,
     Commit,
 }

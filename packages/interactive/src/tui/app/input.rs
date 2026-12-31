@@ -15,7 +15,7 @@ pub(super) fn global_key(key: KeyCode) -> bool {
 
 impl App {
     pub(in crate::tui) fn input(&mut self, event: Event) {
-        if self.share.as_ref().is_some_and(|p| p.modal()) {
+        if self.dialogs.is_empty() && self.share.as_ref().is_some_and(|p| p.modal()) {
             if !self.small || matches!(&event,Event::Key(k) if k.code==KeyCode::Esc) {
                 self.share_input(event);
             }
@@ -311,6 +311,9 @@ impl App {
                 }
             }
             Some(Dialog::Picker(picker)) => {
+                if picker.creating.is_some() {
+                    return;
+                }
                 if let Some(cursor) = &mut picker.chosen {
                     if let Some(delta) = movement(code) {
                         cursor.shift(delta, picker.selected.len());
@@ -372,6 +375,22 @@ impl App {
                         picker.chosen = Some(Default::default());
                         picker.button = None;
                         self.message.clear();
+                    }
+                    KeyCode::F(7)
+                        if plain_press
+                            && picker.listing.page > 0
+                            && picker.purpose.save_share() =>
+                    {
+                        let target = picker.listing.path.clone();
+                        self.text_input(
+                            "新建文件夹（取消转存仍保留此目录）",
+                            Field::Name(super::Draft {
+                                op: crate::protocol::Operation::Mkdir,
+                                sources: vec![],
+                                target,
+                            }),
+                            String::new(),
+                        );
                     }
                     KeyCode::F(9) if plain_press => self.picker_confirm(),
                     _ => {}

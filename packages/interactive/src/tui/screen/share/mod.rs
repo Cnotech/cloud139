@@ -1,4 +1,5 @@
 mod detail;
+mod folder;
 mod sent;
 mod settings;
 
@@ -25,6 +26,7 @@ impl Screen<'_, '_> {
         let gap = 1 + self.row_gap;
         let (width_limit, height_limit) = match p.mode {
             Mode::Input | Mode::Code => (68, 12),
+            Mode::File => (84, 20),
             Mode::Cancel if p.cancel.len() <= 3 => (84, 10 + 5 * gap),
             _ => (104, 32),
         };
@@ -41,6 +43,7 @@ impl Screen<'_, '_> {
             Mode::Input => "打开分享链接",
             Mode::Code => "输入提取码",
             Mode::Folder => "查看分享",
+            Mode::File => "文件详情",
             Mode::Report => "分享结果",
         };
         self.modal(rect, title, false);
@@ -79,27 +82,26 @@ impl Screen<'_, '_> {
                     self.masked_input(field, &p.code, p.code.len(), focused);
                 }
             }
-            Mode::Folder => {
-                header = format!(
-                    "{}   {}   已加载 {} 项",
-                    p.folder.title,
-                    p.folder.path,
-                    p.folder.nodes.len()
-                );
-                labels.extend(p.folder.nodes.iter().map(|r| {
-                    if r.dir {
-                        format!("▸ {}/", r.name)
-                    } else {
-                        format!("  {}   {}", r.name, r.size.map(bytes).unwrap_or_default())
-                    }
-                }));
-                if labels.is_empty() {
-                    labels.push("空目录".into())
-                }
+            Mode::Folder => return self.shared_folder(rect, feedback, p),
+            Mode::File => {
+                let Some(file) = p.folder.nodes.get(p.folder.index) else {
+                    return;
+                };
+                header = p.folder.title.clone();
+                labels = vec![
+                    format!("名称      {}", file.name),
+                    format!("所在目录  {}", p.folder.path),
+                    format!(
+                        "大小      {}",
+                        file.size.map(bytes).unwrap_or_else(|| "未知".into())
+                    ),
+                    format!("修改时间  {}", absolute(file.modified)),
+                    format!("有效期    {}", folder::validity(&p.folder)),
+                ];
             }
             Mode::Report => labels.clone_from(&p.report),
         }
-        if p.mode != Mode::Folder {
+        {
             labels = labels
                 .into_iter()
                 .flat_map(|text| {
@@ -117,17 +119,7 @@ impl Screen<'_, '_> {
         let first = (p.cursor() + 1).saturating_sub(n);
         for (i, text) in labels.iter().enumerate().skip(first).take(n) {
             let area = row(first_row + (i - first) as u16 * gap);
-            let selected = i == p.cursor()
-                && p.mode == Mode::Folder
-                && p.focus.is_none()
-                && p.pending.is_none();
-            if selected {
-                self.option(area)
-            }
-            self.text(area, text, if selected { STRONG } else { FG });
-            if p.mode == Mode::Folder {
-                self.hit(area, Hit::Row(i));
-            }
+            self.text(area, text, FG);
         }
     }
 
@@ -150,6 +142,10 @@ impl Screen<'_, '_> {
         );
         if let Some(notice) = &p.copy_notice {
             self.notice(feedback, notice);
+        } else if p.browsing() && !p.saving.is_empty() && p.status.is_empty() {
+            self.text(feedback, "正在转存，可继续浏览…", GOLD);
+        } else if p.mode == Mode::File && p.status.is_empty() {
+            self.text(feedback, "暂不支持在线预览，可下载后查看", GRAY);
         } else {
             let color = if p.pending.is_some() || p.mode == Mode::Report {
                 GOLD
