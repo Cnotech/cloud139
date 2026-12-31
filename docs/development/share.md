@@ -80,7 +80,7 @@
 
 ## 下载与转存
 
-单项请求的资源路径来自 Info 条目的 `path`，不能用展示路径或 `coID`、`caID` 代替。下载使用 `dlFromOutLinkReqV3` 的 `account`、`linkID` 和 `coIDLst.item`，从回执取 `redrUrl`。仅向可信 HTTPS 下载域名发起无认证 GET，不跟随重定向。
+单项请求的资源路径来自 Info 条目的 `path`，不能用展示路径或 `coID`、`caID` 代替。下载使用 `dlFromOutLinkReqV3` 的 `account`、`linkID` 和 `coIDLst.item`，从回执取 `redrUrl`。仅向可信 HTTPS 下载域名发起无认证 GET，不跟随重定向。下载主机返回 401、403 或 410 时重新取址一次。字节数及可用的 SHA-256 校验通过后才发布临时文件。
 
 独立转存用 General 的 `getOutLinkGeneralResp.outLinkGeneral[0].ownerUserId`。创建任务的 `taskInfo` 分开传 `contentInfoList` 和 `catalogInfoList`，目标为个人云目录 ID 和名称。回执取 `taskID`，查询时同时提交账号。单项实测 `batchOprTask.taskStatus=2`、`contentList.idRspInfo[0].reason=0000`，以 `rstId` 核对新对象。任务号只供后台查询，不向终端暴露。
 
